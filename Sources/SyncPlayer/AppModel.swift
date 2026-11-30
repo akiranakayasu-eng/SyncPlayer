@@ -1254,7 +1254,7 @@ final class AppModel: ObservableObject {
     /// How a list is shown after a column header was pressed (Akira 2026-11-30: sorting to find
     /// a name or a short / long movie must not change what is in front). Only what the list shows:
     /// the show, and so the front and back, stay as they are. nil = the show's own order. Not
-    /// saved. The ⇅ menu is the one that really reorders.
+    /// saved.
     struct ListSort: Equatable { var key: SortKey; var ascending: Bool }
     @Published var layerViewSort: ListSort? = nil
     @Published var clipViewSort: ListSort? = nil
@@ -1288,45 +1288,6 @@ final class AppModel: ObservableObject {
     /// The same for Footage.
     var clipsInListOrder: [Clip] {
         sortedForView(show.clips, clipViewSort, length: { self.clipLength($0.id) }, name: { $0.name })
-    }
-
-    /// ⇅ menu: really reorders the selected Screen's layers (front first). Sorting the same way
-    /// twice turns it round. The order is the picture's front and back, so it is one ⌘Z step
-    /// (Akira 2026-11-26: "名前順や duration 順に並べ替え", "レイヤー名順にも").
-    func sortLayers(by key: SortKey) {
-        guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1 else { return }
-        layerViewSort = nil   // show the new order itself
-        let shown = Array(show.outputs[o].layers.reversed())
-        func name(_ l: Layer) -> String { key == .layerName ? (l.name ?? clipName(l.clipID)) : clipName(l.clipID) }
-        let up: (Layer, Layer) -> Bool = { a, b in
-            if key == .length {
-                let x = self.clipLength(a.clipID), y = self.clipLength(b.clipID)
-                if x != y { return x < y }
-            }
-            return name(a).localizedStandardCompare(name(b)) == .orderedAscending
-        }
-        var sorted = shown.sorted(by: up)
-        if sorted.map(\.id) == shown.map(\.id) { sorted = shown.sorted { up($1, $0) } }
-        guard sorted.map(\.id) != shown.map(\.id) else { return }
-        show.outputs[o].layers = Array(sorted.reversed())
-        notify(L("レイヤーを並べ替えました（上が手前。⌘Z で戻せる）", "Layers sorted (top = front; ⌘Z to undo)"))
-    }
-
-    /// ⇅ menu: reorders Footage by name or length; the same way twice turns it round.
-    func sortClips(by key: SortKey) {
-        guard show.clips.count > 1 else { return }
-        clipViewSort = nil
-        let up: (Clip, Clip) -> Bool = { a, b in
-            if key == .length {
-                let x = self.clipLength(a.id), y = self.clipLength(b.id)
-                if x != y { return x < y }
-            }
-            return a.name.localizedStandardCompare(b.name) == .orderedAscending
-        }
-        var sorted = show.clips.sorted(by: up)
-        if sorted.map(\.id) == show.clips.map(\.id) { sorted = show.clips.sorted { up($1, $0) } }
-        guard sorted.map(\.id) != show.clips.map(\.id) else { return }
-        show.clips = sorted
     }
 
     /// Loops every Mac together at this clip's length, and keeps following it (a replaced movie

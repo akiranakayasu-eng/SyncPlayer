@@ -889,10 +889,6 @@ struct Sidebar: View {
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
                 Divider().frame(height: 14)
                 IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
-                SortMenu(help: L("並べ替え（上が手前になるので、手前・奥も変わる。同じものをもう一度選ぶと逆順。⌘Z で戻せる）", "Sort (the top is the front, so front and back change too; choose again to reverse; ⌘Z to undo)"),
-                         items: [(L("レイヤー名順", "By Layer Name"), { model.sortLayers(by: .layerName) }),
-                                 (L("ファイル名順", "By File Name"), { model.sortLayers(by: .fileName) }),
-                                 (L("長さ順", "By Duration"), { model.sortLayers(by: .length) })])
             }
 
             HeightHandle(height: $hLayers, auto: listHeight(model.selectedOutputConfig?.layers.count ?? 0, max: 12))
@@ -936,9 +932,6 @@ struct Sidebar: View {
                 }
                 ListBar {
                     IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
-                    SortMenu(help: L("並べ替え（同じものをもう一度選ぶと逆順。⌘Z で戻せる）", "Sort (choose again to reverse; ⌘Z to undo)"),
-                             items: [(L("名前順", "By Name"), { model.sortClips(by: .fileName) }),
-                                     (L("長さ順", "By Duration"), { model.sortClips(by: .length) })])
                     HelpButton(anchor: "clips")
                 }
                 HeightHandle(height: $hClips, auto: listHeight(model.show.clips.count, max: 6))
@@ -2119,21 +2112,6 @@ struct LengthText: View {
         .font(.system(size: 10, design: .monospaced))
         .foregroundColor(.secondary)
         .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
-    }
-}
-
-/// The sort button under a list: one icon, a short menu.
-struct SortMenu: View {
-    let help: String
-    let items: [(String, () -> Void)]
-    var body: some View {
-        Menu {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in Button(it.0, action: it.1) }
-        } label: { Image(systemName: "arrow.up.arrow.down").frame(width: 18, height: 14) }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(help)
     }
 }
 
