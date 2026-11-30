@@ -629,6 +629,9 @@ struct Sidebar: View {
     @State private var clipPreviewSound = false
     /// The footage details close by clicking the name line, like a folded section (Akira 2026-11-26).
     @AppStorage("ui.fold.clipDetails") private var clipDetailsOpen = true
+    /// The footage preview's size: 100 % is the old fixed height (200 pt), the start is half
+    /// (Akira 2026-11-30). Kept per Mac.
+    @AppStorage("ui.clipPreviewScale") private var clipPreviewScale = 0.5
     @AppStorage("ui.h.layers") private var hLayers: Double = 0
     @AppStorage("ui.h.clips") private var hClips: Double = 0
 
@@ -806,9 +809,9 @@ struct Sidebar: View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort, again to reverse, like Finder's list
             // view (Akira 2026-11-26). The list's order is the front and back, so this moves them too.
-            ColumnHeader(numberWidth: 16, gapForEye: true,
-                         name: (model.layerSortState(.layerName), { model.sortLayers(by: .layerName) }),
-                         length: (model.layerSortState(.length), { model.sortLayers(by: .length) }),
+            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8,
+                         name: (model.layerSortState(.layerName), { model.sortLayers(by: .layerName, header: true) }),
+                         length: (model.layerSortState(.length), { model.sortLayers(by: .length, header: true) }),
                          help: L("押すと並べ替え、もう一度押すと逆順。上が手前なので、手前・奥も変わる（⌘Z で戻せる）",
                                  "Click to sort, again to reverse. The top is the front, so front and back change too (⌘Z to undo)"))
             ScrollViewReader { proxy in
@@ -816,7 +819,7 @@ struct Sidebar: View {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
                 // the order, like the tracks in Premiere.
                 ForEach(Array((model.selectedOutputConfig?.layers ?? []).reversed().enumerated()), id: \.element.id) { k, l in
-                    HStack {
+                    HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
                         Text("\(k + 1)").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
                             .frame(minWidth: 16, alignment: .trailing)
                         // An eye, like Adobe's layer panels (Akira 2026-11-25).
@@ -897,9 +900,9 @@ struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 6) {
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
-                ColumnHeader(numberWidth: nil, gapForEye: false,
-                             name: (model.clipSortState(.fileName), { model.sortClips(by: .fileName) }),
-                             length: (model.clipSortState(.length), { model.sortClips(by: .length) }),
+                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4,
+                             name: (model.clipSortState(.fileName), { model.sortClips(by: .fileName, header: true) }),
+                             length: (model.clipSortState(.length), { model.sortClips(by: .length, header: true) }),
                              help: L("押すと並べ替え、もう一度押すと逆順（⌘Z で戻せる）", "Click to sort, again to reverse (⌘Z to undo)"))
                 ScrollViewReader { proxy in
                 List {
@@ -972,9 +975,11 @@ struct Sidebar: View {
                     // A fixed height: the player fits the picture inside (black bars), so tall
                     // movies and a wide column never push its controls out (check 61 M3).
                     .frame(maxWidth: .infinity)
-                    .frame(height: 200)
+                    .frame(height: 200 * min(max(clipPreviewScale, 0.3), 1))
                     .background(Color.black)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
+                SliderRow(label: "Size", value: $clipPreviewScale, range: 0.3...1, defaultValue: 0.5, unit: ValueText.percent,
+                          help: L("プレビューの大きさ（最大は 100 %、既定は 50 %）。数字をクリックで入力、ダブルクリックか ↺ で 50 % に戻す", "Preview size (max 100 %, default 50 %). Click the number to type; double-click the name or ↺ for 50 %"))
                 HStack(spacing: 6) {
                     Toggle(isOn: $clipPreviewSound) { Image(systemName: clipPreviewSound ? "speaker.wave.2" : "speaker.slash") }
                         .toggleStyle(.button).controlSize(.small)
@@ -2129,31 +2134,36 @@ struct SortMenu: View {
 struct ColumnHeader: View {
     let numberWidth: CGFloat?
     let gapForEye: Bool
+    /// The gap between columns: the same as the rows below (Layers 8, Footage 4), so Name starts
+    /// over the rows' names.
+    let spacing: CGFloat
     let name: (Bool?, () -> Void)
     let length: (Bool?, () -> Void)
     let help: String
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: spacing) {
             if let w = numberWidth {
                 Text("#").frame(minWidth: w, alignment: .trailing).foregroundColor(.secondary)
             }
             if gapForEye { Color.clear.frame(width: 18, height: 1) }
-            head("Name", name.0, name.1)
-            Spacer(minLength: 4)
-            head("Duration", length.0, length.1)
+            // The press area runs along the column (Name to the middle, Duration from it), not just
+            // over the letters (check 74 L2).
+            head("Name", name.0, name.1, alignment: .leading)
+            head("Duration", length.0, length.1, alignment: .trailing)
         }
         .font(.system(size: 10, weight: .semibold))
         // Lined up with the rows' text inside the list's inset.
         .padding(.horizontal, 10)
         .padding(.bottom, -2)
     }
-    private func head(_ title: String, _ up: Bool?, _ action: @escaping () -> Void) -> some View {
+    private func head(_ title: String, _ up: Bool?, _ action: @escaping () -> Void, alignment: Alignment) -> some View {
         Button(action: action) {
             HStack(spacing: 2) {
                 Text(title)
                 if let up { Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)) }
             }
             .foregroundColor(up == nil ? .secondary : .primary)
+            .frame(maxWidth: .infinity, alignment: alignment)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
