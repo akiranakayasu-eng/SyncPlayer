@@ -89,6 +89,9 @@ pub struct Gpu {
     tex_gen: u64,
     layers: Vec<LayerGpu>,
     overlay: Option<(Tex, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
+    /// The Screen drawn again, small, for the control window: (texture, its view, size, generation).
+    preview: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
+    preview_gen: u64,
     pub adapter_name: String,
 }
 
@@ -205,7 +208,7 @@ impl Gpu {
         let blank = make_tex(&device, 1, 1, "blank");
         upload(&queue, &blank, &[0, 0, 0, 255]);
         let mut g = Gpu { surface, instance, adapter, device, queue, config, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
-            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, adapter_name };
+            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, preview: None, preview_gen: 0, adapter_name };
         g.set_show(clips, layers);
         Ok(g)
     }
@@ -273,7 +276,26 @@ impl Gpu {
         };
         let (vw, vh) = (self.config.width, self.config.height);
         let view_aspect = vw as f64 / vh as f64;
-        // Per layer: vertices for this Screen and movie size, uniforms, bind group.
+        self.prepare(blend);
+        if let Some((t, _, vbuf, _)) = &self.overlay {
+            // Pixel-exact rectangle 8 px from the top left (Screen coordinates, y up).
+            let (x0, x1) = (8.0 / vw as f64, (8 + t.w) as f64 / vw as f64);
+            let (y1, y0) = (1.0 - 8.0 / vh as f64, 1.0 - (8 + t.h) as f64 / vh as f64);
+            let look = Look { corners: Some([x0, y0, x1, y0, x1, y1, x0, y1]), ..Look::default() };
+            let verts = warp::vertices(&look, view_aspect, 0.0);
+            self.queue.write_buffer(vbuf, 0, bytemuck::cast_slice(&verts));
+        }
+        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
+        self.draw(&mut enc, &target, true);
+        self.queue.submit([enc.finish()]);
+        self.queue.present(frame);
+    }
+
+    /// Per layer: vertices for this Screen and movie size, uniforms, bind group.
+    fn prepare(&mut self, blend: &Blend) {
+        let (vw, vh) = (self.config.width, self.config.height);
+        let view_aspect = vw as f64 / vh as f64;
         for k in 0..self.layers.len() {
             let ci = self.layers[k].spec.clip;
             let (tw, th, tgen) = match &self.clips[ci] { Some((t, g)) => (t.w, t.h, *g), None => (0, 0, 0) };
@@ -296,46 +318,60 @@ impl Gpu {
                 self.layers[k].bind = Some((bg, tgen));
             }
         }
-        if let Some((t, _, vbuf, _)) = &self.overlay {
-            // Pixel-exact rectangle 8 px from the top left (Screen coordinates, y up).
-            let (x0, x1) = (8.0 / vw as f64, (8 + t.w) as f64 / vw as f64);
-            let (y1, y0) = (1.0 - 8.0 / vh as f64, 1.0 - (8 + t.h) as f64 / vh as f64);
-            let look = Look { corners: Some([x0, y0, x1, y0, x1, y1, x0, y1]), ..Look::default() };
-            let verts = warp::vertices(&look, view_aspect, 0.0);
-            self.queue.write_buffer(vbuf, 0, bytemuck::cast_slice(&verts));
+    }
+
+    /// Draws the layers (and, on the Screen, the status text) into `target`.
+    fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, with_overlay: bool) {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("layers"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target, depth_slice: None, resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+            ..Default::default()
+        });
+        pass.set_pipeline(&self.pipeline);
+        pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
+        for l in &self.layers {
+            if l.spec.opacity <= 0.0 { continue; }
+            let (Some((vb, _)), Some((bg, _))) = (&l.vbuf, &l.bind) else { continue };
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.set_bind_group(0, bg, &[]);
+            pass.draw_indexed(0..self.icount, 0, 0..1);
         }
-        let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("layers"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &target, depth_slice: None, resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
-                })],
-                depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
-                ..Default::default()
+        if let (true, Some((_, _, vb, bg))) = (with_overlay, &self.overlay) {
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.set_bind_group(0, bg, &[]);
+            pass.draw_indexed(0..self.icount, 0, 0..1);
+        }
+    }
+
+    /// The Screen's picture (without the status text) in a small texture of the same shape, at most
+    /// `max_w` wide. Returns its view, size and a number that changes when the texture is new.
+    pub fn render_preview(&mut self, blend: &Blend, max_w: u32) -> (wgpu::TextureView, (u32, u32), u64) {
+        let (vw, vh) = (self.config.width.max(1), self.config.height.max(1));
+        let w = max_w.min(vw).max(16);
+        let h = ((w as u64 * vh as u64) / vw as u64).max(1) as u32;
+        if self.preview.as_ref().map(|p| p.2) != Some((w, h)) {
+            let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("preview"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
             });
-            pass.set_pipeline(&self.pipeline);
-            pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-            for l in &self.layers {
-                if l.spec.opacity <= 0.0 { continue; }
-                let (Some((vb, _)), Some((bg, _))) = (&l.vbuf, &l.bind) else { continue };
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_bind_group(0, bg, &[]);
-                pass.draw_indexed(0..self.icount, 0, 0..1);
-            }
-            if let Some((_, _, vb, bg)) = &self.overlay {
-                pass.set_vertex_buffer(0, vb.slice(..));
-                pass.set_bind_group(0, bg, &[]);
-                pass.draw_indexed(0..self.icount, 0, 0..1);
-            }
+            let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+            self.preview_gen += 1;
+            self.preview = Some((tex, view, (w, h), self.preview_gen));
         }
+        self.prepare(blend);
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("preview") });
+        let (_, view, size, generation) = self.preview.as_ref().unwrap();
+        self.draw(&mut enc, view, false);
+        let out = (view.clone(), *size, *generation);
         self.queue.submit([enc.finish()]);
-        self.queue.present(frame);
+        out
     }
 }
-
 /// A mask image as premultiplied RGBA (as the Mac draws it into a premultipliedLast context).
 pub fn load_mask(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>), String> {
     let img = image::open(path).map_err(|e| format!("mask {}: {e}", path.display()))?.to_rgba8();

@@ -11,7 +11,7 @@ pub struct LayerView { pub number: usize, pub name: String, pub clip: String, pu
 #[derive(Clone)]
 pub struct OutputView { pub name: String, pub layers: Vec<LayerView> }
 #[derive(Clone)]
-pub struct ClipView { pub name: String, pub path: String, pub length: f64, pub broken: bool }
+pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool }
 
 pub struct View {
     pub seats: Vec<String>,
@@ -26,6 +26,13 @@ pub struct View {
     pub position: f64,
     pub duration: f64,
     pub loop_together: bool,
+    /// The clip the loop length follows, or the loop is as long as the longest clip (both off: typed).
+    pub loop_clip: Option<String>,
+    pub loop_auto: bool,
+    /// The Screen's picture and its size (None: resting, or not drawn yet).
+    pub preview: Option<(egui::TextureId, [f32; 2])>,
+    /// Playing and the window not used for a while: the preview stops (the Mac's `resting`).
+    pub resting: bool,
     pub outputs: Vec<OutputView>,
     pub clips: Vec<ClipView>,
     pub status: Vec<StatusLine>,
@@ -43,6 +50,8 @@ pub enum Action {
     /// Loop every clip together at this length (0 = the longest clip).
     SetLoop(f64),
     SetLoopTogether(bool),
+    /// The loop follows this clip's length (None: the longest clip).
+    LoopToClip(Option<String>),
     SwitchSeat(String),
     OpenShow,
     ClearCounts,
@@ -70,7 +79,13 @@ pub struct Edit {
     looplen: Option<String>,
     focus_field: bool,
     slider: Option<f64>,
+    time_drag: Option<Scrub>,
+    loop_drag: Option<Scrub>,
 }
+
+/// A number being dragged left / right (the Mac's `Scrub`): 0.1 s a point, a tenth of that with shift.
+#[derive(Clone, Copy)]
+struct Scrub { from: f64, points: f64, value: f64 }
 
 const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 
@@ -123,10 +138,20 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
             let name = v.outputs.first().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
             ui.label(RichText::new(format!("Preview: {name}")).small().color(weak(ui)));
             let rect = ui.available_rect_before_wrap();
-            ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER,
-                l(p, "プレビューは次の版で入ります。映像は映像の窓に出ています", "The preview comes in a later version. The picture is in the screen window"),
-                egui::FontId::proportional(12.0), Color32::from_gray(150));
+            ui.painter().rect_filled(rect, 4.0, Color32::from_gray(if ui.visuals().dark_mode { 14 } else { 40 }));
+            let words = |t: &str| ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(12.0), Color32::from_gray(170));
+            match v.preview {
+                _ if v.resting => { words(l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)")); }
+                Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
+                    // The whole Screen, fitted ("Fit" on the Mac).
+                    let room = rect.shrink(6.0);
+                    let k = (room.width() / w).min(room.height() / h);
+                    let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
+                    ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                    ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+                }
+                _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
+            }
         });
     });
 }
@@ -221,26 +246,51 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut V
         });
         let blue = editable(ui.visuals().dark_mode);
         let plain = ui.visuals().text_color();
-        let shown = e.slider.unwrap_or(v.position);
+        let shown = e.slider.or(e.time_drag.map(|d| d.value)).unwrap_or(v.position);
+        let loop_shown = e.loop_drag.map(|d| d.value).unwrap_or(v.duration);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            ui.label(RichText::new(format!("{} / {}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui)));
+            let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.set_max_width(230.0);
+                ui.add(egui::Label::new(RichText::new(format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui))).truncate());
+            });
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
-                if let Some(text) = time_field(ui, &mut e.time, &mut e.focus_field, time_string(shown), v.is_master, if v.is_master { blue } else { plain }) {
-                    match parse_time(&text) {
+                let color = if v.is_master { blue } else { plain };
+                let end = (v.duration - 0.001).max(0.0);
+                match time_field(ui, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
+                    TimeOut::Typed(text) => match parse_time(&text) {
                         Some(t) => out.push(Action::JumpTo(t)),
                         None => out.push(Action::Notice(l(p, "位置は 200（2 秒）や 1:23.5 の形で", "Type the time like 200 (2 s) or 1:23.5").into())),
-                    }
+                    },
+                    TimeOut::Dragged(t) => out.push(Action::JumpTo(t)),
+                    TimeOut::None => {}
                 }
                 ui.label(RichText::new("/").monospace());
-                if let Some(text) = time_field(ui, &mut e.looplen, &mut e.focus_field, time_string(v.duration), v.is_master, if v.is_master { blue } else { plain }) {
-                    match parse_time(&text) {
+                match time_field(ui, &mut e.looplen, &mut e.focus_field, &mut e.loop_drag, loop_shown, v.is_master, color, (1.0, 86_400.0)) {
+                    TimeOut::Typed(text) => match parse_time(&text) {
                         Some(t) if t > 0.0 && t < 1.0 => out.push(Action::Notice(l(p, "ループが 1 秒より短くなるので入れませんでした。20 秒なら 2000、1 分 30 秒なら 1:30 と打つ",
                             "Not set: shorter than 1 s. Type 2000 for 20 s, or 1:30").into())),
                         Some(t) => out.push(Action::SetLoop(t)),
                         None => out.push(Action::Notice(l(p, "長さは 2000（20 秒）や 1:30 の形で", "Type the length like 2000 (20 s) or 1:30").into())),
-                    }
+                    },
+                    TimeOut::Dragged(t) => out.push(Action::SetLoop(t)),
+                    TimeOut::None => {}
+                }
+                // What the loop length follows, switched in one place.
+                if v.is_master {
+                    ui.menu_button("▼", |ui| {
+                        if ui.selectable_label(v.loop_auto, l(p, "いちばん長い映像", "Longest Clip")).clicked() { out.push(Action::LoopToClip(None)); ui.close(); }
+                        ui.separator();
+                        for c in &v.clips {
+                            let len = if c.length > 0.0 { time_string(c.length) } else { l(p, "（長さが読めない）", "(length unknown)").into() };
+                            let on = v.loop_clip.as_ref() == Some(&c.id);
+                            if ui.add_enabled(c.length > 0.0, egui::Button::selectable(on, format!("{}  {len}", c.name))).clicked() {
+                                out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close();
+                            }
+                        }
+                    }).response.on_hover_text(l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows"));
                 }
             });
         });
@@ -261,9 +311,14 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut V
     });
 }
 
-/// A time shown as text; a click (master only) turns it into a field. Returns the text on Return.
-fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, shown: String, enabled: bool, color: Color32) -> Option<String> {
-    if !enabled { *edit = None; }
+enum TimeOut { None, Typed(String), Dragged(f64) }
+
+/// A time shown as text (master only): a click turns it into a field, a drag left / right changes it
+/// and sets it on release.
+#[allow(clippy::too_many_arguments)]
+fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, drag: &mut Option<Scrub>, value: f64, enabled: bool, color: Color32,
+    limit: (f64, f64)) -> TimeOut {
+    if !enabled { *edit = None; *drag = None; }
     if let Some(text) = edit {
         let r = ui.add(egui::TextEdit::singleline(text).desired_width(54.0).font(egui::TextStyle::Monospace));
         if *focus {
@@ -273,19 +328,36 @@ fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, shown: S
             state.store(ui.ctx(), r.id);
             r.request_focus();
             *focus = false;
-            return None;
+            return TimeOut::None;
         }
         if r.lost_focus() {
             let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
             let t = edit.take();
-            return if entered { t } else { None };
+            return match t { Some(t) if entered => TimeOut::Typed(t), _ => TimeOut::None };
         }
-        return None;
+        return TimeOut::None;
     }
-    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
-    let r = ui.add_sized([54.0, 16.0], egui::Label::new(RichText::new(&shown).monospace().color(color)).selectable(false).sense(sense));
-    if enabled && r.clicked() { *edit = Some(shown); *focus = true; }
-    None
+    let shown = time_string(drag.map(|d| d.value).unwrap_or(value));
+    let sense = if enabled { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+    let mut r = ui.add_sized([54.0, 16.0], egui::Label::new(RichText::new(&shown).monospace().color(color)).selectable(false).sense(sense));
+    if !enabled { return TimeOut::None; }
+    r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    if r.drag_started() { *drag = Some(Scrub { from: value, points: 0.0, value }); }
+    if r.dragged() {
+        if let Some(d) = drag {
+            let fine = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+            d.points += r.drag_delta().x as f64 * fine;
+            // Past an end, coming back moves at once.
+            d.points = d.points.clamp((limit.0 - d.from) / 0.1 - 1.0, (limit.1 - d.from) / 0.1 + 1.0);
+            d.value = (((d.from + d.points * 0.1) / 0.1).round() * 0.1).clamp(limit.0, limit.1);
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if r.drag_stopped() {
+        if let Some(d) = drag.take() { if (d.value - d.from).abs() >= 0.05 { return TimeOut::Dragged(d.value); } }
+    }
+    if r.clicked() { *edit = Some(shown); *focus = true; }
+    TimeOut::None
 }
 
 fn tabs(ui: &mut Ui, current: &mut u8, names: &[&str]) {

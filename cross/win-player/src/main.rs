@@ -139,6 +139,7 @@ struct App {
     hold: Option<Schedule>,
     loop_together: bool,
     loop_fixed: f64,
+    loop_clip: Option<String>,
     master_ip: Option<IpAddr>,
     start: Instant,
     next_ping: f64,
@@ -176,6 +177,7 @@ struct Loaded {
     missing: Vec<String>,
     loop_together: bool,
     loop_fixed: f64,
+    loop_clip: Option<String>,
     outputs: Vec<panels::OutputView>,
     clip_views: Vec<(String, panels::ClipView)>,
 }
@@ -237,7 +239,7 @@ impl Loaded {
                 panels::LayerView { number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id) }
             }).collect() }).collect();
-        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { name: base(&c.path),
+        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))) })).collect();
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
@@ -250,7 +252,8 @@ impl Loaded {
             format!("{} 本（{}… #{:x}）", sh.clips.len(), full.chars().take(60).collect::<String>(), h)
         };
         Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
-            blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, outputs, clip_views })
+            blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
+            outputs, clip_views })
     }
 }
 
@@ -260,7 +263,7 @@ impl App {
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, outputs, clip_views } = loaded;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views } = loaded;
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -290,20 +293,22 @@ impl App {
             let _ = f.write_all(b"wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips\n");
             f
         });
-        App {
+        let mut app = App {
             path, seats, outputs, clip_views, control: None, prefs: control::load_prefs(), opening: None, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             window: None, gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args,
-        }
+            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip,
+        };
+        app.follow_loop_clip();
+        app
     }
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
     fn take_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, outputs, clip_views } = l;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views } = l;
         if !self.args.local { memory::remember(&path, &seat_name); }
         if let Some(g) = &mut self.gpu {
             g.set_show(clips.len(), layers);
@@ -316,6 +321,8 @@ impl App {
         (self.blend, self.layer_info, self.missing) = (blend, layer_info, missing);
         (self.loop_together, self.loop_fixed) = (loop_together, loop_fixed);
         (self.outputs, self.clip_views) = (outputs, clip_views);
+        self.loop_clip = loop_clip;
+        self.follow_loop_clip();
         self.last_cycle = None;
         self.tick_err = 0.0;
         self.max_abs_err = 0.0;
@@ -493,12 +500,7 @@ impl App {
 
     fn redraw(&mut self) {
         let Some(g) = self.gpu.as_mut() else { return };
-        for (k, c) in self.clips.iter().enumerate() {
-            if c.serial != self.uploaded[k] {
-                if let Some(f) = &c.cur { g.set_frame(k, c.w, c.h, &f.rgba); }
-                self.uploaded[k] = c.serial;
-            }
-        }
+        upload_frames(g, &self.clips, &mut self.uploaded);
         if self.overlay_dirty {
             self.overlay_dirty = false;
             if self.show_status {
@@ -514,6 +516,16 @@ impl App {
 
     fn toggle_full(&self, full: bool) {
         if let Some(w) = &self.window { w.set_fullscreen(if full { Some(Fullscreen::Borderless(None)) } else { None }); }
+    }
+}
+
+/// New movie frames go to the GPU once, for the Screen and the preview alike.
+fn upload_frames(g: &mut gpu::Gpu, clips: &[ClipPlayer], uploaded: &mut [u64]) {
+    for (k, c) in clips.iter().enumerate() {
+        if c.serial != uploaded[k] {
+            if let Some(f) = &c.cur { g.set_frame(k, c.w, c.h, &f.rgba); }
+            uploaded[k] = c.serial;
+        }
     }
 }
 
@@ -589,6 +601,7 @@ impl ApplicationHandler for App {
 impl App {
     /// The keys, the same in both windows (AppModel.swift `key`).
     fn key(&mut self, el: &ActiveEventLoop, key: &Key, repeat: bool) {
+        if let Some(c) = &mut self.control { c.wake(); }
         let now = self.host();
         let (longest, frame, end) = (self.longest(), self.frame_step(), self.duration());
         let step = if self.shift { 1.0 } else { frame };
@@ -639,9 +652,18 @@ impl App {
             // Closing it only hides it (S brings it back); closing the screen window quits.
             WindowEvent::CloseRequested => c.set_visible(false, false),
             WindowEvent::RedrawRequested => {
-                let view = self.view();
+                let mut view = self.view();
                 let before = self.prefs.clone();
-                let (Some(c), Some(g)) = (&mut self.control, &self.gpu) else { return };
+                let (Some(c), Some(g)) = (&mut self.control, &mut self.gpu) else { return };
+                // While playing, a window nobody uses rests: no preview, words once a second, so the
+                // Screen keeps its time (AppModel.swift updateResting, :2277).
+                view.resting = view.playing && c.unused_for() > Duration::from_secs(10);
+                if !view.resting && c.visible() {
+                    upload_frames(g, &self.clips, &mut self.uploaded);
+                    let (texture, (w, h), generation) = g.render_preview(&self.blend, 960);
+                    view.preview = Some((c.preview_id(g, &texture, generation), [w as f32, h as f32]));
+                }
+                c.set_pace(view.playing && !view.resting, view.resting);
                 let actions = c.paint(g, &view, &mut self.prefs);
                 if self.prefs != before { control::save_prefs(&self.prefs); }
                 for a in actions { self.apply(a); }

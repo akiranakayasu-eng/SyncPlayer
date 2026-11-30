@@ -13,6 +13,9 @@ use winit::window::{Window, WindowId, WindowLevel};
 
 /// Redraw at least this often while shown (the time and the status move).
 const IDLE: Duration = Duration::from_millis(200);
+/// While the preview moves, and while it rests during playback (words once a second, as the Mac).
+const LIVE: Duration = Duration::from_millis(33);
+const RESTING: Duration = Duration::from_millis(1000);
 /// And never more often than this.
 const FASTEST: Duration = Duration::from_millis(16);
 
@@ -27,6 +30,12 @@ pub struct Control {
     visible: bool,
     last_paint: Instant,
     next_paint: Instant,
+    /// The longest wait until the next redraw (short while the preview moves).
+    pace: Duration,
+    /// The preview's texture in egui: (the player's texture generation, egui's id).
+    preview: Option<(u64, egui::TextureId)>,
+    /// When the window was last used (the Mac rests it while playing after 10 s without use).
+    last_use: Instant,
 }
 
 /// Windows' own Japanese font as a fallback (egui's fonts have no Japanese).
@@ -76,7 +85,7 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, last_paint: now, next_paint: now };
+        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
         c.set_visible(true, on_top);
         Ok(c)
     }
@@ -90,7 +99,7 @@ impl Control {
         self.visible = v;
         self.window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
         self.window.set_visible(v);
-        if v { self.window.focus_window(); self.next_paint = Instant::now(); self.window.request_redraw(); }
+        if v { self.window.focus_window(); self.last_use = Instant::now(); self.next_paint = self.last_use; self.window.request_redraw(); }
     }
 
     /// A field is being typed in: keys belong to it, not to the player.
@@ -105,15 +114,35 @@ impl Control {
             }
         }
         if matches!(ev, WindowEvent::RedrawRequested) { return false; }
+        if matches!(ev, WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::KeyboardInput { .. }) {
+            self.wake();
+        }
         let r = self.input.on_window_event(&self.window, ev);
         if r.repaint { self.next_paint = self.next_paint.min(self.last_paint + FASTEST); }
         r.consumed
     }
 
-    /// Asks for a redraw when one is due. Returns when the next one is.
+    pub fn wake(&mut self) { self.last_use = Instant::now(); }
+
+    pub fn unused_for(&self) -> Duration { self.last_use.elapsed() }
+
+    /// How soon to draw again: `live` while the preview moves, slowly while resting.
+    pub fn set_pace(&mut self, live: bool, resting: bool) {
+        self.pace = if live { LIVE } else if resting { RESTING } else { IDLE };
+    }
+
+    /// egui's id for the player's preview texture (registered again only when the texture is new).
+    pub fn preview_id(&mut self, gpu: &Gpu, view: &wgpu::TextureView, generation: u64) -> egui::TextureId {
+        if let Some((g, id)) = self.preview { if g == generation { return id; } self.renderer.free_texture(&id); }
+        let id = self.renderer.register_native_texture(&gpu.device, view, wgpu::FilterMode::Linear);
+        self.preview = Some((generation, id));
+        id
+    }
+
+    /// Asks for a redraw when one is due.
     pub fn due(&mut self, now: Instant) {
         if self.visible && now >= self.next_paint {
-            self.next_paint = now + IDLE;
+            self.next_paint = now + self.pace;
             self.window.request_redraw();
         }
     }
@@ -131,8 +160,8 @@ impl Control {
             self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
         }
         self.input.handle_platform_output(&self.window, full.platform_output);
-        let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(IDLE);
-        self.next_paint = self.last_paint + delay.clamp(FASTEST, IDLE);
+        let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(self.pace);
+        self.next_paint = self.last_paint + delay.min(self.pace).max(FASTEST);
 
         let jobs = self.ctx.tessellate(full.shapes, full.pixels_per_point);
         let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [self.config.width, self.config.height], pixels_per_point: full.pixels_per_point };

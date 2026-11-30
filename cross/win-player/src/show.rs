@@ -82,6 +82,8 @@ pub struct ShowFile {
     /// Loop together (one common loop length for every machine) and its fixed length (0 = automatic).
     pub loop_together: bool,
     pub loop_length: f64,
+    /// The clip the loop length follows (Show.swift loopClip).
+    pub loop_clip: Option<String>,
 }
 
 fn outputs_of(v: Option<&Value>) -> Vec<Output> {
@@ -140,6 +142,7 @@ impl ShowFile {
         Ok(ShowFile {
             folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            loop_clip: j.get("loopClip").and_then(|v| v.as_str()).map(String::from),
             clips, seats,
             loop_together: j.get("loopTogether").and_then(|v| v.as_bool()).unwrap_or(true),
             loop_length: j.get("loopLength").and_then(|v| v.as_f64()).unwrap_or(0.0),

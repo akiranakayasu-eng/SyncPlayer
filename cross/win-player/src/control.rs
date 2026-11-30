@@ -172,9 +172,20 @@ impl App {
             headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local,
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
+            loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.opening.is_some(),
+        }
+    }
+
+    /// Keeps the loop as long as the followed clip (AppModel.swift followLoopClip, :1312).
+    pub fn follow_loop_clip(&mut self) {
+        let Some(id) = &self.loop_clip else { return };
+        match self.clip_views.iter().find(|(i, _)| i == id) {
+            Some((_, c)) if c.length > 0.0 => self.loop_fixed = c.length.max(0.5),
+            Some(_) => {}
+            None => self.loop_clip = None,
         }
     }
 
@@ -195,12 +206,29 @@ impl App {
             },
             Action::SetLoop(x) => {
                 self.loop_together = true;
+                self.loop_clip = None; // a typed or dragged length no longer follows a clip
                 self.loop_fixed = if x <= 0.0 { 0.0 } else { x.max(0.5) };
                 let what = if x <= 0.0 { self.tr("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip") }
                     else { format!("{}: {}", self.tr("ループの長さ", "Loop length"), time_string(self.loop_fixed)) };
                 self.notify(what + &self.tr("（ショーのファイルは書き換えない）", " (the show file is not changed)"));
             }
-            Action::SetLoopTogether(v) => self.loop_together = v,
+            Action::SetLoopTogether(v) => {
+                self.loop_together = v;
+                if !v { self.loop_clip = None; } // each clip's own length: nothing to follow
+            }
+            Action::LoopToClip(id) => {
+                // AppModel.swift loopToClip (:1296)
+                self.loop_together = true;
+                self.loop_clip = id;
+                let name = self.loop_clip.as_ref().and_then(|id| self.clip_views.iter().find(|(i, _)| i == id)).map(|(_, c)| c.name.clone());
+                if self.loop_clip.is_none() { self.loop_fixed = 0.0; }
+                self.follow_loop_clip();
+                let t = match name {
+                    Some(n) => format!("{}「{n}」", self.tr("ループの長さを合わせる映像: ", "Loop length follows ")),
+                    None => self.tr("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip"),
+                };
+                self.notify(t);
+            }
             Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
             Action::OpenShow => self.open_in_background(None, None),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
