@@ -1815,6 +1815,9 @@ struct Inspector: View {
         if model.isMaster {
             ThinLine()
             FoldSection("Connected Macs", key: "macs", help: "macs") {
+            Button { model.showSeatMapWindow() } label: { Label("Seat Map", systemImage: "square.grid.2x2") }
+                .controlSize(.small)
+                .help(L("全部の Seat と機器を図で見る（⇧⌘M）", "See every seat and machine as a map (⇧⌘M)"))
             if model.peers.isEmpty {
                 Text(L("フォロワーはまだ見えない。ほかの Mac で SyncPlayer を開くと、ここに並ぶ。", "No followers yet. Open SyncPlayer on other Macs and they appear here."))
                     .font(.caption).foregroundColor(.secondary)

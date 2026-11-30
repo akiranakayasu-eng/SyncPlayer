@@ -33,7 +33,10 @@ final class Master {
     var name = ""
     var ver = ""
     /// What each follower last told in its pings (by address and port), for the list of all Macs.
-    struct Peer: Equatable { var name: String; var ver: String; var err: Double?; var warn: String?; var file: String?; var seat: String? = nil; var at: Double }
+    struct Peer: Equatable { var name: String; var ver: String; var err: Double?; var warn: String?; var file: String?; var seat: String? = nil
+        /// "mac", "win", "ios", "linux"; nil from a follower that does not say (a Mac before the Seat Map).
+        var os: String? = nil
+        var at: Double }
     private var peerTable: [String: Peer] = [:]   // guarded by lock
     /// Followers heard in the last 3 s, by name.
     var peers: [Peer] {
@@ -80,9 +83,12 @@ final class Master {
             // version "?", so the master can tell an old Mac is there.
             do {
                 let n = m.name ?? UDPSocket.hostString(from)
+                let ver = m.ver ?? "?"
+                // iOS SyncFollower 0.2.1 sends no os yet but marks its version "-ios".
+                let os = (m.os ?? (ver.hasSuffix("-ios") ? "ios" : nil)).map { String($0.prefix(8)) }
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
-                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, at: t2)
+                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, os: os, at: t2)
                 self.lock.lock(); self.peerTable[key] = p; self.lock.unlock()
             }
             var reply = Message(k: "q")
@@ -348,6 +354,7 @@ final class Follower {
             var m = Message(k: "p")
             m.id = id
             m.dur = dur > 0 ? dur : nil
+            m.os = "mac"
             if !rep.name.isEmpty { m.name = rep.name; m.ver = rep.ver; m.err = rep.err; m.warn = rep.warn; m.file = rep.file; m.seat = rep.seat }
             m.t1 = hostNow()
             sock.send(m.encoded(), to: addr)
