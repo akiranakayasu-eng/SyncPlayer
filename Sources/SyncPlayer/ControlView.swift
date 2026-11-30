@@ -807,8 +807,8 @@ struct Sidebar: View {
             // Column names: click Name or Duration to sort, again to reverse, like Finder's list
             // view (Akira 2026-11-26). The list's order is the front and back, so this moves them too.
             ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8,
-                         name: (model.layerSortState(.layerName), { model.sortLayers(by: .layerName) }),
-                         length: (model.layerSortState(.length), { model.sortLayers(by: .length) }),
+                         name: (model.layerSortState(.layerName), { model.sortLayers(by: .layerName, header: true) }),
+                         length: (model.layerSortState(.length), { model.sortLayers(by: .length, header: true) }),
                          help: L("押すと並べ替え、もう一度押すと逆順。上が手前なので、手前・奥も変わる（⌘Z で戻せる）",
                                  "Click to sort, again to reverse. The top is the front, so front and back change too (⌘Z to undo)"))
             ScrollViewReader { proxy in
@@ -898,8 +898,8 @@ struct Sidebar: View {
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
                 ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4,
-                             name: (model.clipSortState(.fileName), { model.sortClips(by: .fileName) }),
-                             length: (model.clipSortState(.length), { model.sortClips(by: .length) }),
+                             name: (model.clipSortState(.fileName), { model.sortClips(by: .fileName, header: true) }),
+                             length: (model.clipSortState(.length), { model.sortClips(by: .length, header: true) }),
                              help: L("押すと並べ替え、もう一度押すと逆順（⌘Z で戻せる）", "Click to sort, again to reverse (⌘Z to undo)"))
                 ScrollViewReader { proxy in
                 List {
