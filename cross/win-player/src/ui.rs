@@ -28,6 +28,8 @@ pub struct Control {
     renderer: egui_wgpu::Renderer,
     edit: Edit,
     visible: bool,
+    /// The look written into egui's style (theme.rs).
+    look: Option<u8>,
     last_paint: Instant,
     next_paint: Instant,
     /// The longest wait until the next redraw (short while the preview moves).
@@ -49,21 +51,23 @@ fn add_japanese_font(ctx: &egui::Context) {
             fonts.families.entry(family).or_default().push("jp".into());
         }
     }
-    // Windows' icon font (Segoe MDL2 Assets, on Windows 10 and 11) as the family `panels::ICONS`.
-    let mut icons = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
-    if let Some(bytes) = read(&["segmdl2.ttf"]) {
-        fonts.font_data.insert("icons".into(), Arc::new(egui::FontData::from_owned(bytes)));
-        icons.insert(0, "icons".into());
-    }
+    // Phosphor icons (MIT, assets/PHOSPHOR-LICENSE.txt): the family `panels::ICONS`, and a fallback
+    // for icon characters inside ordinary text.
+    fonts.font_data.insert("phosphor".into(), Arc::new(egui::FontData::from_static(include_bytes!("../assets/Phosphor.ttf"))));
+    let mut icons = vec!["phosphor".to_string()];
+    icons.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(egui::FontFamily::Name(panels::ICONS.into()), icons);
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().push("phosphor".into());
     ctx.set_fonts(fonts);
 }
 
 impl Control {
-    pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool) -> Result<Control, String> {
+    pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
         let attrs = Window::default_attributes().with_title("SyncPlayer — Control")
             .with_inner_size(LogicalSize::new(1100.0, 680.0)).with_min_inner_size(LogicalSize::new(900.0, 600.0)).with_visible(false);
         let window = Arc::new(el.create_window(attrs).map_err(|e| format!("control window: {e}"))?);
+        // --control-size: an exact size in pixels (for screenshots).
+        if let Some((w, h)) = size { let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
         let surface = gpu.instance.create_surface(window.clone()).map_err(|e| format!("control surface: {e}"))?;
         let caps = surface.get_capabilities(&gpu.adapter);
         // egui draws in gamma space: a plain (not sRGB) format.
@@ -85,7 +89,7 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
+        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, look: None, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
         c.set_visible(true, on_top);
         Ok(c)
     }
@@ -151,6 +155,7 @@ impl Control {
         let mut actions = vec![];
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         self.last_paint = Instant::now();
+        if self.look != Some(prefs.style) { crate::theme::apply(&self.ctx, prefs.style); self.look = Some(prefs.style); }
         self.ctx.set_theme(match prefs.theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
         let raw = self.input.take_egui_input(&self.window);
         let edit = &mut self.edit;

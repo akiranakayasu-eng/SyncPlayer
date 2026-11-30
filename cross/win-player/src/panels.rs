@@ -2,14 +2,21 @@
 //! two rows on top (TopBar, :293), Screens / Footage on the left (Sidebar, :623), the preview and
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
+//! Colours, spacing and headers come from the chosen look (theme.rs).
+use crate::theme::{self, Headers, Theme};
 use crate::timefmt::{parse_time, time_string};
-use egui::{Color32, RichText, Ui};
+use egui::{Color32, CornerRadius, RichText, Ui};
+use std::collections::HashSet;
 
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
-pub struct LayerView { pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64 }
+pub struct LayerView { pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+    /// Position (fractions of the Screen), scale, rotation (degrees), and whether it has a mask.
+    pub pos: [f64; 2], pub scale: f64, pub rotation: f64, pub masked: bool }
 #[derive(Clone)]
-pub struct OutputView { pub name: String, pub layers: Vec<LayerView> }
+pub struct OutputView { pub name: String, pub layers: Vec<LayerView>,
+    /// Edge blend: left, right, top, bottom (fractions) and gamma.
+    pub blend: [f64; 5] }
 #[derive(Clone)]
 pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool }
 
@@ -65,6 +72,8 @@ pub struct Prefs {
     pub japanese: bool,
     /// 0 = as Windows, 1 = light, 2 = dark.
     pub theme: u8,
+    /// The look (theme.rs): plain, A (After Effects) or B (Blender).
+    pub style: u8,
     pub hide_left: bool,
     pub hide_status: bool,
     pub hide_right: bool,
@@ -72,7 +81,7 @@ pub struct Prefs {
     pub right_tab: u8,
 }
 
-/// Fields being typed or dragged.
+/// Fields being typed or dragged, and folded sections.
 #[derive(Default)]
 pub struct Edit {
     time: Option<String>,
@@ -81,6 +90,7 @@ pub struct Edit {
     slider: Option<f64>,
     time_drag: Option<Scrub>,
     loop_drag: Option<Scrub>,
+    folded: HashSet<&'static str>,
 }
 
 /// A number being dragged left / right (the Mac's `Scrub`): 0.1 s a point, a tenth of that with shift.
@@ -89,19 +99,26 @@ struct Scrub { from: f64, points: f64, value: f64 }
 
 const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 
-/// The icon font's family name (ui.rs loads Windows' Segoe MDL2 Assets into it).
+/// The icon font's family name (ui.rs puts Phosphor, assets/Phosphor.ttf, into it).
 pub const ICONS: &str = "icons";
-const I_PREVIOUS: &str = "\u{e892}";
-const I_PLAY: &str = "\u{e768}";
-const I_PAUSE: &str = "\u{e769}";
-const I_OPEN: &str = "\u{e8b7}";
-const I_SAVE: &str = "\u{e74e}";
-const I_PACKAGE: &str = "\u{e7b8}";
-const I_MUTE: &str = "\u{e74f}";
-const I_EYE: &str = "\u{e890}";
-const I_DOCK_LEFT: &str = "\u{e90c}";
-const I_DOCK_RIGHT: &str = "\u{e90d}";
-const I_DOCK_BOTTOM: &str = "\u{e90e}";
+const I_SKIP_BACK: &str = "\u{e5a4}";
+const I_BACK: &str = "\u{e038}";
+const I_FORWARD: &str = "\u{e036}";
+const I_PLAY: &str = "\u{e3d0}";
+const I_PAUSE: &str = "\u{e39e}";
+const I_OPEN: &str = "\u{e256}";
+const I_SAVE: &str = "\u{e248}";
+const I_PACKAGE: &str = "\u{e390}";
+const I_MUTE: &str = "\u{e45a}";
+const I_EYE: &str = "\u{e220}";
+const I_EYE_OFF: &str = "\u{e224}";
+const I_CARET_DOWN: &str = "\u{e136}";
+const I_CARET_RIGHT: &str = "\u{e13a}";
+const I_FILM: &str = "\u{e792}";
+const I_MONITOR: &str = "\u{e32e}";
+const I_SIDEBAR: &str = "\u{ec24}";
+const I_RIGHT_HALF: &str = "\u{e462}";
+const I_BOTTOM: &str = "\u{eb16}";
 
 fn icon(glyph: &str, size: f32) -> RichText {
     RichText::new(glyph).family(egui::FontFamily::Name(ICONS.into())).size(size)
@@ -110,56 +127,107 @@ fn icon(glyph: &str, size: f32) -> RichText {
 /// L("日本語", "English"), as Lang.swift.
 fn l<'a>(p: &Prefs, ja: &'a str, en: &'a str) -> &'a str { if p.japanese { ja } else { en } }
 
-/// Numbers that can be clicked and typed (After Effects blue, UIColors.editable).
-fn editable(dark: bool) -> Color32 { if dark { Color32::from_rgb(84, 158, 255) } else { Color32::from_rgb(20, 102, 217) } }
-
 fn weak(ui: &Ui) -> Color32 { ui.visuals().weak_text_color() }
 
+/// A panel's frame: its fill, and in B a rounded area with a gap around it.
+fn area(t: &Theme, fill: Color32, margin: i8) -> egui::Frame {
+    let f = egui::Frame::new().fill(fill).inner_margin(egui::Margin::same(margin));
+    if t.gap_width > 0 { f.outer_margin(egui::Margin::same(t.gap_width / 2 + 1)).corner_radius(CornerRadius::same(t.radius)) } else { f }
+}
+
 pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    egui::Panel::top("top").show(ui, |ui| {
-        ui.add_space(6.0);
-        top_row(ui, v, p, out);
-        ui.add_space(6.0);
-        transport_row(ui, v, p, e, out);
-        ui.add_space(6.0);
+    let t = theme::theme(p.style, ui.visuals().dark_mode);
+    // What shows between panels.
+    ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
+    let lines = t.gap_width == 0;
+    egui::Panel::top("top").show_separator_line(lines).frame(area(&t, t.bar, 8)).show(ui, |ui| {
+        top_row(ui, v, p, &t, out);
+        ui.add_space(if t.headers == Headers::Plain { 8.0 } else { 6.0 });
+        transport_row(ui, v, p, &t, e, out);
     });
     if !p.hide_left {
-        egui::Panel::left("left").resizable(true).default_size(250.0).size_range(200.0..=520.0).show(ui, |ui| left(ui, v, p));
+        egui::Panel::left("left").show_separator_line(lines).resizable(true).default_size(250.0).size_range(200.0..=520.0)
+            .frame(area(&t, t.panel, 6)).show(ui, |ui| left(ui, v, p, &t, e));
     }
     if !p.hide_right {
-        egui::Panel::right("right").resizable(false).exact_size(300.0).show(ui, |ui| right(ui, p));
+        egui::Panel::right("right").show_separator_line(lines).resizable(false).exact_size(300.0)
+            .frame(area(&t, t.panel, 6)).show(ui, |ui| right(ui, v, p, &t, e));
     }
-    egui::CentralPanel::default().show(ui, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
         if !p.hide_status {
             let max = (ui.available_height() - 200.0).max(80.0);
-            egui::Panel::bottom("status").resizable(true).default_size(170.0).size_range(70.0..=max).show(ui, |ui| status(ui, v, p, out));
+            egui::Panel::bottom("status").show_separator_line(lines).resizable(true).default_size(170.0).size_range(70.0..=max)
+                .frame(area(&t, t.panel, 6)).show(ui, |ui| status(ui, v, p, &t, out));
         }
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            let name = v.outputs.first().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
-            ui.label(RichText::new(format!("Preview: {name}")).small().color(weak(ui)));
-            let rect = ui.available_rect_before_wrap();
-            ui.painter().rect_filled(rect, 4.0, Color32::from_gray(if ui.visuals().dark_mode { 14 } else { 40 }));
-            let words = |t: &str| ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, t, egui::FontId::proportional(12.0), Color32::from_gray(170));
-            match v.preview {
-                _ if v.resting => { words(l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)")); }
-                Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
-                    // The whole Screen, fitted ("Fit" on the Mac).
-                    let room = rect.shrink(6.0);
-                    let k = (room.width() / w).min(room.height() / h);
-                    let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
-                    ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-                    ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
-                }
-                _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
-            }
-        });
+        egui::CentralPanel::default().frame(area(&t, t.panel, 6)).show(ui, |ui| preview(ui, v, p, &t));
     });
+}
+
+fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+    let name = v.outputs.first().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
+    if t.headers == Headers::Plain {
+        ui.label(RichText::new(format!("Preview: {name}")).small().color(weak(ui)));
+    } else {
+        header_bar(ui, t, None, &format!("Preview: {name}"));
+    }
+    let rect = ui.available_rect_before_wrap();
+    ui.painter().rect_filled(rect, if t.headers == Headers::Plain { 4.0 } else { 0.0 }, t.well);
+    let words = |s: &str| ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, s, egui::FontId::proportional(12.0), Color32::from_gray(150));
+    match v.preview {
+        _ if v.resting => { words(l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)")); }
+        Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
+            // The whole Screen, fitted ("Fit" on the Mac).
+            let room = rect.shrink(8.0);
+            let k = (room.width() / w).min(room.height() / h);
+            let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
+            ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+        }
+        _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
+    }
+}
+
+/// A header band (A) or bar (B). `open`: draws the fold triangle; returns the press.
+fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::Response {
+    let height = t.body + 10.0;
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
+    let radius = if t.headers == Headers::Fold { t.radius as f32 } else { 0.0 };
+    ui.painter().rect_filled(rect, radius, if r.hovered() && open.is_some() { t.hover } else { t.header });
+    let mut x = rect.left() + 8.0;
+    if let Some(open) = open {
+        let glyph = if open { I_CARET_DOWN } else { I_CARET_RIGHT };
+        ui.painter().text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, glyph,
+            egui::FontId::new(t.body - 1.0, egui::FontFamily::Name(ICONS.into())), t.weak);
+        x += t.body + 4.0;
+    }
+    ui.painter().with_clip_rect(rect).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(t.body), t.text);
+    r
+}
+
+/// A titled section as the look draws it; in A and B a press on the header folds it.
+fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str, body: impl FnOnce(&mut Ui, &mut Edit)) {
+    if t.headers == Headers::Plain {
+        ui.label(RichText::new(title).strong());
+        body(ui, e);
+        ui.add_space(4.0);
+        return;
+    }
+    let open = !e.folded.contains(key);
+    if header_bar(ui, t, Some(open), title).clicked() {
+        if open { e.folded.insert(key); } else { e.folded.remove(key); }
+    }
+    if open {
+        egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 4, top: 2, bottom: 4 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(ui, e);
+        });
+    }
 }
 
 /// A button for something the Windows version does not do yet: shown in its place, greyed.
 fn later(ui: &mut Ui, p: &Prefs, glyph: &str, ja: &str, en: &str) {
     let tip = format!("{}{}", l(p, ja, en), l(p, "（Windows 版はまだ）", " (not in the Windows version yet)"));
-    ui.add_enabled(false, egui::Button::new(icon(glyph, 14.0))).on_disabled_hover_text(tip);
+    ui.add_enabled(false, egui::Button::new(icon(glyph, 16.0))).on_disabled_hover_text(tip);
 }
 
 fn seat_letter(i: usize) -> String {
@@ -168,18 +236,23 @@ fn seat_letter(i: usize) -> String {
 
 fn badge(ui: &mut Ui, text: &str) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-    let fill = ui.visuals().selection.bg_fill;
+    let (fill, ink) = (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color);
     ui.painter().rect_filled(rect, 4.0, fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.0), ui.visuals().selection.stroke.color);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.0), ink);
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, out: &mut Vec<Action>) {
+/// A show / hide button for a column, lit while it is shown.
+fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
+    if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
+}
+
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // SeatChip (SeatsView.swift:23): this PC's seat, a menu to switch.
         badge(ui, &seat_letter(v.seat_index));
         let name = v.seats.get(v.seat_index).cloned().unwrap_or_default();
         ui.add_enabled_ui(!v.busy, |ui| {
-            ui.menu_button(RichText::new(format!("{name}  ▼")).strong(), |ui| {
+            ui.menu_button(RichText::new(format!("{name}  {I_CARET_DOWN}")).strong(), |ui| {
                 ui.label(RichText::new(l(p, "この PC の Seat", "This PC's seat")).small());
                 for (k, s) in v.seats.iter().enumerate() {
                     if ui.selectable_label(k == v.seat_index, format!("{}  {s}", seat_letter(k))).clicked() {
@@ -192,21 +265,23 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, out: &mut Vec<Action>) {
         ui.separator();
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui.selectable_label(!p.hide_right, icon(I_DOCK_RIGHT, 14.0)).on_hover_text(l(p, "右の欄を出す・隠す", "Show / hide the right column")).clicked() { p.hide_right = !p.hide_right; }
-            if ui.selectable_label(!p.hide_status, icon(I_DOCK_BOTTOM, 14.0)).on_hover_text(l(p, "詳しい状態を出す・隠す", "Show / hide the status panel")).clicked() { p.hide_status = !p.hide_status; }
-            if ui.selectable_label(!p.hide_left, icon(I_DOCK_LEFT, 14.0)).on_hover_text(l(p, "左の欄を出す・隠す", "Show / hide the left column")).clicked() { p.hide_left = !p.hide_left; }
+            let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
+                l(p, "左の欄を出す・隠す", "Show / hide the left column")].map(String::from);
+            panel_toggle(ui, &mut p.hide_right, icon(I_RIGHT_HALF, 16.0), &words[0]);
+            panel_toggle(ui, &mut p.hide_status, icon(I_BOTTOM, 16.0), &words[1]);
+            panel_toggle(ui, &mut p.hide_left, icon(I_SIDEBAR, 16.0), &words[2]);
             ui.separator();
             later(ui, p, I_PACKAGE, "素材をまとめる", "Collect Files");
             later(ui, p, I_SAVE, "ショーとして保存", "Save Show");
-            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 14.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             ui.separator();
             later(ui, p, I_MUTE, "音声", "Audio");
             ui.separator();
             // RoleSwitch (ControlView.swift:206): one fixed word, amber when on.
             let word = RichText::new(l(p, "マスター", "Master"));
-            let word = if v.is_master { word.strong().color(if ui.visuals().dark_mode { MASTER_AMBER } else { Color32::from_rgb(140, 92, 0) }) } else { word.color(weak(ui)) };
+            let word = if v.is_master { word.strong().color(if ui.visuals().dark_mode { MASTER_AMBER } else { Color32::from_rgb(125, 82, 0) }) } else { word.color(weak(ui)) };
             ui.label(word);
-            if switch(ui, v.is_master, v.can_switch_role).on_hover_text(l(p,
+            if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
                 "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
                 out.push(Action::SetMaster(!v.is_master));
             }
@@ -222,29 +297,42 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, out: &mut Vec<Action>) {
 }
 
 /// An on/off switch like macOS's.
-fn switch(ui: &mut Ui, on: bool, enabled: bool) -> egui::Response {
+fn switch(ui: &mut Ui, t: &Theme, on: bool, enabled: bool) -> egui::Response {
     let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 18.0), sense);
-    let track = if on { MASTER_AMBER } else { ui.visuals().widgets.noninteractive.bg_stroke.color };
+    let track = if on { MASTER_AMBER } else if t.flat { t.active } else { t.button };
     ui.painter().rect_filled(rect, 9.0, track);
     let x = if on { rect.right() - 9.0 } else { rect.left() + 9.0 };
     ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, Color32::WHITE);
     resp
 }
 
-fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+/// The four transport buttons. B joins them into one rounded group; A keeps bare icons.
+fn transport_buttons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    ui.add_enabled_ui(v.is_master, |ui| {
+        if t.headers == Headers::Fold { ui.spacing_mut().item_spacing.x = 1.0; }
+        let buttons = [
+            (I_SKIP_BACK, 16.0, l(p, "頭へ（R か ↑）", "Go to Start (R or ↑)"), Action::Home),
+            (I_BACK, 16.0, l(p, "5 秒戻る（← で 1 コマ、shift+← で 1 秒）", "Back 5 s (← 1 frame, shift+← 1 s)"), Action::JumpBy(-5.0)),
+            (if v.playing { I_PAUSE } else { I_PLAY }, 21.0, l(p, "再生・停止（space）。全部の機器がいっしょに", "Play / Stop (space), on all machines together"), Action::TogglePlay),
+            (I_FORWARD, 16.0, l(p, "5 秒進む（→ で 1 コマ、shift+→ で 1 秒）", "Forward 5 s (→ 1 frame, shift+→ 1 s)"), Action::JumpBy(5.0)),
+        ];
+        let n = buttons.len();
+        for (k, (glyph, size, tip, a)) in buttons.into_iter().enumerate() {
+            let mut b = egui::Button::new(icon(glyph, size)).min_size(egui::vec2(34.0, 30.0));
+            if t.headers == Headers::Fold {
+                let (first, last) = (if k == 0 { t.radius } else { 0 }, if k + 1 == n { t.radius } else { 0 });
+                b = b.corner_radius(CornerRadius { nw: first, sw: first, ne: last, se: last });
+            }
+            if ui.add(b).on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
+        }
+    });
+}
+
+fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
-        ui.add_enabled_ui(v.is_master, |ui| {
-            let mut b = |ui: &mut Ui, face: RichText, tip: &str, a: Action| {
-                if ui.add(egui::Button::new(face).min_size(egui::vec2(30.0, 26.0)))
-                    .on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
-            };
-            b(ui, icon(I_PREVIOUS, 14.0), l(p, "頭へ（R か ↑）", "Go to Start (R or ↑)"), Action::Home);
-            b(ui, RichText::new("-5").size(12.0), l(p, "5 秒戻る（← で 1 コマ、shift+← で 1 秒）", "Back 5 s (← 1 frame, shift+← 1 s)"), Action::JumpBy(-5.0));
-            b(ui, icon(if v.playing { I_PAUSE } else { I_PLAY }, 18.0), l(p, "再生・停止（space）。全部の機器がいっしょに", "Play / Stop (space), on all machines together"), Action::TogglePlay);
-            b(ui, RichText::new("+5").size(12.0), l(p, "5 秒進む（→ で 1 コマ、shift+→ で 1 秒）", "Forward 5 s (→ 1 frame, shift+→ 1 s)"), Action::JumpBy(5.0));
-        });
-        let blue = editable(ui.visuals().dark_mode);
+        transport_buttons(ui, v, p, t, out);
+        ui.add_space(4.0);
         let plain = ui.visuals().text_color();
         let shown = e.slider.or(e.time_drag.map(|d| d.value)).unwrap_or(v.position);
         let loop_shown = e.loop_drag.map(|d| d.value).unwrap_or(v.duration);
@@ -252,35 +340,35 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut V
             ui.spacing_mut().item_spacing.y = 0.0;
             let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
             ui.horizontal(|ui| {
-                ui.set_max_width(230.0);
+                ui.set_max_width(t.time * 14.0 + 40.0);
                 ui.add(egui::Label::new(RichText::new(format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui))).truncate());
             });
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let color = if v.is_master { blue } else { plain };
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let color = if v.is_master { t.editable } else { plain };
                 let end = (v.duration - 0.001).max(0.0);
-                match time_field(ui, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
+                match time_field(ui, t, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
                     TimeOut::Typed(text) => match parse_time(&text) {
-                        Some(t) => out.push(Action::JumpTo(t)),
+                        Some(s) => out.push(Action::JumpTo(s)),
                         None => out.push(Action::Notice(l(p, "位置は 200（2 秒）や 1:23.5 の形で", "Type the time like 200 (2 s) or 1:23.5").into())),
                     },
-                    TimeOut::Dragged(t) => out.push(Action::JumpTo(t)),
+                    TimeOut::Dragged(s) => out.push(Action::JumpTo(s)),
                     TimeOut::None => {}
                 }
                 ui.label(RichText::new("/").monospace());
-                match time_field(ui, &mut e.looplen, &mut e.focus_field, &mut e.loop_drag, loop_shown, v.is_master, color, (1.0, 86_400.0)) {
+                match time_field(ui, t, &mut e.looplen, &mut e.focus_field, &mut e.loop_drag, loop_shown, v.is_master, color, (1.0, 86_400.0)) {
                     TimeOut::Typed(text) => match parse_time(&text) {
-                        Some(t) if t > 0.0 && t < 1.0 => out.push(Action::Notice(l(p, "ループが 1 秒より短くなるので入れませんでした。20 秒なら 2000、1 分 30 秒なら 1:30 と打つ",
+                        Some(s) if s > 0.0 && s < 1.0 => out.push(Action::Notice(l(p, "ループが 1 秒より短くなるので入れませんでした。20 秒なら 2000、1 分 30 秒なら 1:30 と打つ",
                             "Not set: shorter than 1 s. Type 2000 for 20 s, or 1:30").into())),
-                        Some(t) => out.push(Action::SetLoop(t)),
+                        Some(s) => out.push(Action::SetLoop(s)),
                         None => out.push(Action::Notice(l(p, "長さは 2000（20 秒）や 1:30 の形で", "Type the length like 2000 (20 s) or 1:30").into())),
                     },
-                    TimeOut::Dragged(t) => out.push(Action::SetLoop(t)),
+                    TimeOut::Dragged(s) => out.push(Action::SetLoop(s)),
                     TimeOut::None => {}
                 }
                 // What the loop length follows, switched in one place.
                 if v.is_master {
-                    ui.menu_button("▼", |ui| {
+                    ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
                         if ui.selectable_label(v.loop_auto, l(p, "いちばん長い映像", "Longest Clip")).clicked() { out.push(Action::LoopToClip(None)); ui.close(); }
                         ui.separator();
                         for c in &v.clips {
@@ -316,11 +404,13 @@ enum TimeOut { None, Typed(String), Dragged(f64) }
 /// A time shown as text (master only): a click turns it into a field, a drag left / right changes it
 /// and sets it on release.
 #[allow(clippy::too_many_arguments)]
-fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, drag: &mut Option<Scrub>, value: f64, enabled: bool, color: Color32,
+fn time_field(ui: &mut Ui, t: &Theme, edit: &mut Option<String>, focus: &mut bool, drag: &mut Option<Scrub>, value: f64, enabled: bool, color: Color32,
     limit: (f64, f64)) -> TimeOut {
     if !enabled { *edit = None; *drag = None; }
+    let size = egui::vec2(t.time * 4.2, t.time + 6.0);
+    let font = egui::FontId::monospace(t.time);
     if let Some(text) = edit {
-        let r = ui.add(egui::TextEdit::singleline(text).desired_width(54.0).font(egui::TextStyle::Monospace));
+        let r = ui.add(egui::TextEdit::singleline(text).desired_width(size.x).font(font));
         if *focus {
             // Opened with everything selected, as the Mac's field: typing replaces the time shown.
             let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
@@ -332,14 +422,16 @@ fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, drag: &m
         }
         if r.lost_focus() {
             let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            let t = edit.take();
-            return match t { Some(t) if entered => TimeOut::Typed(t), _ => TimeOut::None };
+            let done = edit.take();
+            return match done { Some(s) if entered => TimeOut::Typed(s), _ => TimeOut::None };
         }
         return TimeOut::None;
     }
     let shown = time_string(drag.map(|d| d.value).unwrap_or(value));
     let sense = if enabled { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
-    let mut r = ui.add_sized([54.0, 16.0], egui::Label::new(RichText::new(&shown).monospace().color(color)).selectable(false).sense(sense));
+    let (rect, mut r) = ui.allocate_exact_size(size, sense);
+    if t.number_box { ui.painter().rect_filled(rect, t.radius as f32, if r.hovered() && enabled { t.hover } else { t.button }); }
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, &shown, font, if enabled { color } else { ui.visuals().text_color() });
     if !enabled { return TimeOut::None; }
     r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
     if r.drag_started() { *drag = Some(Scrub { from: value, points: 0.0, value }); }
@@ -360,8 +452,25 @@ fn time_field(ui: &mut Ui, edit: &mut Option<String>, focus: &mut bool, drag: &m
     TimeOut::None
 }
 
-fn tabs(ui: &mut Ui, current: &mut u8, names: &[&str]) {
-    ui.add_space(4.0);
+fn tabs(ui: &mut Ui, t: &Theme, current: &mut u8, names: &[&str]) {
+    if t.headers == Headers::Band {
+        // A: tab words on the header band, the chosen one lighter with a line under it.
+        let (band, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), t.body + 13.0), egui::Sense::hover());
+        ui.painter().rect_filled(band, 0.0, t.header);
+        let mut x = band.left() + 6.0;
+        for (k, name) in names.iter().enumerate() {
+            let on = *current == k as u8;
+            let galley = ui.painter().layout_no_wrap((*name).to_string(), egui::FontId::proportional(t.body), if on { t.select_text } else { t.weak });
+            let cell = egui::Rect::from_min_size(egui::pos2(x, band.top()), egui::vec2(galley.size().x + 18.0, band.height()));
+            let r = ui.interact(cell, ui.scope_id().with((names[0], k)), egui::Sense::click());
+            if on { ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(cell.left() + 6.0, cell.bottom() - 2.0), egui::pos2(cell.right() - 6.0, cell.bottom())), 0.0, t.text); }
+            ui.painter().galley(egui::pos2(cell.left() + 9.0, cell.center().y - galley.size().y / 2.0), galley, t.text);
+            if r.clicked() { *current = k as u8; }
+            x = cell.right();
+        }
+        return;
+    }
+    ui.add_space(2.0);
     ui.columns(names.len(), |cols| {
         for (k, name) in names.iter().enumerate() {
             cols[k].vertical_centered_justified(|ui| {
@@ -369,69 +478,91 @@ fn tabs(ui: &mut Ui, current: &mut u8, names: &[&str]) {
             });
         }
     });
-    ui.add_space(4.0);
+    ui.add_space(2.0);
 }
 
 fn length_text(ui: &mut Ui, seconds: f64) {
-    let t = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
-    ui.label(RichText::new(t).monospace().small().color(weak(ui)));
+    let s = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
+    ui.label(RichText::new(s).monospace().small().color(weak(ui)));
 }
 
-fn left(ui: &mut Ui, v: &View, p: &mut Prefs) {
+/// A list row with the chosen one filled, text in the matching ink.
+fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui::Response {
+    let fill = if chosen { t.select } else { Color32::TRANSPARENT };
+    egui::Frame::new().fill(fill).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if chosen { ui.visuals_mut().override_text_color = Some(t.select_text); ui.visuals_mut().weak_text_color = Some(t.select_text); }
+        ui.horizontal(body);
+    }).response.interact(egui::Sense::click())
+}
+
+fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
     let broken = v.clips.iter().any(|c| c.broken);
-    tabs(ui, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
+    tabs(ui, t, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
-            ui.label(RichText::new("Screens").strong());
-            for (k, o) in v.outputs.iter().enumerate() {
-                let note = if k == 0 { "" } else { l(p, "（この版では映らない）", " (not shown by this version)") };
-                let _ = ui.selectable_label(k == 0, format!("{}  {}{note}", k + 1, o.name));
-            }
-            ui.separator();
-            ui.label(RichText::new("Layers").strong());
-            let Some(o) = v.outputs.first() else { return };
-            if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); }
-            // Numbered from the front (1 = frontmost), as on the Mac.
-            for layer in &o.layers {
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(layer.number.to_string()).monospace().color(weak(ui)));
-                    let eye = if layer.visible { icon(I_EYE, 13.0) } else { RichText::new("—") };
-                    ui.label(eye).on_hover_text(if layer.visible { l(p, "見えている", "Visible") } else { l(p, "隠している", "Hidden") });
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        length_text(ui, layer.length);
-                        if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
-                            ui.add(egui::Label::new(&layer.name).truncate()).on_hover_text(tip);
+            section(ui, t, e, "screens", "Screens", |ui, _| {
+                for (k, o) in v.outputs.iter().enumerate() {
+                    let note = if k == 0 { "" } else { l(p, "（この版では映らない）", " (not shown by this version)") };
+                    row(ui, t, k == 0, |ui| {
+                        ui.label(icon(I_MONITOR, 14.0));
+                        ui.add(egui::Label::new(format!("{}  {}{note}", k + 1, o.name)).truncate().selectable(false));
+                    });
+                }
+            });
+            if t.headers == Headers::Plain { ui.separator(); }
+            section(ui, t, e, "layers", "Layers", |ui, _| {
+                let Some(o) = v.outputs.first() else { return };
+                if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); }
+                // Numbered from the front (1 = frontmost), as on the Mac. The first is the one
+                // Properties shows.
+                for (k, layer) in o.layers.iter().enumerate() {
+                    row(ui, t, k == 0 && t.headers != Headers::Plain, |ui| {
+                        ui.label(RichText::new(layer.number.to_string()).monospace().color(weak(ui)));
+                        ui.label(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0))
+                            .on_hover_text(if layer.visible { l(p, "見えている", "Visible") } else { l(p, "隠している", "Hidden") });
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            length_text(ui, layer.length);
+                            if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
+                                ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                            });
                         });
                     });
-                });
-            }
+                }
+            });
         } else {
-            for c in &v.clips {
-                ui.horizontal(|ui| {
-                    if c.broken { ui.colored_label(Color32::from_rgb(255, 69, 58), l(p, "⚠ 開けない", "⚠ can't open")); }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        length_text(ui, c.length);
-                        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                            ui.add(egui::Label::new(&c.name).truncate()).on_hover_text(&c.path);
+            section(ui, t, e, "footage", "Footage", |ui, _| {
+                for c in &v.clips {
+                    row(ui, t, false, |ui| {
+                        ui.label(icon(I_FILM, 14.0));
+                        if c.broken { ui.colored_label(Color32::from_rgb(255, 69, 58), l(p, "⚠ 開けない", "⚠ can't open")); }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            length_text(ui, c.length);
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
+                            });
                         });
                     });
-                });
-            }
+                }
+            });
         }
         ui.add_space(8.0);
         ui.label(RichText::new(l(p, "この版では見るだけです。直すのは Mac で", "View only in this version; edit on the Mac")).small().color(weak(ui)));
     });
 }
 
-fn status(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
+fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    if t.headers != Headers::Plain { header_bar(ui, t, None, l(p, "Status（映像ごと）", "Status (per clip)")); }
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(egui::Label::new(RichText::new(l(p, "Status（映像ごと）・緑はよい、橙は見ておく、赤は直す。→ のあとが対処",
-                    "Status (per clip) · green OK, orange check, red fix. After → is what to do")).small().color(weak(ui))).truncate());
+                let legend = if t.headers == Headers::Plain {
+                    l(p, "Status（映像ごと）・緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "Status (per clip) · green OK, orange check, red fix. After → is what to do")
+                } else { l(p, "緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "green OK, orange check, red fix. After → is what to do") };
+                ui.add(egui::Label::new(RichText::new(legend).small().color(weak(ui))).truncate());
             });
         });
     });
@@ -442,35 +573,84 @@ fn status(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());
                 if s.level == 0 { ui.painter().circle_stroke(rect.center(), 3.5, egui::Stroke::new(1.0, color)); }
                 else { ui.painter().circle_filled(rect.center(), 4.0, color); }
-                let t = RichText::new(&s.text).monospace().size(11.0);
-                ui.add(egui::Label::new(if s.level >= 2 { t.strong() } else { t }).extend());
+                let text = RichText::new(&s.text).monospace().size(t.small + 0.5);
+                ui.add(egui::Label::new(if s.level >= 2 { text.strong() } else { text }).extend());
             });
-            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(egui::Label::new(RichText::new(format!("→ {fix}")).size(11.0).color(color)).extend()); }); }
+            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(egui::Label::new(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color)).extend()); }); }
         }
     });
 }
 
-fn right(ui: &mut Ui, p: &mut Prefs) {
-    tabs(ui, &mut p.right_tab, &["Properties", "Setup", "Guide"]);
-    match p.right_tab {
+/// "name ..... value" (read only in this version).
+fn property(ui: &mut Ui, t: &Theme, name: &str, value: String) {
+    ui.horizontal(|ui| {
+        ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(name).color(weak(ui))));
+        if t.number_box {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width() - 4.0, t.body + 7.0), egui::Sense::hover());
+            ui.painter().rect_filled(rect, t.radius as f32, t.button);
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, value, egui::FontId::monospace(t.body - 0.5), t.text);
+        } else {
+            ui.label(RichText::new(value).monospace());
+        }
+    });
+}
+
+fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit) {
+    let Some(o) = v.outputs.first() else { return };
+    let percent = |x: f64| format!("{:.0} %", x * 100.0);
+    if let Some(layer) = o.layers.first() {
+        ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
+        section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
+            property(ui, t, "X", format!("{:+.1} %", layer.pos[0] * 100.0));
+            property(ui, t, "Y", format!("{:+.1} %", layer.pos[1] * 100.0));
+            property(ui, t, l(p, "大きさ", "Scale"), percent(layer.scale));
+            property(ui, t, l(p, "回転", "Rotation"), format!("{:.1}°", layer.rotation));
+        });
+        section(ui, t, e, "look", l(p, "不透明度・マスク", "Opacity and Mask"), |ui, _| {
+            property(ui, t, l(p, "不透明度", "Opacity"), percent(layer.opacity));
+            property(ui, t, l(p, "マスク", "Mask"), if layer.masked { l(p, "あり", "yes").into() } else { l(p, "なし", "none").into() });
+        });
+    }
+    section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
+        for (k, name) in [l(p, "左", "Left"), l(p, "右", "Right"), l(p, "上", "Top"), l(p, "下", "Bottom")].into_iter().enumerate() {
+            property(ui, t, name, percent(o.blend[k]));
+        }
+        property(ui, t, "Gamma", format!("{:.2}", o.blend[4]));
+    });
+    ui.add_space(6.0);
+    ui.label(RichText::new(l(p, "今は見るだけです。調整は Mac で", "Read only for now; adjust on the Mac")).small().color(weak(ui)));
+}
+
+/// A choice among a few words.
+fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
+    ui.horizontal_wrapped(|ui| {
+        for (k, name) in names.iter().enumerate() {
+            if ui.selectable_label(*current == k as u8, *name).clicked() { *current = k as u8; }
+        }
+    });
+}
+
+fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
+    tabs(ui, t, &mut p.right_tab, &["Properties", "Setup", "Guide"]);
+    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
         1 => {
-            ui.label(RichText::new(l(p, "この PC の見た目", "This PC's appearance")).strong());
-            ui.horizontal(|ui| {
-                ui.label(l(p, "色", "Colors"));
-                for (k, name) in [l(p, "Windows に合わせる", "System"), l(p, "ライト", "Light"), l(p, "ダーク", "Dark")].into_iter().enumerate() {
-                    if ui.selectable_label(p.theme == k as u8, name).clicked() { p.theme = k as u8; }
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.label(l(p, "言語", "Language"));
-                if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
-                if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
+            section(ui, t, e, "appearance", l(p, "この PC の見た目", "This PC's appearance"), |ui, _| {
+                ui.label(RichText::new(l(p, "見た目の案", "Look")).small().color(weak(ui)));
+                let plain_word = if p.japanese { "標準" } else { "Plain" };
+                choice(ui, &mut p.style, &[plain_word, "A: After Effects", "B: Blender"]);
+                ui.label(RichText::new(l(p, "色", "Colors")).small().color(weak(ui)));
+                let colors = [l(p, "Windows に合わせる", "System"), l(p, "ライト", "Light"), l(p, "ダーク", "Dark")].map(String::from);
+                choice(ui, &mut p.theme, &colors.each_ref().map(String::as_str));
+                ui.label(RichText::new(l(p, "言語", "Language")).small().color(weak(ui)));
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
+                    if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
+                });
             });
             ui.add_space(8.0);
             ui.label(RichText::new(l(p, "展示の設定と点検は、これから足します", "Exhibition settings and checks come later")).color(weak(ui)));
         }
         2 => { ui.label(RichText::new(l(p, "Guide は、これから足します", "The Guide comes later")).color(weak(ui))); }
-        _ => { ui.label(RichText::new(l(p, "レイヤーと Screen の調整は、これから足します。今は Mac で調整してください",
-            "Layer and screen adjustments come later. Adjust on the Mac for now")).color(weak(ui))); }
-    }
+        _ => properties(ui, v, p, t, e),
+    });
 }

@@ -63,7 +63,11 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Not yet (greyed or noted in the window): sound, save, collect files, the preview, editing, drag on the
   time numbers, the loop-length-follows-a-clip menu, Properties / Guide, more than one Screen.
 - Loop settings changed here are not written to the show file.
-- Fonts are Windows' own (Yu Gothic / Meiryo, Segoe MDL2 Assets).
+- Fonts: Windows' own for Japanese (Yu Gothic / Meiryo); icons are Phosphor (MIT,
+  `assets/PHOSPHOR-LICENSE.txt`).
+- Looks (`src/theme.rs`), chosen in Setup, each with dark and light: plain (the start value), A (after
+  After Effects) and B (after Blender); none is decided yet. Pictures: `docs/ui-mock/win/`.
+  For one start: `--look plain|ae|blender --dark --control-size 1920x1080`.
 
 ## Master (this PC leads)
 ```

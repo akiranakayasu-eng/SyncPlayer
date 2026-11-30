@@ -5,6 +5,8 @@
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
 //!   --no-control  start without the control window (S shows it)
+//!   --look plain|ae|blender, --dark, --control-size WxH: the control window's look and size for this
+//!   start (to compare the looks and take pictures of them)
 //!   --seat   seat name (default: the first seat)
 //!   --size   largest size movies are decoded at, aspect kept (default 1920x1080)
 //!   --name   name reported to the master / announced as master (default: the computer name)
@@ -31,6 +33,7 @@ mod master;
 mod memory;
 mod panels;
 mod show;
+mod theme;
 mod timefmt;
 mod ui;
 mod warp;
@@ -50,13 +53,13 @@ use winit::window::{Fullscreen, Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, look: Option<u8>, dark: bool, control_size: Option<(u32, u32)> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, look: None, dark: false, control_size: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -67,6 +70,16 @@ fn parse_args() -> Result<Args, String> {
             "--exhibit" => { out.exhibit = true; out.fullscreen = true; }
             "--no-broadcast" => out.no_broadcast = true,
             "--no-control" => out.no_control = true,
+            "--look" => out.look = Some(match a.next().unwrap_or_default().as_str() {
+                "plain" => theme::CLASSIC, "ae" => theme::AE, "blender" => theme::BLENDER,
+                _ => return Err("--look wants plain, ae or blender".into()),
+            }),
+            "--dark" => out.dark = true,
+            "--control-size" => {
+                let s = a.next().unwrap_or_default();
+                let (w, h) = s.split_once('x').ok_or("--control-size wants WxH")?;
+                out.control_size = Some((w.parse().map_err(|_| "bad --control-size")?, h.parse().map_err(|_| "bad --control-size")?));
+            }
             "--to" => out.to.extend(a.next().unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             "--beacon-port" => out.beacon_port = a.next().and_then(|p| p.parse().ok()).ok_or("bad --beacon-port")?,
             "--size" => {
@@ -232,12 +245,13 @@ impl Loaded {
         // front first, as on the Mac
         let layer_info = out.layers.iter().enumerate().rev().map(|(i, l)| format!("{} {} {}%{}", i + 1, sh.clip_label(l),
             (l.opacity * 100.0).round(), if l.visible { "" } else { " (hidden)" })).collect();
-        let outputs = seat.outputs.iter().map(|o| panels::OutputView { name: o.name.clone(),
+        let outputs = seat.outputs.iter().map(|o| panels::OutputView { name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());
                 panels::LayerView { number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
-                    visible: l.visible, opacity: l.opacity, length: length(&l.clip_id) }
+                    visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
+                    pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation, masked: l.mask.is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
@@ -294,7 +308,7 @@ impl App {
             f
         });
         let mut app = App {
-            path, seats, outputs, clip_views, control: None, prefs: control::load_prefs(), opening: None, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if let Some(s) = args.look { p.style = s; } if args.dark { p.theme = 2; } p }, opening: None, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
@@ -636,7 +650,7 @@ impl App {
             c.set_visible(show, on_top);
             if !show { if let Some(w) = &self.window { w.focus_window(); } }
         } else if let Some(g) = &self.gpu {
-            match ui::Control::new(el, g, on_top) {
+            match ui::Control::new(el, g, on_top, self.args.control_size) {
                 Ok(c) => self.control = Some(c),
                 Err(e) => self.notify(e),
             }
