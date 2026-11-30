@@ -57,10 +57,12 @@ struct SeatMapView: View {
                         err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
                         seat: show.seat.name, issue: nil)
         // On a follower this Mac's own problem and offset count too (check 1 M2). The master's own row
-        // has none: what it hears from the followers is in their rows.
+        // has its own problems only: what it hears from the followers is in their rows.
         if !model.isMaster {
             if let w = model.problemNow() { me.issue = w }
             else if let e = me.err, e > Self.errLimit { me.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
+        } else if let w = model.ownProblem() {
+            me.issue = w   // the master's own movie or mask problem (check 2 N2)
         }
         out.append(me)
         if model.isMaster {

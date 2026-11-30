@@ -469,7 +469,7 @@ final class AppModel: ObservableObject {
         if let w = seatMapWindow, seatMapCovered(w.frame) {
             let fulls = outputs.values.filter(\.isFull).map { $0.window.frame }
             guard let free = NSScreen.screens.first(where: { sc in !fulls.contains { $0.intersects(sc.frame) } }) else {
-                notify(L("Seat Map は全画面の画面と同じディスプレイには出せない（ほかのディスプレイが無い）。全画面をやめると開ける",
+                notify(L("Seat Map は全画面の Screen と同じディスプレイには出せない（ほかのディスプレイが無い）。全画面をやめると開ける",
                          "The Seat Map can't open over a full-screen display (no other display). Leave full screen to open it"), seconds: 5)
                 return
             }
@@ -2499,6 +2499,12 @@ final class AppModel: ObservableObject {
             if let p = peers.first(where: { $0.warn != nil }) { return L("\(String(p.name.prefix(16))) に注意: \(p.warn!)", "Check \(String(p.name.prefix(16))): \(p.warn!)") }
         }
         if exhibitTakenOver && exhibitMaster && master == nil { return L("ほかの Mac がマスター（展示のマスターは 1 台だけ）", "Another Mac is master (only one exhibition master)") }
+        return ownProblem()
+    }
+
+    /// The first problem of this Mac itself (movies, masks, loading, offset, network), without what
+    /// it hears from the others. The Seat Map shows it on the master's own card (check 2 N2).
+    func ownProblem() -> String? {
         for (id, n) in transport.orderedNodes {
             if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
                 return L("映像が開けない: \(String(clipName(id).prefix(20)))", "Can't open clip: \(String(clipName(id).prefix(20)))")
