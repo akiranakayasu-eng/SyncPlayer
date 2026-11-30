@@ -4,6 +4,9 @@
 //! first (8 samples) and then adopts the schedule.
 use crate::{clock::ClockSync, message::*};
 
+/// Device kind sent in every ping (`os`).
+pub const OS_KIND: &str = if cfg!(target_os = "windows") { "win" } else if cfg!(target_os = "macos") { "mac" } else { "linux" };
+
 pub struct Follower {
     pub clock: ClockSync,
     pub master_id: Option<String>,
@@ -89,6 +92,7 @@ impl Follower {
         if dur > 0.0 { m.dur = Some(dur); }
         if !name.is_empty() { m.name = Some(name.into()); m.ver = Some(ver.into()); m.err = err_ms; }
         m.t1 = Some(now);
+        m.os = Some(OS_KIND.into());
         Some(m)
     }
 

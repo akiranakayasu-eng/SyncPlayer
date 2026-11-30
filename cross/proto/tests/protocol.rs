@@ -119,3 +119,12 @@ fn follower_without_a_schedule_has_no_provisional_timeline() {
     assert!(f.offset().is_none());
     assert!(f.timeline(1.0).is_none());
 }
+
+#[test]
+fn ping_carries_device_kind() {
+    let mut f = Follower::new();
+    f.on_beacon(&beacon("m1", 1.0, true), "10.0.0.2", 0.0);
+    let p = f.ping_due(0.1, "w", "0", None, 0.0).unwrap();
+    assert_eq!(p.os.as_deref(), Some(syncplayer_proto::follower::OS_KIND));
+    assert!(Message::decode(&p.encode()).unwrap().os.is_some());
+}

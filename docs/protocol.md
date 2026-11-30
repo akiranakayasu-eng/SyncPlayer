@@ -14,7 +14,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 | k | from | fields |
 |---|---|---|
 | `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver` |
-| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat` |
+| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
 | `q` pong | master | `id`, `t1` (echoed), `t2` (master receive time), `t3` (master send time) |
 
 Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorHost` (master host seconds), `anchorMedia` (media seconds at anchorHost), `cycle` (optional common loop length in s).

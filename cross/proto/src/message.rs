@@ -52,6 +52,9 @@ pub struct Message {
     pub warn: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<String>,
+    /// Device kind on pings: "mac" / "win" / "ios" / "linux" (Mac master's Seat Map shows it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
 }
 
 impl Message {
