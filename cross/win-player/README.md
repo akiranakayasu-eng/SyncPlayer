@@ -1,9 +1,10 @@
-# win-player (SyncPlayer for Windows, stage 1: picture)
+# win-player (SyncPlayer for Windows: picture)
 
-Opens a `.syncshow`, shows one seat's first output in one window, and follows a Mac SyncPlayer
-master (protocol 1, `docs/protocol.md`). No sound, no warp / crop / mask / edge blend yet (the same
-scope as the iOS follower). Layers are drawn in order (the last one in front) with their opacity,
-each fitted into the picture with its aspect kept.
+Opens a `.syncshow`, shows one seat's first output (its Screen) in one window, and follows a Mac
+SyncPlayer master (protocol 1, `docs/protocol.md`). Drawn like the Mac (`src/warp.rs` and the shader in
+`src/gpu.rs` port `Warp.swift` and `Renderer.swift`): layers back to front with opacity, position /
+scale / rotation, corner pin, curved-surface mesh, crop, feather, mask image, and the Screen's edge
+blend; wgpu (Direct3D 12 / Vulkan), presented with vsync. No sound yet.
 
 ## Needs
 - `ffmpeg.exe` and `ffprobe.exe` (e.g. `winget install Gyan.FFmpeg`): on PATH, next to
@@ -12,10 +13,11 @@ each fitted into the picture with its aspect kept.
 
 ## Run
 ```
-win-player <show.syncshow> [--seat B] [--size 1280x720] [--name NAME] [--local]
+win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
 ```
 - `--seat`: seat name (default: the first seat). Shows without seats (version 1–2) are seat `A`.
-- `--size`: the size the movies are decoded at (default 1280x720); the window scales it.
+- `--size`: the largest size movies are decoded at, aspect kept (default 1920x1080). The window is the
+  Screen: layers are placed in it as on the Mac's output window.
 - `--local`: no master, play from 0 on this PC's clock (to check the picture).
 - On the Mac master, add this PC's address with `--to` (unicast), or rely on broadcast.
 - Double-click: full screen. Esc: back to a window. I: hide/show the status.
@@ -48,3 +50,23 @@ cargo run --release --example fake_master 47810
 target\release\win-player.exe test\test.syncshow --seat B --beacon-port 47810
 ```
 `fake_master` sends beacons to 127.0.0.1 and walks through play, jump, pause, play, cycle 6 s, no cycle.
+
+## Master (this PC leads)
+```
+win-player <show.syncshow> --master [--to 192.168.1.20,100.64.0.5]
+```
+or press M in the window (M again steps down). As on the Mac (`Roles.swift` Master): beacon every
+0.2 s to the subnet (255.255.255.255), this PC and each `--to`; clock pings answered on their own
+thread; the newest master wins (a newer one makes this PC step down and follow it, without stopping
+the picture); the common loop is the show's `loopLength`, else the longest clip any follower reports
+(when `loopTogether`). Keys: space play/stop, ← → one frame (shift: 1 s), ↑ or R to the start.
+The window lists the followers heard (name, seat, error). Shows are still edited on the Mac.
+`--no-broadcast` (tests) sends the beacon only to this PC and `--to`, leaving other masters alone.
+
+## Exhibitions (switch on, and it plays)
+- Started without a show, it opens the show opened last time, with the seat chosen last time for
+  that show (kept in `%APPDATA%\SyncPlayer\win-player.json`). It follows a master as usual.
+- `--exhibit`: full screen, no status, no mouse pointer (I shows the status). `--fullscreen` alone
+  only starts full screen.
+- To start it when Windows starts, put a shortcut in the Startup folder (`shell:startup`) whose
+  target is `win-player.exe --exhibit` (ffmpeg on PATH or next to the exe).
