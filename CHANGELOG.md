@@ -1,6 +1,16 @@
 # 版の履歴
 
-新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/sync-player/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
+新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
+
+## 次の版（まだ出していません）
+
+- **一覧の上に列の名前**（Akira さんの希望 2026-11-26）: Layers の一覧の上に「# ・ Name ・ Duration」、Footage の一覧の上に「Name ・ Duration」。Name か Duration を押すと昇順、もう一度押すと降順（Finder の一覧と同じ）。押した列の横に矢印が出る（並びが変わると消える）。Layers は上が手前なので、並べ替えると手前・奥も変わる（⌘Z で戻せる）。
+- **Footage のプレビューの大きさを変えられる**（Akira さんの希望 2026-11-30）: プレビューの下の「Size」のスライダー（30〜100 %）。100 % が今までの大きさ、最初は半分の 50 %。数字をクリックで入力、↺ か名前のダブルクリックで 50 % に戻る。Mac ごとに覚える。
+- 使い方のページの住所が https://lecture.nakayasu.com/syncplayer/、ダウンロードの住所が github.com/akiranakayasu-eng/SyncPlayer に変わった（リポジトリの改名。古い住所は転送される）。
+
+## 次の版
+
+- **起動したとき操作の窓を出さない**（Akira さんの決定 2026-11-28）: Setup の「起動したとき操作の窓を出さない」を入れた Mac（展示でフォロワーだけをする Mac）は、開くと前回のショーを Seat・全画面のまま開いて追従し、操作の窓も、メニューバーの印も出ない。操作の窓は S で出し入れできる。この設定は Mac ごとに覚え、ショーには入らない。その起動だけなら `--hide-control`。
 
 ## v0.3.7（2026-11-26）
 

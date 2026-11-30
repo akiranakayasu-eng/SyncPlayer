@@ -330,6 +330,7 @@ final class AppModel: ObservableObject {
         setRole(master: startMaster)
         installKeys()
         undoStack.removeAll(); redoStack.removeAll()
+        layerSortLast = [:]; clipSortLast = nil
         // Exhibition: the master plays by itself a few seconds after opening (followers catch up).
         if !opts.roleGiven && exhibitMaster && opts.autoplay == nil {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
@@ -880,7 +881,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The manual's page for a part of the window (the "?" buttons).
-    static let manualBase = "https://lecture.nakayasu.com/sync-player/"
+    static let manualBase = "https://lecture.nakayasu.com/syncplayer/"
     static func openManual(_ anchor: String) {
         if let u = URL(string: AppModel.manualBase + "#" + anchor) { NSWorkspace.shared.open(u) }
     }
@@ -1249,11 +1250,22 @@ final class AppModel: ObservableObject {
 
     enum SortKey { case layerName, fileName, length }
 
+    /// The column last pressed in each list's header, so only that column shows the arrow (Finder
+    /// shows one). Layers are kept per Screen. The arrow also needs the order to still match, so
+    /// ⌘Z, dragging and the ⇅ menu clear it by themselves (check 74 M1).
+    @Published var layerSortLast: [String: SortKey] = [:]
+    @Published var clipSortLast: SortKey? = nil
+
     /// Sorts the selected Screen's layers as the list shows them (front first). Sorting the same way
     /// twice turns it round. The order is the picture's front and back, so it is one ⌘Z step
     /// (Akira 2026-11-26: "名前順や duration 順に並べ替え", "レイヤー名順にも").
-    func sortLayers(by key: SortKey) {
+    /// `header` = pressed in a column header: a column with no arrow yet sorts ascending first, and
+    /// turns round only when its arrow is showing (check 75 N1). The ⇅ menu keeps "same twice = reverse".
+    func sortLayers(by key: SortKey, header: Bool = false) {
         guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1 else { return }
+        let noArrow = header && layerSortState(key) == nil
+        // File name has no column in Layers' header, so it leaves the arrow alone (check 75 N4).
+        if key != .fileName { layerSortLast[show.outputs[o].id] = key }
         let shown = Array(show.outputs[o].layers.reversed())
         func name(_ l: Layer) -> String { key == .layerName ? (l.name ?? clipName(l.clipID)) : clipName(l.clipID) }
         let up: (Layer, Layer) -> Bool = { a, b in
@@ -1264,15 +1276,50 @@ final class AppModel: ObservableObject {
             return name(a).localizedStandardCompare(name(b)) == .orderedAscending
         }
         var sorted = shown.sorted(by: up)
-        if sorted.map(\.id) == shown.map(\.id) { sorted = shown.sorted { up($1, $0) } }
+        if sorted.map(\.id) == shown.map(\.id), !noArrow { sorted = shown.sorted { up($1, $0) } }
         guard sorted.map(\.id) != shown.map(\.id) else { return }
         show.outputs[o].layers = Array(sorted.reversed())
         notify(L("レイヤーを並べ替えました（上が手前。⌘Z で戻せる）", "Layers sorted (top = front; ⌘Z to undo)"))
     }
 
+    /// How the selected Screen's layers are ordered now by this key, as the list shows them
+    /// (front first): true = ascending, false = descending, nil = neither or not the column last
+    /// pressed. The column headers show it as an arrow, read from the order itself so ⌘Z and
+    /// dragging keep it right.
+    func layerSortState(_ key: SortKey) -> Bool? {
+        guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1,
+              layerSortLast[show.outputs[o].id] == key else { return nil }
+        let shown = Array(show.outputs[o].layers.reversed())
+        func name(_ l: Layer) -> String { key == .layerName ? (l.name ?? clipName(l.clipID)) : clipName(l.clipID) }
+        return sortState(shown, length: key == .length ? { self.clipLength($0.clipID) } : nil, name: name)
+    }
+
+    /// The same for Footage.
+    func clipSortState(_ key: SortKey) -> Bool? {
+        guard clipSortLast == key else { return nil }
+        return sortState(show.clips, length: key == .length ? { self.clipLength($0.id) } : nil, name: { $0.name })
+    }
+
+    private func sortState<T>(_ xs: [T], length: ((T) -> Double)?, name: (T) -> String) -> Bool? {
+        guard xs.count > 1 else { return nil }
+        func cmp(_ a: T, _ b: T) -> ComparisonResult {
+            if let length {
+                let x = length(a), y = length(b)
+                if x != y { return x < y ? .orderedAscending : .orderedDescending }
+            }
+            return name(a).localizedStandardCompare(name(b))
+        }
+        let pairs = zip(xs, xs.dropFirst()).map { cmp($0, $1) }
+        if pairs.allSatisfy({ $0 != .orderedDescending }) && pairs.contains(.orderedAscending) { return true }
+        if pairs.allSatisfy({ $0 != .orderedAscending }) && pairs.contains(.orderedDescending) { return false }
+        return nil
+    }
+
     /// Sorts Footage by name or length; the same way twice turns it round.
-    func sortClips(by key: SortKey) {
+    func sortClips(by key: SortKey, header: Bool = false) {
         guard show.clips.count > 1 else { return }
+        let noArrow = header && clipSortState(key) == nil
+        clipSortLast = key
         let up: (Clip, Clip) -> Bool = { a, b in
             if key == .length {
                 let x = self.clipLength(a.id), y = self.clipLength(b.id)
@@ -1281,7 +1328,7 @@ final class AppModel: ObservableObject {
             return a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
         var sorted = show.clips.sorted(by: up)
-        if sorted.map(\.id) == show.clips.map(\.id) { sorted = show.clips.sorted { up($1, $0) } }
+        if sorted.map(\.id) == show.clips.map(\.id), !noArrow { sorted = show.clips.sorted { up($1, $0) } }
         guard sorted.map(\.id) != show.clips.map(\.id) else { return }
         show.clips = sorted
     }
@@ -1555,6 +1602,7 @@ final class AppModel: ObservableObject {
         // Another show or seat (opened, the practice show): undo starts again from here.
         undoing = true; show = s; undoing = false
         undoStack.removeAll(); redoStack.removeAll()
+        layerSortLast = [:]; clipSortLast = nil   // another show: no arrow until a column is pressed (check 75 N2)
         fixSelection()
     }
 
@@ -1779,8 +1827,20 @@ final class AppModel: ObservableObject {
         win.title = L("SyncPlayer \(AppModel.version) — 操作", "SyncPlayer \(AppModel.version) — Control")
         control = win
         updateRepresented()
-        win.makeKeyAndOrderFront(nil)
+        // Exhibition (Akira 2026-11-28): this Mac starts without the control window (S shows it).
+        // The output windows are put in front in syncOutputs, which takes the keys when the control
+        // window is not visible.
+        if !hideControlAtStart {
+            win.makeKeyAndOrderFront(nil)
+        }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Start without the control window (exhibition Macs that only follow). --hide-control for this
+    /// launch only; otherwise the Setup switch, kept for this Mac (UserDefaults), not in the show.
+    var hideControlAtStart: Bool { opts.hideControl || startHidden }
+    @Published var startHidden = UserDefaults.standard.bool(forKey: "exhibit.hideControl") {
+        didSet { UserDefaults.standard.set(startHidden, forKey: "exhibit.hideControl") }
     }
 
     /// The frontmost visible layer of the selected output that shows a picture at window point p
