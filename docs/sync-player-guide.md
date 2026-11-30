@@ -1,6 +1,6 @@
 # SyncPlayer ガイド（AI に読ませる用・全部入り）
 
-- 対象の版: v0.3.7（2026-11-26）。版の違いは「版の履歴」の節。
+- 対象の版: v0.3.8（2026-11-30）。版の違いは「版の履歴」の節。
 - 公式の場所: 使い方のページ https://lecture.nakayasu.com/syncplayer/ ／ ダウンロード https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest
 - このファイルの最新版: https://lecture.nakayasu.com/syncplayer/sync-player-guide.md
 
