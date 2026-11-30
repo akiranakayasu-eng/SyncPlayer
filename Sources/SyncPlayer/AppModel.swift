@@ -448,6 +448,8 @@ final class AppModel: ObservableObject {
     }
 
     private var seatMapWindow: NSWindow?
+    /// A full-screen output covers this frame (by frames, as for the control window).
+    private func seatMapCovered(_ f: NSRect) -> Bool { outputs.values.contains { $0.isFull && $0.window.frame.intersects(f) } }
     /// View ▸ Seat Map (⇧⌘M): every seat and the machine in it (Akira 2026-11-28, its own window).
     func showSeatMapWindow() {
         if seatMapWindow == nil {
@@ -460,10 +462,18 @@ final class AppModel: ObservableObject {
             if w.frame.origin == .zero { w.center() }
             seatMapWindow = w
         }
-        // Not raised: over a display with a full-screen output it would cover the picture.
-        if let w = seatMapWindow, let sc = (w.screen ?? NSScreen.main),
-           outputs.values.contains(where: { $0.isFull && $0.window.screen == sc }) {
-            w.setFrameOrigin(NSScreen.screens.first(where: { s in !outputs.values.contains { $0.isFull && $0.window.screen == s } })?.visibleFrame.origin ?? w.frame.origin)
+        // Not raised: over a display with a full-screen output it would cover the picture. By frames
+        // (a closed window may not report its screen). On a display with a full-screen output it moves
+        // to one without; with no such display it is not opened, because a window hidden behind the
+        // outputs would still take the keys (regression 14, 98; check 2 N1).
+        if let w = seatMapWindow, seatMapCovered(w.frame) {
+            let fulls = outputs.values.filter(\.isFull).map { $0.window.frame }
+            guard let free = NSScreen.screens.first(where: { sc in !fulls.contains { $0.intersects(sc.frame) } }) else {
+                notify(L("Seat Map は全画面の画面と同じディスプレイには出せない（ほかのディスプレイが無い）。全画面をやめると開ける",
+                         "The Seat Map can't open over a full-screen display (no other display). Leave full screen to open it"), seconds: 5)
+                return
+            }
+            w.setFrameOrigin(NSPoint(x: free.visibleFrame.minX + 40, y: free.visibleFrame.maxY - w.frame.height - 40))
         }
         seatMapWindow?.makeKeyAndOrderFront(nil)
     }
@@ -1843,8 +1853,7 @@ final class AppModel: ObservableObject {
         // The Seat Map stays open into the show (Akira's choice 2026-11-28): it is closed only when it
         // sits on a display that shows a full-screen output (regression 28: that display shows the
         // picture only), and it never comes above an output. On the control Mac's own display it stays.
-        if let w = seatMapWindow, w.isVisible, let sc = w.screen,
-           outputs.values.contains(where: { $0.isFull && $0.window.screen == sc }) { w.orderOut(nil) }
+        if let w = seatMapWindow, w.isVisible, seatMapCovered(w.frame) { w.orderOut(nil) }
         wasFull = anyFull
         let up = anyFull && !leftFront && !panelOpen
         for w in panels {

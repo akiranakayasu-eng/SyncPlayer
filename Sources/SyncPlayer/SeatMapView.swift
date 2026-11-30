@@ -4,8 +4,9 @@ import SwiftUI
 /// heard and following, its offset, version, role and kind (Mac / Windows / iOS) (Akira 2026-11-28,
 /// chosen on the card: its own window). Read only: seats and screens are changed in the control window.
 /// On the master it shows every follower; on a follower only this Mac (the master alone hears all).
-/// Like Settings and the key list it is closed when an output goes full screen and comes above the
-/// outputs when opened during the show (regression 28).
+/// It stays open into the show on the control Mac's own display, never above an output, and is
+/// closed only when it sits on a display with a full-screen output (regression 28). Opened over such a
+/// display it moves to another one, or does not open when there is none.
 struct SeatMapView: View {
     @ObservedObject var model: AppModel
     @AppStorage("ui.seatMap.list") private var asList = false
@@ -118,7 +119,9 @@ struct SeatMapView: View {
         let seats = model.show.seats
         let filled = seats.filter { s in devs.contains { $0.seat == s.name } }.count
         let errs = devs.compactMap(\.err)
-        let issues = devs.filter { $0.issue != nil }.count
+        let known = Set(seats.map(\.name))
+        // A machine without a seat counts too (its dot is orange, check 2 N3).
+        let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
         return HStack(spacing: 16) {
             stat("Seats", "\(seats.count)")
             // A follower hears only itself: the other seats are not "offline", they are unknown.
