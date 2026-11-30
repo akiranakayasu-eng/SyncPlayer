@@ -1248,7 +1248,8 @@ final class AppModel: ObservableObject {
         if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
     }
 
-    enum SortKey { case layerName, fileName, length }
+    /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
+    enum SortKey { case number, layerName, fileName, length }
 
     /// How a list is shown after a column header was pressed (Akira 2026-11-30: sorting to find
     /// a name or a short / long movie must not change what is in front). Only what the list shows:
@@ -1266,6 +1267,7 @@ final class AppModel: ObservableObject {
 
     private func sortedForView<T>(_ xs: [T], _ sort: ListSort?, length: @escaping (T) -> Double, name: @escaping (T) -> String) -> [T] {
         guard let sort else { return xs }
+        if sort.key == .number { return sort.ascending ? xs : xs.reversed() }
         let up: (T, T) -> Bool = { a, b in
             if sort.key == .length {
                 let x = length(a), y = length(b)

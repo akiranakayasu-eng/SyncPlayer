@@ -816,8 +816,8 @@ struct Sidebar: View {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
             ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# を押すと重なり順の表示に戻る",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # goes back to front-to-back"))
+                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
+                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -870,7 +870,7 @@ struct Sidebar: View {
                         return true
                     }
                     .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
-                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# を押すと重なり順に戻る）", "No dragging while the view is sorted (press # for front-to-back)"))
+                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                 }
                 .onMove(perform: model.layerViewSort == nil ? { model.moveLayers(fromDisplayed: $0, toDisplayed: $1) } : nil)
             }
@@ -2139,7 +2139,7 @@ struct SortMenu: View {
 
 /// Column names over a list (# · Name · Duration). Name and Duration sort what the list shows:
 /// ascending, descending, then the list's own order again, with an arrow beside the sorted column
-/// (like Finder). # goes back to the layers' front-to-back order.
+/// (like Finder). # switches the layer numbers between ascending and descending.
 struct ColumnHeader: View {
     let numberWidth: CGFloat?
     let gapForEye: Bool
@@ -2152,9 +2152,17 @@ struct ColumnHeader: View {
     var body: some View {
         HStack(spacing: spacing) {
             if let w = numberWidth {
-                Button { sort = nil } label: {
-                    Text("#").frame(minWidth: w, alignment: .trailing)
-                        .foregroundColor(sort == nil ? .primary : .secondary).contentShape(Rectangle())
+                // # ascending (1 on top) is the list's own order (nil), so a press turns it round
+                // from there, and from any other column goes back to it.
+                let up: Bool? = sort == nil ? true : (sort?.key == .number ? false : nil)
+                Button { sort = sort == nil ? AppModel.ListSort(key: .number, ascending: false) : nil } label: {
+                    HStack(spacing: 1) {
+                        Text("#")
+                        if let up { Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 7, weight: .bold)) }
+                    }
+                    .fixedSize()
+                    .frame(width: w, alignment: .trailing)
+                    .foregroundColor(up == nil ? .secondary : .primary).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(help)
