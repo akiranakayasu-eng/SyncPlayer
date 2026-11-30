@@ -169,6 +169,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "⌘0", what: L("左の欄を隠す／出す", "Hide / show the left column")),
             KeyItem(key: "⌥⌘0", what: L("右の欄を隠す／出す", "Hide / show the right column")),
             KeyItem(key: "⇧⌘Y", what: L("詳しい状態を隠す／出す", "Hide / show the status panel")),
+            KeyItem(key: "⇧⌘M", what: L("Seat Map（全部の Seat と機器）", "Seat Map (every seat and machine)")),
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
@@ -426,6 +427,10 @@ final class AppModel: ObservableObject {
         let st = MenuAction.item(L("詳しい状態を隠す／出す", "Hide / Show Status Panel"), key: "y") { AppModel.toggleUI("ui.hideStatus") }
         st.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(st)
+        view.addItem(.separator())
+        let map = MenuAction.item("Seat Map", key: "m") { [weak self] in self?.showSeatMapWindow() }
+        map.keyEquivalentModifierMask = [.command, .shift]
+        view.addItem(map)
         viewItem.submenu = view
         let helpItem = NSMenuItem()
         main.addItem(helpItem)
@@ -441,6 +446,37 @@ final class AppModel: ObservableObject {
     static func toggleUI(_ key: String) {
         let d = UserDefaults.standard
         d.set(!d.bool(forKey: key), forKey: key)
+    }
+
+    private var seatMapWindow: NSWindow?
+    /// A full-screen output covers this frame (by frames, as for the control window).
+    private func seatMapCovered(_ f: NSRect) -> Bool { outputs.values.contains { $0.isFull && $0.window.frame.intersects(f) } }
+    /// View ▸ Seat Map (⇧⌘M): every seat and the machine in it (Akira 2026-11-28, its own window).
+    func showSeatMapWindow() {
+        if seatMapWindow == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 720, height: 480),
+                             styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+            w.title = "Seat Map"
+            w.isReleasedWhenClosed = false
+            w.setFrameAutosaveName("SeatMap")
+            w.contentView = NSHostingView(rootView: SeatMapView(model: self))
+            if w.frame.origin == .zero { w.center() }
+            seatMapWindow = w
+        }
+        // Not raised: over a display with a full-screen output it would cover the picture. By frames
+        // (a closed window may not report its screen). On a display with a full-screen output it moves
+        // to one without; with no such display it is not opened, because a window hidden behind the
+        // outputs would still take the keys (regression 14, 98; check 2 N1).
+        if let w = seatMapWindow, seatMapCovered(w.frame) {
+            let fulls = outputs.values.filter(\.isFull).map { $0.window.frame }
+            guard let free = NSScreen.screens.first(where: { sc in !fulls.contains { $0.intersects(sc.frame) } }) else {
+                notify(L("Seat Map は全画面の Screen と同じディスプレイには出せない（ほかのディスプレイが無い）。全画面をやめると開ける",
+                         "The Seat Map can't open over a full-screen display (no other display). Leave full screen to open it"), seconds: 5)
+                return
+            }
+            w.setFrameOrigin(NSPoint(x: free.visibleFrame.minX + 40, y: free.visibleFrame.maxY - w.frame.height - 40))
+        }
+        seatMapWindow?.makeKeyAndOrderFront(nil)
     }
 
     private var keyWindow: NSWindow?
@@ -1874,6 +1910,10 @@ final class AppModel: ObservableObject {
             for w in panels where w.isVisible && !raisedPanels.contains(ObjectIdentifier(w)) { w.orderOut(nil) }
         }
         if !anyFull { raisedPanels.removeAll() }
+        // The Seat Map stays open into the show (Akira's choice 2026-11-28): it is closed only when it
+        // sits on a display that shows a full-screen output (regression 28: that display shows the
+        // picture only), and it never comes above an output. On the control Mac's own display it stays.
+        if let w = seatMapWindow, w.isVisible, seatMapCovered(w.frame) { w.orderOut(nil) }
         wasFull = anyFull
         let up = anyFull && !leftFront && !panelOpen
         for w in panels {
@@ -2134,6 +2174,7 @@ final class AppModel: ObservableObject {
             case "z": if shift { redoShow() } else { undoShow() }; return true
             case ",": showSettingsWindow(); return true
             case "y" where shift: AppModel.toggleUI("ui.hideStatus"); return true
+            case "m" where shift: showSeatMapWindow(); return true
             case "0": AppModel.toggleUI(e.modifierFlags.contains(.option) ? "ui.hideRight" : "ui.hideLeft"); return true
             default: return false   // ⌘Q, copy / paste and the rest go to the menu
             }
@@ -2518,6 +2559,12 @@ final class AppModel: ObservableObject {
             if let p = peers.first(where: { $0.warn != nil }) { return L("\(String(p.name.prefix(16))) に注意: \(p.warn!)", "Check \(String(p.name.prefix(16))): \(p.warn!)") }
         }
         if exhibitTakenOver && exhibitMaster && master == nil { return L("ほかの Mac がマスター（展示のマスターは 1 台だけ）", "Another Mac is master (only one exhibition master)") }
+        return ownProblem()
+    }
+
+    /// The first problem of this Mac itself (movies, masks, loading, offset, network), without what
+    /// it hears from the others. The Seat Map shows it on the master's own card (check 2 N2).
+    func ownProblem() -> String? {
         for (id, n) in transport.orderedNodes {
             if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
                 return L("映像が開けない: \(String(clipName(id).prefix(20)))", "Can't open clip: \(String(clipName(id).prefix(20)))")

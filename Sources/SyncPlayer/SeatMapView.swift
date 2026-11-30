@@ -1,0 +1,310 @@
+import SwiftUI
+
+/// View ▸ Seat Map (⇧⌘M): every seat of the show at a glance, with the machine in it, whether it is
+/// heard and following, its offset, version, role and kind (Mac / Windows / iOS) (Akira 2026-11-28,
+/// chosen on the card: its own window). Read only: seats and screens are changed in the control window.
+/// On the master it shows every follower; on a follower only this Mac (the master alone hears all).
+/// It stays open into the show on the control Mac's own display, never above an output, and is
+/// closed only when it sits on a display with a full-screen output (regression 28). Opened over such a
+/// display it moves to another one, or does not open when there is none.
+struct SeatMapView: View {
+    @ObservedObject var model: AppModel
+    @AppStorage("ui.seatMap.list") private var asList = false
+
+    /// One machine as the map shows it.
+    struct Device: Identifiable {
+        /// The position in the list: two Macs may have the same name (check 1 L1).
+        var id = 0
+        var name: String
+        var os: String?          // "mac", "win", "ios", "linux", nil = not told
+        var master: Bool
+        var thisMac: Bool
+        var err: Double?         // ms; nil = not known (or the master itself)
+        var ver: String
+        var warn: String?
+        var seat: String?
+        /// Something to look at: another version, more than 1 ms off, a problem, two in one seat.
+        var issue: String?
+    }
+
+    private static let errLimit = 1.0   // ms, above this the card turns orange
+
+    private func kindSymbol(_ os: String?) -> String {
+        switch os {
+        case "win": return "pc"
+        case "ios": return "ipad"
+        case "linux": return "server.rack"
+        default: return "laptopcomputer"
+        }
+    }
+    private func kindName(_ os: String?) -> String {
+        switch os {
+        case "win": return "Windows"
+        case "ios": return "iOS"
+        case "linux": return "Linux"
+        case "mac": return "Mac"
+        default: return "Mac?"
+        }
+    }
+
+    /// Every machine: this Mac first, then the followers the master hears.
+    private func devices(ownErr: Double?) -> [Device] {
+        let show = model.show
+        let one = show.seats.count <= 1
+        let firstSeat = show.seats.first?.name
+        var out: [Device] = []
+        var me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
+                        err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
+                        seat: show.seat.name, issue: nil)
+        // On a follower this Mac's own problem and offset count too (check 1 M2). The master's own row
+        // has its own problems only: what it hears from the followers is in their rows.
+        if !model.isMaster {
+            if let w = model.problemNow() { me.issue = w }
+            else if let e = me.err, e > Self.errLimit { me.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
+        } else if let w = model.ownProblem() {
+            me.issue = w   // the master's own movie or mask problem (check 2 N2)
+        }
+        out.append(me)
+        if model.isMaster {
+            for p in model.peers {
+                // A follower in a one-seat show does not name its seat: it is that seat.
+                let seat = p.seat ?? (one ? firstSeat : nil)
+                var d = Device(name: p.name, os: p.os, master: false, thisMac: false, err: p.err.map { abs($0) },
+                               ver: p.ver, warn: p.warn, seat: seat, issue: nil)
+                let isMac = p.os == nil || p.os == "mac"
+                if p.ver == "?" { d.issue = L("古い版", "old version") }
+                // Windows and iOS have their own version numbers (the protocol number must match, not this one).
+                else if isMac && p.ver != AppModel.version { d.issue = L("版 \(p.ver)", "version \(p.ver)") }
+                else if let w = p.warn { d.issue = w }
+                else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
+                out.append(d)
+            }
+        }
+        // Two machines in one seat.
+        let named = out.compactMap(\.seat)
+        for i in out.indices {
+            if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1, out[i].issue == nil {
+                out[i].issue = L("同じ Seat が 2 台", "two in one seat")
+            }
+        }
+        for i in out.indices { out[i].id = i }
+        return out
+    }
+
+    var body: some View {
+        // Once a second for this Mac's own offset; the followers come with model.peers (at most once a second).
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let ownErr = model.transport.schedule != nil ? model.transport.maxError * 1000 : nil
+            let devs = devices(ownErr: ownErr)
+            VStack(alignment: .leading, spacing: 0) {
+                header(devs)
+                Divider()
+                if !model.isMaster {
+                    Text(L("この Mac だけを出しています。全部の Seat はマスターの Mac の Seat Map で見る。",
+                           "Showing this Mac only. Open the Seat Map on the master to see every seat."))
+                        .font(.caption).foregroundColor(.secondary)
+                        .padding(.horizontal, 14).padding(.top, 10)
+                }
+                ScrollView {
+                    if asList { list(devs) } else { cards(devs) }
+                    loose(devs)
+                }
+            }
+        }
+        .frame(minWidth: 460, minHeight: 300)
+        .background(Color(nsColor: UIColors.base))
+    }
+
+    // MARK: header
+
+    private func header(_ devs: [Device]) -> some View {
+        let seats = model.show.seats
+        let filled = seats.filter { s in devs.contains { $0.seat == s.name } }.count
+        let errs = devs.compactMap(\.err)
+        let known = Set(seats.map(\.name))
+        // A machine without a seat counts too (its dot is orange, check 2 N3).
+        let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
+        return HStack(spacing: 16) {
+            stat("Seats", "\(seats.count)")
+            // A follower hears only itself: the other seats are not "offline", they are unknown.
+            stat("Online", model.isMaster ? "\(filled)/\(seats.count)" : "—", bad: model.isMaster && filled < seats.count)
+            stat("Max error", errs.max().map { String(format: "%.1f ms", $0) } ?? "—",
+                 bad: (errs.max() ?? 0) > Self.errLimit)
+            if issues > 0 {
+                Label("\(issues)", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundColor(.orange).font(.callout.weight(.semibold))
+                    .help(L("確かめることがある機器の数", "Machines that need a look"))
+            }
+            Spacer()
+            Picker("", selection: $asList) {
+                Image(systemName: "square.grid.2x2").tag(false).help(L("札で並べる", "Cards"))
+                Image(systemName: "list.bullet").tag(true).help(L("一覧で並べる", "List"))
+            }
+            .labelsHidden().pickerStyle(.segmented).fixedSize()
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    private func stat(_ title: String, _ value: String, bad: Bool = false) -> some View {
+        HStack(spacing: 5) {
+            Text(title).foregroundColor(.secondary)
+            Text(value).font(.system(.callout, design: .monospaced).weight(.semibold))
+                .foregroundColor(bad ? .orange : .primary)
+        }
+        .font(.callout)
+    }
+
+    // MARK: cards
+
+    private func cards(_ devs: [Device]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 12)], spacing: 12) {
+            ForEach(Array(model.show.seats.enumerated()), id: \.element.id) { i, seat in
+                card(index: i, seat: seat, devs: devs.filter { $0.seat == seat.name })
+            }
+        }
+        .padding(14)
+    }
+
+    private func card(index: Int, seat: Seat, devs: [Device]) -> some View {
+        let master = devs.contains { $0.master }
+        let issue = devs.contains { $0.issue != nil }
+        let empty = devs.isEmpty
+        let layers = seat.outputs.reduce(0) { $0 + $1.layers.count }
+        let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 5) {
+                if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
+                Text(seat.name).font(.headline).lineLimit(1)
+                Spacer()
+                Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
+            }
+            screens(seat, on: !empty)
+            if empty {
+                HStack(spacing: 6) {
+                    dot(.gray)
+                    Text(model.isMaster ? L("機器なし", "No machine") : L("マスターで見る", "See it on the master"))
+                        .font(.caption).foregroundColor(.secondary)
+                }
+            }
+            ForEach(devs) { d in
+                VStack(alignment: .leading, spacing: 3) {
+                    HStack(spacing: 6) {
+                        dot(d.issue != nil ? .orange : .green)
+                        Image(systemName: kindSymbol(d.os)).help(kindName(d.os))
+                        Text(d.name + (d.thisMac ? L("（この Mac）", " (this Mac)") : "")).lineLimit(1).truncationMode(.middle)
+                    }
+                    .font(.caption)
+                    HStack(spacing: 10) {
+                        Text(d.master ? L("基準", "ref") : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
+                        Text(d.ver).lineLimit(1).truncationMode(.tail)
+                        Text("Layers \(layers)")
+                    }
+                    .font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                    if let s = d.issue {
+                        Text("⚠︎ " + s).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(empty ? Color.clear : Color(nsColor: UIColors.panel))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && model.isMaster ? [5, 4] : []))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    /// The seat's screens as small 16:9 boxes (S1, S2 …), hatched when no machine is in the seat.
+    private func screens(_ seat: Seat, on: Bool) -> some View {
+        HStack(spacing: 6) {
+            if seat.outputs.isEmpty {
+                Text(L("Screen なし", "No screens")).font(.caption2).foregroundColor(.secondary)
+            }
+            ForEach(Array(seat.outputs.prefix(6).enumerated()), id: \.offset) { i, o in
+                ZStack(alignment: .bottomLeading) {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(on ? Color(nsColor: UIColors.editable).opacity(0.25) : Color.secondary.opacity(0.12))
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(Color.secondary.opacity(0.4))
+                    Text("S\(i + 1)").font(.system(size: 9, weight: .semibold)).padding(3)
+                }
+                .aspectRatio(16 / 9, contentMode: .fit)
+                .frame(maxWidth: 70)
+                .help(o.name)
+            }
+            if seat.outputs.count > 6 { Text("+\(seat.outputs.count - 6)").font(.caption2).foregroundColor(.secondary) }
+        }
+    }
+
+    private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 8, height: 8) }
+
+    // MARK: list
+
+    private func list(_ devs: [Device]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+            GridRow {
+                ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
+                    Text($0).foregroundColor(.secondary)
+                }
+            }
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(model.show.seats) { seat in
+                let ds = devs.filter { $0.seat == seat.name }
+                if ds.isEmpty {
+                    GridRow {
+                        Text(seat.name).foregroundColor(.secondary)
+                        HStack(spacing: 5) { dot(.gray); Text("—") }
+                        Text("—"); Text("—"); Text("—"); Text("—")
+                        Text("\(seat.outputs.count)")
+                    }
+                    .foregroundColor(.secondary)
+                }
+                ForEach(ds) { d in
+                    GridRow {
+                        HStack(spacing: 4) {
+                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
+                            Text(seat.name)
+                        }
+                        HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }
+                        Text(kindName(d.os))
+                        Text(d.master ? "Master" : "Follower")
+                        Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
+                            .font(.system(size: 11, design: .monospaced))
+                        Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1)
+                        Text("\(seat.outputs.count)")
+                    }
+                }
+            }
+        }
+        .font(.caption)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: machines without a seat
+
+    @ViewBuilder private func loose(_ devs: [Device]) -> some View {
+        let names = Set(model.show.seats.map(\.name))
+        let out = devs.filter { $0.seat == nil || !names.contains($0.seat!) }
+        if !out.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(L("Seat の無い機器", "Machines without a seat")).font(.caption.weight(.semibold)).foregroundColor(.secondary)
+                ForEach(out) { d in
+                    HStack(spacing: 6) {
+                        dot(.orange)
+                        Image(systemName: kindSymbol(d.os))
+                        Text(d.name).lineLimit(1)
+                        Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
+                             ?? L("Seat を言っていない（古い版か、別の展示）", "says no seat (old version or another show)"))
+                            .foregroundColor(.secondary)
+                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1) }
+                    }
+                    .font(.caption)
+                }
+            }
+            .padding(.horizontal, 14).padding(.bottom, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}

@@ -42,6 +42,7 @@ struct Message: Codable {
     var err: Double? = nil  // ping: the follower's current offset (ms)
     var warn: String? = nil // ping: the follower's first problem in a few words
     var seat: String? = nil // ping: the seat the follower is (its name), when the show has several
+    var os: String? = nil   // ping: the follower's kind of machine: "mac", "win", "ios", "linux" (Seat Map)
 
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decode(_ d: Data) -> Message? { try? JSONDecoder().decode(Message.self, from: d) }
