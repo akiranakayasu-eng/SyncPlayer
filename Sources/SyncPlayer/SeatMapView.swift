@@ -12,7 +12,8 @@ struct SeatMapView: View {
 
     /// One machine as the map shows it.
     struct Device: Identifiable {
-        var id: String { name + "|" + (seat ?? "") }
+        /// The position in the list: two Macs may have the same name (check 1 L1).
+        var id = 0
         var name: String
         var os: String?          // "mac", "win", "ios", "linux", nil = not told
         var master: Bool
@@ -51,9 +52,15 @@ struct SeatMapView: View {
         let one = show.seats.count <= 1
         let firstSeat = show.seats.first?.name
         var out: [Device] = []
-        let me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
-                        err: model.isMaster ? nil : ownErr, ver: AppModel.version, warn: nil,
+        var me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
+                        err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
                         seat: show.seat.name, issue: nil)
+        // On a follower this Mac's own problem and offset count too (check 1 M2). The master's own row
+        // has none: what it hears from the followers is in their rows.
+        if !model.isMaster {
+            if let w = model.problemNow() { me.issue = w }
+            else if let e = me.err, e > Self.errLimit { me.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
+        }
         out.append(me)
         if model.isMaster {
             for p in model.peers {
@@ -63,6 +70,7 @@ struct SeatMapView: View {
                                ver: p.ver, warn: p.warn, seat: seat, issue: nil)
                 let isMac = p.os == nil || p.os == "mac"
                 if p.ver == "?" { d.issue = L("古い版", "old version") }
+                // Windows and iOS have their own version numbers (the protocol number must match, not this one).
                 else if isMac && p.ver != AppModel.version { d.issue = L("版 \(p.ver)", "version \(p.ver)") }
                 else if let w = p.warn { d.issue = w }
                 else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
@@ -76,6 +84,7 @@ struct SeatMapView: View {
                 out[i].issue = L("同じ Seat が 2 台", "two in one seat")
             }
         }
+        for i in out.indices { out[i].id = i }
         return out
     }
 
@@ -112,7 +121,8 @@ struct SeatMapView: View {
         let issues = devs.filter { $0.issue != nil }.count
         return HStack(spacing: 16) {
             stat("Seats", "\(seats.count)")
-            stat("Online", "\(filled)/\(seats.count)", bad: filled < seats.count)
+            // A follower hears only itself: the other seats are not "offline", they are unknown.
+            stat("Online", model.isMaster ? "\(filled)/\(seats.count)" : "—", bad: model.isMaster && filled < seats.count)
             stat("Max error", errs.max().map { String(format: "%.1f ms", $0) } ?? "—",
                  bad: (errs.max() ?? 0) > Self.errLimit)
             if issues > 0 {
@@ -155,7 +165,7 @@ struct SeatMapView: View {
         let issue = devs.contains { $0.issue != nil }
         let empty = devs.isEmpty
         let layers = seat.outputs.reduce(0) { $0 + $1.layers.count }
-        let edge: Color = master ? Color(nsColor: UIColors.masterText) : issue ? .orange : Color.secondary.opacity(0.35)
+        let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
                 if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
@@ -167,7 +177,8 @@ struct SeatMapView: View {
             if empty {
                 HStack(spacing: 6) {
                     dot(.gray)
-                    Text(L("機器なし", "No machine")).font(.caption).foregroundColor(.secondary)
+                    Text(model.isMaster ? L("機器なし", "No machine") : L("マスターで見る", "See it on the master"))
+                        .font(.caption).foregroundColor(.secondary)
                 }
             }
             ForEach(devs) { d in
@@ -195,7 +206,7 @@ struct SeatMapView: View {
         .background(empty ? Color.clear : Color(nsColor: UIColors.panel))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty ? [5, 4] : []))
+                .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && model.isMaster ? [5, 4] : []))
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }
@@ -279,8 +290,10 @@ struct SeatMapView: View {
                         dot(.orange)
                         Image(systemName: kindSymbol(d.os))
                         Text(d.name).lineLimit(1)
-                        Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") } ?? L("Seat 未設定", "no seat set"))
+                        Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
+                             ?? L("Seat を言っていない（古い版か、別の展示）", "says no seat (old version or another show)"))
                             .foregroundColor(.secondary)
+                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1) }
                     }
                     .font(.caption)
                 }

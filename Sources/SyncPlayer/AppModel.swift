@@ -460,7 +460,11 @@ final class AppModel: ObservableObject {
             if w.frame.origin == .zero { w.center() }
             seatMapWindow = w
         }
-        raisePanel(seatMapWindow)
+        // Not raised: over a display with a full-screen output it would cover the picture.
+        if let w = seatMapWindow, let sc = (w.screen ?? NSScreen.main),
+           outputs.values.contains(where: { $0.isFull && $0.window.screen == sc }) {
+            w.setFrameOrigin(NSScreen.screens.first(where: { s in !outputs.values.contains { $0.isFull && $0.window.screen == s } })?.visibleFrame.origin ?? w.frame.origin)
+        }
         seatMapWindow?.makeKeyAndOrderFront(nil)
     }
 
@@ -1827,15 +1831,20 @@ final class AppModel: ObservableObject {
             let level: NSWindow.Level = raise ? NSWindow.Level(rawValue: OutputWindow.fullLevel.rawValue + 1) : .normal
             if c.level != level { c.level = level }
         }
-        // Settings, the key list, Collect Files and the Seat Map: opened while an output is full screen, they come
+        // Settings, the key list and Collect Files: opened while an output is full screen, they come
         // above it (check 40 L2). Left open when an output becomes full screen, they are closed, so
         // the full screen shows only the picture (regression 28, check 41 M1).
         let anyFull = outputs.values.contains { $0.isFull }
-        let panels = [settingsWindow, keyWindow, collectWindow, seatMapWindow].compactMap { $0 }
+        let panels = [settingsWindow, keyWindow, collectWindow].compactMap { $0 }
         if anyFull && !wasFull {
             for w in panels where w.isVisible && !raisedPanels.contains(ObjectIdentifier(w)) { w.orderOut(nil) }
         }
         if !anyFull { raisedPanels.removeAll() }
+        // The Seat Map stays open into the show (Akira's choice 2026-11-28): it is closed only when it
+        // sits on a display that shows a full-screen output (regression 28: that display shows the
+        // picture only), and it never comes above an output. On the control Mac's own display it stays.
+        if let w = seatMapWindow, w.isVisible, let sc = w.screen,
+           outputs.values.contains(where: { $0.isFull && $0.window.screen == sc }) { w.orderOut(nil) }
         wasFull = anyFull
         let up = anyFull && !leftFront && !panelOpen
         for w in panels {
