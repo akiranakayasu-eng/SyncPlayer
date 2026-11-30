@@ -176,12 +176,21 @@ final class FollowerModel: ObservableObject {
         if detail != d { detail = d }
     }
 
+    /// iOS 16+ returns only the model ("iPad") for UIDevice.current.name. Several iPads must be told apart in the
+    /// master's list, so a launch argument `-name Foo` (or the saved "deviceName") wins; else model + last IP digits.
+    private lazy var deviceName: String = {
+        if let n = UserDefaults.standard.string(forKey: "name"), !n.isEmpty { return String(n.prefix(40)) }
+        let model = UIDevice.current.name
+        if let last = Self.localIPs().first?.split(separator: ".").last { return "\(model) .\(last)" }
+        return model
+    }()
+
     private func step() {
         let now = hostNow()
         tick += 1
         let longest = nodes.map(\.duration).max() ?? 0
         lock.lock()
-        let ping = f.pingDue(now: now, name: UIDevice.current.name, ver: Self.version,
+        let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
                              errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, tick: tick)
         let addr = masterAddr
         let alive = f.masterAlive(now: now)
