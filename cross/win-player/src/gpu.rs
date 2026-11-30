@@ -73,8 +73,11 @@ struct LayerGpu {
 
 pub struct Gpu {
     surface: wgpu::Surface<'static>,
-    device: wgpu::Device,
-    queue: wgpu::Queue,
+    /// Shared with the control window (ui.rs).
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
     config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     bgl: wgpu::BindGroupLayout,
@@ -201,16 +204,24 @@ impl Gpu {
             label: Some("grid"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
         let blank = make_tex(&device, 1, 1, "blank");
         upload(&queue, &blank, &[0, 0, 0, 255]);
-        let layers = layers.into_iter().map(|spec| {
-            let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(&device, *w, *h, "mask"); upload(&queue, &t, px); t });
+        let mut g = Gpu { surface, instance, adapter, device, queue, config, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
+            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, adapter_name };
+        g.set_show(clips, layers);
+        Ok(g)
+    }
+
+    /// The movies and layers to draw (at start, and when another show or seat is opened).
+    pub fn set_show(&mut self, clips: usize, layers: Vec<LayerSpec>) {
+        let (device, queue) = (&self.device, &self.queue);
+        self.layers = layers.into_iter().map(|spec| {
+            let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
             LayerGpu {
                 ubuf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: 64,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
                 spec, vbuf: None, bind: None, mask,
             }
         }).collect();
-        Ok(Gpu { surface, device, queue, config, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
-            clips: (0..clips).map(|_| None).collect(), tex_gen: 0, layers, overlay: None, adapter_name })
+        self.clips = (0..clips).map(|_| None).collect();
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {

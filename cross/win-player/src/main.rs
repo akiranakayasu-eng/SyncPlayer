@@ -4,6 +4,7 @@
 //! SyncPlayer master (protocol 1, docs/protocol.md), or is the master itself.
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
+//!   --no-control  start without the control window (S shows it)
 //!   --seat   seat name (default: the first seat)
 //!   --size   largest size movies are decoded at, aspect kept (default 1920x1080)
 //!   --name   name reported to the master / announced as master (default: the computer name)
@@ -15,18 +16,23 @@
 //!   --beacon-port N  listen for beacons on another port (tests with examples/fake_master only)
 //!   --no-broadcast   as master, send the beacon only to this PC and --to (tests: leaves other masters alone)
 //! Keys: double-click = full screen, Esc = back to a window, I = hide/show the status,
+//!   S = show/hide the control window (panels.rs), Ctrl+O = open a show,
 //!   M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
-//!   ↑ or R = to the start (as on the Mac).
+//!   ↑ or R = to the start, ↓ = 3 s before the loop point (as on the Mac).
 //! Log: follow-log.csv in the folder it was started from, one line per second.
 #![windows_subsystem = "windows"]
 
 mod clip;
+mod control;
 mod decoder;
 mod font;
 mod gpu;
 mod master;
 mod memory;
+mod panels;
 mod show;
+mod timefmt;
+mod ui;
 mod warp;
 
 use clip::ClipPlayer;
@@ -44,13 +50,13 @@ use winit::window::{Fullscreen, Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -60,6 +66,7 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => out.fullscreen = true,
             "--exhibit" => { out.exhibit = true; out.fullscreen = true; }
             "--no-broadcast" => out.no_broadcast = true,
+            "--no-control" => out.no_control = true,
             "--to" => out.to.extend(a.next().unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty())),
             "--beacon-port" => out.beacon_port = a.next().and_then(|p| p.parse().ok()).ok_or("bad --beacon-port")?,
             "--size" => {
@@ -96,6 +103,20 @@ fn fail(msg: &str) -> ! {
 
 struct App {
     args: Args,
+    /// The show that is open, its seats, and what the control window lists.
+    path: std::path::PathBuf,
+    seats: Vec<String>,
+    outputs: Vec<panels::OutputView>,
+    /// (clip id, row) for every movie of the show, also other seats'.
+    clip_views: Vec<(String, panels::ClipView)>,
+    control: Option<ui::Control>,
+    prefs: panels::Prefs,
+    /// A show being opened on another thread (None from it: the dialog was cancelled).
+    opening: Option<std::sync::mpsc::Receiver<Option<Result<Loaded, String>>>>,
+    notice: Option<(String, Instant)>,
+    /// The schedule the picture follows now, and its clock offset.
+    shown: Option<(Schedule, f64)>,
+    ctrl: bool,
     seat_name: String,
     file_label: String,
     clips: Vec<ClipPlayer>,
@@ -142,22 +163,41 @@ struct App {
     shift: bool,
 }
 
-impl App {
-    fn host(&self) -> f64 { self.start.elapsed().as_secs_f64() }
+/// A show read from disk for one seat (no GPU or network needed, so it can be read on any thread).
+struct Loaded {
+    path: std::path::PathBuf,
+    seat_name: String,
+    seats: Vec<String>,
+    file_label: String,
+    clips: Vec<ClipPlayer>,
+    layers: Vec<gpu::LayerSpec>,
+    blend: show::Blend,
+    layer_info: Vec<String>,
+    missing: Vec<String>,
+    loop_together: bool,
+    loop_fixed: f64,
+    outputs: Vec<panels::OutputView>,
+    clip_views: Vec<(String, panels::ClipView)>,
+}
 
-    fn new(args: Args) -> App {
-        let path = std::path::PathBuf::from(&args.show);
+impl Loaded {
+    /// `want`: the seat asked for; None = the one chosen last time for this show, else the first.
+    fn read(path: &std::path::Path, want: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
         // Full path (remembered for the next launch), without Windows' \\?\ prefix.
-        let path = std::fs::canonicalize(&path)
-            .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())).unwrap_or(path);
-        let sh = show::ShowFile::read(&path).unwrap_or_else(|e| fail(&e));
-        let seat = match &args.seat {
-            Some(n) => sh.seats.iter().find(|s| &s.name == n).unwrap_or_else(|| fail(&format!(
-                "no seat '{n}' in the show (seats: {})", sh.seats.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ")))),
-            // Not given: the seat chosen last time for this show, else the first.
+        let path = std::fs::canonicalize(path)
+            .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())).unwrap_or(path.to_path_buf());
+        let sh = show::ShowFile::read(&path)?;
+        let seat = match want {
+            Some(n) => sh.seats.iter().find(|s| s.name == n).ok_or_else(|| format!(
+                "no seat '{n}' in the show (seats: {})", sh.seats.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ")))?,
             None => memory::seat_for(&path).and_then(|n| sh.seats.iter().find(|s| s.name == n)).unwrap_or(&sh.seats[0]),
         };
-        if !args.local { memory::remember(&path, &seat.name); }
+        // Every movie of the show is read once, for the lengths in the lists.
+        let media: Vec<(String, Option<Result<decoder::Media, String>>)> = sh.clips.iter()
+            .map(|c| (c.id.clone(), sh.clip_path(&c.id).map(|p| decoder::Media::probe(&p)))).collect();
+        let found = |id: &str| media.iter().find(|(i, _)| i == id).and_then(|(_, m)| m.as_ref());
+        let length = |id: &str| match found(id) { Some(Ok(m)) => m.len, _ => 0.0 };
+        let base = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string();
         let out = seat.outputs.first().cloned().unwrap_or(show::Output { name: "Screen".into(), layers: vec![], blend: show::Blend::default() });
         let mut clips: Vec<ClipPlayer> = vec![];
         let mut missing = vec![];
@@ -165,13 +205,13 @@ impl App {
         for l in &out.layers {
             let idx = match clips.iter().position(|c| c.id == l.clip_id) {
                 Some(i) => Some(i),
-                None => match sh.clip_path(&l.clip_id).map(|p| decoder::Media::probe(&p)) {
+                None => match found(&l.clip_id) {
                     Some(Ok(m)) => {
-                        let (w, h) = decoder::decode_size(&m, args.w, args.h);
-                        clips.push(ClipPlayer::new(l.clip_id.clone(), m, w, h));
+                        let (dw, dh) = decoder::decode_size(m, w, h);
+                        clips.push(ClipPlayer::new(l.clip_id.clone(), m.clone(), dw, dh));
                         Some(clips.len() - 1)
                     }
-                    Some(Err(e)) => { missing.push(e); None }
+                    Some(Err(e)) => { missing.push(e.clone()); None }
                     None => { missing.push(format!("missing movie {}", sh.clip_label(l))); None }
                 },
             };
@@ -182,7 +222,7 @@ impl App {
                 Some(m) => match sh.find(m).map(|p| gpu::load_mask(&p)) {
                     Some(Ok(img)) => Some(img),
                     Some(Err(e)) => { missing.push(e); None }
-                    None => { missing.push(format!("missing mask {}", m.rsplit(['/', '\\']).next().unwrap_or(m))); None }
+                    None => { missing.push(format!("missing mask {}", base(m))); None }
                 },
             };
             layers.push(gpu::LayerSpec { clip: i, look: l.look.clone(), opacity: l.opacity.min(1.0), mask, mask_invert: l.mask_invert });
@@ -190,8 +230,18 @@ impl App {
         // front first, as on the Mac
         let layer_info = out.layers.iter().enumerate().rev().map(|(i, l)| format!("{} {} {}%{}", i + 1, sh.clip_label(l),
             (l.opacity * 100.0).round(), if l.visible { "" } else { " (hidden)" })).collect();
+        let outputs = seat.outputs.iter().map(|o| panels::OutputView { name: o.name.clone(),
+            // numbered from the front (1 = frontmost), which is the end of the array
+            layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
+                let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());
+                panels::LayerView { number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
+                    visible: l.visible, opacity: l.opacity, length: length(&l.clip_id) }
+            }).collect() }).collect();
+        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { name: base(&c.path),
+            path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
+            length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))) })).collect();
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
-        let mut names: Vec<String> = sh.clips.iter().map(|c| c.path.rsplit(['/', '\\']).next().unwrap_or(&c.path).to_string()).collect();
+        let mut names: Vec<String> = sh.clips.iter().map(|c| base(&c.path)).collect();
         names.sort();
         let full = names.join(" + ");
         let file_label = if full.len() <= 400 { full } else {
@@ -199,6 +249,18 @@ impl App {
             for b in full.bytes() { h = (h ^ b as u32).wrapping_mul(16_777_619); }
             format!("{} 本（{}… #{:x}）", sh.clips.len(), full.chars().take(60).collect::<String>(), h)
         };
+        Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
+            blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, outputs, clip_views })
+    }
+}
+
+impl App {
+    fn host(&self) -> f64 { self.start.elapsed().as_secs_f64() }
+
+    fn new(args: Args) -> App {
+        let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
+        if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, outputs, clip_views } = loaded;
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -229,13 +291,37 @@ impl App {
             f
         });
         App {
-            seat_name: seat.name.clone(), file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend: out.blend, layer_info, missing,
+            path, seats, outputs, clip_views, control: None, prefs: control::load_prefs(), opening: None, notice: None, shown: None, ctrl: false,
+            seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
-            loop_together: sh.loop_together, loop_fixed: sh.loop_length, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
+            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             window: None, gpu: None, overlay_dirty: true, dirty: true,
             status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args,
         }
+    }
+
+    /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
+    fn take_show(&mut self, l: Loaded) {
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, outputs, clip_views } = l;
+        if !self.args.local { memory::remember(&path, &seat_name); }
+        if let Some(g) = &mut self.gpu {
+            g.set_show(clips.len(), layers);
+            layer_info.push(format!("GPU {}", g.adapter_name));
+        } else { self.specs = Some(layers); }
+        if let Some(m) = &mut self.master { m.set_file(file_label.clone()); }
+        self.uploaded = vec![0; clips.len()];
+        self.clips = clips;
+        (self.path, self.seat_name, self.seats, self.file_label) = (path, seat_name, seats, file_label);
+        (self.blend, self.layer_info, self.missing) = (blend, layer_info, missing);
+        (self.loop_together, self.loop_fixed) = (loop_together, loop_fixed);
+        (self.outputs, self.clip_views) = (outputs, clip_views);
+        self.last_cycle = None;
+        self.tick_err = 0.0;
+        self.max_abs_err = 0.0;
+        self.dirty = true;
+        self.overlay_dirty = true;
+        self.next_status = 0.0;
     }
 
     /// The master counts as there for 5 s after its last beacon (master_alive is 1 s): over a VPN
@@ -281,6 +367,7 @@ impl App {
 
     /// Network, following and the log. Called about every 2 ms.
     fn step(&mut self) {
+        self.poll_opening();
         let mut buf = [0u8; 4096];
         let mut got = vec![];
         if let Some(b) = &self.beacon {
@@ -330,6 +417,7 @@ impl App {
             (self.f.schedule.clone(), off)
         } else { (None, 0.0) };
 
+        self.shown = sched.as_ref().map(|s| (s.clone(), offset));
         match &sched {
             Some(s) => {
                 let tl = s.timeline(now, offset);
@@ -463,9 +551,12 @@ impl ApplicationHandler for App {
         self.window = Some(w);
         self.overlay_dirty = true;
         self.dirty = true;
+        // The control window opens with the player, except for an exhibition (S shows it).
+        if !self.args.no_control && !self.args.fullscreen { self.toggle_control(el); }
     }
 
-    fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, ev: WindowEvent) {
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
+        if self.control.as_ref().map(|c| c.id()) == Some(id) { return self.control_event(el, ev); }
         match ev {
             WindowEvent::CloseRequested => el.exit(),
             WindowEvent::RedrawRequested => self.redraw(),
@@ -476,33 +567,13 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 let now = Instant::now();
                 if self.last_click.map(|t| now - t < Duration::from_millis(400)).unwrap_or(false) {
-                    let full = self.window.as_ref().map(|w| w.fullscreen().is_some()).unwrap_or(false);
+                    let full = self.output_is_full();
                     self.toggle_full(!full);
                     self.last_click = None;
                 } else { self.last_click = Some(now); }
             }
-            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                let now = self.host();
-                let (longest, frame) = (self.longest(), self.frame_step());
-                let step = if self.shift { 1.0 } else { frame };
-                match event.logical_key {
-                    Key::Named(NamedKey::Escape) => self.toggle_full(false),
-                    Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
-                    Key::Character(c) if c.eq_ignore_ascii_case("m") && !event.repeat => {
-                        if self.master.is_some() { self.step_down(now); }
-                        else if let Err(e) = self.become_master() { self.missing.push(e); }
-                        self.next_status = 0.0;
-                    }
-                    // Master keys, as on the Mac: space, ← → (shift: 1 s), ↑ or R to the start.
-                    Key::Named(NamedKey::Space) if !event.repeat => if let Some(m) = &mut self.master { m.toggle(now); },
-                    Key::Named(NamedKey::ArrowLeft) => if let Some(m) = &mut self.master { m.jump_by(-step, longest, now); },
-                    Key::Named(NamedKey::ArrowRight) => if let Some(m) = &mut self.master { m.jump_by(step, longest, now); },
-                    Key::Named(NamedKey::ArrowUp) => if let Some(m) = &mut self.master { m.jump_to(0.0, longest, now); },
-                    Key::Character(c) if c.eq_ignore_ascii_case("r") => if let Some(m) = &mut self.master { m.jump_to(0.0, longest, now); },
-                    _ => {}
-                }
-            }
+            WindowEvent::ModifiersChanged(m) => (self.shift, self.ctrl) = (m.state().shift_key(), m.state().control_key()),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.key(el, &event.logical_key, event.repeat),
             _ => {}
         }
     }
@@ -510,7 +581,75 @@ impl ApplicationHandler for App {
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         self.step();
         if self.dirty { if let Some(w) = &self.window { w.request_redraw(); } }
+        if let Some(c) = &mut self.control { c.due(Instant::now()); }
         el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(2)));
+    }
+}
+
+impl App {
+    /// The keys, the same in both windows (AppModel.swift `key`).
+    fn key(&mut self, el: &ActiveEventLoop, key: &Key, repeat: bool) {
+        let now = self.host();
+        let (longest, frame, end) = (self.longest(), self.frame_step(), self.duration());
+        let step = if self.shift { 1.0 } else { frame };
+        match key {
+            Key::Character(c) if self.ctrl => if c.eq_ignore_ascii_case("o") && !repeat { self.open_in_background(None, None) },
+            Key::Named(NamedKey::Escape) => self.toggle_full(false),
+            Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
+            Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
+            Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
+                if self.master.is_some() { self.step_down(now); }
+                else if let Err(e) = self.become_master() { self.notify(e); }
+                self.next_status = 0.0;
+            }
+            // Master keys, as on the Mac: space, ← → (shift: 1 s), ↑ or R to the start, ↓ near the end.
+            Key::Named(NamedKey::Space) if !repeat => if let Some(m) = &mut self.master { m.toggle(now); },
+            Key::Named(NamedKey::ArrowLeft) => if let Some(m) = &mut self.master { m.jump_by(-step, longest, now); },
+            Key::Named(NamedKey::ArrowRight) => if let Some(m) = &mut self.master { m.jump_by(step, longest, now); },
+            Key::Named(NamedKey::ArrowUp) => if let Some(m) = &mut self.master { m.jump_to(0.0, longest, now); },
+            Key::Named(NamedKey::ArrowDown) => if let Some(m) = &mut self.master { if end > 3.0 { m.jump_to(end - 3.0, longest, now); } },
+            Key::Character(c) if c.eq_ignore_ascii_case("r") => if let Some(m) = &mut self.master { m.jump_to(0.0, longest, now); },
+            _ => {}
+        }
+    }
+
+    fn output_is_full(&self) -> bool { self.window.as_ref().map(|w| w.fullscreen().is_some()).unwrap_or(false) }
+
+    /// S: show or hide the control window (over a full-screen output too).
+    fn toggle_control(&mut self, el: &ActiveEventLoop) {
+        let on_top = self.output_is_full();
+        if let Some(c) = &mut self.control {
+            let show = !c.visible();
+            c.set_visible(show, on_top);
+            if !show { if let Some(w) = &self.window { w.focus_window(); } }
+        } else if let Some(g) = &self.gpu {
+            match ui::Control::new(el, g, on_top) {
+                Ok(c) => self.control = Some(c),
+                Err(e) => self.notify(e),
+            }
+        }
+    }
+
+    fn control_event(&mut self, el: &ActiveEventLoop, ev: WindowEvent) {
+        let (Some(c), Some(g)) = (&mut self.control, &self.gpu) else { return };
+        // Asked before egui sees the event: Return or Esc that ends typing belongs to the field.
+        let typing = c.typing();
+        c.on_event(g, &ev);
+        match ev {
+            // Closing it only hides it (S brings it back); closing the screen window quits.
+            WindowEvent::CloseRequested => c.set_visible(false, false),
+            WindowEvent::RedrawRequested => {
+                let view = self.view();
+                let before = self.prefs.clone();
+                let (Some(c), Some(g)) = (&mut self.control, &self.gpu) else { return };
+                let actions = c.paint(g, &view, &mut self.prefs);
+                if self.prefs != before { control::save_prefs(&self.prefs); }
+                for a in actions { self.apply(a); }
+            }
+            WindowEvent::ModifiersChanged(m) => (self.shift, self.ctrl) = (m.state().shift_key(), m.state().control_key()),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => self.key(el, &event.logical_key, event.repeat),
+            _ => {}
+        }
     }
 }
 

@@ -101,6 +101,9 @@ impl Master {
         Ok(Master { id: new_id(), since, schedule, sock, targets, heard, stop, inherited, next_beacon: 0.0, name, ver, file })
     }
 
+    /// Another show was opened: announce its movie names from now on.
+    pub fn set_file(&mut self, file: String) { self.file = file; }
+
     /// Followers heard in the last 3 s.
     pub fn peers(&self, now: f64) -> Vec<Peer> {
         let Ok(mut h) = self.heard.lock() else { return vec![] };

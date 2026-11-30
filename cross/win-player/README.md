@@ -51,6 +51,20 @@ target\release\win-player.exe test\test.syncshow --seat B --beacon-port 47810
 ```
 `fake_master` sends beacons to 127.0.0.1 and walks through play, jump, pause, play, cycle 6 s, no cycle.
 
+## Control window (stage 1)
+S shows / hides it (it opens at start, except with `--fullscreen`, `--exhibit` or `--no-control`);
+closing it only hides it. Laid out as the Mac's (`Sources/SyncPlayer/ControlView.swift`), drawn with
+egui on the same GPU device; it presents without waiting for the display so the picture is not held up.
+- Works: seat menu, status headline, master switch, open show (folder button or Ctrl+O; the movies are
+  read on another thread, so playback and the master's beacons go on), go to start / ±5 s / play-stop,
+  typing the position and the loop length (as the Mac: digits read from the right), the slider,
+  Loop Together, Screens / Layers / Footage lists (view only), Status, hiding the columns,
+  light / dark and Japanese / English (Setup tab).
+- Not yet (greyed or noted in the window): sound, save, collect files, the preview, editing, drag on the
+  time numbers, the loop-length-follows-a-clip menu, Properties / Guide, more than one Screen.
+- Loop settings changed here are not written to the show file.
+- Fonts are Windows' own (Yu Gothic / Meiryo, Segoe MDL2 Assets).
+
 ## Master (this PC leads)
 ```
 win-player <show.syncshow> --master [--to 192.168.1.20,100.64.0.5]

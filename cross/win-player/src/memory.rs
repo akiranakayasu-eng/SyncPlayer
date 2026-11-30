@@ -43,3 +43,12 @@ pub fn remember(show: &std::path::Path, seat: &str) {
     v["seats"][key] = json!(seat);
     save(&v);
 }
+
+/// How the control window was left (language, colors, columns).
+pub fn ui_prefs() -> Value { load().get("ui").cloned().unwrap_or_else(|| json!({})) }
+
+pub fn save_ui_prefs(ui: Value) {
+    let mut v = load();
+    v["ui"] = ui;
+    save(&v);
+}
