@@ -1,6 +1,11 @@
 # 版の履歴
 
-新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/sync-player/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
+新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
+
+## 次の版（まだ出していません）
+
+- **一覧の上に列の名前**（Akira さんの希望 2026-11-26）: Layers の一覧の上に「# ・ Name ・ Duration」、Footage の一覧の上に「Name ・ Duration」。Name か Duration を押すと昇順、もう一度押すと降順（Finder の一覧と同じ）。押した列の横に矢印が出る（並びが変わると消える）。Layers は上が手前なので、並べ替えると手前・奥も変わる（⌘Z で戻せる）。
+- 使い方のページの住所が https://lecture.nakayasu.com/syncplayer/、ダウンロードの住所が github.com/akiranakayasu-eng/SyncPlayer に変わった（リポジトリの改名。古い住所は転送される）。
 
 ## v0.3.7（2026-11-26）
 

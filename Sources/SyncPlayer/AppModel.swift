@@ -1213,11 +1213,18 @@ final class AppModel: ObservableObject {
 
     enum SortKey { case layerName, fileName, length }
 
+    /// The column last pressed in each list's header, so only that column shows the arrow (Finder
+    /// shows one). Layers are kept per Screen. The arrow also needs the order to still match, so
+    /// ⌘Z, dragging and the ⇅ menu clear it by themselves (check 74 M1).
+    @Published var layerSortLast: [String: SortKey] = [:]
+    @Published var clipSortLast: SortKey? = nil
+
     /// Sorts the selected Screen's layers as the list shows them (front first). Sorting the same way
     /// twice turns it round. The order is the picture's front and back, so it is one ⌘Z step
     /// (Akira 2026-11-26: "名前順や duration 順に並べ替え", "レイヤー名順にも").
     func sortLayers(by key: SortKey) {
         guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1 else { return }
+        layerSortLast[show.outputs[o].id] = key
         let shown = Array(show.outputs[o].layers.reversed())
         func name(_ l: Layer) -> String { key == .layerName ? (l.name ?? clipName(l.clipID)) : clipName(l.clipID) }
         let up: (Layer, Layer) -> Bool = { a, b in
@@ -1235,10 +1242,12 @@ final class AppModel: ObservableObject {
     }
 
     /// How the selected Screen's layers are ordered now by this key, as the list shows them
-    /// (front first): true = ascending, false = descending, nil = neither. The column headers
-    /// show it as an arrow, read from the order itself so ⌘Z and dragging keep it right.
+    /// (front first): true = ascending, false = descending, nil = neither or not the column last
+    /// pressed. The column headers show it as an arrow, read from the order itself so ⌘Z and
+    /// dragging keep it right.
     func layerSortState(_ key: SortKey) -> Bool? {
-        guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1 else { return nil }
+        guard let o = selectedOutputIndex, show.outputs[o].layers.count > 1,
+              layerSortLast[show.outputs[o].id] == key else { return nil }
         let shown = Array(show.outputs[o].layers.reversed())
         func name(_ l: Layer) -> String { key == .layerName ? (l.name ?? clipName(l.clipID)) : clipName(l.clipID) }
         return sortState(shown, length: key == .length ? { self.clipLength($0.clipID) } : nil, name: name)
@@ -1246,7 +1255,8 @@ final class AppModel: ObservableObject {
 
     /// The same for Footage.
     func clipSortState(_ key: SortKey) -> Bool? {
-        sortState(show.clips, length: key == .length ? { self.clipLength($0.id) } : nil, name: { $0.name })
+        guard clipSortLast == key else { return nil }
+        return sortState(show.clips, length: key == .length ? { self.clipLength($0.id) } : nil, name: { $0.name })
     }
 
     private func sortState<T>(_ xs: [T], length: ((T) -> Double)?, name: (T) -> String) -> Bool? {
@@ -1267,6 +1277,7 @@ final class AppModel: ObservableObject {
     /// Sorts Footage by name or length; the same way twice turns it round.
     func sortClips(by key: SortKey) {
         guard show.clips.count > 1 else { return }
+        clipSortLast = key
         let up: (Clip, Clip) -> Bool = { a, b in
             if key == .length {
                 let x = self.clipLength(a.id), y = self.clipLength(b.id)
