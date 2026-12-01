@@ -99,8 +99,7 @@ struct Scrub { from: f64, points: f64, value: f64 }
 
 const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 
-/// The icon font's family name (ui.rs puts Phosphor, assets/Phosphor.ttf, into it).
-pub const ICONS: &str = "icons";
+use crate::fonts::ICONS;
 const I_SKIP_BACK: &str = "\u{e5a4}";
 const I_BACK: &str = "\u{e038}";
 const I_FORWARD: &str = "\u{e036}";

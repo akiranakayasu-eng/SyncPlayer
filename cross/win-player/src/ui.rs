@@ -40,26 +40,6 @@ pub struct Control {
     last_use: Instant,
 }
 
-/// Windows' own Japanese font as a fallback (egui's fonts have no Japanese).
-fn add_japanese_font(ctx: &egui::Context) {
-    let dir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into()) + "\\Fonts\\";
-    let read = |names: &[&str]| names.iter().find_map(|f| std::fs::read(format!("{dir}{f}")).ok());
-    let mut fonts = egui::FontDefinitions::default();
-    if let Some(bytes) = read(&["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"]) {
-        fonts.font_data.insert("jp".into(), Arc::new(egui::FontData::from_owned(bytes)));
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            fonts.families.entry(family).or_default().push("jp".into());
-        }
-    }
-    // Phosphor icons (MIT, assets/PHOSPHOR-LICENSE.txt): the family `panels::ICONS`, and a fallback
-    // for icon characters inside ordinary text.
-    fonts.font_data.insert("phosphor".into(), Arc::new(egui::FontData::from_static(include_bytes!("../assets/Phosphor.ttf"))));
-    let mut icons = vec!["phosphor".to_string()];
-    icons.extend(fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default());
-    fonts.families.insert(egui::FontFamily::Name(panels::ICONS.into()), icons);
-    fonts.families.entry(egui::FontFamily::Proportional).or_default().push("phosphor".into());
-    ctx.set_fonts(fonts);
-}
 
 impl Control {
     pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
@@ -84,7 +64,7 @@ impl Control {
         };
         surface.configure(&gpu.device, &config);
         let ctx = egui::Context::default();
-        add_japanese_font(&ctx);
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         let input = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, &*window, Some(window.scale_factor() as f32), window.theme(),
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());

@@ -28,6 +28,7 @@ mod clip;
 mod control;
 mod decoder;
 mod font;
+mod fonts;
 mod gpu;
 mod master;
 mod memory;
