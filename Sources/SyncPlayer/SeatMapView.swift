@@ -111,8 +111,11 @@ struct SeatMapView: View {
                 BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 if tab == 1 {
-                    StatusText(status: model.status)
-                        .padding(.horizontal, 14).padding(.bottom, 12)
+                    VStack(alignment: .leading, spacing: 8) {
+                        DebugHeadline(status: model.status)
+                        StatusText(status: model.status)
+                    }
+                    .padding(.horizontal, 14).padding(.bottom, 12)
                 } else {
                 ScrollView {
                     if asList { list(devs) } else { cards(devs) }
@@ -312,6 +315,23 @@ struct SeatMapView: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// The top bar's state with every detail, wrapped (the bar itself shows a short form).
+struct DebugHeadline: View {
+    @ObservedObject var status: StatusModel
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Circle()
+                .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
+                .frame(width: 10, height: 10).padding(.top, 4)
+            Text(status.headlineFull.isEmpty ? L("準備中", "Starting") : status.headlineFull.replacingOccurrences(of: " ・ ", with: "\n"))
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
         }
     }
 }

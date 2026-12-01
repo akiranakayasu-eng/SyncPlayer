@@ -14,6 +14,8 @@ final class StatusModel: ObservableObject {
     @Published var lines: [StatusLine] = []
     /// One line at the top of the control window: what this Mac is doing now, in words.
     @Published var headline = ""
+    /// The same with every detail, for the Debug tab and the tooltip (the top bar shows the short one).
+    @Published var headlineFull = ""
     /// 0 stopped / idle, 1 playing in step, 2 needs a look (waiting, master gone, clock still learning).
     @Published var tone = 0
 }
@@ -2342,8 +2344,9 @@ final class AppModel: ObservableObject {
         if showIdent { learned("ident") }
         if let f = follower, f.masterAlive, f.stats.ready, transport.schedule != nil { learned("synced") }
         if show.outputs.contains(where: { $0.layers.contains { $0.mask != nil } }) && !isPractice { learned("mask") }
-        let (headline, tone) = headlineNow()
+        let (headline, tone, full) = headlineNow()
         if status.headline != headline { status.headline = headline }
+        if status.headlineFull != full { status.headlineFull = full }
         if status.tone != tone { status.tone = tone }
         let short = outputInfo()
         for w in outputs.values { w.layoutInfo(short) }
@@ -2370,8 +2373,20 @@ final class AppModel: ObservableObject {
     /// so a narrow window cuts the details, not the state. A problem the detailed status warns
     /// about (cannot open, mask, frames not arriving, a large offset) turns it orange and follows
     /// the state word; a movie name different from the master's is only added at the end.
-    private func headlineNow() -> (String, Int) {
+    private func headlineNow() -> (String, Int, String) {
         var (line, tone) = roleHeadline()
+        // The short form for the top bar (Akira 2026-12-01: the long line was cut off): the state word,
+        // then the problem in a few words (or the last detail), with the rest in Debug.
+        var shortTail: String? = nil
+        if let p = problemNow() {
+            let brief = p.split(whereSeparator: { ":：（(".contains($0) }).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? p
+            shortTail = "⚠︎ " + String(brief.prefix(24))
+        }
+        if hostNow() < longUntil, hostNow() < messageUntil, shortTail == nil {
+            shortTail = L("⚠︎ お知らせ（Debug に全文）", "⚠︎ Notice (full text in Debug)")
+        }
+        let roleParts = line.components(separatedBy: " ・ ")
+        let compact = ([roleParts[0]] + [shortTail ?? (roleParts.count > 1 ? roleParts[roleParts.count - 1] : nil)].compactMap { $0 }).joined(separator: " ・ ")
         if let p = problemNow() {
             // The state word stays first (a narrow window cuts the end), the problem right after it.
             var parts = line.components(separatedBy: " ・ ")
@@ -2389,7 +2404,7 @@ final class AppModel: ObservableObject {
         if let f = follower, let mf = f.masterFile, mf != show.fileLabel {
             line += L(" ・ 映像の名前がマスターとちがう（Mac ごとに別の映像なら問題ない）", " ・ clip names differ from the master (fine if each Mac plays its own clips)")
         }
-        return (line, tone)
+        return (compact, tone, line)
     }
 
     private func roleHeadline() -> (String, Int) {
