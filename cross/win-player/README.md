@@ -59,15 +59,15 @@ egui on the same GPU device; it presents without waiting for the display so the 
   read on another thread, so playback and the master's beacons go on), go to start / ±5 s / play-stop,
   typing the position and the loop length (as the Mac: digits read from the right), the slider,
   Loop Together, Screens / Layers / Footage lists (view only), Status, hiding the columns,
-  light / dark and Japanese / English (Setup tab).
+  light / dark and Japanese / English (Setup tab), the preview.
 - Not yet (greyed or noted in the window): sound, save, collect files, the preview, editing, drag on the
   time numbers, the loop-length-follows-a-clip menu, Properties / Guide, more than one Screen.
 - Loop settings changed here are not written to the show file.
 - Fonts: Windows' own for Japanese (Yu Gothic / Meiryo); icons are Phosphor (MIT,
   `assets/PHOSPHOR-LICENSE.txt`).
-- Looks (`src/theme.rs`), chosen in Setup, each with dark and light: plain (the start value), A (after
-  After Effects) and B (after Blender); none is decided yet. Pictures: `docs/ui-mock/win/`.
-  For one start: `--look plain|ae|blender --dark --control-size 1920x1080`.
+- Look (`src/theme.rs`): after Blender (chosen 2026-12-01), dark and light (Setup). Pictures:
+  `docs/ui-mock/win/B-blender-*.png` (`A-ae-dark.png` is the proposal not taken).
+  For one start: `--dark --control-size 1920x1080`.
 
 ## Master (this PC leads)
 ```

@@ -28,8 +28,6 @@ pub struct Control {
     renderer: egui_wgpu::Renderer,
     edit: Edit,
     visible: bool,
-    /// The look written into egui's style (theme.rs).
-    look: Option<u8>,
     last_paint: Instant,
     next_paint: Instant,
     /// The longest wait until the next redraw (short while the preview moves).
@@ -65,11 +63,12 @@ impl Control {
         surface.configure(&gpu.device, &config);
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
         let input = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, &*window, Some(window.scale_factor() as f32), window.theme(),
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, look: None, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
+        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
         c.set_visible(true, on_top);
         Ok(c)
     }
@@ -135,7 +134,6 @@ impl Control {
         let mut actions = vec![];
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         self.last_paint = Instant::now();
-        if self.look != Some(prefs.style) { crate::theme::apply(&self.ctx, prefs.style); self.look = Some(prefs.style); }
         self.ctx.set_theme(match prefs.theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
         let raw = self.input.take_egui_input(&self.window);
         let edit = &mut self.edit;

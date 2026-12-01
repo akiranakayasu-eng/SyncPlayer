@@ -5,8 +5,7 @@
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
 //!   --no-control  start without the control window (S shows it)
-//!   --look plain|ae|blender, --dark, --control-size WxH: the control window's look and size for this
-//!   start (to compare the looks and take pictures of them)
+//!   --dark, --control-size WxH: the control window's colours and size for this start (for pictures)
 //!   --seat   seat name (default: the first seat)
 //!   --size   largest size movies are decoded at, aspect kept (default 1920x1080)
 //!   --name   name reported to the master / announced as master (default: the computer name)
@@ -54,13 +53,13 @@ use winit::window::{Fullscreen, Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, look: Option<u8>, dark: bool, control_size: Option<(u32, u32)> }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, control_size: Option<(u32, u32)> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, look: None, dark: false, control_size: None };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, control_size: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -71,10 +70,7 @@ fn parse_args() -> Result<Args, String> {
             "--exhibit" => { out.exhibit = true; out.fullscreen = true; }
             "--no-broadcast" => out.no_broadcast = true,
             "--no-control" => out.no_control = true,
-            "--look" => out.look = Some(match a.next().unwrap_or_default().as_str() {
-                "plain" => theme::CLASSIC, "ae" => theme::AE, "blender" => theme::BLENDER,
-                _ => return Err("--look wants plain, ae or blender".into()),
-            }),
+
             "--dark" => out.dark = true,
             "--control-size" => {
                 let s = a.next().unwrap_or_default();
@@ -309,7 +305,7 @@ impl App {
             f
         });
         let mut app = App {
-            path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if let Some(s) = args.look { p.style = s; } if args.dark { p.theme = 2; } p }, opening: None, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, opening: None, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
