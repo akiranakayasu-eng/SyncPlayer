@@ -24,7 +24,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, editing: None,
+        status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
     }
 }
 
@@ -83,6 +83,9 @@ impl Ui2 {
         out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
         out
     }
+
+    /// The loop's menu caret: the one beside the time, under the sound source's.
+    pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
 
     pub fn find(&self, word: &str) -> Pos2 {
         *self.find_all(word).first().unwrap_or_else(|| panic!("'{word}' is not shown"))
@@ -156,7 +159,7 @@ fn a_number_drag_works_after_the_slider_a_click_and_the_pointer_leaving() {
     let mut u = Ui2::new();
     // the slider: from near its start to its middle
     let toggle = u.find("Loop Together");
-    let menu = u.find(I_CARET_DOWN);
+    let menu = u.loop_menu();
     let (from, to) = (pos2(menu.x + 30.0, menu.y), pos2((menu.x + toggle.x) / 2.0, menu.y));
     u.drag(from, to);
     let first = u.take();
@@ -193,12 +196,36 @@ fn loop_together_and_the_loop_menu() {
     let at = u.find("Loop Together");
     u.click(at);
     assert_eq!(u.take(), vec![Action::SetLoopTogether(false)]);
-    let menu = u.find(I_CARET_DOWN);
+    let menu = u.loop_menu();
     u.click(menu);
     u.frame(vec![]);
     let item = u.find("charlie.mp4  0:07.0");
     u.click(item);
     assert_eq!(u.take(), vec![Action::LoopToClip(Some("c3".into()))]);
+}
+
+#[test]
+fn the_speaker_and_the_sound_source() {
+    let mut u = Ui2::new();
+    // the source can be chosen only while sound is on
+    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    u.click(shown);
+    u.frame(vec![]);
+    assert!(u.take().is_empty());
+    let at = u.find(I_MUTE);
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SetAudio(true)]);
+    u.view.audio_on = true;
+    u.time_passes();
+    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    u.click(shown);
+    u.frame(vec![]);
+    let item = *u.find_all("charlie.mp4").first().unwrap();
+    u.click(item);
+    assert_eq!(u.take(), vec![Action::SetAudioClip("c3".into())]);
+    let on = u.find(I_SPEAKER);
+    u.click(on);
+    assert_eq!(u.take(), vec![Action::SetAudio(false)]);
 }
 
 #[test]

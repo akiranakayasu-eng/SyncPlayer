@@ -167,6 +167,18 @@ impl App {
                     "Check that SyncPlayer is open on the master and on the same network, or start the master with --to this PC's address")));
             }
         }
+        if self.sound.on {
+            let name = self.clip_views.iter().find(|(id, _)| id == &self.audio.id).map(|(_, v)| v.name.clone()).unwrap_or(self.audio.id.clone());
+            if let Some(p) = &self.sound.problem {
+                add(format!("{name}: {}", self.problem_words(p)), 3, None);
+            } else if let Some(m) = self.sound.meter() {
+                let words = if self.prefs.japanese { format!("音 {name}  ずれ {:+.1} ms  出力の遅れ {:.0} ms（合わせ済み）  飛び {}", m.error_ms, m.delay_ms, m.jumps) }
+                    else { format!("sound {name}  error {:+.1} ms  output delay {:.0} ms (allowed for)  jumps {}", m.error_ms, m.delay_ms, m.jumps) };
+                add(words, if m.error_ms.abs() > 40.0 { 3 } else if m.error_ms.abs() > 10.0 { 2 } else { 1 }, None);
+            } else if self.sound.reading() {
+                add(format!("{name}: {}", self.tr("音を読んでいます", "reading the sound")), 0, None);
+            }
+        }
         for c in &self.clips {
             let name = self.clip_views.iter().find(|(id, _)| id == &c.id).map(|(_, v)| v.name.clone()).unwrap_or(c.id.clone());
             add(format!("{name}: {:.1} s  error {:+.2} ms  jumps {}  {}x{}", c.media.len, c.last_err * 1000.0, c.resyncs, c.w, c.h),
@@ -188,6 +200,7 @@ impl App {
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
+            audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
         }
     }
 
@@ -249,6 +262,8 @@ impl App {
 
             Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
             Action::OpenShow => self.open_in_background(None, None),
+            Action::SetAudio(on) => self.set_audio(on),
+            Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),

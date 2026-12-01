@@ -46,6 +46,10 @@ pub fn normalize(doc: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn seat_mut<'a>(doc: &'a mut Value, name: &str) -> Option<&'a mut Value> {
+    list_mut(doc, "seats").iter_mut().find(|s| text(s, "name") == name)
+}
+
 /// The Screen's layers (back first, as in the file).
 fn layers_mut<'a>(doc: &'a mut Value, seat: &str, screen: usize) -> Option<&'a mut Vec<Value>> {
     let s = list_mut(doc, "seats").iter_mut().find(|s| text(s, "name") == seat)?;
@@ -105,6 +109,9 @@ pub enum Change {
     Mask { layer: String, path: Option<String> },
     MaskInvert { layer: String, on: bool },
     Blend { screen: String, edge: Edge, value: f64 },
+    /// This seat plays sound, and whose (Show.swift audioOn, audioClip).
+    AudioOn { seat: String, on: bool },
+    AudioClip { seat: String, clip: String },
     /// New movies (paths as they go into the file); each also gets a layer on the seat's first Screen.
     AddClips { seat: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
@@ -271,6 +278,11 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                 if let Some(o) = list_mut(s, "outputs").iter_mut().find(|o| text(o, "id") == screen) { o["name"] = json!(name); return Ok(()); }
             }
             return Err(gone());
+        }
+        Change::AudioOn { seat, on } => seat_mut(doc, seat).ok_or_else(gone)?["audioOn"] = json!(on),
+        Change::AudioClip { seat, clip } => {
+            if !has_clip(doc, clip) { return Err(gone()); }
+            seat_mut(doc, seat).ok_or_else(gone)?["audioClip"] = json!(clip);
         }
         Change::AddClips { seat, paths } => {
             for p in paths {
@@ -539,6 +551,16 @@ mod tests {
         let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
         apply(&mut d, &Change::Blend { screen, edge: Edge::Right, value: 0.1 }).unwrap();
         assert_eq!(d["seats"][1]["outputs"][0]["blend"], json!({ "l": 0.2, "r": 0.1, "t": 0.0, "b": 0.0, "gamma": 2.2 }));
+    }
+    #[test]
+    fn sound_is_kept_per_seat_and_mirrored_for_this_one() {
+        let mut d = sample();
+        apply(&mut d, &Change::AudioOn { seat: "B".into(), on: true }).unwrap();
+        apply(&mut d, &Change::AudioClip { seat: "B".into(), clip: "c1".into() }).unwrap();
+        assert!(apply(&mut d, &Change::AudioClip { seat: "B".into(), clip: "nope".into() }).is_err());
+        let f = for_file(&d, "B");
+        assert_eq!((f["audioOn"].as_bool(), f["audioClip"].as_str()), (Some(true), Some("c1")));
+        assert!(for_file(&d, "A").get("audioOn").is_none());
     }
     #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {

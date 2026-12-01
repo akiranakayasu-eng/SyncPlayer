@@ -1,10 +1,10 @@
-# win-player (SyncPlayer for Windows: picture)
+# win-player (SyncPlayer for Windows)
 
 Opens a `.syncshow`, shows one seat's first output (its Screen) in one window, and follows a Mac
 SyncPlayer master (protocol 1, `docs/protocol.md`). Drawn like the Mac (`src/warp.rs` and the shader in
 `src/gpu.rs` port `Warp.swift` and `Renderer.swift`): layers back to front with opacity, position /
 scale / rotation, corner pin, curved-surface mesh, crop, feather, mask image, and the Screen's edge
-blend; wgpu (Direct3D 12 / Vulkan), presented with vsync. No sound yet.
+blend; wgpu (Direct3D 12 / Vulkan), presented with vsync. Sound: one clip, in time with the picture.
 
 ## Needs
 - `ffmpeg.exe` and `ffprobe.exe` (e.g. `winget install Gyan.FFmpeg`): on PATH, next to
@@ -22,7 +22,8 @@ win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
 - On the Mac master, add this PC's address with `--to` (unicast), or rely on broadcast.
 - Double-click: full screen. Esc: back to a window. I: hide/show the status.
 - Log: `follow-log.csv` in the folder it was started from, one line per second
-  (`wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips`, as iOS).
+  (`wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips`, as iOS,
+  then `audio_err_ms,audio_delay_ms,audio_jumps`, empty while nothing is heard).
 - Only one follower per PC can listen on UDP 47800: close `follow.exe` first.
 - First run: Windows Firewall asks to allow the app; press Allow (private networks). If it was
   cancelled, the Block rule is tied to the exe's path; copying the exe to another folder (e.g.
@@ -68,7 +69,7 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
   preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
-- Not yet: sound, collect files, Guide, more than one Screen, tiling, picking
+- Not yet: collect files, Guide, more than one Screen, tiling, picking
   several rows, seats (add, delete, rename), asking before
   a layer is deleted (undo instead).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
@@ -81,6 +82,33 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Look (`src/theme.rs`): after Blender (chosen 2026-12-01), dark and light (Setup). Pictures:
   `docs/ui-mock/win/B-blender-*.png` (`A-ae-dark.png` is the proposal not taken).
   For one start: `--dark --control-size 1920x1080`.
+
+## Sound
+As the Mac: this PC plays the sound of one clip. A (or the speaker button) turns it on and off;
+"音声 / Audio" next to it chooses the clip (also: right-click a movie in Footage). Both are kept for
+the seat in the show (`audioOn`, `audioClip`). At start: `--audio` / `--mute`, else the seat's
+setting, else on only with `--master`. The clip chosen first is the first one the seat uses.
+- Output: the Windows default device (WASAPI shared mode, `cpal`). Another default device is taken
+  up by itself. A silent PC does not open the device.
+- The clip's whole sound is read once with ffmpeg into memory (about 11 MB a minute): no seam at the
+  loop, no seek at a jump. It is silent until read (a few seconds for a long movie).
+- It follows the pictures' schedule at the time each block will be heard (the delay Windows reports
+  is allowed for). The sound card's clock differs from the schedule's: small errors are taken out by
+  playing at most 0.4 % faster or slower, errors above 60 ms (smoothed 25 ms) by jumping.
+- Measured on NAKA-MOUSE (2026-12-01, silent test movie, 45 s, 4 loops): error within 0.02 ms, no
+  jumps, reported delay 31-32 ms. This is the software's own error.
+
+### Measuring sound against picture (what is seen and heard)
+The delay of the display, the amplifier or a Bluetooth speaker is not in the log. To measure it:
+1. `powershell -ExecutionPolicy Bypass -File make-av-test.ps1` makes `av-test\av-test.syncshow`:
+   once a second a white flash and a 1 kHz beep at the same moment.
+2. Open it (`--master --audio`), press space, and film the screen with the speaker audible in slow
+   motion (iPhone 240 fps, one frame = 4.2 ms).
+3. In the video, count the frames from the first white frame to the start of the beep (QuickTime
+   or any editor that shows the waveform). Sound later than the flash = positive.
+4. Film the Mac playing the same show the same way to compare. A phone also has its own offset
+   between picture and sound, so compare the two machines, or the same setup before and after.
+There is no setting to shift the sound yet (the Mac has none).
 
 ## Master (this PC leads)
 ```

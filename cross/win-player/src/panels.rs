@@ -62,6 +62,9 @@ pub struct View {
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
     /// The points being edited, drawn over the preview.
     pub editing: Option<Drawing>,
+    /// This PC plays sound, and the clip (id) it plays.
+    pub audio_on: bool,
+    pub audio_clip: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +80,9 @@ pub enum Action {
     /// The loop follows this clip's length (None: the longest clip).
     LoopToClip(Option<String>),
     SwitchSeat(String),
+    /// Sound on this PC, and which clip's.
+    SetAudio(bool),
+    SetAudioClip(String),
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -177,6 +183,7 @@ const I_OPEN: &str = "\u{e256}";
 const I_SAVE: &str = "\u{e248}";
 const I_PACKAGE: &str = "\u{e390}";
 const I_MUTE: &str = "\u{e45a}";
+const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_CARET_UP: &str = "\u{e13c}";
@@ -374,7 +381,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             ui.separator();
-            later(ui, p, I_MUTE, "音声", "Audio");
+            audio_controls(ui, v, p, t, out);
             ui.separator();
             // RoleSwitch (ControlView.swift:206): one fixed word, amber when on.
             let word = RichText::new(l(p, "マスター", "Master"));
@@ -393,6 +400,27 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
             });
         });
     });
+}
+
+/// The speaker button and the sound's source (ControlView.swift :364). Laid out right to left.
+fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
+    ui.add_enabled_ui(v.audio_on, |ui| {
+        // the same caret as the other menus
+        let caret = |ui: &Ui, rect: egui::Rect, w: &egui::style::WidgetVisuals, _open: bool| {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, I_CARET_DOWN, egui::FontId::new(12.0, egui::FontFamily::Name(ICONS.into())), w.fg_stroke.color);
+        };
+        egui::ComboBox::from_id_salt("audio source").width(110.0).truncate().icon(caret).selected_text(now).show_ui(ui, |ui| {
+            for c in &v.clips {
+                if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
+            }
+        }).response.on_hover_text(l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)"));
+    });
+    ui.label(RichText::new(l(p, "音声", "Audio")).small().strong().color(weak(ui)));
+    let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
+    let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
+        else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
+    if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
 }
 
 /// An on/off switch like macOS's.
@@ -868,6 +896,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         e.clip = Some(c.id.clone());
                     }
                     r.context_menu(|ui| {
+                        if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
                         if ui.button(l(p, "差し替え…", "Replace…")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
                         if ui.button(l(p, "ショーから外す", "Remove from Show")).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
                     });

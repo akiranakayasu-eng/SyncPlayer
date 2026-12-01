@@ -1,9 +1,10 @@
-//! SyncPlayer Windows player (picture only, no sound): opens a .syncshow, shows one seat's first
+//! SyncPlayer Windows player: opens a .syncshow, shows one seat's first
 //! output (its Screen) in one window, drawn like the Mac (layers with position / scale / rotation,
 //! corner pin, mesh, crop, feather, mask, opacity, and the Screen's edge blend), and follows a
 //! SyncPlayer master (protocol 1, docs/protocol.md), or is the master itself.
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
+//!   --audio / --mute  sound on / off for this start (else as saved for the seat; else only a master)
 //!   --no-control  start without the control window (S shows it)
 //!   --no-save     never write the show file (tests, pictures)
 //!   --dark, --control-size WxH: the control window's colours and size for this start (for pictures)
@@ -19,11 +20,12 @@
 //!   --no-broadcast   as master, send the beacon only to this PC and --to (tests: leaves other masters alone)
 //! Keys: double-click = full screen, Esc = back to a window, I = hide/show the status,
 //!   S = show/hide the control window (panels.rs), Ctrl+O = open a show,
-//!   M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
+//!   A = sound on / off, M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
 //!   ↑ or R = to the start, ↓ = 3 s before the loop point (as on the Mac).
 //! Log: follow-log.csv in the folder it was started from, one line per second.
 #![windows_subsystem = "windows"]
 
+mod audio;
 mod clip;
 mod control;
 mod decoder;
@@ -60,13 +62,13 @@ use winit::window::{Fullscreen, Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)> }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -78,6 +80,8 @@ fn parse_args() -> Result<Args, String> {
             "--no-broadcast" => out.no_broadcast = true,
             "--no-control" => out.no_control = true,
             "--no-save" => out.no_save = true,
+            "--audio" => out.audio = Some(true),
+            "--mute" => out.audio = Some(false),
 
             "--dark" => out.dark = true,
             "--control-size" => {
@@ -149,6 +153,10 @@ struct App {
     seat_name: String,
     file_label: String,
     clips: Vec<ClipPlayer>,
+    /// The clip whose sound this seat plays, and what the show says about playing it.
+    audio: Source,
+    audio_saved: Option<bool>,
+    sound: audio::Sound,
     /// Layers for the GPU (handed over when the window is made).
     specs: Option<Vec<gpu::LayerSpec>>,
     blend: show::Blend,
@@ -194,6 +202,10 @@ struct App {
     shift: bool,
 }
 
+/// The clip whose sound a seat plays (AppModel.swift applyAudio :1673).
+#[derive(Clone, Default)]
+struct Source { id: String, path: Option<std::path::PathBuf>, len: f64 }
+
 /// A show read from disk for one seat (no GPU or network needed, so it can be read on any thread).
 struct Loaded {
     path: std::path::PathBuf,
@@ -214,6 +226,8 @@ struct Loaded {
     serial: u64,
     doc: serde_json::Value,
     looks: Vec<(String, Option<usize>, show::Look)>,
+    audio: Source,
+    audio_saved: Option<bool>,
 }
 
 impl Loaded {
@@ -300,7 +314,14 @@ impl Loaded {
             for b in full.bytes() { h = (h ^ b as u32).wrapping_mul(16_777_619); }
             format!("{} 本（{}… #{:x}）", sh.clips.len(), full.chars().take(60).collect::<String>(), h)
         };
-        Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
+        // The chosen sound source, else the first clip (in the show's order) this seat uses.
+        let saved = doc["seats"].as_array().and_then(|a| a.iter().find(|s| s["name"] == seat.name.as_str()));
+        let id = saved.and_then(|s| s["audioClip"].as_str()).map(String::from)
+            .or_else(|| sh.clips.iter().find(|c| seat.outputs.iter().any(|o| o.layers.iter().any(|l| l.clip_id == c.id))).or(sh.clips.first()).map(|c| c.id.clone()))
+            .unwrap_or_default();
+        let audio = Source { path: sh.clip_path(&id), len: length(&id), id };
+        let audio_saved = saved.and_then(|s| s["audioOn"].as_bool());
+        Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
             blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
             outputs, clip_views, serial, doc, looks })
     }
@@ -312,7 +333,10 @@ impl App {
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, looks } = loaded;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, looks, audio, audio_saved } = loaded;
+        let start = Instant::now();
+        // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
+        let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or(args.master), start);
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -321,7 +345,6 @@ impl App {
             Some(s)
         };
         let clock = UdpSocket::bind(("0.0.0.0", 0)).unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
-        let start = Instant::now();
         let (ptx, pongs) = std::sync::mpsc::channel();
         let reader = clock.try_clone().unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
         std::thread::spawn(move || {
@@ -339,10 +362,11 @@ impl App {
             }
         });
         let log = std::fs::File::create("follow-log.csv").ok().map(|mut f| {
-            let _ = f.write_all(b"wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips\n");
+            let _ = f.write_all(b"wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips,audio_err_ms,audio_delay_ms,audio_jumps\n");
             f
         });
         let mut app = App {
+            audio, audio_saved, sound,
             path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
@@ -371,7 +395,10 @@ impl App {
     /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
     /// on without a break, so a change to the show does not stop the picture.
     fn update_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, mut clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, looks } = l;
+        let Loaded { path, seat_name, seats, file_label, mut clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, looks, audio, audio_saved } = l;
+        // A show opened, another seat or an undo brings its sound setting with it (AppModel.swift :505).
+        if audio_saved != self.audio_saved && self.args.audio.is_none() { if let Some(on) = audio_saved { self.sound.on = on; } }
+        (self.audio, self.audio_saved) = (audio, audio_saved);
         let same = clips.len() == self.clips.len() && clips.iter().zip(&self.clips).all(|(a, b)| a.id == b.id && a.media.path == b.media.path && (a.w, a.h) == (b.w, b.h));
         let mut old: Vec<Option<ClipPlayer>> = std::mem::take(&mut self.clips).into_iter().map(Some).collect();
         for c in clips.iter_mut() {
@@ -496,6 +523,7 @@ impl App {
         } else { (None, 0.0) };
 
         self.shown = sched.as_ref().map(|s| (s.clone(), offset));
+        self.follow_sound(sched.as_ref(), offset, now);
         match &sched {
             Some(s) => {
                 let tl = s.timeline(now, offset);
@@ -522,8 +550,36 @@ impl App {
 
     fn resyncs(&self) -> u32 { self.clips.iter().map(|c| c.resyncs).sum() }
 
+    /// The sound follows the same schedule as the pictures; without a common loop, the sound's
+    /// clip loops by its own length, as its picture does.
+    fn follow_sound(&mut self, sched: Option<&Schedule>, offset: f64, now: f64) {
+        let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(self.audio.len) })
+            .filter(|f| f.span > 0.0);
+        if let Some(p) = self.sound.tick(self.audio.path.as_deref(), feed, now) {
+            let words = self.problem_words(&p);
+            self.notify(words);
+        }
+    }
+
+    fn problem_words(&self, p: &audio::Problem) -> String {
+        match p {
+            audio::Problem::NoDevice(e) => format!("{}: {e}", self.tr("音の出力を開けません", "Can't open the sound output")),
+            audio::Problem::NoSound(_) => self.tr("この映像には音がありません（読めません）", "This clip has no sound that can be read"),
+        }
+    }
+
+    /// A key and the speaker button (AppModel.swift setAudio :1675): kept in this seat's show.
+    fn set_audio(&mut self, on: bool) {
+        self.sound.on = on;
+        self.change(edit::Change::AudioOn { seat: self.seat_name.clone(), on });
+        let words = if on { self.tr("音を出します", "Sound on") } else { self.tr("消音", "Muted") };
+        self.notify(words);
+        self.next_status = 0.0;
+    }
+
     fn write_log(&mut self, now: f64, s: &Schedule) {
-        let line = format!("{},{:.3},{:.3},{:.2},{:.3},{:.3},{},{},{},{},{},{}\n", wall_iso(), now,
+        let sound = self.sound.meter().map(|m| format!("{:.3},{:.1},{}", m.error_ms, m.delay_ms, m.jumps)).unwrap_or(",,".into());
+        let line = format!("{},{:.3},{:.3},{:.2},{:.3},{:.3},{},{},{},{},{},{},{sound}\n", wall_iso(), now,
             self.f.offset().unwrap_or(0.0) * 1000.0, self.f.clock.rtt * 1000.0, self.tick_err * 1000.0, self.max_abs_err * 1000.0,
             self.resyncs(), self.loops, s.epoch, s.playing as u8, self.seat_name, self.clips.len());
         if let Some(f) = &mut self.log { let _ = f.write_all(line.as_bytes()); }
@@ -562,6 +618,10 @@ impl App {
             if !self.f.master_alive(now) { st.push("! no beacon for over 1 s (keeps following the last schedule up to 5 s)".into()); }
             if let Some(mf) = &self.f.master_file { if mf != &self.file_label { st.push("! the master has other movies".into()); } }
         }
+        if self.sound.on {
+            if let Some(p) = &self.sound.problem { st.push(format!("! {}", self.problem_words(p))); }
+            else if let Some(m) = self.sound.meter() { st.push(format!("sound err {:+.1} ms  out {:.0} ms  jumps {}", m.error_ms, m.delay_ms, m.jumps)); }
+        }
         st.extend(self.missing.iter().map(|m| format!("! {m}")));
         if self.status != st {
             if let Some(w) = &self.window { w.set_title(&format!("SyncPlayer — {}", st[0])); }
@@ -581,7 +641,7 @@ impl App {
             self.overlay_dirty = false;
             if self.show_status {
                 let mut lines = self.status.clone();
-                if self.status.len() <= 2 { lines.extend(self.layer_info.iter().cloned()); }
+                if self.status.iter().filter(|l| !l.starts_with("sound ")).count() <= 2 { lines.extend(self.layer_info.iter().cloned()); }
                 let wide = self.window.as_ref().map(|w| w.inner_size().width >= 1600).unwrap_or(false);
                 g.set_overlay(Some(font::render(&lines, if wide { 2 } else { 1 })));
             } else { g.set_overlay(None); }
@@ -712,6 +772,7 @@ impl App {
             Key::Character(c) if c.as_str() == "]" => self.bump(edit::Field::Rotation, false),
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
             Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound.on),
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
                 if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
