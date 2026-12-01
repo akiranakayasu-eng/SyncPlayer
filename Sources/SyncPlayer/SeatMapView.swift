@@ -10,6 +10,8 @@ import SwiftUI
 struct SeatMapView: View {
     @ObservedObject var model: AppModel
     @AppStorage("ui.seatMap.list") private var asList = false
+    /// 0 = Seat Map, 1 = Debug (the per-clip Status); kept per Mac.
+    @AppStorage("ui.seatMap.tab") private var tab = 0
 
     /// One machine as the map shows it.
     struct Device: Identifiable {
@@ -105,9 +107,17 @@ struct SeatMapView: View {
                         .font(.caption).foregroundColor(.secondary)
                         .padding(.horizontal, 14).padding(.top, 10)
                 }
+                // Seat Map / Debug as tabs (Akira 2026-12-01): Debug is the control window's Status (per clip).
+                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                if tab == 1 {
+                    StatusText(status: model.status)
+                        .padding(.horizontal, 14).padding(.bottom, 12)
+                } else {
                 ScrollView {
                     if asList { list(devs) } else { cards(devs) }
                     loose(devs)
+                }
                 }
             }
         }
