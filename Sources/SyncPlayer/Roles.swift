@@ -135,6 +135,18 @@ final class Master {
         sharedRef = p?.ref
     }
 
+    /// The list of every machine, handed to followers with GET /devices (main thread; about once a second).
+    /// This Mac's own row first, then the followers heard in the last 3 s.
+    func setDevices(own: DeviceInfo) {
+        guard let server = showServer else { return }
+        var list = [own]
+        for p in peers.prefix(ShowShare.maxDevices - 1) {
+            list.append(DeviceInfo(name: p.name, os: p.os, seat: p.seat, ver: p.ver,
+                                   err: p.err.map { ($0 * 10).rounded() / 10 }, warn: p.warn, master: nil))
+        }
+        server.setDevices(try? JSONEncoder().encode(DeviceList(devices: list)))
+    }
+
     private let sendQueue = DispatchQueue(label: "master.send", qos: .userInteractive)
 
     /// Sent off the main thread, so the window never waits for the network.
@@ -143,6 +155,7 @@ final class Master {
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
         if let r = sharedRef { m.sh = r }
+        if showServer != nil { m.dv = Int(ShowShare.port) }
         if !name.isEmpty { m.name = name }
         if !ver.isEmpty { m.ver = ver }
         let data = m.encoded()
@@ -255,6 +268,12 @@ final class Follower {
     /// Show sharing: called on the main thread with the show fetched from the master.
     var onShow: ((Data, ShowRef) -> Void)?
     private var appliedRev: String?
+    /// Device list (docs/protocol.md "Device list"): asked for only while something shows it. Called on
+    /// the main thread with the master's list, or nil when it could not be had.
+    var wantDevices: () -> Bool = { false }
+    var onDevices: (([DeviceInfo]?) -> Void)?
+    private var fetchingDevices = false
+    private var nextDevicesAt = 0.0
     private var fetching = false
     private var nextFetchAt = 0.0
     private let fetchQueue = DispatchQueue(label: "follower.showfetch", qos: .utility)
@@ -302,6 +321,7 @@ final class Follower {
                     self.adopted = false
                     self.masterID = mid
                     self.masterSince = since
+                    self.onDevices?(nil)
                     self.lock.lock()
                     self.clock.reset()
                     self.generationStart = self.pingID
@@ -315,6 +335,7 @@ final class Follower {
                 self.masterVer = m.ver
                 self.masterAddr = UDPSocket.withPort(from, Ports.clock)
                 if let sh = m.sh { self.fetchShow(sh, host: host) }
+                if let dv = m.dv { self.fetchDevices(port: dv, host: host) } else { self.onDevices?(nil) }   // an older master has no list
                 if !self.adopted {
                     self.lock.lock(); let ready = self.clock.ready; self.lock.unlock()
                     if ready { self.adopted = true; self.provisional = nil }
@@ -357,6 +378,24 @@ final class Follower {
                 } else {
                     self.nextFetchAt = hostNow() + 2
                 }
+            }
+        }
+    }
+
+    /// Ask the master for its list of machines, once every 2 s while something shows it (1 s later after a failure).
+    private func fetchDevices(port: Int, host: String) {
+        guard onDevices != nil, !fetchingDevices, hostNow() >= nextDevicesAt, wantDevices() else { return }
+        fetchingDevices = true
+        nextDevicesAt = hostNow() + 2
+        let expectMaster = masterID
+        fetchQueue.async { [weak self] in
+            let list = ShowFetch.fetchDevices(host: host, port: port)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.fetchingDevices = false
+                if self.masterID != expectMaster { return }   // the master changed meanwhile: that list is another show's
+                if list == nil { self.nextDevicesAt = hostNow() + 1 }
+                self.onDevices?(list)
             }
         }
     }

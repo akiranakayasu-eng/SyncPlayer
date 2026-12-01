@@ -65,19 +65,30 @@ struct SeatMapView: View {
             me.issue = w   // the master's own movie or mask problem (check 2 N2)
         }
         out.append(me)
+        /// Another machine: a version that differs (Macs only: Windows and iOS have their own numbers, the
+        /// protocol number must match, not this one), its own problem, or an offset over the limit.
+        func other(_ i: DeviceInfo) -> Device {
+            // A follower in a one-seat show does not name its seat: it is that seat.
+            let seat = i.seat ?? (one ? firstSeat : nil)
+            var d = Device(name: i.name, os: i.os, master: i.master == true, thisMac: false, err: i.err.map { abs($0) },
+                           ver: i.ver, warn: i.warn, seat: seat, issue: nil)
+            let isMac = i.os == nil || i.os == "mac"
+            if i.ver == "?" { d.issue = L("古い版", "old version") }
+            else if isMac && i.ver != AppModel.version { d.issue = L("版 \(i.ver)", "version \(i.ver)") }
+            else if let w = i.warn { d.issue = w }
+            else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
+            return d
+        }
         if model.isMaster {
             for p in model.peers {
-                // A follower in a one-seat show does not name its seat: it is that seat.
-                let seat = p.seat ?? (one ? firstSeat : nil)
-                var d = Device(name: p.name, os: p.os, master: false, thisMac: false, err: p.err.map { abs($0) },
-                               ver: p.ver, warn: p.warn, seat: seat, issue: nil)
-                let isMac = p.os == nil || p.os == "mac"
-                if p.ver == "?" { d.issue = L("古い版", "old version") }
-                // Windows and iOS have their own version numbers (the protocol number must match, not this one).
-                else if isMac && p.ver != AppModel.version { d.issue = L("版 \(p.ver)", "version \(p.ver)") }
-                else if let w = p.warn { d.issue = w }
-                else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
-                out.append(d)
+                out.append(other(DeviceInfo(name: p.name, os: p.os, seat: p.seat, ver: p.ver, err: p.err, warn: p.warn)))
+            }
+        } else if let all = model.masterDevices {
+            // The master's list has this Mac in it too: drop the first row that is this Mac (same name and seat).
+            var skipped = false
+            for i in all {
+                if !skipped, i.master != true, i.name == model.opts.name, i.seat == nil || i.seat == show.seat.name { skipped = true; continue }
+                out.append(other(i))
             }
         }
         // Two machines in one seat.
@@ -99,9 +110,9 @@ struct SeatMapView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(devs)
                 Divider()
-                if !model.isMaster {
-                    Text(L("この Mac だけを出しています。全部の Seat はマスターの Mac の Seat Map で見る。",
-                           "Showing this Mac only. Open the Seat Map on the master to see every seat."))
+                if !model.isMaster && model.masterDevices == nil {
+                    Text(L("この Mac だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Mac の Seat Map で見る。",
+                           "Showing this Mac only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat."))
                         .font(.caption).foregroundColor(.secondary)
                         .padding(.horizontal, 14).padding(.top, 10)
                 }
@@ -126,8 +137,9 @@ struct SeatMapView: View {
         let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
         return HStack(spacing: 16) {
             stat("Seats", "\(seats.count)")
-            // A follower hears only itself: the other seats are not "offline", they are unknown.
-            stat("Online", model.isMaster ? "\(filled)/\(seats.count)" : "—", bad: model.isMaster && filled < seats.count)
+            // A follower without the master's list hears only itself: the other seats are not "offline", they are unknown.
+            let heard = model.isMaster || model.masterDevices != nil
+            stat("Online", heard ? "\(filled)/\(seats.count)" : "—", bad: heard && filled < seats.count)
             stat("Max error", errs.max().map { String(format: "%.1f ms", $0) } ?? "—",
                  bad: (errs.max() ?? 0) > Self.errLimit)
             if issues > 0 {
@@ -182,7 +194,7 @@ struct SeatMapView: View {
             if empty {
                 HStack(spacing: 6) {
                     dot(.gray)
-                    Text(model.isMaster ? L("機器なし", "No machine") : L("マスターで見る", "See it on the master"))
+                    Text(model.isMaster || model.masterDevices != nil ? L("機器なし", "No machine") : L("マスターで見る", "See it on the master"))
                         .font(.caption).foregroundColor(.secondary)
                 }
             }
@@ -211,7 +223,7 @@ struct SeatMapView: View {
         .background(empty ? Color.clear : Color(nsColor: UIColors.panel))
         .overlay(
             RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && model.isMaster ? [5, 4] : []))
+                .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && (model.isMaster || model.masterDevices != nil) ? [5, 4] : []))
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
     }

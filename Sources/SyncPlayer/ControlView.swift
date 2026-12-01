@@ -1826,13 +1826,15 @@ struct Inspector: View {
         }
         }
 
-        if model.isMaster {
+        if model.isMaster || model.masterDevices != nil {
             ThinLine()
             FoldSection("Connected Macs", key: "macs", help: "macs") {
             Button { model.showSeatMapWindow() } label: { Label("Seat Map", systemImage: "square.grid.2x2") }
                 .controlSize(.small)
                 .help(L("全部の Seat と機器を図で見る（⇧⌘M）", "See every seat and machine as a map (⇧⌘M)"))
-            if model.peers.isEmpty {
+            // On the master: the followers it hears. On a follower: the master's list without this Mac, master first.
+            let rows = model.isMaster ? model.peers.map { DeviceInfo(name: $0.name, os: $0.os, seat: $0.seat, ver: $0.ver, err: $0.err, warn: $0.warn) } : model.otherDevices
+            if rows.isEmpty {
                 Text(L("フォロワーはまだ見えない。ほかの Mac で SyncPlayer を開くと、ここに並ぶ。", "No followers yet. Open SyncPlayer on other Macs and they appear here."))
                     .font(.caption).foregroundColor(.secondary)
             } else {
@@ -1843,16 +1845,16 @@ struct Inspector: View {
                         Text(L("ずれ", "Error")).foregroundColor(.secondary)
                         Text(L("版・注意", "Version / Notes")).foregroundColor(.secondary)
                     }
-                    ForEach(Array(model.peers.enumerated()), id: \.offset) { _, p in
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, p in
                         GridRow {
-                            Text(p.name).lineLimit(1).truncationMode(.middle)
+                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle)
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
                                 .font(.system(size: 11, design: .monospaced))
-                            let other = p.ver != AppModel.version
+                            let other = (p.os == nil || p.os == "mac") && p.ver != AppModel.version   // Windows and iOS have their own version numbers
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)

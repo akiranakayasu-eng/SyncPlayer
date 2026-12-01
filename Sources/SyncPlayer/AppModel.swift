@@ -127,6 +127,20 @@ final class AppModel: ObservableObject {
     /// The followers the master hears (for the list of all Macs on the master).
     @Published private(set) var peers: [Master.Peer] = []
     private var peersAt = 0.0
+    /// Follower: every machine the master lists (docs/protocol.md "Device list"), the master first, this Mac
+    /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
+    @Published private(set) var masterDevices: [DeviceInfo]?
+    private var masterDevicesAt = 0.0
+    /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
+    var otherDevices: [DeviceInfo] {
+        guard let all = masterDevices else { return [] }
+        var skipped = false
+        return all.filter { i in
+            if !skipped, i.master != true, i.name == opts.name, i.seat == nil || i.seat == show.seat.name { skipped = true; return false }
+            return true
+        }
+    }
+    private var devicesSentAt = 0.0
     /// Sends from this Mac do not reach the network (no Local Network permission, or no network).
     @Published private(set) var netBlocked = false
     /// The command port (ControlCommands.swift): open or not, why it could not open, last command.
@@ -609,6 +623,7 @@ final class AppModel: ObservableObject {
     /// Another Mac (or this master) is the same seat.
     func seatClash(_ name: String?) -> Bool {
         guard let n = name, show.seats.count > 1 else { return false }
+        if !isMaster, let all = masterDevices { return all.filter { $0.seat == n }.count > 1 }
         return peers.filter { $0.seat == n }.count + (show.seat.name == n ? 1 : 0) > 1
     }
 
@@ -1690,6 +1705,15 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
+                    f.wantDevices = { [weak self] in
+                        guard let self else { return false }
+                        return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)
+                    }
+                    f.onDevices = { [weak self] list in
+                        guard let self else { return }
+                        if let list { self.masterDevicesAt = hostNow() }
+                        if list != self.masterDevices { self.masterDevices = list }
+                    }
                     follower = f
                 }
                 catch { notify(L("ネットワークのエラー: \(error)", "Network error: \(error)")) }
@@ -2406,6 +2430,14 @@ final class AppModel: ObservableObject {
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
         if master != nil && !ps.isEmpty { learned("synced") }
+        // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
+        // a follower forgets the master's list when it has not been renewed for 6 s.
+        if let m = master, hostNow() - devicesSentAt >= 1 {
+            devicesSentAt = hostNow()
+            m.setDevices(own: DeviceInfo(name: String(opts.name.prefix(40)), os: "mac", seat: show.seat.name,
+                                         ver: AppModel.version, err: nil, warn: ownProblem().map { String($0.prefix(60)) }, master: true))
+        }
+        if masterDevices != nil, hostNow() - masterDevicesAt > 6 { masterDevices = nil }
         // On a multiple of 20 so it still runs while resting (check 67 L2).
         if tickCount % 100 == 0 { probeNetwork() }
         if tickCount % 20 == 0 { followLoopClip() }   // once a second: a new master, a replaced or undone movie (check 67 L1)
