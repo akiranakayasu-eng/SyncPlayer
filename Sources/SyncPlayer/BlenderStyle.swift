@@ -81,3 +81,34 @@ extension View {
         self.background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.base)))
     }
 }
+
+/// Scroll bars in the dark style in both looks (Akira 2026-12-01: the light bars were too bright).
+/// Every scroll view in the window gets its scrollers drawn with the dark appearance, also the ones
+/// SwiftUI makes later (tab changes), so the window is looked over once a second.
+struct DarkScrollers: NSViewRepresentable {
+    final class Coordinator {
+        var timer: Timer?
+        deinit { timer?.invalidate() }
+    }
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        context.coordinator.timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak v] _ in
+            guard let root = v?.window?.contentView else { return }
+            DarkScrollers.apply(root)
+        }
+        DispatchQueue.main.async { if let root = v.window?.contentView { DarkScrollers.apply(root) } }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {
+        DispatchQueue.main.async { if let root = v.window?.contentView { DarkScrollers.apply(root) } }
+    }
+    static func apply(_ view: NSView) {
+        if let sv = view as? NSScrollView {
+            let dark = NSAppearance(named: .darkAqua)
+            if sv.verticalScroller?.appearance?.name != .darkAqua { sv.verticalScroller?.appearance = dark }
+            if sv.horizontalScroller?.appearance?.name != .darkAqua { sv.horizontalScroller?.appearance = dark }
+        }
+        for s in view.subviews { apply(s) }
+    }
+}

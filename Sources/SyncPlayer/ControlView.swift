@@ -95,6 +95,7 @@ struct ControlView: View {
         }
         .padding(3)
         .background(Color(nsColor: UIColors.gap))
+        .background(DarkScrollers().frame(width: 0, height: 0))
         .tint(Color(nsColor: UIColors.select))
         .accentColor(Color(nsColor: UIColors.select))
         .frame(minWidth: 900, minHeight: 600)
