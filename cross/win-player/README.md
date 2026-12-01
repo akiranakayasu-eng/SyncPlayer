@@ -102,6 +102,15 @@ The preview, Layers and Properties are the chosen Screen's.
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
 
+## Keys
+Every key: Ctrl+/ (a window) or H (on the Screens); the list is `src/keys.rs`, after the Mac's
+(`AppModel.swift` `keyGroups` :159) with Ctrl for ⌘. N shows this PC's name, display number and
+Screen name large on every Screen (on the master, on every machine: `ident` in the beacon, as the
+Mac's); T the layers' names (also on the preview); B the chosen layer's outline on the preview;
+G the check grid (kept in the show); L the next layer; Delete the row last pressed in the left
+lists (asked). Not here: ⇧Z (the preview has no zoom), ↑ ↓ moving through list rows, picking
+several rows.
+
 ## Setup, Settings and exhibitions on this PC
 - Setup tab: This PC (name, version, role, switches, show); **Exhibition Setup**: Open at Login,
   Start Without the Control Window, Make This PC the Exhibition Master; checks (info text, restart

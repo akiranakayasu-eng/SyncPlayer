@@ -42,6 +42,8 @@ pub struct Master {
     pub name: String,
     pub ver: String,
     pub file: String,
+    /// N is on here: every machine shows its name.
+    pub ident: bool,
 }
 
 fn new_id() -> String {
@@ -102,7 +104,7 @@ impl Master {
                 }
             }
         });
-        Ok(Master { id: new_id(), since, schedule, sock, targets, heard, stop, inherited, next_beacon: 0.0, name, ver, file })
+        Ok(Master { id: new_id(), since, schedule, sock, targets, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false })
     }
 
     /// Another show was opened: announce its movie names from now on.
@@ -207,6 +209,7 @@ impl Master {
         m.mid = Some(self.id.clone());
         m.since = Some(self.since);
         m.file = Some(self.file.clone());
+        m.ident = Some(self.ident);
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
         let d = m.encode();
         for t in &self.targets { let _ = self.sock.send_to(&d, t); }

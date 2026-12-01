@@ -125,6 +125,7 @@ pub enum Change {
     /// Points per side minus one (2 to 8); the mesh starts flat.
     MeshSize { layer: String, points: u64 },
     ResetTransform { layer: String },
+    Grid { layer: String, on: bool },
     Mask { layer: String, path: Option<String> },
     MaskInvert { layer: String, on: bool },
     Blend { screen: String, edge: Edge, value: f64 },
@@ -199,6 +200,7 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             let n = (*points).clamp(2, 8);
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
         }
+        Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
         Change::ResetTransform { layer } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));

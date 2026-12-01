@@ -25,6 +25,7 @@
 //!   Ctrl+Shift+E = Collect Files,
 //!   F = the chosen Screen full screen, D = to the next display, O = next Screen, A = sound on / off, M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
 //!   ↑ or R = to the start, ↓ = 3 s before the loop point (as on the Mac).
+//!   Every key: keys.rs (Ctrl+/ shows the list, H shows it on the Screens).
 //! Log: follow-log.csv in the folder it was started from, one line per second.
 #![windows_subsystem = "windows"]
 
@@ -39,7 +40,9 @@ mod font;
 mod fonts;
 mod gpu;
 mod handles;
+mod keys;
 mod lists;
+mod marks;
 mod master;
 mod memory;
 mod panels;
@@ -170,6 +173,15 @@ struct App {
     /// The schedule the picture follows now, and its clock offset.
     shown: Option<(Schedule, f64)>,
     ctrl: bool,
+    alt: bool,
+    /// N: names and display numbers; T: layer names; H: the keys. On the Screens, this launch only.
+    show_ident: bool,
+    show_labels: bool,
+    show_help: bool,
+    /// The master's N as last drawn.
+    ident_seen: bool,
+    keys_window: Option<ui::Control>,
+    want_keys: bool,
     /// The seat's Screens, the chosen one, their windows, and the connected displays.
     screens: Vec<screens::Screen>,
     selected: String,
@@ -410,7 +422,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
@@ -558,7 +570,9 @@ impl App {
         }
         let now = self.host();
         let longest = self.longest();
-        if let Some(ms) = &mut self.master { ms.tick(now, self.loop_together, self.loop_fixed, longest); }
+        if let Some(ms) = &mut self.master { ms.ident = self.show_ident; ms.tick(now, self.loop_together, self.loop_fixed, longest); }
+        let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
+        if asked != self.ident_seen { self.ident_seen = asked; self.dirty = true; }
         if self.master.is_none() && now >= self.next_ping {
             self.next_ping = now + 0.1;
             let (name, longest) = (self.args.name.clone(), self.longest());
@@ -692,7 +706,7 @@ impl App {
                 w.window.set_title(&format!("SyncPlayer — {name}{}", st[0]));
             }
             self.status = st;
-            if self.show_status { self.dirty = true; self.overlay_dirty = true; }
+            if self.show_status || self.show_help { self.dirty = true; self.overlay_dirty = true; }
         }
     }
 
@@ -700,6 +714,7 @@ impl App {
         let drawing = if self.edit_mode == handles::Mode::None || self.screens.get(self.screen_index()).map(|s| s.id != id).unwrap_or(true) { None } else { self.edit_drawing() };
         let Some(window) = self.wins.iter().find(|w| w.id == id).map(|w| w.window.clone()) else { return };
         let Some(blend) = self.screens.iter().find(|s| s.id == id).map(|s| s.blend) else { return };
+        let words = self.words_for(id);
         let size = window.inner_size();
         let Some(g) = self.gpu.as_mut() else { return };
         g.set_marks(id, &drawing.map(|d| editing::triangles(&d, (size.width as f32, size.height as f32), window.scale_factor() as f32)).unwrap_or_default());
@@ -707,7 +722,7 @@ impl App {
         if self.overlay_dirty {
             self.overlay_dirty = false;
             for w in &self.wins {
-                let img = (self.show_status).then(|| {
+                let img = (self.show_status && !self.show_help).then(|| {
                     let mut lines = self.status.clone();
                     if self.status.iter().filter(|l| !l.starts_with("sound ")).count() <= 2 {
                         lines.extend(self.screens.iter().find(|s| s.id == w.id).map(|s| s.layer_info.clone()).unwrap_or_default());
@@ -718,7 +733,7 @@ impl App {
                 g.set_overlay(&w.id, img);
             }
         }
-        g.render(id, &blend);
+        g.render(id, &blend, &words);
         self.dirty = false;
     }
 }
@@ -773,6 +788,7 @@ impl ApplicationHandler for App {
         if self.seat_map.as_ref().map(|c| c.id()) == Some(id) { return self.seat_map_event(el, ev); }
         if self.collect_window.as_ref().map(|c| c.id()) == Some(id) { return self.collect_event(el, ev); }
         if self.settings_window.as_ref().map(|c| c.id()) == Some(id) { return self.settings_event(el, ev); }
+        if self.keys_window.as_ref().map(|c| c.id()) == Some(id) { return self.keys_event(el, ev); }
         let Some(screen) = self.screen_of(id) else { return };
         let chosen = self.screens.get(self.screen_index()).map(|s| s.id == screen).unwrap_or(false);
         match ev {
@@ -800,7 +816,7 @@ impl ApplicationHandler for App {
                     self.last_click = None;
                 } else { self.last_click = Some(now); }
             }
-            WindowEvent::ModifiersChanged(m) => (self.shift, self.ctrl) = (m.state().shift_key(), m.state().control_key()),
+            WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             // The keys work on the Screen of the window they are typed in.
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => { self.select_screen(screen); self.key(el, &event.logical_key, event.repeat) }
             _ => {}
@@ -816,6 +832,8 @@ impl ApplicationHandler for App {
         if self.want_seat_map { self.show_seat_map(el); }
         if self.want_collect { self.show_collect(el); }
         if self.want_settings { self.show_settings(el); }
+        if self.want_keys { self.show_keys(el); }
+        if let Some(c) = &mut self.keys_window { c.due(Instant::now()); }
         if let Some(c) = &mut self.settings_window { c.due(Instant::now()); }
         if self.quit { el.exit(); }
         if let Some(c) = &mut self.collect_window { c.due(Instant::now()); }
@@ -827,6 +845,13 @@ impl ApplicationHandler for App {
 }
 
 impl App {
+    fn take_modifiers(&mut self, m: winit::keyboard::ModifiersState) {
+        (self.shift, self.ctrl, self.alt) = (m.shift_key(), m.control_key(), m.alt_key());
+    }
+
+    /// Something over the Screens or the preview was switched.
+    fn redraw_all(&mut self) { self.dirty = true; self.overlay_dirty = true; self.next_status = 0.0; }
+
     /// The keys, the same in both windows (AppModel.swift `key`).
     fn key(&mut self, el: &ActiveEventLoop, key: &Key, repeat: bool) {
         if let Some(c) = &mut self.control { c.wake(); }
@@ -840,6 +865,12 @@ impl App {
                 "m" if !repeat && self.shift => self.want_seat_map = true,
                 "e" if !repeat && self.shift => self.want_collect = true,
                 "," if !repeat => self.want_settings = true,
+                "/" if !repeat => self.want_keys = true,
+                "y" if !repeat && self.shift => { self.prefs.hide_status = !self.prefs.hide_status; control::save_prefs(&self.prefs); }
+                "0" if !repeat => {
+                    if self.alt { self.prefs.hide_right = !self.prefs.hide_right; } else { self.prefs.hide_left = !self.prefs.hide_left; }
+                    control::save_prefs(&self.prefs);
+                }
                 "q" if !repeat => self.request_quit(el),
                 "s" if !repeat => self.save_as_dialog(),
                 "z" => self.undo(self.shift),
@@ -867,6 +898,13 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
             Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound.on),
             Key::Character(c) if c.eq_ignore_ascii_case("q") && !repeat => self.request_quit(el),
+            Key::Character(c) if c.eq_ignore_ascii_case("n") && !repeat => { self.show_ident = !self.show_ident; self.redraw_all(); }
+            Key::Character(c) if c.eq_ignore_ascii_case("t") && !repeat => { self.show_labels = !self.show_labels; self.redraw_all(); }
+            Key::Character(c) if (c.eq_ignore_ascii_case("h") || c.as_str() == "?") && !repeat => { self.show_help = !self.show_help; self.redraw_all(); }
+            Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => { self.prefs.show_selection = !self.prefs.show_selection; control::save_prefs(&self.prefs); }
+            Key::Character(c) if c.eq_ignore_ascii_case("g") && !repeat => self.toggle_grid(),
+            Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
+            Key::Named(NamedKey::Delete) if !repeat => if let Some(c) = &mut self.control { c.delete_row(); },
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
                 if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
@@ -928,7 +966,7 @@ impl App {
                 if self.prefs != before { control::save_prefs(&self.prefs); }
                 for a in actions { self.apply(a); }
             }
-            WindowEvent::ModifiersChanged(m) => (self.shift, self.ctrl) = (m.state().shift_key(), m.state().control_key()),
+            WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => self.key(el, &event.logical_key, event.repeat),
             _ => {}
         }

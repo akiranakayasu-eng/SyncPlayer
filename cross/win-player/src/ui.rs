@@ -89,6 +89,15 @@ impl Control {
 
     pub fn focused(&self) -> bool { self.window.has_focus() }
 
+    pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
+
+    /// Delete was pressed in this window: the row last pressed in the left lists goes (asked).
+    pub fn delete_row(&mut self) {
+        self.edit.delete_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
     pub fn ask(&mut self, q: crate::settings::Question) {
         self.edit.question = Some(q);
         self.wake();

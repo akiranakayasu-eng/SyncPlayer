@@ -25,7 +25,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![],
     }
 }
 
@@ -34,7 +34,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -379,6 +379,20 @@ fn a_question_can_be_cancelled_or_turned_off() {
     let minus = layers_bar(&u, I_MINUS);
     u.click(minus);
     assert_eq!(edits(&u.take()).len(), 1);
+}
+
+#[test]
+fn delete_takes_the_row_pressed_last() {
+    let mut u = Ui2::new();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none(), "nothing pressed yet");
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
 }
 
 #[test]

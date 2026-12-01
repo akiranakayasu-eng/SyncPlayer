@@ -74,6 +74,10 @@ pub struct View {
     pub show_name: String,
     pub opens_at_login: bool,
     pub show_info: bool,
+    pub show_ident: bool,
+    /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
+    pub outline: Vec<Vec<(f32, f32)>>,
+    pub labels: Vec<crate::marks::Label>,
     /// The chosen Screen (place in `outputs`) and the connected displays' names.
     pub screen: usize,
     pub displays: Vec<String>,
@@ -112,6 +116,7 @@ pub enum Action {
     SetOpenAtLogin(bool),
     SetHideControl(bool),
     ShowInfo(bool),
+    ShowIdent(bool),
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -156,6 +161,8 @@ pub struct Prefs {
     /// This PC opens as master and plays; it starts without the control window.
     pub exhibit_master: bool,
     pub hide_control: bool,
+    /// The chosen layer's outline on the preview (B).
+    pub show_selection: bool,
 }
 
 /// Fields being typed or dragged, and folded sections.
@@ -178,6 +185,9 @@ pub struct Edit {
     clip: Option<String>,
     /// A question before something is deleted, or before quitting.
     pub question: Option<crate::settings::Question>,
+    /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
+    last_list: Option<List>,
+    pub delete_wanted: bool,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     renaming: Option<(String, String, bool)>,
     /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
@@ -186,7 +196,12 @@ pub struct Edit {
     point: Option<usize>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum List { Screens, Layers, Footage }
+
 impl Edit {
+    pub fn choose(&mut self, layer: String) { self.layer = Some(layer); }
+
     pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
 
     /// The chosen layer of the shown Screen, else the front one.
@@ -287,6 +302,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
+    if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     crate::settings::question(ui, p, e, out);
 }
 
@@ -305,6 +321,12 @@ fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut 
             let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
             ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            let painter = ui.painter().with_clip_rect(rect);
+            for run in &v.outline {
+                let line: Vec<egui::Pos2> = run.iter().map(|q| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height())).collect();
+                painter.add(egui::Shape::line(line, egui::Stroke::new(1.0, t.select)));
+            }
+            crate::marks::labels(&painter, at, &v.labels);
             if let Some(d) = &v.editing { points(ui, d, at, rect, e, out); }
         }
         _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
@@ -750,6 +772,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if let Some(name) = typed {
             if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
         }
+        if r.clicked() || r.secondary_clicked() { e.last_list = Some(List::Screens); }
         if (r.clicked() || r.secondary_clicked()) && !here {
             e.layer = None;
             out.push(Action::SelectScreen(o.id.clone()));
@@ -788,6 +811,16 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     let mut full = o.full;
     if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
         .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+}
+
+/// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
+fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    match e.last_list.take() {
+        Some(List::Screens) => if let Some(id) = v.shown().map(|o| o.id.clone()) { remove_screen(p, v, e, out, &id) },
+        Some(List::Layers) => if let Some(id) = e.chosen_layer(v).map(|l| l.id.clone()) { remove_layer(p, v, e, out, &id) },
+        Some(List::Footage) => if let Some(id) = e.clip.clone() { remove_clip(p, v, e, out, &id) },
+        None => {}
+    }
 }
 
 /// Deleting a Screen takes its layers and their adjustments: asked first.
@@ -927,6 +960,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     else if r.clicked() || r.secondary_clicked() {
                         if chosen.as_ref() != Some(&layer.id) { out.push(Action::Chosen); }
                         e.layer = Some(layer.id.clone());
+                        e.last_list = Some(List::Layers);
                     }
                     if r.double_clicked() && !on_eye && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
@@ -984,6 +1018,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     });
                     if r.clicked() || r.secondary_clicked() {
                         e.clip = Some(c.id.clone());
+                        e.last_list = Some(List::Footage);
                     }
                     r.context_menu(|ui| {
                         if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
@@ -1169,6 +1204,9 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
             "One machine only. It becomes master now, and from then on starts as master and plays 3 s after opening."));
     });
     section(ui, t, e, "trouble", l(p, "点検と困ったとき", "Checks and Troubleshooting"), |ui, _| {
+        let mut on = v.show_ident;
+        if ui.checkbox(&mut on, l(p, "名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)")).changed() { out.push(Action::ShowIdent(on)); }
+        ui.add(egui::Label::new(RichText::new(l(p, "どの PC のどのディスプレイかを確かめる。マスターで入れると全台に出ます。", "Find which machine and display is which. On the master it shows on all machines.")).small().color(weak(ui))).wrap());
         let mut on = v.show_info;
         if ui.checkbox(&mut on, l(p, "動作確認の文字を出す（I）", "Show Info Text (I)")).changed() { out.push(Action::ShowInfo(on)); }
         if v.is_master && ui.button(l(p, "全台を頭からやり直す（R）", "Restart All from the Top (R)")).clicked() { out.push(Action::Home); }

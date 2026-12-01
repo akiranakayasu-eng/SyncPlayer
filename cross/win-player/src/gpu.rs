@@ -10,7 +10,7 @@ use winit::window::Window;
 
 const SHADER: &str = r#"
 struct U { crop: vec4f, blend: vec4f, p: vec4f, q: vec4f };
-// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, 0, 0, 0)
+// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, grid, 0, 0)
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var mtex: texture_2d<f32>;
@@ -35,6 +35,18 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
     if (uv.x < u.crop.x || uv.x > 1.0 - u.crop.y || uv.y > 1.0 - u.crop.z || uv.y < u.crop.w) { discard; }
     var c = vec4f(0.1, 0.1, 0.1, 1.0);
     if (u.p.y > 0.5) { c = vec4f(c0.rgb, 1.0); }
+    // the check grid, as the Mac's: tenths and diagonals in white, the centre lines in red
+    let gw = max(fwidth(uv * 10.0), vec2f(1e-5));
+    let uw = max(fwidth(uv), vec2f(1e-5));
+    if (u.q.y > 0.5) {
+        let d = abs(fract(uv * 10.0 - 0.5) - 0.5) / gw;
+        let line = 1.0 - min(min(d.x, d.y), 1.0);
+        let dc = abs(uv - 0.5) / uw;
+        let center = 1.0 - min(min(dc.x, dc.y) / 2.0, 1.0);
+        let diag = 1.0 - min(min(abs(uv.x - uv.y), abs(uv.x + uv.y - 1.0)) / max(uw.x * 1.5, 1e-5), 1.0);
+        c = vec4f(mix(c.rgb, vec3f(1.0), max(line, diag) * 0.85), c.a);
+        c = vec4f(mix(c.rgb, vec3f(1.0, 0.2, 0.2), center), c.a);
+    }
     var f = 1.0;
     let feather = u.q.x;
     if (feather > 0.0) {
@@ -107,6 +119,8 @@ pub struct Gpu {
     preview: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
     preview_gen: u64,
     marks: wgpu::RenderPipeline,
+    /// Words over the Screens (made when first needed).
+    words: Option<crate::marks::Painter>,
     pub adapter_name: String,
 }
 
@@ -136,7 +150,7 @@ fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32) 
     [look.crop_l as f32, look.crop_r as f32, look.crop_t as f32, look.crop_b as f32,
      blend.l as f32, blend.r as f32, blend.t as f32, blend.b as f32,
      blend.gamma as f32, if has_tex { 1.0 } else { 0.0 }, opacity as f32, mask,
-     look.feather as f32, 0.0, 0.0, 0.0]
+     look.feather as f32, if look.show_grid { 1.0 } else { 0.0 }, 0.0, 0.0]
 }
 
 impl Gpu {
@@ -244,7 +258,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let blank = make_tex(&device, 1, 1, "blank");
         upload(&queue, &blank, &[0, 0, 0, 255]);
         let mut g = Gpu { targets: vec![first], format, alpha_mode, mailbox, instance, adapter, device, queue, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
-            clips: vec![], tex_gen: 0, preview: None, preview_gen: 0, marks, adapter_name };
+            clips: vec![], tex_gen: 0, preview: None, preview_gen: 0, marks, words: None, adapter_name };
         g.set_clips(clips);
         Ok(g)
     }
@@ -355,7 +369,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         if let Some(target) = self.target(id) { target.overlay = Some((t, ubuf, vbuf, bind)); }
     }
 
-    pub fn render(&mut self, id: &str, blend: &Blend) {
+    pub fn render(&mut self, id: &str, blend: &Blend, words: &crate::marks::Words) {
         let Some(k) = self.targets.iter().position(|t| t.id == id) else { return };
         let frame = match self.targets[k].surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
@@ -379,6 +393,12 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         self.draw(k, &mut enc, &target, true);
+        if !words.is_empty() {
+            let scale = self.targets[k].window.scale_factor() as f32;
+            let format = self.format;
+            let painter = self.words.get_or_insert_with(|| crate::marks::Painter::new(&self.device, format));
+            painter.paint(&self.device, &self.queue, &mut enc, &target, (vw, vh), scale, words);
+        }
         self.queue.submit([enc.finish()]);
         self.queue.present(frame);
     }

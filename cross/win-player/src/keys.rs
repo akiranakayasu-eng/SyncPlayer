@@ -1,0 +1,123 @@
+//! The key list (AppModel.swift `keyGroups` :159), with Windows' keys: in its own window (Ctrl+/)
+//! and, as text, on the Screens with H.
+use crate::{theme, ui, App};
+use egui::{RichText, Ui};
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+
+pub struct Group { pub title: &'static str, pub keys: &'static [(&'static str, &'static str, &'static str)] }
+
+/// (keys, Japanese, English)
+pub const GROUPS: &[Group] = &[
+    Group { title: "Playback", keys: &[
+        ("space", "再生／停止（マスター）", "Play / stop (master)"),
+        ("R  ↑", "頭へ", "Go to start"),
+        ("↓", "終わりの 3 秒前へ", "3 s before the end"),
+        ("←  →", "1 コマ戻る／進む", "1 frame back / forward"),
+        ("Shift + ← →", "1 秒戻る／進む", "1 s back / forward"),
+        ("A", "音を出す／消す", "Sound on / off"),
+    ] },
+    Group { title: "Windows and Display", keys: &[
+        ("S", "操作の窓を出す／隠す", "Show / hide the control window"),
+        ("Ctrl + 0", "左の欄を隠す／出す", "Hide / show the left column"),
+        ("Ctrl + Alt + 0", "右の欄を隠す／出す", "Hide / show the right column"),
+        ("Ctrl + Shift + Y", "詳しい状態を隠す／出す", "Hide / show the status panel"),
+        ("Ctrl + Shift + M", "Seat Map（全部の Seat と機器）", "Seat Map (every seat and machine)"),
+        ("I", "動作確認の文字", "Info text"),
+        ("N", "PC 名とディスプレイの番号", "PC names and display numbers"),
+        ("T", "レイヤー名とファイル名", "Layer and file names"),
+        ("B", "選んだレイヤーの枠（プレビュー）", "Selected layer outline (preview)"),
+        ("H  ?", "キー一覧（Screen に）", "Key list (on the screens)"),
+        ("F", "全画面", "Full screen"),
+        ("D", "次のディスプレイへ", "Next display"),
+        ("G", "格子", "Grid"),
+        ("M", "マスター⇔フォロワー", "Master ⇔ follower"),
+        ("Q  Ctrl + Q", "終了", "Quit"),
+    ] },
+    Group { title: "Screens and Layers", keys: &[
+        ("O", "次の Screen", "Next screen"),
+        ("L", "次のレイヤー", "Next layer"),
+        ("+  −", "大きさ", "Scale"),
+        ("[  ]", "回転", "Rotate"),
+        ("0", "戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"),
+    ] },
+    Group { title: "Editing Warps", keys: &[
+        ("E", "四隅の変形", "Corner pin"),
+        ("W", "曲面メッシュ", "Mesh"),
+        ("Tab", "次の点", "Next point"),
+        ("↑ ↓ ← →", "点を 1 px 動かす", "Move the point 1 px"),
+        ("Shift + ↑ ↓ ← →", "点を 10 px 動かす", "Move the point 10 px"),
+    ] },
+    Group { title: "Show File", keys: &[
+        ("Ctrl + O", "展示のファイルを開く", "Open a show"),
+        ("Ctrl + S", "別名で保存", "Save As"),
+        ("Ctrl + Shift + E", "素材をまとめる", "Collect Files"),
+        ("Ctrl + Z", "戻す", "Undo"),
+        ("Ctrl + Shift + Z", "やり直す", "Redo"),
+        ("Delete", "左の一覧で最後に押した行を消す・外す", "Delete the row last pressed in the left lists"),
+        ("Ctrl + ,", "設定（この PC の見た目・言語・確かめの窓）", "Settings (this PC: look, language, questions)"),
+        ("Ctrl + /", "このキー一覧", "This key list"),
+    ] },
+    Group { title: "While Typing", keys: &[
+        ("Esc", "入力をやめる", "Leave the field"),
+        ("Enter", "決める", "Set"),
+    ] },
+];
+
+/// One line a group, for the Screens.
+pub fn help_text(japanese: bool) -> String {
+    GROUPS.iter().map(|g| format!("[{}] {}", g.title, g.keys.iter().map(|k| format!("{} {}", k.0, if japanese { k.1 } else { k.2 })).collect::<Vec<_>>().join("   ")))
+        .collect::<Vec<_>>().join("\n")
+}
+
+pub fn draw(root: &mut Ui, japanese: bool) {
+    let t = theme::theme(root.visuals().dark_mode);
+    root.painter().rect_filled(root.max_rect(), 0.0, t.panel);
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(14))).show(root, |ui| {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+            for g in GROUPS {
+                ui.add_space(6.0);
+                ui.label(RichText::new(g.title).strong());
+                egui::Grid::new(g.title).num_columns(2).spacing([16.0, 4.0]).striped(true).min_col_width(130.0).show(ui, |ui| {
+                    for k in g.keys {
+                        ui.label(RichText::new(k.0).monospace());
+                        ui.label(if japanese { k.1 } else { k.2 });
+                        ui.end_row();
+                    }
+                });
+            }
+        });
+    });
+}
+
+impl App {
+    pub fn show_keys(&mut self, el: &ActiveEventLoop) {
+        self.want_keys = false;
+        let Some(g) = &self.gpu else { return };
+        if self.keys_window.is_none() {
+            let title = format!("SyncPlayer — {}", self.tr("キー一覧", "Keyboard Shortcuts"));
+            match ui::Control::new_window(el, g, &title, (520.0, 640.0), (420.0, 320.0)) {
+                Ok(c) => self.keys_window = Some(c),
+                Err(e) => return self.notify(e),
+            }
+        }
+        let over = self.any_full();
+        if let Some(c) = &mut self.keys_window { c.set_visible(true, over); }
+    }
+
+    pub fn keys_event(&mut self, el: &ActiveEventLoop, ev: WindowEvent) {
+        let (Some(c), Some(g)) = (&mut self.keys_window, &self.gpu) else { return };
+        c.on_event(g, &ev);
+        match ev {
+            WindowEvent::CloseRequested => c.set_visible(false, false),
+            WindowEvent::RedrawRequested => {
+                let japanese = self.prefs.japanese;
+                c.set_pace(false, true);
+                c.paint_ui(g, self.prefs.theme, |ui| draw(ui, japanese));
+            }
+            WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.key(el, &event.logical_key, event.repeat),
+            _ => {}
+        }
+    }
+}

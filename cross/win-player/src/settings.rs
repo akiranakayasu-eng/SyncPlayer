@@ -261,7 +261,7 @@ impl App {
                 }
                 if p != self.prefs { self.prefs = p; crate::control::save_prefs(&self.prefs); self.next_status = 0.0; }
             }
-            WindowEvent::ModifiersChanged(m) => (self.shift, self.ctrl) = (m.state().shift_key(), m.state().control_key()),
+            WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.key(el, &event.logical_key, event.repeat),
             _ => {}
         }

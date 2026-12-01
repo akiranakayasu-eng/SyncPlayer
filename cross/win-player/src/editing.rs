@@ -55,6 +55,74 @@ pub fn triangles(d: &Drawing, size: (f32, f32), scale: f32) -> Vec<[f32; 6]> {
 }
 
 impl App {
+    /// What lies over a Screen: names (N, here or on the master), layer names (T), the keys (H).
+    pub fn words_for(&self, id: &str) -> crate::marks::Words {
+        let mut w = crate::marks::Words::default();
+        let Some(screen) = self.screens.iter().find(|s| s.id == id) else { return w };
+        let window = self.wins.iter().find(|x| x.id == id).map(|x| &x.window);
+        let from_master = self.master.is_none() && self.f.master_ident && self.f.master_alive(self.host());
+        if self.show_ident || from_master {
+            // the display the window is really on; when that differs from the setting, both
+            let real = window.and_then(|w| w.current_monitor()).and_then(|m| self.displays.iter().position(|d| d.x == m.position().x && d.y == m.position().y));
+            let set = screen.display + 1;
+            let display = match real {
+                Some(r) if r + 1 != set => if self.prefs.japanese { format!("Display {}（設定は {set}）", r + 1) } else { format!("Display {} (set to {set})", r + 1) },
+                _ => format!("Display {set}"),
+            };
+            w.ident = Some(format!("{}\n{display}\n{}", self.args.name, screen.name));
+        }
+        if self.show_labels {
+            let aspect = window.map(|w| { let s = w.inner_size(); s.width.max(1) as f64 / s.height.max(1) as f64 }).unwrap_or(16.0 / 9.0);
+            w.labels = self.layer_labels(id, aspect);
+        }
+        if self.show_help {
+            let mut lines = self.status.clone();
+            lines.push(crate::keys::help_text(self.prefs.japanese));
+            w.help = Some(lines.join("\n"));
+        }
+        w
+    }
+
+    /// The names of a Screen's visible layers and where they lie, for a picture of this shape.
+    pub fn layer_labels(&self, id: &str, aspect: f64) -> Vec<crate::marks::Label> {
+        let (Some(screen), Some(output)) = (self.screens.iter().find(|s| s.id == id), self.outputs.iter().find(|o| o.id == id)) else { return vec![] };
+        screen.looks.iter().filter_map(|(layer, clip, look)| {
+            let v = output.layers.iter().find(|l| &l.id == layer).filter(|l| l.visible)?;
+            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(0.0);
+            let at = crate::marks::box_of(&Geometry { look, view: aspect, video }.handles(Mode::Mesh))?;
+            Some(crate::marks::Label { name: v.name.clone(), file: v.clip.clone(), at })
+        }).collect()
+    }
+
+    /// The chosen layer's warped outline, for the preview (B).
+    pub fn chosen_outline(&self) -> Vec<Vec<(f32, f32)>> {
+        if !self.prefs.show_selection || self.edit_mode != Mode::None { return vec![]; }
+        let Some((_, look, video)) = self.chosen_layer() else { return vec![] };
+        Geometry { look: &look, view: self.view_aspect(), video }.lines(Mode::Corners).into_iter()
+            .map(|r| r.into_iter().map(|p| (p.0 as f32, p.1 as f32)).collect()).collect()
+    }
+
+    /// G: the check grid on the chosen layer (kept in the show, as the Mac's).
+    pub fn toggle_grid(&mut self) {
+        let Some((layer, look, _)) = self.chosen_layer() else { let t = self.tr("レイヤーを選んでください", "Select a layer"); return self.notify(t) };
+        self.change(Change::Grid { layer, on: !look.show_grid });
+    }
+
+    /// L: the layer behind the chosen one (round to the front).
+    pub fn next_layer(&mut self) {
+        let Some(output) = self.outputs.get(self.screen_index()) else { return };
+        if output.layers.is_empty() { return; }
+        let Some(chosen) = self.chosen_layer().map(|c| c.0) else { return };
+        let k = output.layers.iter().position(|l| l.id == chosen).map(|k| k + 1).unwrap_or(0) % output.layers.len();
+        let (id, name) = (output.layers[k].id.clone(), output.layers[k].name.clone());
+        let Some(c) = &mut self.control else { return };
+        c.choose_layer(id);
+        self.handle = 0;
+        self.dirty = true;
+        let t = format!("{}: {name}", self.tr("レイヤー", "Layer"));
+        self.notify(t);
+    }
+
     /// The chosen layer: the one chosen in the control window, else the front one.
     pub fn chosen_layer(&self) -> Option<(String, Look, f64)> {
         let wanted = self.control.as_ref().and_then(|c| c.chosen_layer_id());
@@ -67,7 +135,7 @@ impl App {
     }
 
     /// The Screen's width over height.
-    fn view_aspect(&self) -> f64 {
+    pub fn view_aspect(&self) -> f64 {
         self.screen_window().map(|w| { let s = w.inner_size(); s.width.max(1) as f64 / s.height.max(1) as f64 }).unwrap_or(16.0 / 9.0)
     }
 

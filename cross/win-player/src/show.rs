@@ -16,6 +16,8 @@ pub struct Look {
     pub crop_l: f64, pub crop_r: f64, pub crop_t: f64, pub crop_b: f64,
     pub feather: f64,
     pub corners: Option<[f64; 8]>,
+    /// The check grid drawn on the layer (G).
+    pub show_grid: bool,
     pub mesh_cols: usize, pub mesh_rows: usize, pub mesh: Vec<f64>,
     // edge blend of 0.3.4 and before (read only to build the Screen's blend)
     pub blend_l: f64, pub blend_r: f64, pub blend_t: f64, pub blend_b: f64, pub blend_gamma: f64,
@@ -24,7 +26,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
-            feather: 0.0, corners: None, mesh_cols: 4, mesh_rows: 4, mesh: vec![],
+            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
 }
@@ -39,6 +41,7 @@ impl Look {
         s.blend_l = n("blendL", 0.0); s.blend_r = n("blendR", 0.0); s.blend_t = n("blendT", 0.0); s.blend_b = n("blendB", 0.0);
         s.blend_gamma = n("blendGamma", 2.2);
         s.feather = n("feather", 0.0).clamp(0.0, 0.5);
+        s.show_grid = v.get("showGrid").and_then(|x| x.as_bool()).unwrap_or(false);
         s.corners = v.get("corners").and_then(|c| c.as_array()).and_then(|a| {
             let f: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
             (f.len() == 8).then(|| [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]])
