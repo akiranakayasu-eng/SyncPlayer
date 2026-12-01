@@ -10,6 +10,8 @@ pub struct Ui2 {
     pub prefs: Prefs,
     pub edit: Edit,
     time: f64,
+    /// Held while the events are given.
+    pub modifiers: Modifiers,
     /// The window's height (the right column scrolls: what is below it is not drawn).
     pub height: f32,
     /// Everything asked for since `take`.
@@ -38,7 +40,7 @@ impl Ui2 {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0 };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, asked: vec![], shapes: vec![] };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -46,7 +48,7 @@ impl Ui2 {
 
     pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.05;
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events, focused: true, ..Default::default() };
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
         let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
         let mut out = vec![];
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
@@ -457,6 +459,46 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     u.type_and_enter("Wall");
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
+}
+
+#[test]
+fn rows_are_picked_with_ctrl_and_shift_and_go_together() {
+    let mut u = Ui2::new();
+    // the list, front first: bravo (l1), alpha (l2), charlie (l3)
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    let third = in_list(&u, "charlie.mp4");
+    u.click(third);
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    let second = in_list(&u, "alpha.mp4");
+    u.click(second);
+    u.modifiers = Modifiers::NONE;
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayers { layers: vec!["l1".into(), "l3".into()] }]);
+}
+
+#[test]
+fn arrows_walk_the_list_pressed_last_until_a_press_elsewhere() {
+    let mut u = Ui2::new();
+    assert!(!u.edit.list_takes_arrows());
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    assert!(u.edit.list_takes_arrows());
+    u.edit.arrow_step = 1;
+    u.frame(vec![]);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
+    u.edit.arrow_step = 5;
+    u.frame(vec![]);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l3"));
+    u.time_passes();
+    u.click(pos2(640.0, 300.0));
+    assert!(!u.edit.list_takes_arrows(), "a press on the preview takes them back");
 }
 
 #[test]

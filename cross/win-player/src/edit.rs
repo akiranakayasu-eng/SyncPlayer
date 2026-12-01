@@ -146,6 +146,11 @@ pub enum Change {
     /// A movie or mask that was not found, pointed at its file everywhere the show names it.
     Relink { mask: bool, from: String, to: String },
     RemoveClip { clip: String },
+    /// Several rows picked in a list, as one step.
+    RemoveLayers { layers: Vec<String> },
+    RemoveClips { clips: Vec<String> },
+    /// A movie from a file for one layer (AppModel.swift addClipsForLayer).
+    LayerNewClip { layer: String, path: String },
 }
 
 /// The first letter no seat has, else a number (Show.swift newSeatName).
@@ -407,6 +412,21 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                 list_mut(doc, "clips").push(json!({ "id": id, "path": p }));
                 if let Some(o) = screen_mut(doc, screen) { list_mut(o, "layers").push(new_layer(&new_id(), &id)); }
             }
+        }
+        Change::RemoveLayers { layers } => {
+            for layer in layers { apply(doc, &Change::RemoveLayer { layer: layer.clone() })?; }
+        }
+        Change::RemoveClips { clips } => {
+            // worked on a copy, so a refusal part way leaves the show as it was
+            let mut done = doc.clone();
+            for clip in clips { apply(&mut done, &Change::RemoveClip { clip: clip.clone() })?; }
+            *doc = done;
+        }
+        Change::LayerNewClip { layer, path } => {
+            if layer_mut(doc, layer).is_none() { return Err(gone()); }
+            let id = new_clip_id(list_mut(doc, "clips"));
+            list_mut(doc, "clips").push(json!({ "id": id, "path": path }));
+            layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(id);
         }
         Change::Relink { mask, from, to } => {
             if *mask {
@@ -725,6 +745,20 @@ mod tests {
         for seat in ["new", "copy", &b] { apply(&mut d, &Change::RemoveSeat { seat: seat.into() }).unwrap(); }
         let last = text(&d["seats"][0], "id").to_string();
         assert!(apply(&mut d, &Change::RemoveSeat { seat: last }).is_err(), "one seat stays");
+    }
+    #[test]
+    fn several_rows_go_as_one_step_and_a_layer_gets_a_movie_of_its_own() {
+        let mut d = sample();
+        let before = d.clone();
+        assert!(apply(&mut d, &Change::RemoveClips { clips: vec!["c1".into(), "c2".into()] }).is_err(), "one clip stays");
+        assert_eq!(d, before);
+        let (a, b) = (id(&d, 1, 0), id(&d, 1, 1));
+        apply(&mut d, &Change::LayerNewClip { layer: a.clone(), path: "new.mp4".into() }).unwrap();
+        assert_eq!((d["clips"][2]["path"].as_str(), ids(&d, 1)[0].as_str()), (Some("new.mp4"), "c3"));
+        apply(&mut d, &Change::RemoveLayers { layers: vec![a, b] }).unwrap();
+        assert!(ids(&d, 1).is_empty());
+        apply(&mut d, &Change::RemoveClips { clips: vec!["c2".into(), "c3".into()] }).unwrap();
+        assert_eq!(d["clips"].as_array().unwrap().len(), 1);
     }
     #[test]
     fn sound_is_kept_per_seat_and_mirrored_for_this_one() {

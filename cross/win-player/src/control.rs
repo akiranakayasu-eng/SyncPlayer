@@ -20,6 +20,8 @@ pub enum Picked {
     Mask(Option<PathBuf>, String),
     /// Where Collect Files writes.
     CollectTo(Option<PathBuf>),
+    /// A movie from a file for one layer.
+    ForLayer(Option<PathBuf>, String),
     /// The file of a movie or mask that was not found.
     Located(Option<PathBuf>, crate::collect::Item),
 }
@@ -313,6 +315,8 @@ impl App {
                     if name != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(name)); }
                 }
             }
+            Action::Reveal(clip) => self.reveal(&clip),
+            Action::LayerFromFile(layer) => self.layer_file_dialog(layer),
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
@@ -331,6 +335,8 @@ impl App {
                     Change::Tile { .. } => Some(self.tr("レイヤーを格子に並べました", "Layers tiled in a grid")),
                     Change::RemoveScreen { .. } => Some(self.tr("Screen を消しました（Ctrl+Z で戻せる）", "Screen deleted (Ctrl+Z brings it back)")),
                     Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
+                    Change::RemoveLayers { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layers deleted (Ctrl+Z brings them back)")),
+                    Change::RemoveClips { .. } |
                     Change::RemoveClip { .. } => Some(self.tr("映像を外しました（Ctrl+Z で戻せる）。ファイルは消していません", "Clip removed (Ctrl+Z brings it back). The movie file is kept")),
                     _ => None,
                 };
@@ -391,6 +397,24 @@ impl App {
         });
     }
 
+    pub fn layer_file_dialog(&mut self, layer: String) {
+        let dialog = self.dialog(self.tr("このレイヤーに出す映像を選んでください", "Choose the clip for this layer"));
+        self.pick(move || {
+            let file = dialog().add_filter("Movies", &["mov", "mp4", "m4v", "avi", "mkv", "webm"]).add_filter("All files", &["*"]).pick_file();
+            if let Some(f) = &file { let _ = crate::decoder::Media::probe_cached(f); }
+            Picked::ForLayer(file, layer)
+        });
+    }
+
+    /// The movie's file, selected in Explorer.
+    fn reveal(&mut self, clip: &str) {
+        let found = crate::show::ShowFile::parse(&self.doc.to_string(), &self.path).ok().and_then(|s| s.clip_path(clip));
+        match found {
+            Some(p) => crate::collect::show_in_explorer(&p),
+            None => { let t = self.tr("映像のファイルが見つかりません", "The movie file is not found"); self.notify(t); }
+        }
+    }
+
     pub fn mask_dialog(&mut self, layer: String) {
         let dialog = self.dialog(self.tr("マスクの画像（白は見える、黒は隠れる）", "Mask image (white shows, black hides)"));
         self.pick(move || Picked::Mask(dialog().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file(), layer));
@@ -440,6 +464,12 @@ impl App {
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),
             Some(Picked::CollectTo(Some(to))) => self.start_collect(to),
+            Some(Picked::ForLayer(Some(file), layer)) => {
+                if crate::decoder::Media::probe_cached(&file).is_ok() {
+                    let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();
+                    self.change(Change::LayerNewClip { layer, path: crate::edit::path_for_show(&file, &folder) });
+                } else { let t = self.tr("映像として開けません", "Not a movie that opens"); self.notify(t); }
+            }
             Some(Picked::Located(Some(file), item)) => {
                 let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();
                 self.change(Change::Relink { mask: item.mask, from: item.path, to: crate::edit::path_for_show(&file, &folder) });

@@ -38,13 +38,19 @@ pub fn ask(p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, q: Question) {
     if q.kind.map(|k| k.asked(p)).unwrap_or(true) { e.question = Some(q) } else { out.push(q.then) }
 }
 
-pub fn delete_layer(p: &Prefs, name: &str, id: &str) -> Question {
+/// `names` and `ids` of the layers to go (one or several).
+pub fn delete_layers(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
     let ja = p.japanese;
-    Question { kind: Some(ConfirmKind::Layer),
-        title: if ja { format!("レイヤー「{name}」を消しますか？") } else { format!("Delete layer \"{name}\"?") },
-        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Its adjustments (transform, corners, mesh, mask…) go too (Ctrl+Z brings them back). Movie files are kept."),
-        ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveLayer { layer: id.into() }), never_again: false }
+    let title = match names {
+        [one] => if ja { format!("レイヤー「{one}」を消しますか？") } else { format!("Delete layer \"{one}\"?") },
+        _ => if ja { format!("レイヤー {} つを消しますか？", ids.len()) } else { format!("Delete {} layers?", ids.len()) },
+    };
+    let change = if ids.len() == 1 { crate::edit::Change::RemoveLayer { layer: ids[0].clone() } } else { crate::edit::Change::RemoveLayers { layers: ids } };
+    Question { kind: Some(ConfirmKind::Layer), title,
+        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too (Ctrl+Z brings them back). Movie files are kept."),
+        ok: pick(ja, "消す", "Delete"), then: Action::Edit(change), never_again: false }
 }
+
 
 pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
     let ja = p.japanese;
@@ -54,13 +60,18 @@ pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreen { screen: id.into() }), never_again: false }
 }
 
-pub fn remove_clip(p: &Prefs, name: &str, id: &str) -> Question {
+pub fn remove_clips(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
     let ja = p.japanese;
-    Question { kind: Some(ConfirmKind::Clip),
-        title: if ja { format!("「{name}」を素材から外しますか？") } else { format!("Remove \"{name}\" from the footage?") },
+    let title = match names {
+        [one] => if ja { format!("「{one}」を素材から外しますか？") } else { format!("Remove \"{one}\" from the footage?") },
+        _ => if ja { format!("映像 {} 本をショーから外しますか？", ids.len()) } else { format!("Remove {} clips from the show?", ids.len()) },
+    };
+    let change = if ids.len() == 1 { crate::edit::Change::RemoveClip { clip: ids[0].clone() } } else { crate::edit::Change::RemoveClips { clips: ids } };
+    Question { kind: Some(ConfirmKind::Clip), title,
         detail: pick(ja, "この映像を出しているレイヤーも、どの Seat のものも消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "The layers showing it go too, on every seat (Ctrl+Z brings them back). The movie file is kept."),
-        ok: pick(ja, "外す", "Remove"), then: Action::Edit(crate::edit::Change::RemoveClip { clip: id.into() }), never_again: false }
+        ok: pick(ja, "外す", "Remove"), then: Action::Edit(change), never_again: false }
 }
+
 
 pub fn quit(p: &Prefs) -> Question {
     let ja = p.japanese;

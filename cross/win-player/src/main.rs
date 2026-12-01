@@ -47,6 +47,7 @@ mod marks;
 mod master;
 mod memory;
 mod panels;
+mod picks;
 mod screens;
 mod seatmap;
 mod seats;
@@ -989,7 +990,12 @@ impl App {
                 for a in actions { self.apply(a); }
             }
             WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => self.key(el, &event.logical_key, event.repeat),
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => {
+                // After a layer or footage row was pressed, ↑ ↓ move through that list.
+                let by = match &event.logical_key { Key::Named(NamedKey::ArrowUp) => -1, Key::Named(NamedKey::ArrowDown) => 1, _ => 0 };
+                if by != 0 && !self.ctrl && self.control.as_mut().map(|c| c.list_arrow(by)).unwrap_or(false) { return; }
+                self.key(el, &event.logical_key, event.repeat)
+            }
             _ => {}
         }
     }

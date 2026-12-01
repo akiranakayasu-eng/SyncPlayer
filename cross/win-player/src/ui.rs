@@ -91,6 +91,16 @@ impl Control {
 
     pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
 
+    /// ↑ ↓ typed in this window: true when a list takes them (a layer or footage row was pressed
+    /// last), as the Mac's arrowTarget.
+    pub fn list_arrow(&mut self, by: i32) -> bool {
+        if !self.edit.list_takes_arrows() { return false; }
+        self.edit.arrow_step += by;
+        self.wake();
+        self.next_paint = self.last_use;
+        true
+    }
+
     /// Delete was pressed in this window: the row last pressed in the left lists goes (asked).
     pub fn delete_row(&mut self) {
         self.edit.delete_wanted = true;

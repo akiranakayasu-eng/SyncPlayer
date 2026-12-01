@@ -148,6 +148,9 @@ pub enum Action {
     /// Another layer was chosen in the list.
     Chosen,
     ClearCounts,
+    /// Show a movie's file in Explorer; choose a file for one layer.
+    Reveal(String),
+    LayerFromFile(String),
     /// A message for the status (e.g. a time that could not be read).
     Notice(String),
 }
@@ -205,8 +208,13 @@ pub struct Edit {
     pub seats_open: bool,
     pub seat_row: Option<String>,
     pub choosing: Option<usize>,
+    /// Rows picked with Ctrl or Shift, and ↑ ↓ not yet taken.
+    layer_picks: Picked,
+    clip_picks: Picked,
+    pub arrow_step: i32,
     /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
     last_list: Option<List>,
+    left_rect: Option<egui::Rect>,
     pub delete_wanted: bool,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     pub(crate) renaming: Option<(String, String, bool)>,
@@ -217,10 +225,13 @@ pub struct Edit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum List { Screens, Layers, Footage }
+enum List { Layers, Footage }
 
 impl Edit {
-    pub fn choose(&mut self, layer: String) { self.layer = Some(layer); }
+    pub fn choose(&mut self, layer: String) { (self.layer, self.layer_picks) = (Some(layer), Picked::default()); }
+
+    /// ↑ ↓ belong to a list (a layer or footage row was pressed last).
+    pub fn list_takes_arrows(&self) -> bool { matches!(self.last_list, Some(List::Layers) | Some(List::Footage)) }
 
     pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
 
@@ -248,6 +259,7 @@ const FOLD: bool = true;
 
 use crate::fonts::ICONS;
 use crate::settings::ConfirmKind;
+use crate::picks::{self, Picked};
 const I_SKIP_BACK: &str = "\u{e5a4}";
 const I_BACK: &str = "\u{e038}";
 const I_FORWARD: &str = "\u{e036}";
@@ -298,6 +310,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
         (e.layer_sort, e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None, None);
+        (e.layer_picks, e.clip_picks) = Default::default();
         (e.renaming, e.dragging) = (None, None);
     }
     // What shows between panels.
@@ -309,7 +322,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
     if !p.hide_left {
         egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(250.0).size_range(200.0..=520.0)
-            .frame(area(&t, 6)).show(ui, |ui| left(ui, v, p, &t, e, out));
+            .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
     }
     if !p.hide_right {
         egui::Panel::right("right").show_separator_line(false).resizable(false).exact_size(300.0)
@@ -325,6 +338,12 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
     crate::seats::list_window(ui, v, p, e, out);
     crate::seats::chooser(ui, v, p, e, out);
+    let step = std::mem::take(&mut e.arrow_step);
+    if step != 0 { step_row(v, e, step, out); }
+    // A press outside the left column: Delete and ↑ ↓ are no longer the lists'.
+    if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) { e.last_list = None; }
+    }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     crate::settings::question(ui, p, e, out);
 }
@@ -797,7 +816,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if let Some(name) = typed {
             if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
         }
-        if r.clicked() || r.secondary_clicked() { e.last_list = Some(List::Screens); }
+        if r.clicked() || r.secondary_clicked() { e.last_list = None; }
         if (r.clicked() || r.secondary_clicked()) && !here {
             e.layer = None;
             out.push(Action::SelectScreen(o.id.clone()));
@@ -841,10 +860,36 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
 fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     match e.last_list.take() {
-        Some(List::Screens) => if let Some(id) = v.shown().map(|o| o.id.clone()) { remove_screen(p, v, e, out, &id) },
-        Some(List::Layers) => if let Some(id) = e.chosen_layer(v).map(|l| l.id.clone()) { remove_layer(p, v, e, out, &id) },
-        Some(List::Footage) => if let Some(id) = e.clip.clone() { remove_clip(p, v, e, out, &id) },
+        Some(List::Layers) => if let Some(id) = e.chosen_layer(v).map(|l| l.id.clone()) {
+            let ids = e.layer_picks.target(&id, &layer_order(v, e));
+            remove_layers(p, v, e, out, ids)
+        },
+        Some(List::Footage) => if let Some(id) = e.clip.clone() {
+            let ids = e.clip_picks.target(&id, &clip_order(v, e));
+            remove_clips(p, v, e, out, ids)
+        },
         None => {}
+    }
+}
+
+/// The rows of the Layers and Footage lists, as they are shown.
+fn layer_order(v: &View, e: &Edit) -> Vec<String> {
+    let Some(o) = v.shown() else { return vec![] };
+    lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length).into_iter().map(|k| o.layers[k].id.clone()).collect()
+}
+fn clip_order(v: &View, e: &Edit) -> Vec<String> { lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length).into_iter().map(|k| v.clips[k].id.clone()).collect() }
+
+/// ↑ ↓: the row above or below becomes the chosen one (the picks are dropped).
+fn step_row(v: &View, e: &mut Edit, by: i32, out: &mut Vec<Action>) {
+    match e.last_list {
+        Some(List::Layers) => {
+            let from = e.chosen_layer(v).map(|l| l.id.clone());
+            if let Some(next) = picks::step(&layer_order(v, e), from.as_deref(), by) { e.choose(next); out.push(Action::Chosen); }
+        }
+        Some(List::Footage) => {
+            if let Some(next) = picks::step(&clip_order(v, e), e.clip.as_deref(), by) { (e.clip, e.clip_picks) = (Some(next), Picked::default()); }
+        }
+        _ => {}
     }
 }
 
@@ -909,21 +954,33 @@ fn clip_menu(ui: &mut Ui, v: &View, current: &str) -> Option<String> {
     chosen
 }
 
-fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
-    let name = v.shown().and_then(|o| o.layers.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
-    e.layer = None;
-    crate::settings::ask(p, e, out, crate::settings::delete_layer(p, &name, id));
+fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    let names = ids.iter().filter_map(|id| v.shown().and_then(|o| o.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone())).collect::<Vec<_>>();
+    (e.layer, e.layer_picks) = (None, Picked::default());
+    crate::settings::ask(p, e, out, crate::settings::delete_layers(p, &names, ids));
 }
 
-/// Removing a movie takes the layers that show it with it, on every seat: asked first.
-fn remove_clip(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
-    if v.clips.len() < 2 {
-        out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
-    } else if let Some(c) = v.clips.iter().find(|c| c.id == id) {
-        e.clip = None;
-        crate::settings::ask(p, e, out, crate::settings::remove_clip(p, &c.name, id));
-    }
+fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    let ids = e.layer_picks.target(id, &layer_order(v, e));
+    remove_layers(p, v, e, out, ids);
 }
+
+/// Removing movies takes the layers that show them with them, on every seat: asked first.
+fn remove_clips(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    if v.clips.len() <= ids.len() {
+        out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
+        return;
+    }
+    let names = ids.iter().filter_map(|id| v.clips.iter().find(|c| &c.id == id).map(|c| c.name.clone())).collect::<Vec<_>>();
+    (e.clip, e.clip_picks) = (None, Picked::default());
+    crate::settings::ask(p, e, out, crate::settings::remove_clips(p, &names, ids));
+}
+
+fn remove_clip(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    let ids = e.clip_picks.target(id, &clip_order(v, e));
+    remove_clips(p, v, e, out, ids);
+}
+
 
 fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
@@ -952,12 +1009,13 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
                 // layer when the view is sorted.
                 let mut rows: Vec<egui::Rect> = vec![];
+                let order = layer_order(v, e);
                 for k in lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length) {
                     let layer = &o.layers[k];
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
-                    let r = row(ui, t, chosen.as_ref() == Some(&layer.id), |ui| {
+                    let r = row(ui, t, e.layer_picks.lit(&layer.id, chosen.as_deref()), |ui| {
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -985,27 +1043,27 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
-                    else if r.clicked() || r.secondary_clicked() {
-                        if chosen.as_ref() != Some(&layer.id) { out.push(Action::Chosen); }
-                        e.layer = Some(layer.id.clone());
+                    else if r.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
+                        if next.focus != chosen { out.push(Action::Chosen); }
+                        e.layer = next.focus.clone();
+                        e.layer_picks = next;
+                        e.last_list = Some(List::Layers);
+                    } else if r.secondary_clicked() {
+                        // a row not among the picked ones: the menu is for it alone
+                        if !e.layer_picks.picks.contains(&layer.id) {
+                            if chosen.as_ref() != Some(&layer.id) { out.push(Action::Chosen); }
+                            e.choose(layer.id.clone());
+                        }
                         e.last_list = Some(List::Layers);
                     }
                     if r.double_clicked() && !on_eye && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
                     }
                     let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
-                    r.context_menu(|ui| {
-                        ui.menu_button(l(p, "映像を替える", "Change Clip"), |ui| {
-                            if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
-                        });
-                        if ui.button(l(p, "複製", "Duplicate")).clicked() {
-                            let id = edit::new_id();
-                            e.layer = Some(id.clone());
-                            out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
-                            ui.close();
-                        }
-                        if ui.button(l(p, "消す", "Delete")).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
-                    });
+                    r.context_menu(|ui| layer_menu(ui, v, p, e, out, layer, chosen.as_deref()));
+
                 }
                 if let Some((id, _)) = e.dragging.clone() {
                     let pointer = ui.input(|i| i.pointer.latest_pos());
@@ -1032,9 +1090,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 column_header(ui, p, t, &mut e.clip_sort, false);
+                let order = clip_order(v, e);
                 for k in lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length) {
                     let c = &v.clips[k];
-                    let r = row(ui, t, e.clip.as_ref() == Some(&c.id), |ui| {
+                    let r = row(ui, t, e.clip_picks.lit(&c.id, e.clip.as_deref()), |ui| {
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1044,21 +1103,73 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             });
                         });
                     });
-                    if r.clicked() || r.secondary_clicked() {
-                        e.clip = Some(c.id.clone());
+                    if r.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        let next = e.clip_picks.click(&c.id, e.clip.as_deref(), &order, m.command, m.shift);
+                        e.clip = next.focus.clone();
+                        e.clip_picks = next;
+                        e.last_list = Some(List::Footage);
+                    } else if r.secondary_clicked() {
+                        if !e.clip_picks.picks.contains(&c.id) { (e.clip, e.clip_picks) = (Some(c.id.clone()), Picked::default()); }
                         e.last_list = Some(List::Footage);
                     }
-                    r.context_menu(|ui| {
-                        if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
-                        if ui.button(l(p, "差し替え…", "Replace…")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
-                        if ui.button(l(p, "ショーから外す", "Remove from Show")).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
-                    });
+                    r.context_menu(|ui| footage_menu(ui, v, p, e, out, c));
+
                 }
                 clip_buttons(ui, v, p, e, out);
             });
             if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
         }
     });
+}
+
+/// A layer row's menu (ControlView.swift layerMenu :749).
+fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, layer: &LayerView, chosen: Option<&str>) {
+    let many = e.layer_picks.picks.contains(&layer.id) && e.layer_picks.picks.len() > 1;
+    if !many {
+        if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
+        ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
+            if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
+            ui.separator();
+            if ui.button(l(p, "ファイルから選ぶ…", "Choose a File…")).clicked() { out.push(Action::LayerFromFile(layer.id.clone())); ui.close(); }
+        });
+        if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(layer.clip_id.clone())); ui.close(); }
+        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(layer.clip_id.clone()))); ui.close(); }
+        if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); ui.close(); }
+        if ui.button(l(p, "複製", "Duplicate")).clicked() {
+            let id = edit::new_id();
+            e.choose(id.clone());
+            out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
+            ui.close();
+        }
+        ui.separator();
+        let last = v.shown().map(|o| o.layers.len()).unwrap_or(0);
+        if ui.add_enabled(layer.number > 1, egui::Button::new(l(p, "手前へ", "Bring Forward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: 1 })); ui.close(); }
+        if ui.add_enabled(layer.number < last, egui::Button::new(l(p, "奥へ", "Send Backward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: -1 })); ui.close(); }
+        ui.separator();
+    }
+    let _ = chosen;
+    let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
+        else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
+    if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
+}
+
+/// A footage row's menu (ControlView.swift clipMenu :777).
+fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView) {
+    let many = e.clip_picks.picks.contains(&c.id) && e.clip_picks.picks.len() > 1;
+    if !many {
+        if ui.button(l(p, "差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
+        if let Some(layer) = e.chosen_layer(v).map(|l| l.id.clone()) {
+            if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
+        }
+        if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
+        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close(); }
+        if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(c.id.clone())); ui.close(); }
+        ui.separator();
+    }
+    let words = if many { if p.japanese { format!("映像 {} 本をショーから外す…", e.clip_picks.picks.len()) } else { format!("Remove {} Clips from Show…", e.clip_picks.picks.len()) } }
+        else { l(p, "ショーから外す…", "Remove from Show…").to_string() };
+    if ui.button(words).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
 }
 
 fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {

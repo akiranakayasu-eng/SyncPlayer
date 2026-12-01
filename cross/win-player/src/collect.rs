@@ -366,7 +366,7 @@ impl App {
     }
 }
 
-fn show_in_explorer(path: &Path) {
+pub fn show_in_explorer(path: &Path) {
     use std::os::windows::process::CommandExt;
     // explorer wants the path quoted inside the argument
     let _ = std::process::Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
