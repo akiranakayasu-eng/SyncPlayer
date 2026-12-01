@@ -191,6 +191,12 @@ The seat stays when the show is the same one. There is no key: use it on a netwo
 ways were checked on this PC only (2026-12-01); **not yet with another machine**, and the Mac does
 not send or receive a show yet.
 
+## Device list (docs/protocol.md; added 2026-12-01)
+As the master this PC also answers `GET /devices` on 47802 (beacon `dv`): itself first, then every
+follower heard in the last 3 s. As a follower, while the Seat Map or the control window is open, it
+asks every 2 s and shows every machine (its own row from its own measurement), so a follower sees
+the whole picture as the master does. Same port, no key. Not yet checked with another machine.
+
 ## Seat Map
 Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as the Mac's
 (`SeatMapView.swift`), read only. Every seat with its Screens and the machine in it (kind, offset,

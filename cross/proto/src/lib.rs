@@ -6,4 +6,4 @@ pub mod share;
 
 pub use clock::ClockSync;
 pub use message::{Message, Schedule, BEACON_PORT, CLOCK_PORT};
-pub use share::{ShowRef, ShowServer, SHOW_PORT};
+pub use share::{DeviceInfo, DeviceList, ShowRef, ShowServer, SHOW_PORT};

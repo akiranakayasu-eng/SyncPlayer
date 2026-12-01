@@ -59,6 +59,12 @@ fn seat_to_keep(now: &serde_json::Value, seat: &str, received: &[u8]) -> Option<
     (same && has).then(|| seat.to_string())
 }
 
+impl Sharing {
+    /// The port followers ask on, while serving.
+    pub fn port(&self) -> Option<u16> { self.server.as_ref().map(|s| s.port) }
+    pub fn set_devices(&self, l: &syncplayer_proto::share::DeviceList) { if let Some(s) = &self.server { s.set_devices(l); } }
+}
+
 impl App {
     /// A show was opened here by hand or at start: its folder is where received shows find movies.
     pub fn note_own_show(&mut self) {

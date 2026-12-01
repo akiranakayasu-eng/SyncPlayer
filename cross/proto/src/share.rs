@@ -22,6 +22,38 @@ pub struct ShowRef {
     pub port: u16,
 }
 
+/// Largest device list that is served or accepted, and its most rows.
+pub const MAX_DEVICES: usize = 64 * 1024;
+pub const MAX_DEVICE_ROWS: usize = 200;
+
+/// One machine in the master's list (docs/protocol.md "Device list"): the master first, then every
+/// follower heard in the last 3 s, from its last ping.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceInfo {
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub os: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<String>,
+    #[serde(default)]
+    pub ver: String,
+    /// ms, the follower's own offset; none for the master
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub err: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warn: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub master: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeviceList {
+    #[serde(default = "one")]
+    pub v: u32,
+    pub devices: Vec<DeviceInfo>,
+}
+fn one() -> u32 { 1 }
+
 /// First 16 hex characters of the SHA-256 of the bytes.
 pub fn rev_of(bytes: &[u8]) -> String {
     sha256(bytes)[..8].iter().map(|b| format!("{b:02x}")).collect()
@@ -52,6 +84,7 @@ pub fn shareable(show_json: &str) -> Option<Vec<u8>> {
 /// Serves the latest show bytes on TCP `port` until dropped.
 pub struct ShowServer {
     current: Arc<Mutex<Option<(String, Vec<u8>)>>>, // (show id, bytes)
+    devices: Arc<Mutex<Option<Vec<u8>>>>,           // the device list's JSON
     stop: Arc<AtomicBool>,
     pub port: u16,
 }
@@ -62,18 +95,19 @@ impl ShowServer {
         let port = listener.local_addr()?.port();
         listener.set_nonblocking(true)?;
         let current: Arc<Mutex<Option<(String, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+        let devices: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let busy = Arc::new(AtomicUsize::new(0));
-        let (cur, st) = (current.clone(), stop.clone());
+        let (cur, dev, st) = (current.clone(), devices.clone(), stop.clone());
         std::thread::spawn(move || {
             while !st.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((sock, _)) => {
                         if busy.load(Ordering::SeqCst) >= 4 { continue; } // drop: at most 4 at once
                         busy.fetch_add(1, Ordering::SeqCst);
-                        let (cur, busy) = (cur.clone(), busy.clone());
+                        let (cur, dev, busy) = (cur.clone(), dev.clone(), busy.clone());
                         std::thread::spawn(move || {
-                            let _ = answer(sock, &cur);
+                            let _ = answer(sock, &cur, &dev);
                             busy.fetch_sub(1, Ordering::SeqCst);
                         });
                     }
@@ -81,7 +115,7 @@ impl ShowServer {
                 }
             }
         });
-        Ok(ShowServer { current, stop, port })
+        Ok(ShowServer { current, devices, stop, port })
     }
 
     /// Sets the show to serve (the saved .syncshow text) and returns what the beacon should say,
@@ -94,13 +128,20 @@ impl ShowServer {
     }
 
     pub fn clear(&self) { *self.current.lock().unwrap() = None; }
+
+    /// Sets the device list `GET /devices` answers (cut to 200 rows).
+    pub fn set_devices(&self, list: &DeviceList) {
+        let mut l = list.clone();
+        l.devices.truncate(MAX_DEVICE_ROWS);
+        *self.devices.lock().unwrap() = serde_json::to_vec(&l).ok().filter(|b| b.len() <= MAX_DEVICES);
+    }
 }
 
 impl Drop for ShowServer {
     fn drop(&mut self) { self.stop.store(true, Ordering::SeqCst); }
 }
 
-fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>) -> std::io::Result<()> {
+fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>) -> std::io::Result<()> {
     sock.set_nonblocking(false)?;
     sock.set_read_timeout(Some(Duration::from_secs(3)))?;
     sock.set_write_timeout(Some(Duration::from_secs(3)))?;
@@ -112,8 +153,9 @@ fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>) -> std::i
         req.extend_from_slice(&buf[..n]);
     }
     let line = String::from_utf8_lossy(&req);
-    let ok = line.starts_with("GET /show ") || line.starts_with("GET /show\r");
-    let body = if ok { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) } else { None };
+    let is = |path: &str| line.starts_with(&format!("GET {path} ")) || line.starts_with(&format!("GET {path}\r"));
+    let body = if is("/show") { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) }
+        else if is("/devices") { dev.lock().unwrap().clone() } else { None };
     match body {
         Some(b) => {
             write!(sock, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len())?;
@@ -124,19 +166,33 @@ fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>) -> std::i
     sock.flush()
 }
 
+/// `GET path` from addr; the body (at most `max` bytes).
+fn get(addr: SocketAddr, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    s.write_all(format!("GET {path} HTTP/1.0\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
+    let mut all = Vec::new();
+    s.take(max as u64 + 4096).read_to_end(&mut all).map_err(|e| e.to_string())?;
+    let body = parse_response(&all)?;
+    if body.len() > max { return Err("too big".into()); }
+    Ok(body.to_vec())
+}
+
+/// Fetches the master's device list (`dv` = the port its beacon names). Blocking, off the UI thread.
+pub fn fetch_devices(master: SocketAddr, port: u16) -> Result<DeviceList, String> {
+    let body = get(SocketAddr::new(master.ip(), port), "/devices", MAX_DEVICES)?;
+    let mut l: DeviceList = serde_json::from_slice(&body).map_err(|e| e.to_string())?;
+    l.devices.truncate(MAX_DEVICE_ROWS);
+    Ok(l)
+}
+
 /// Fetches the show the beacon announced from the master at `master` (the beacon's source IP).
 /// Checks size and rev. Blocking (up to about 3 s); call it off the UI thread.
 pub fn fetch(master: SocketAddr, r: &ShowRef) -> Result<Vec<u8>, String> {
     if r.size as usize > MAX_SHOW { return Err("show too big".into()); }
-    let addr = SocketAddr::new(master.ip(), r.port);
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
-    s.write_all(b"GET /show HTTP/1.0\r\n\r\n").map_err(|e| e.to_string())?;
-    let mut all = Vec::new();
-    s.take(MAX_SHOW as u64 + 4096).read_to_end(&mut all).map_err(|e| e.to_string())?;
-    let body = parse_response(&all)?;
-    if body.len() as u64 != r.size || rev_of(body) != r.rev { return Err("show changed or damaged".into()); }
-    Ok(body.to_vec())
+    let body = get(SocketAddr::new(master.ip(), r.port), "/show", MAX_SHOW)?;
+    if body.len() as u64 != r.size || rev_of(&body) != r.rev { return Err("show changed or damaged".into()); }
+    Ok(body)
 }
 
 fn parse_response(all: &[u8]) -> Result<&[u8], String> {
@@ -228,5 +284,17 @@ mod tests {
         // Nothing open: 404.
         srv.clear();
         assert!(fetch(at, &r).is_err());
+        // The device list: none yet, then what was set (as the Mac writes it).
+        assert!(fetch_devices(at, srv.port).is_err());
+        srv.set_devices(&DeviceList { v: 1, devices: vec![
+            DeviceInfo { name: "M".into(), os: Some("win".into()), seat: Some("A".into()), ver: "0.1.0-win".into(), err: None, warn: None, master: Some(true) },
+            DeviceInfo { name: "iPad .166".into(), os: Some("ios".into()), seat: Some("B".into()), ver: "0.2.2-ios".into(), err: Some(0.1), warn: None, master: None },
+        ] });
+        let l = fetch_devices(at, srv.port).unwrap();
+        assert_eq!(l.devices.len(), 2);
+        assert_eq!(l.devices[0].master, Some(true));
+        // A Mac's list (Swift JSONEncoder: absent optionals left out) reads too.
+        let mac: DeviceList = serde_json::from_str(r#"{"v":1,"devices":[{"name":"Pro","os":"mac","ver":"0.3.9","master":true},{"name":"W","ver":"0.1.0-win","err":0.2}]}"#).unwrap();
+        assert_eq!(mac.devices[1].err, Some(0.2));
     }
 }

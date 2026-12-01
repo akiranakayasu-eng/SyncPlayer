@@ -37,6 +37,7 @@ mod clip;
 mod collect;
 mod control;
 mod decoder;
+mod devices;
 mod edit;
 mod editing;
 mod font;
@@ -316,6 +317,8 @@ struct App {
     master: Option<master::Master>,
     /// Handing the show to followers / taking the master's (sharing.rs).
     sharing: sharing::Sharing,
+    /// The master's list of every machine (devices.rs).
+    devlist: devices::DevList,
     /// After stepping down: the schedule (this PC's clock) that goes on until the new master's
     /// clock is known, so the picture does not stop.
     hold: Option<Schedule>,
@@ -537,7 +540,7 @@ impl App {
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
-            beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), hold: None,
+            beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
@@ -710,7 +713,7 @@ impl App {
             self.f.on_beacon(&m, &ip.to_string(), now);
             // The followed master's address as its latest beacon came (it may change: Roles.swift :300).
             let mine = m.mid.clone().unwrap_or_else(|| ip.to_string());
-            if self.f.master_id.as_deref() == Some(mine.as_str()) { self.master_ip = Some(ip); self.share_heard(m.sh.as_ref(), ip, now); }
+            if self.f.master_id.as_deref() == Some(mine.as_str()) { self.master_ip = Some(ip); self.share_heard(m.sh.as_ref(), ip, now); self.devices_heard(m.dv, ip, &mine); }
             if before.is_some() && self.f.master_id != before {
                 let name = m.name.clone().unwrap_or_else(|| ip.to_string());
                 let words = if self.prefs.japanese { format!("ほかのマスター（{name}）に替わりました") } else { format!("Now following another master ({name})") };
@@ -724,6 +727,7 @@ impl App {
         let longest = self.longest();
         self.share_tick();
         self.share_poll(now);
+        self.devices_tick(now);
         if let Some(ms) = &mut self.master { ms.ident = self.show_ident; ms.tick(now, self.loop_together, self.loop_fixed, longest); }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
         if asked != self.ident_seen { self.ident_seen = asked; self.dirty = true; }

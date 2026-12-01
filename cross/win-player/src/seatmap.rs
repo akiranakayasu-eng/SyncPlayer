@@ -326,6 +326,9 @@ impl App {
         if let Some(m) = &self.master {
             all.extend(m.peers(self.host()).into_iter().map(|p| Machine { name: p.name, os: p.os, master: false, this_pc: false, err: p.err,
                 ver: p.ver, warn: p.warn, seat: p.seat, issue: None }));
+        } else {
+            // a follower: the other machines from the master's list (devices.rs)
+            all.extend(self.listed_machines());
         }
         let japanese = self.prefs.japanese;
         let now = self.host();

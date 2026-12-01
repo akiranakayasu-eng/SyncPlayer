@@ -92,7 +92,8 @@ impl App {
     }
 
     fn peers(&self, now: f64) -> Vec<crate::master::Peer> {
-        self.master.as_ref().map(|m| m.peers(now)).unwrap_or_default()
+        // As a follower: the master's list of every machine, when it gives one (devices.rs).
+        self.master.as_ref().map(|m| m.peers(now)).unwrap_or_else(|| self.listed_peers(now))
     }
 
     fn master_label(&self) -> String {
