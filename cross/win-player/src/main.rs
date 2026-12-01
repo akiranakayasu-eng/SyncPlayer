@@ -251,7 +251,7 @@ impl Loaded {
             if !l.visible || l.opacity <= 0.0 { continue; }
             let mask = match &l.mask {
                 None => None,
-                Some(m) => match sh.find(m).map(|p| gpu::load_mask(&p)) {
+                Some(m) => match sh.find(m).map(|p| gpu::load_mask_cached(&p)) {
                     Some(Ok(img)) => Some(img),
                     Some(Err(e)) => { missing.push(e); None }
                     None => { missing.push(format!("missing mask {}", base(m))); None }

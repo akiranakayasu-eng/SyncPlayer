@@ -377,6 +377,22 @@ impl Gpu {
         out
     }
 }
+/// `load_mask`, remembered while the file stays the same (a change to the show builds the layers
+/// again, also while a number is dragged).
+pub fn load_mask_cached(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>), String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    type Mask = Result<(u32, u32, Vec<u8>), String>;
+    static SEEN: Mutex<Option<HashMap<std::path::PathBuf, (Option<std::time::SystemTime>, Mask)>>> = Mutex::new(None);
+    let when = std::fs::metadata(path).ok().and_then(|m| m.modified().ok());
+    if let Ok(g) = SEEN.lock() {
+        if let Some((w, r)) = g.as_ref().and_then(|m| m.get(path)) { if *w == when { return r.clone(); } }
+    }
+    let r = load_mask(path);
+    if let Ok(mut g) = SEEN.lock() { g.get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (when, r.clone())); }
+    r
+}
+
 /// A mask image as premultiplied RGBA (as the Mac draws it into a premultipliedLast context).
 pub fn load_mask(path: &std::path::Path) -> Result<(u32, u32, Vec<u8>), String> {
     let img = image::open(path).map_err(|e| format!("mask {}: {e}", path.display()))?.to_rgba8();

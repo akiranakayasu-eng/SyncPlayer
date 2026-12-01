@@ -250,7 +250,16 @@ impl App {
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
-            Action::Edit(c) => self.change(c),
+            Action::Edit(c) => {
+                let told = match &c {
+                    Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
+                    Change::RemoveClip { .. } => Some(self.tr("映像を外しました（Ctrl+Z で戻せる）。ファイルは消していません", "Clip removed (Ctrl+Z brings it back). The movie file is kept")),
+                    _ => None,
+                };
+                let before = self.doc.clone();
+                self.change(c);
+                if let Some(t) = told { if self.doc != before { self.notify(t); } }
+            }
             Action::AddClips => self.movies_dialog(None),
             Action::ReplaceClip(id) => self.movies_dialog(Some(id)),
         }

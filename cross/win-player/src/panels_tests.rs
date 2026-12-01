@@ -241,3 +241,68 @@ fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
     u.frame(vec![]);
     assert!(!u.find_all("80 %").is_empty(), "the size is shown");
 }
+fn edits(a: &[Action]) -> Vec<Change> { a.iter().filter_map(|a| if let Action::Edit(c) = a { Some(c.clone()) } else { None }).collect() }
+
+#[test]
+fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
+    let mut u = Ui2::new();
+    // the eye of the second row (alpha, id l2)
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x < 250.0).nth(1).unwrap();
+    u.click(eye);
+    assert_eq!(edits(&u.take()), vec![Change::Visible { layer: "l2".into(), on: false }]);
+    // the front layer: it can go back, not forward
+    let first = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(first);
+    u.take();
+    let up = u.find(I_UP);
+    u.click(up);
+    assert!(u.take().is_empty(), "already in front");
+    let down = u.find(I_DOWN);
+    u.click(down);
+    assert_eq!(edits(&u.take()), vec![Change::MoveLayer { layer: "l1".into(), by: -1 }]);
+    let minus = u.find(I_MINUS);
+    u.click(minus);
+    assert_eq!(edits(&u.take()), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    let plus = u.find(I_PLUS);
+    u.click(plus);
+    match edits(&u.take()).as_slice() {
+        [Change::AddLayer { seat, clip, id }] => assert_eq!((seat.as_str(), clip.as_str(), id.is_empty()), ("B", "c1", false)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn dragging_a_property_changes_the_chosen_layer() {
+    let mut u = Ui2::new();
+    for round in 0..2 {
+        // opacity shows "100 %" below the scale's "100 %"
+        // the lower "100" of the right column is the opacity (the upper one is the scale)
+        let at = *u.find_all("100").iter().filter(|p| p.x > 900.0).last().expect("the opacity field");
+        u.drag(at, at - egui::vec2(60.0, 0.0));
+        let c = edits(&u.take());
+        assert!(!c.is_empty(), "round {round}");
+        for c in &c { assert!(matches!(c, Change::Number { layer, field: Field::Opacity, value } if layer == "l1" && *value < 1.0), "{c:?}"); }
+    }
+}
+
+#[test]
+fn removing_a_clip_takes_two_presses() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let row = u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(row);
+    u.take();
+    u.frame(vec![]);
+    let minus = u.find(I_MINUS);
+    u.click(minus);
+    let first = u.take();
+    assert!(edits(&first).is_empty() && first.iter().any(|a| matches!(a, Action::Notice(_))), "{first:?}");
+    let minus = u.find(I_MINUS);
+    u.click(minus + egui::vec2(1.0, 0.0));
+    assert_eq!(edits(&u.take()), vec![Change::RemoveClip { clip: "c3".into() }]);
+    let plus = u.find(I_PLUS);
+    u.click(plus);
+    assert_eq!(u.take(), vec![Action::AddClips]);
+}
