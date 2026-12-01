@@ -34,6 +34,8 @@ struct ControlView: View {
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
+    /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
+    @AppStorage("ui.bottomTab") private var bottomTab = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -66,16 +68,22 @@ struct ControlView: View {
                     HeightHandle(height: $statusHeight, auto: 170, range: 70...max(71, Double(geo.size.height) - 209), below: true,
                                  shown: max(70, min(statusHeight > 0 ? statusHeight : 170, Double(geo.size.height) - 209)))
                     VStack(alignment: .leading, spacing: 2) {
+                        // Debug (the per-clip Status) and Seat Map as tabs in one place (Akira 2026-12-01).
                         HStack(spacing: 6) {
-                        Text(L("Status（映像ごと）・緑はよい、橙は見ておく、赤は直す。→ のあとが対処。境の線を上へ動かすと広がる", "Status (per clip) · green OK, orange check, red fix. After → is what to do. Drag the line above to enlarge"))
-                            .font(.caption).foregroundColor(.secondary)
-                            .lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 4)
-                        Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
-                            .buttonStyle(BlenderButtonStyle()).font(.caption)
-                            .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+                            BlenderTabs(items: [(0, "Debug"), (1, "Seat Map")], selection: $bottomTab, spread: false)
+                            if bottomTab == 0 {
+                            Text(L("緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "Green OK, orange check, red fix. After → is what to do"))
+                                .font(.caption).foregroundColor(.secondary)
+                                .lineLimit(1).truncationMode(.tail)
+                            }
+                            Spacer(minLength: 4)
+                            if bottomTab == 0 {
+                            Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
+                                .buttonStyle(BlenderButtonStyle()).font(.caption)
+                                .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+                            }
                         }
-                        StatusText(status: status)
+                        if bottomTab == 0 { StatusText(status: status) } else { SeatMapView(model: model, embedded: true) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     // The preview keeps at least 200 pt (the window is at least 600 tall).

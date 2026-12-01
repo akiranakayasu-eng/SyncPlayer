@@ -9,6 +9,8 @@ import SwiftUI
 /// display it moves to another one, or does not open when there is none.
 struct SeatMapView: View {
     @ObservedObject var model: AppModel
+    /// Inside the control window (under the preview, as a tab): no tabs of its own and no minimum size.
+    var embedded = false
     @AppStorage("ui.seatMap.list") private var asList = false
     /// 0 = Seat Map, 1 = Debug (the per-clip Status); kept per Mac.
     @AppStorage("ui.seatMap.tab") private var tab = 0
@@ -108,9 +110,11 @@ struct SeatMapView: View {
                         .padding(.horizontal, 14).padding(.top, 10)
                 }
                 // Seat Map / Debug as tabs (Akira 2026-12-01): Debug is the control window's Status (per clip).
+                if !embedded {
                 BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
                     .padding(.horizontal, 14).padding(.vertical, 8)
-                if tab == 1 {
+                }
+                if tab == 1 && !embedded {
                     VStack(alignment: .leading, spacing: 8) {
                         DebugHeadline(status: model.status)
                         StatusText(status: model.status)
@@ -124,7 +128,7 @@ struct SeatMapView: View {
                 }
             }
         }
-        .frame(minWidth: 460, minHeight: 300)
+        .frame(minWidth: embedded ? 0 : 460, minHeight: embedded ? 0 : 300)
         .background(Color(nsColor: UIColors.base))
     }
 
