@@ -19,7 +19,8 @@ use syncplayer_proto::Schedule;
 pub struct Pcm { pub rate: u32, pub samples: Vec<i16> }
 
 impl Pcm {
-    pub fn frames(&self) -> usize { self.samples.len() / 2 }
+    #[cfg(test)]
+    fn frames(&self) -> usize { self.samples.len() / 2 }
     fn at(&self, i: usize) -> (f32, f32) {
         if i * 2 + 1 >= self.samples.len() { return (0.0, 0.0); }
         (self.samples[i * 2] as f32 / 32768.0, self.samples[i * 2 + 1] as f32 / 32768.0)
