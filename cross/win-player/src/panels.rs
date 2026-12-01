@@ -75,6 +75,8 @@ pub struct View {
     pub opens_at_login: bool,
     pub show_info: bool,
     pub show_ident: bool,
+    /// On a master: the machines it hears.
+    pub peers: Vec<crate::seatmap::PeerRow>,
     /// The seats, and whether the question which one this PC is waits.
     pub seat_rows: Vec<crate::seats::SeatRow>,
     pub choose_seat: bool,
@@ -189,6 +191,10 @@ pub struct Prefs {
     pub hide_control: bool,
     /// The chosen layer's outline on the preview (B).
     pub show_selection: bool,
+    /// The folded sections, the left column's width and the status' height (points).
+    pub folded: Vec<String>,
+    pub left_width: u16,
+    pub status_height: u16,
     /// What the Guide has ticked (guide.rs Done).
     pub learned: u16,
 }
@@ -222,6 +228,9 @@ pub struct Edit {
     layer_picks: Picked,
     clip_picks: Picked,
     pub arrow_step: i32,
+    help_asked: Vec<Action>,
+    /// The folded sections have been taken from what was kept.
+    folded_loaded: bool,
     /// The preview's zoom, a fit of the chosen layer not yet done, and how wide a zoomed picture
     /// is shown (pixels; 0 = fitted).
     pub zoom: Zoom,
@@ -271,6 +280,8 @@ struct Scrub { from: f64, points: f64, value: f64 }
 const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 /// A section bar folds with a press.
 const FOLD: bool = true;
+/// Every section that folds.
+const SECTIONS: &[&str] = &["screens", "layers", "footage", "details", "transform", "look", "crop", "mask", "warp", "blend", "check", "appearance", "machines", "thispc", "exhibit", "trouble"];
 
 use crate::fonts::ICONS;
 use crate::settings::ConfirmKind;
@@ -322,6 +333,10 @@ fn area(t: &Theme, margin: i8) -> egui::Frame {
 
 pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let t = theme::theme(ui.visuals().dark_mode);
+    if !e.folded_loaded {
+        e.folded_loaded = true;
+        e.folded = SECTIONS.iter().copied().filter(|k| p.folded.iter().any(|f| f == k)).collect();
+    }
     if e.serial != v.serial {
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
@@ -337,8 +352,10 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         transport_row(ui, v, p, &t, e, out);
     });
     if !p.hide_left {
-        egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(250.0).size_range(200.0..=520.0)
+        let r = egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(p.left_width as f32).size_range(200.0..=520.0)
             .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
+        // the width and the status' height are kept once the mouse is let go
+        if !ui.input(|i| i.pointer.primary_down()) { p.left_width = r.response.rect.width().round().clamp(200.0, 520.0) as u16; }
     }
     if !p.hide_right {
         egui::Panel::right("right").show_separator_line(false).resizable(false).exact_size(300.0)
@@ -347,13 +364,19 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
         if !p.hide_status {
             let max = (ui.available_height() - 200.0).max(80.0);
-            egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(170.0).size_range(70.0..=max)
+            let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
                 .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, out));
+            if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
     crate::seats::list_window(ui, v, p, e, out);
     crate::seats::chooser(ui, v, p, e, out);
+    out.append(&mut e.help_asked);
+    // which sections are folded is kept (the Mac's ui.fold.*)
+    let mut folded: Vec<String> = e.folded.iter().map(|s| s.to_string()).collect();
+    folded.sort();
+    p.folded = folded;
     let step = std::mem::take(&mut e.arrow_step);
     if step != 0 { step_row(v, e, step, out); }
     // A press outside the left column: Delete and ↑ ↓ are no longer the lists'.
@@ -516,10 +539,29 @@ fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::
     r
 }
 
+/// "?" at the right end of a heading while the pointer is over it (ControlView.swift `HelpButton`
+/// :1164): opens that part of the manual. `heading`: the heading's area; `at`: where the mark goes.
+pub(crate) fn help_mark(ui: &mut Ui, t: &Theme, heading: egui::Rect, at: egui::Rect, url: &'static str, out: &mut Vec<Action>) -> bool {
+    if !ui.rect_contains_pointer(heading) { return false; }
+    let r = ui.interact(at.expand(3.0), ui.scope_id().with(("help", url)), egui::Sense::click()).on_hover_text("使い方のページのこの部分を開く / Open this part of the guide");
+    ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, "\u{e3e8}", egui::FontId::new(t.body + 1.0, egui::FontFamily::Name(ICONS.into())), if r.hovered() { t.select } else { t.weak });
+    if r.clicked() { out.push(Action::OpenUrl(url)); }
+    r.clicked()
+}
+
 /// A titled section; a press on its bar folds it.
 fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str, body: impl FnOnce(&mut Ui, &mut Edit)) {
     let open = !e.folded.contains(key);
-    if header_bar(ui, t, Some(open), title).clicked() && FOLD {
+    let bar = header_bar(ui, t, Some(open), title);
+    let mut asked = false;
+    if let Some(url) = crate::guide::manual_part(key) {
+        let at = egui::Rect::from_center_size(egui::pos2(bar.rect.right() - 12.0, bar.rect.center().y), egui::vec2(14.0, 14.0));
+        let mut out = std::mem::take(&mut e.help_asked);
+        asked = help_mark(ui, t, bar.rect, at, url, &mut out);
+        e.help_asked = out;
+        bar.context_menu(|ui| { if ui.button("使い方を開く / Open the guide").clicked() { e.help_asked.push(Action::OpenUrl(url)); ui.close(); } });
+    }
+    if bar.clicked() && FOLD && !asked {
         if open { e.folded.insert(key); } else { e.folded.remove(key); }
     }
     if open {
@@ -1404,6 +1446,30 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
 }
 
 
+/// The machines the master hears (ControlView.swift :1831).
+fn peer_table(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+    if v.peers.is_empty() {
+        ui.add(egui::Label::new(RichText::new(l(p, "フォロワーはまだ見えない。ほかの機器で SyncPlayer を開くと、ここに並ぶ。", "No followers yet. Open SyncPlayer on other machines and they appear here.")).small().color(weak(ui))).wrap());
+        return;
+    }
+    egui::Grid::new("peers").num_columns(4).spacing([8.0, 3.0]).show(ui, |ui| {
+        for title in [l(p, "名前", "Name"), "Seat", l(p, "ずれ", "Error"), l(p, "版・注意", "Version / Notes")] { ui.label(RichText::new(title).small().color(weak(ui))); }
+        ui.end_row();
+        for r in &v.peers {
+            let short = |ui: &mut Ui, text: RichText, most: f32, tip: &str| {
+                ui.scope(|ui| { ui.set_max_width(most); ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip); });
+            };
+            short(ui, RichText::new(&r.name), 80.0, &r.name);
+            let seat = r.seat.clone().unwrap_or("—".into());
+            if r.clash { short(ui, RichText::new(format!("⚠ {seat}")).color(t.warn), 60.0, l(p, "同じ Seat の機器がほかにもあります。どちらかの Seat を変えてください", "Another machine is in the same seat. Change the seat on one of them")); }
+            else { short(ui, RichText::new(&seat), 60.0, &seat); }
+            ui.label(RichText::new(r.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())).small().monospace());
+            short(ui, RichText::new(&r.note).color(if r.bad { t.warn } else { t.weak }), 80.0, &r.note);
+            ui.end_row();
+        }
+    });
+}
+
 /// The rest of Setup (ControlView.swift "This Mac" :1869, "Exhibition Setup" :1896, "Checks and
 /// Troubleshooting" :1909).
 fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
@@ -1476,6 +1542,7 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
             });
             section(ui, t, e, "machines", "Connected Machines", |ui, _| {
                 if ui.button("Seat Map").on_hover_text(l(p, "全部の Seat と機器を図で見る（Ctrl+Shift+M）", "See every seat and machine as a map (Ctrl+Shift+M)")).clicked() { out.push(Action::SeatMap); }
+                if v.is_master { peer_table(ui, v, p, t); }
             });
             setup_this_pc(ui, v, p, t, e, out);
         }

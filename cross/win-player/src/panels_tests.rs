@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -39,7 +39,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0 };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -533,6 +533,55 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
         let at = u.find(glyph);
         u.click(at);
         assert_eq!(u.take(), vec![want]);
+    }
+}
+
+#[test]
+fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
+    let mut u = Ui2::new();
+    assert!(u.find_all("\u{e3e8}").is_empty(), "only under the pointer");
+    let layers = in_list(&u, "Layers");
+    u.frame(vec![Event::PointerMoved(layers)]);
+    u.frame(vec![]);
+    let mark = u.find("\u{e3e8}");
+    u.click(mark);
+    assert_eq!(u.take(), vec![Action::OpenUrl("https://lecture.nakayasu.com/syncplayer/#layers")]);
+    assert!(u.prefs.folded.is_empty(), "the mark does not fold the section");
+    u.time_passes();
+    u.click(layers);
+    assert_eq!(u.prefs.folded, vec!["layers".to_string()]);
+    // a window opened later starts as it was left
+    let mut again = Ui2::new();
+    again.prefs.folded = u.prefs.folded.clone();
+    again.edit = Edit::default();
+    again.frame(vec![]);
+    again.frame(vec![]);
+    assert!(again.find_all(I_TILE).is_empty());
+}
+
+#[test]
+fn setup_shows_the_machines_a_master_hears() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    assert!(u.find_all("MacBook Air").is_empty());
+    u.view.peers = vec![crate::seatmap::PeerRow { name: "MacBook Air".into(), seat: Some("B".into()), clash: true, err: Some(0.4), note: "OK".into(), bad: false }];
+    u.time_passes();
+    for words in ["MacBook Air", "⚠ B", "0.4 ms", "OK"] { assert!(!u.find_all(words).is_empty(), "{words}"); }
+}
+
+/// A kept size must come back as it was, or the column would creep with every start.
+#[test]
+fn kept_sizes_do_not_creep() {
+    let mut u = Ui2::new();
+    for (wide, high) in [(250u16, 170u16), (320, 240)] {
+        u.ctx = egui::Context::default();
+        u.ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&u.ctx);
+        (u.prefs.left_width, u.prefs.status_height) = (wide, high);
+        for _ in 0..8 { u.frame(vec![]); }
+        assert_eq!((u.prefs.left_width, u.prefs.status_height), (wide, high));
     }
 }
 

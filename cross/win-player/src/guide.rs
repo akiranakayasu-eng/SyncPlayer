@@ -16,7 +16,28 @@ impl Done {
 }
 
 pub const MANUAL: &str = "https://lecture.nakayasu.com/syncplayer/";
+macro_rules! concat_manual { ($part:literal) => { concat!("https://lecture.nakayasu.com/syncplayer/#", $part) }; }
 pub const SAMPLES: &str = "https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest";
+
+/// The manual's page for a part of the window (the "?" beside a heading, AppModel.swift
+/// `openManual` :885): the parts the Mac has one for.
+pub fn manual_part(key: &str) -> Option<&'static str> {
+    Some(match key {
+        "screens" => concat_manual!("outputs"),
+        "layers" => concat_manual!("layers"),
+        "footage" => concat_manual!("clips"),
+        "seats" => concat_manual!("seats"),
+        "check" => concat_manual!("check"),
+        "machines" => concat_manual!("macs"),
+        "thispc" => concat_manual!("exhibit"),
+        "trouble" => concat_manual!("trouble"),
+        "step1" => concat_manual!("step1"),
+        "step2" => concat_manual!("step2"),
+        "step3" => concat_manual!("step3"),
+        "step4" => concat_manual!("step4"),
+        _ => return None,
+    })
+}
 
 pub fn steps(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     let t = crate::theme::theme(ui.visuals().dark_mode);
@@ -31,7 +52,16 @@ pub fn steps(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
         if ui.button(l("サンプルのページ…", "Samples Page…")).on_hover_text(SAMPLES).clicked() { out.push(Action::OpenUrl(SAMPLES)); }
         if ui.button(l("使い方のページ…", "Manual…")).on_hover_text(MANUAL).clicked() { out.push(Action::OpenUrl(MANUAL)); }
     });
-    let head = |ui: &mut Ui, words: &str| { ui.add_space(8.0); ui.label(RichText::new(words).strong().size(13.0)); };
+    let head = |ui: &mut Ui, words: &str, key: &str, out: &mut Vec<Action>| {
+        ui.add_space(8.0);
+        let r = ui.horizontal(|ui| {
+            ui.label(RichText::new(words).strong().size(13.0));
+            // it keeps its place, and shows while the pointer is over the heading
+            let (mark, _) = ui.allocate_exact_size(egui::vec2(16.0, 14.0), egui::Sense::hover());
+            mark
+        });
+        if let Some(url) = manual_part(key) { crate::panels::help_mark(ui, &t, r.response.rect, r.inner, url, out); }
+    };
     let line = |ui: &mut Ui, done: bool, words: &str| {
         ui.horizontal_top(|ui| {
             let (mark, color) = if done { ("\u{e184}", t.good) } else { ("\u{e18a}", t.weak) };
@@ -39,19 +69,19 @@ pub fn steps(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
             ui.add(egui::Label::new(words).wrap());
         });
     };
-    head(ui, "1. Play on one PC");
+    head(ui, "1. Play on one PC", "step1", out);
     line(ui, !v.clips.is_empty(), l("映像を開く（練習用でも自分の映像でも）", "Open clips (practice or your own)"));
     line(ui, Done::Played.in_(p), l("再生・停止する（space か上の再生ボタン）", "Play and stop (space or ▶ at the top)"));
     line(ui, Done::Fullscreen.in_(p), l("左の「全画面にする（F）」を入れ、S で操作の窓を出し入れする", "Turn on Full Screen (F) at the left; S shows and hides the control window"));
-    head(ui, "2. Build the picture");
+    head(ui, "2. Build the picture", "step2", out);
     line(ui, Done::Added.in_(p), l("左の Footage の ＋ か、右クリックの「差し替え」で自分の映像を入れる", "Add your clips with + or right-click › Replace in Footage"));
     line(ui, Done::Adjusted.in_(p), l("Properties のタブで位置・大きさ・四隅などを変える（Ctrl+Z で戻せる）", "Change position, scale, corners in Properties (Ctrl+Z undoes)"));
     line(ui, Done::Mask.in_(p), l("自分のマスク画像を使う（なくてもよい）", "Use your own mask image (optional)"));
     line(ui, !v.show_name.is_empty(), l("ショーを保存する（変えた所は自動で書き込まれる。別名は Ctrl+S）", "Save the show (changes are written by themselves; Ctrl+S: another name)"));
-    head(ui, "3. Sync several machines");
+    head(ui, "3. Sync several machines", "step3", out);
     line(ui, Done::Ident.in_(p), l("N で PC の名前とディスプレイの番号を出す", "Press N to show PC names and display numbers"));
     line(ui, Done::Synced.in_(p), l("同じネットワークの別の機器とつなぎ、この PC がフォロワーで合う（フォロワーの PC で ✓）", "Follow a master on the same network (✓ on the follower)"));
-    head(ui, "4. Set up the exhibition");
+    head(ui, "4. Set up the exhibition", "step4", out);
     line(ui, v.opens_at_login, l("Setup のタブで「ログインしたら開く」を入れる（全台）", "In Setup, turn on Open at Login (all machines)"));
     line(ui, p.exhibit_master, l("「展示のマスター」を 1 台だけに入れる（マスターの PC で ✓）", "Turn on Exhibition Master on one machine only (✓ on the master)"));
     let mut seen = Done::Rebooted.in_(p);
@@ -325,6 +355,13 @@ pub fn open_url(url: &str) { let _ = std::process::Command::new("explorer").arg(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_headings_open_the_macs_manual_pages() {
+        assert_eq!(manual_part("footage"), Some("https://lecture.nakayasu.com/syncplayer/#clips"));
+        assert!(manual_part("layers").unwrap().starts_with(MANUAL));
+        assert_eq!(manual_part("transform"), None);
+    }
 
     #[test]
     fn the_check_marks_what_needs_doing() {

@@ -83,7 +83,8 @@ pub fn list_window(root: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut V
     let mut action: Option<(char, String)> = None;
     let r = egui::Modal::new(egui::Id::unique("seats")).show(root.ctx(), |ui| {
         ui.set_width(380.0);
-        ui.label(RichText::new("Seats").strong().size(13.5));
+        let title = ui.horizontal(|ui| { ui.label(RichText::new("Seats").strong().size(13.5)); ui.allocate_exact_size(egui::vec2(16.0, 14.0), egui::Sense::hover()).0 });
+        if let Some(url) = crate::guide::manual_part("seats") { crate::panels::help_mark(ui, &t, title.response.rect, title.inner, url, out); }
         ui.label(RichText::new(l("Seat は PC 1 台とそのプロジェクターの組。Screen・レイヤー・音はこの Seat のものです。", "A seat is one machine and its projectors. Screens, layers and sound are the seat's.")).small().color(t.weak));
         ui.add_space(4.0);
         egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {

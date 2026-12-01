@@ -52,20 +52,19 @@ target\release\win-player.exe test\test.syncshow --seat B --beacon-port 47810
 ```
 `fake_master` sends beacons to 127.0.0.1 and walks through play, jump, pause, play, cycle 6 s, no cycle.
 
-## Control window (stage 1)
+## Control window
 S shows / hides it (it opens at start, except with `--fullscreen`, `--exhibit` or `--no-control`);
 closing it only hides it. Laid out as the Mac's (`Sources/SyncPlayer/ControlView.swift`), drawn with
 egui on the same GPU device; it presents without waiting for the display so the picture is not held up.
-- Works: seat menu, status headline, master switch, open show (folder button or Ctrl+O; the movies are
-  read on another thread, so playback and the master's beacons go on), go to start / ±5 s / play-stop,
-  typing the position and the loop length (as the Mac: digits read from the right), the slider,
-  Loop Together, Screens / Layers / Footage lists (view only), Status, hiding the columns,
-  light / dark and Japanese / English (Setup tab), the preview.
+- Top bar: seat, status headline, master switch, sound, open show (folder button or Ctrl+O; the
+  movies are read on another thread, so playback and the master's beacons go on), save, Collect
+  Files; go to start / ±5 s / play-stop, typing the position and the loop length (digits read from
+  the right, as the Mac), the slider, Loop Together.
 - Lists: the column names sort what is shown only (as Mac v0.3.8; the front and back don't change).
   The chosen layer or movie shows a still, a Size slider (30-100 %) and what the file is.
 - Editing: show / hide, add, delete, duplicate and reorder (buttons or drag) layers; double-click renames
   a layer or Screen (Esc keeps the old name); change a layer's
-  clip; opacity, X / Y, scale, rotation (drag or type); add, replace and remove (two presses) clips.
+  clip; opacity, X / Y, scale, rotation (drag or type); add, replace and remove clips.
 - Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
   preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
@@ -109,6 +108,15 @@ scroll moves, a pinch zooms), a drag or a middle drag moves the picture; the men
 the picture, or on a Screen window, chooses the frontmost layer shown there. Under the preview:
 fit, fit layer, grid, outline, names, numbers, info text, corners, mesh, full screen. A zoomed
 preview is drawn up to 4096 pixels wide.
+
+## Help marks, connected machines, kept sizes
+- A "?" shows at the right of a heading while the pointer is over it (and in its right-click menu)
+  and opens that part of the manual (`ControlView.swift` `HelpButton` :1164): Screens, Layers,
+  Footage, Seats, the Setup sections and the Guide's four steps.
+- Setup → Connected Machines on a master: name, seat (marked when two share one), error, version
+  or first problem (`ControlView.swift` :1831).
+- Kept for this PC: folded sections, the left column's width, the status' height, the preview
+  size, tabs, colours, language and the hidden columns.
 
 ## Picking several rows
 As the Mac's (`AppModel.swift` `click` :1212, `ControlView.swift` `layerMenu` :749, `clipMenu`
@@ -215,7 +223,7 @@ or press M in the window (M again steps down). As on the Mac (`Roles.swift` Mast
 thread; the newest master wins (a newer one makes this PC step down and follow it, without stopping
 the picture); the common loop is the show's `loopLength`, else the longest clip any follower reports
 (when `loopTogether`). Keys: space play/stop, ← → one frame (shift: 1 s), ↑ or R to the start.
-The window lists the followers heard (name, seat, error). Shows are still edited on the Mac.
+The followers heard are listed in Status, Setup and the Seat Map.
 `--no-broadcast` (tests) sends the beacon only to this PC and `--to`, leaving other masters alone.
 
 ## Exhibitions (switch on, and it plays)
@@ -226,23 +234,33 @@ The window lists the followers heard (name, seat, error). Shows are still edited
 - To start it when Windows starts, put a shortcut in the Startup folder (`shell:startup`) whose
   target is `win-player.exe --exhibit` (ffmpeg on PATH or next to the exe).
 
-## Mac との差（残り）
-2026-12-01 の時点。Mac 版 v0.3.8 の画面と機能に対して、Windows 版にないもの・ちがうもの。
+## Mac との差
+2026-12-01 の時点。Mac 版 v0.3.8 の画面と機能に対して。
 
-**ないもの**
-- 映像を一覧からレイヤーの行へドラッグすること（Footage と Layers は別のタブです。右クリックの「選んだレイヤーに出す」か、レイヤーの「映像を替える」で替えます）。
-- ほかのソフト（Claude・Max・TouchDesigner）からの命令の受け口（Settings の Control）。API とプラグインは卒制の後の予定。
-- 各見出しの「?」（使い方の該当ページ）。Guide の「使い方のページ」だけあります。
-- Setup の接続中の機器の表（Windows は Seat Map の窓で見ます）。
-- 欄の幅や一覧の高さを覚えること、ローカルネットワークの許可の案内（Windows にはありません）。
+### 同じになった所
+- 同期（プロトコル 1）: フォロワーとマスター、1 台分の Seat。
+- 映像の描き方: レイヤー、不透明度、位置・大きさ・回転、四隅、曲面メッシュ、切り取り、ぼかし、マスク、エッジブレンド、格子。
+- 操作の窓の並び: 上の帯、Screens・Layers・Footage、プレビュー（拡大・移動・クリックで選ぶ・下のボタン列）、Status、Properties・Setup・Guide。
+- 編集: ショーの自動保存と控え、別名で保存、取り消し・やり直し、レイヤーと映像の追加・削除・並べ替え・名前、格子に並べる、一覧の複数選択と右クリックのメニュー。
+- 複数の Screen（ディスプレイと全画面）、Seat（追加・複製・名前・削除・切り替え・どの Seat かの窓）。
+- 音、素材をまとめる、Seat Map、接続中の機器の表、展示の設定、点検、練習用のショー、Guide、設定の窓、確かめの窓、キーとキー一覧、各見出しの「?」。
 
-**ちがうもの**
-- ⌘ は Ctrl。終了は Q・Ctrl+Q・Screen の窓の ×（確かめてから）。
+### 違う所
+- ⌘ は Ctrl。終了は Q・Ctrl+Q・Screen の窓の ×（確かめてから）。メニューバーはありません。
+- 見た目は Blender 寄り（Mac も同じ見た目にする作業が別の枝で進んでいます）。
+- 映像の読み込みは ffmpeg（`ffmpeg.exe`・`ffprobe.exe` が要ります）。
 - ログインで開くは、レジストリの Run キー（exe の場所を覚える）。
 - 音の出力は Windows の既定のデバイス。画面と音のずれを合わせる設定は、どちらにもありません。
-- 素材をまとめるの zip は圧縮しません。
-- 点検の項目の一部は Windows 用です。
-- 映像の読み込みは ffmpeg（fmpeg.exe・fprobe.exe が要ります）。
+- 素材をまとめるの zip は圧縮しません。点検の項目の一部と練習用の映像の作り方は Windows 用です。
+- 左右の欄のうち幅を変えられるのは左だけで、一覧は高さを区切らず全部の行を出します（一覧の高さの設定はありません）。
+- 全画面の Screen があるとき、Collect・設定・キー一覧の窓はその手前に開きます。Seat Map は重ねません。
+- Delete と ↑ ↓ は Layers と Footage の行だけに効きます（Mac と同じで、Screen の行には効きません）。
+
+### Windows にないもの
+- ほかのソフト（Claude・Max・TouchDesigner）からの命令の受け口。API とプラグインは卒制の後の予定です。
+- 映像を一覧からレイヤーの行へドラッグすること（Footage と Layers は別のタブです。「選んだレイヤーに出す」か「映像を替える」で替えます）。
+- ローカルネットワークの許可の案内（Windows にはこの許可がありません。ファイアウォールは点検の項目に書いてあります）。
+
 
 **まだ実機で確かめていないもの**
 - 実際のマウスでの操作、音を出しての確認と画面と音のずれ、ディスプレイ 2 枚、本物の Mac・iPad との接続（この版）、

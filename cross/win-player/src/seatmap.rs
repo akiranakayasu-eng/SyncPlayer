@@ -83,6 +83,25 @@ pub fn summary(seats: &[SeatInfo], all: &[Machine]) -> (usize, Option<f64>, usiz
 
 fn in_show(seats: &[SeatInfo], m: &Machine) -> bool { m.seat.as_ref().map(|n| seats.iter().any(|s| &s.name == n)).unwrap_or(false) }
 
+/// A row of the table of connected machines in Setup (ControlView.swift "Connected Macs" :1831).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PeerRow { pub name: String, pub seat: Option<String>, pub clash: bool, pub err: Option<f64>, pub note: String, pub bad: bool }
+
+/// `peers`: the followers the master hears. `own_seat`: this PC's; `several`: the show has more
+/// than one seat.
+pub fn peer_rows(peers: &[crate::master::Peer], own_seat: &str, several: bool, own_version: &str, japanese: bool) -> Vec<PeerRow> {
+    peers.iter().map(|p| {
+        let clash = several && p.seat.as_ref().map(|s| peers.iter().filter(|o| o.seat.as_ref() == Some(s)).count() + (s == own_seat) as usize > 1).unwrap_or(false);
+        // Mac and iPad number their versions apart: only another Windows player is compared.
+        let other = p.os.as_deref() == Some("win") && p.ver != own_version;
+        let (note, bad) = if p.ver == "?" { (if japanese { "⚠ 古い版".to_string() } else { "⚠ old version".to_string() }, true) }
+            else if other { (if japanese { format!("⚠ 版 {}", p.ver) } else { format!("⚠ version {}", p.ver) }, true) }
+            else if let Some(w) = &p.warn { (format!("⚠ {w}"), true) }
+            else { ("OK".to_string(), false) };
+        PeerRow { name: p.name.clone(), seat: p.seat.clone(), clash, err: p.err.map(f64::abs), note, bad }
+    }).collect()
+}
+
 pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool, pub japanese: bool }
 
 fn glyph(g: &str, size: f32) -> RichText { RichText::new(g).family(egui::FontFamily::Name(ICONS.into())).size(size) }
@@ -374,6 +393,16 @@ mod tests {
         (me.this_pc, me.master) = (true, true);
         vec![me, machine("air", "mac", Some("B"), Some(-0.4), "0.3.9"), machine("ipad", "ios", Some("B"), Some(0.2), "0.3.9-ios"),
             machine("old", "win", Some("Z"), Some(3.0), "0.9"), machine("quiet", "mac", None, Some(2.5), "0.3.9")]
+    }
+
+    #[test]
+    fn the_table_of_machines_marks_a_shared_seat_and_what_is_wrong() {
+        let peer = |name: &str, os: &str, ver: &str, seat: &str, warn: Option<&str>| crate::master::Peer { name: name.into(), ver: ver.into(), err: Some(-0.5), seat: Some(seat.into()), at: 0.0, os: Some(os.into()), warn: warn.map(String::from) };
+        let rows = peer_rows(&[peer("air", "mac", "0.3.9", "A", None), peer("pc2", "win", "0.9", "B", None), peer("pc3", "win", "1.0", "B", Some("missing mask"))], "A", true, "1.0", false);
+        assert_eq!(rows.iter().map(|r| (r.clash, r.note.as_str(), r.bad)).collect::<Vec<_>>(),
+            [(true, "OK", false), (true, "⚠ version 0.9", true), (true, "⚠ missing mask", true)]);
+        assert_eq!(rows[0].err, Some(0.5));
+        assert!(!peer_rows(&[peer("air", "mac", "0.3.9", "A", None)], "A", false, "1.0", false)[0].clash);
     }
 
     #[test]
