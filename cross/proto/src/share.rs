@@ -1,0 +1,232 @@
+//! Show sharing (docs/protocol.md, "Show sharing"): the master serves its open show on TCP 47802
+//! (`GET /show`), and announces `sh` {id, rev, size, port} in its beacon; a follower whose copy has
+//! another `rev` fetches it. Only std is used (no HTTP or hash crates), so every OS port can copy it.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+pub const SHOW_PORT: u16 = 47802;
+/// Largest show that is served or accepted.
+pub const MAX_SHOW: usize = 1 << 20;
+
+/// What the beacon says about the master's show.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ShowRef {
+    pub id: String,
+    pub rev: String,
+    pub size: u64,
+    pub port: u16,
+}
+
+/// First 16 hex characters of the SHA-256 of the bytes.
+pub fn rev_of(bytes: &[u8]) -> String {
+    sha256(bytes)[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The show as it is served: the same JSON with every movie and mask path cut to its file name.
+pub fn shareable(show_json: &str) -> Option<Vec<u8>> {
+    let mut v: Value = serde_json::from_str(show_json).ok()?;
+    fn base(p: &str) -> String { p.rsplit(['/', '\\']).next().unwrap_or(p).to_string() }
+    if let Some(clips) = v.get_mut("clips").and_then(Value::as_array_mut) {
+        for c in clips {
+            if let Some(p) = c.get("path").and_then(Value::as_str).map(base) { c["path"] = Value::String(p); }
+        }
+    }
+    if let Some(seats) = v.get_mut("seats").and_then(Value::as_array_mut) {
+        for s in seats {
+            for o in s.get_mut("outputs").and_then(Value::as_array_mut).into_iter().flatten() {
+                for l in o.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
+                    if let Some(p) = l.get("mask").and_then(Value::as_str).map(base) { l["mask"] = Value::String(p); }
+                }
+            }
+        }
+    }
+    let out = serde_json::to_vec(&v).ok()?;
+    (out.len() <= MAX_SHOW).then_some(out)
+}
+
+/// Serves the latest show bytes on TCP `port` until dropped.
+pub struct ShowServer {
+    current: Arc<Mutex<Option<(String, Vec<u8>)>>>, // (show id, bytes)
+    stop: Arc<AtomicBool>,
+    pub port: u16,
+}
+
+impl ShowServer {
+    pub fn start(port: u16) -> std::io::Result<ShowServer> {
+        let listener = TcpListener::bind(("0.0.0.0", port))?;
+        let port = listener.local_addr()?.port();
+        listener.set_nonblocking(true)?;
+        let current: Arc<Mutex<Option<(String, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+        let stop = Arc::new(AtomicBool::new(false));
+        let busy = Arc::new(AtomicUsize::new(0));
+        let (cur, st) = (current.clone(), stop.clone());
+        std::thread::spawn(move || {
+            while !st.load(Ordering::SeqCst) {
+                match listener.accept() {
+                    Ok((sock, _)) => {
+                        if busy.load(Ordering::SeqCst) >= 4 { continue; } // drop: at most 4 at once
+                        busy.fetch_add(1, Ordering::SeqCst);
+                        let (cur, busy) = (cur.clone(), busy.clone());
+                        std::thread::spawn(move || {
+                            let _ = answer(sock, &cur);
+                            busy.fetch_sub(1, Ordering::SeqCst);
+                        });
+                    }
+                    Err(_) => std::thread::sleep(Duration::from_millis(50)),
+                }
+            }
+        });
+        Ok(ShowServer { current, stop, port })
+    }
+
+    /// Sets the show to serve (the saved .syncshow text) and returns what the beacon should say,
+    /// or None when it cannot be shared (not JSON, too big).
+    pub fn set(&self, show_id: &str, show_json: &str) -> Option<ShowRef> {
+        let bytes = shareable(show_json)?;
+        let r = ShowRef { id: show_id.to_string(), rev: rev_of(&bytes), size: bytes.len() as u64, port: self.port };
+        *self.current.lock().unwrap() = Some((show_id.to_string(), bytes));
+        Some(r)
+    }
+
+    pub fn clear(&self) { *self.current.lock().unwrap() = None; }
+}
+
+impl Drop for ShowServer {
+    fn drop(&mut self) { self.stop.store(true, Ordering::SeqCst); }
+}
+
+fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>) -> std::io::Result<()> {
+    sock.set_nonblocking(false)?;
+    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
+    sock.set_write_timeout(Some(Duration::from_secs(3)))?;
+    let mut req = Vec::new();
+    let mut buf = [0u8; 512];
+    while !req.windows(4).any(|w| w == b"\r\n\r\n") && req.len() < 4096 {
+        let n = sock.read(&mut buf)?;
+        if n == 0 { break; }
+        req.extend_from_slice(&buf[..n]);
+    }
+    let line = String::from_utf8_lossy(&req);
+    let ok = line.starts_with("GET /show ") || line.starts_with("GET /show\r");
+    let body = if ok { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) } else { None };
+    match body {
+        Some(b) => {
+            write!(sock, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len())?;
+            sock.write_all(&b)?;
+        }
+        None => sock.write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?,
+    }
+    sock.flush()
+}
+
+/// Fetches the show the beacon announced from the master at `master` (the beacon's source IP).
+/// Checks size and rev. Blocking (up to about 3 s); call it off the UI thread.
+pub fn fetch(master: SocketAddr, r: &ShowRef) -> Result<Vec<u8>, String> {
+    if r.size as usize > MAX_SHOW { return Err("show too big".into()); }
+    let addr = SocketAddr::new(master.ip(), r.port);
+    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
+    s.write_all(b"GET /show HTTP/1.0\r\n\r\n").map_err(|e| e.to_string())?;
+    let mut all = Vec::new();
+    s.take(MAX_SHOW as u64 + 4096).read_to_end(&mut all).map_err(|e| e.to_string())?;
+    let body = parse_response(&all)?;
+    if body.len() as u64 != r.size || rev_of(body) != r.rev { return Err("show changed or damaged".into()); }
+    Ok(body.to_vec())
+}
+
+fn parse_response(all: &[u8]) -> Result<&[u8], String> {
+    let end = all.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no header")?;
+    let head = String::from_utf8_lossy(&all[..end]);
+    if !head.starts_with("HTTP/1.0 200") && !head.starts_with("HTTP/1.1 200") { return Err(head.lines().next().unwrap_or("").to_string()); }
+    Ok(&all[end + 4..])
+}
+
+/// SHA-256 (FIPS 180-4), small and dependency-free.
+pub fn sha256(data: &[u8]) -> [u8; 32] {
+    const K: [u32; 64] = [
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+    ];
+    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    let mut msg = data.to_vec();
+    let bits = (data.len() as u64).wrapping_mul(8);
+    msg.push(0x80);
+    while msg.len() % 64 != 56 { msg.push(0); }
+    msg.extend_from_slice(&bits.to_be_bytes());
+    for block in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 { w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]); }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ (!e & g);
+            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let t2 = s0.wrapping_add(maj);
+            hh = g; g = f; f = e; e = d.wrapping_add(t1); d = c; c = b; b = a; a = t1.wrapping_add(t2);
+        }
+        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) { *x = x.wrapping_add(y); }
+    }
+    let mut out = [0u8; 32];
+    for (i, x) in h.iter().enumerate() { out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes()); }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_known_values() {
+        let hex = |b: [u8; 32]| b.iter().map(|x| format!("{x:02x}")).collect::<String>();
+        assert_eq!(hex(sha256(b"")), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+        assert_eq!(hex(sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        let long = vec![b'a'; 1000];
+        assert_eq!(hex(sha256(&long)), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
+        assert_eq!(rev_of(b"abc"), "ba7816bf8f01cfea");
+    }
+
+    #[test]
+    fn shareable_cuts_paths_to_names() {
+        let s = r#"{"id":"S","clips":[{"id":"c1","path":"/Users/x/Movies/a.mp4"},{"id":"c2","path":"movies\\b.mov"}],
+                    "seats":[{"id":"s1","name":"A","outputs":[{"layers":[{"clipID":"c1","mask":"/Users/x/m.png"}]}]}]}"#;
+        let v: Value = serde_json::from_slice(&shareable(s).unwrap()).unwrap();
+        assert_eq!(v["clips"][0]["path"], "a.mp4");
+        assert_eq!(v["clips"][1]["path"], "b.mov");
+        assert_eq!(v["seats"][0]["outputs"][0]["layers"][0]["mask"], "m.png");
+        assert!(shareable("not json").is_none());
+    }
+
+    #[test]
+    fn serve_and_fetch() {
+        let srv = ShowServer::start(0).unwrap();
+        let r = srv.set("S", r#"{"id":"S","clips":[],"seats":[]}"#).unwrap();
+        let at: SocketAddr = ([127, 0, 0, 1], 9).into();
+        let got = fetch(at, &r).unwrap();
+        assert_eq!(rev_of(&got), r.rev);
+        // A wrong rev (the show changed in between) is refused.
+        let mut stale = r.clone();
+        stale.rev = "0000000000000000".into();
+        assert!(fetch(at, &stale).is_err());
+        // Nothing open: 404.
+        srv.clear();
+        assert!(fetch(at, &r).is_err());
+    }
+}

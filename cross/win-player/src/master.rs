@@ -45,6 +45,8 @@ pub struct Master {
     next_beacon: f64,
     pub name: String,
     pub ver: String,
+    /// The show this master hands to followers (docs/protocol.md "Show sharing").
+    pub sh: Option<syncplayer_proto::ShowRef>,
     pub file: String,
     /// N is on here: every machine shows its name.
     pub ident: bool,
@@ -107,7 +109,7 @@ impl Master {
                 }
             }
         });
-        Ok(Master { id: new_id(), since, schedule, sock, targets, broadcast, subnets: vec![], next_look: 0.0, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false })
+        Ok(Master { id: new_id(), since, schedule, sock, targets, broadcast, subnets: vec![], next_look: 0.0, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false, sh: None })
     }
 
     /// Another show was opened: announce its movie names from now on.
@@ -222,6 +224,7 @@ impl Master {
         m.since = Some(self.since);
         m.file = Some(self.file.clone());
         m.ident = Some(self.ident);
+        m.sh = self.sh.clone();
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
         let d = m.encode();
         for t in self.all_targets(now) { let _ = self.sock.send_to(&d, t); }

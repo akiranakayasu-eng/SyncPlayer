@@ -78,6 +78,12 @@ pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pu
 pub struct Seat { pub id: String, pub name: String, pub outputs: Vec<Output> }
 
 #[derive(Debug, Clone)]
+static FOOTAGE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Folders also searched by file name (set while a show from the master is open).
+pub fn set_footage_folders(f: Vec<PathBuf>) { *FOOTAGE.lock().unwrap() = f; }
+fn footage_folders() -> Vec<PathBuf> { FOOTAGE.lock().unwrap().clone() }
+
 pub struct ShowFile {
     pub folder: PathBuf,
     pub title: String,
@@ -172,6 +178,13 @@ impl ShowFile {
         cands.push(self.folder.join(&name));
         cands.push(self.folder.join("movies").join(&name));
         cands.push(self.folder.join("masks").join(&name));
+        // A show handed over by the master (docs/protocol.md "Show sharing") lives in app data; its
+        // movies are looked up by name in the folder of this PC's own show.
+        for f in footage_folders() {
+            cands.push(f.join(&name));
+            cands.push(f.join("movies").join(&name));
+            cands.push(f.join("masks").join(&name));
+        }
         cands.into_iter().find(|p| p.is_file())
     }
 
