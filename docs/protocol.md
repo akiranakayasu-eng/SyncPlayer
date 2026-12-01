@@ -35,6 +35,16 @@ Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorH
 ## Show file
 `.syncshow` JSON, version 3 (see `Show.swift`); movie and mask paths may be relative to the show file (a "Collect Files" folder). Followers only read it.
 
+## Show sharing (added 2026-12-01, still protocol 1)
+The master hands its show (seats, screens, layers; not the footage) to every follower, so a seat added on the master appears on every follower without copying files. Decided by Akira 2026-12-01.
+
+- **Beacon field `sh`** (optional): `{ "id": show id, "rev": first 16 hex chars of the SHA-256 of the served bytes, "size": bytes, "port": 47802 }`. Present only while the master has a show open. Old followers ignore it.
+- **Fetch**: the follower opens TCP to the beacon's source address on `sh.port` and sends `GET /show HTTP/1.0\r\n\r\n`. The master answers `HTTP/1.0 200 OK`, `Content-Type: application/json`, `Content-Length`, then the bytes, and closes. Anything else is 404. Read-only, no key, at most 1 MB, at most 4 connections at once; the master closes a connection after 3 s.
+- **What is served**: the open show as saved, with every movie and mask path cut to its file name (so no home folder names leave the machine, and the follower looks the files up by name). Same JSON otherwise; `rev` changes on every save.
+- **Follower**: when `sh.rev` differs from the show it has from this master, fetch (not more than once a second; retry after 2 s on failure), check `size` and the hash, then use it as the show: same seats and layouts; the seat the follower chose is kept by show id as before. Footage is looked up by file name in the folder of the follower's own show (Mac/Windows: the last show opened there; iOS: that show's folder, else Documents), then the usual places. A missing movie goes in the ping's `warn` (`素材がない: name`).
+- The follower never writes over its own show file. It keeps the fetched copy (app data `received/<show id>.syncshow`) and keeps using it if the master goes away; opening another show by hand drops it until the next new `rev`.
+- Not yet: footage sharing (a later stage), a seat list for the followers' Seat Map.
+
 ## Open points (verify on real machines)
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
 - Windows firewall prompt on first run (UDP in).
