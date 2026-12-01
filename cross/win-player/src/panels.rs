@@ -16,7 +16,7 @@ pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, p
     /// Position (fractions of the Screen), scale, rotation (degrees), and whether it has a mask.
     pub pos: [f64; 2], pub scale: f64, pub rotation: f64, pub masked: bool }
 #[derive(Clone)]
-pub struct OutputView { pub name: String, pub layers: Vec<LayerView>,
+pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
     pub blend: [f64; 5] }
 #[derive(Clone)]
@@ -116,6 +116,10 @@ pub struct Edit {
     clip: Option<String>,
     /// A movie that is about to be removed: the press has to come twice.
     removing: Option<String>,
+    /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
+    renaming: Option<(String, String, bool)>,
+    /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
+    dragging: Option<(String, usize)>,
 }
 
 impl Edit {
@@ -190,6 +194,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
         (e.layer_sort, e.clip_sort, e.layer, e.clip, e.removing) = (None, None, None, None, None);
+        (e.renaming, e.dragging) = (None, None);
     }
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
@@ -590,6 +595,25 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
     });
 }
 
+/// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
+/// not (ControlView.swift :672). Some(name) when it is to be kept.
+fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
+    let (_, text, focus) = e.renaming.as_mut()?;
+    let r = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()));
+    if *focus {
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+        state.store(ui.ctx(), r.id);
+        r.request_focus();
+        *focus = false;
+        return None;
+    }
+    if !r.lost_focus() { return None; }
+    let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let done = e.renaming.take().map(|x| x.1);
+    if cancelled { None } else { done }
+}
+
 /// A small button under a list.
 fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
     ui.add_enabled(enabled, egui::Button::new(icon(glyph, 13.0)).min_size(egui::vec2(24.0, 20.0))).on_hover_text(tip).clicked()
@@ -672,13 +696,21 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
     tabs(ui, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
-            section(ui, t, e, "screens", "Screens", |ui, _| {
+            section(ui, t, e, "screens", "Screens", |ui, e| {
                 for (k, o) in v.outputs.iter().enumerate() {
                     let note = if k == 0 { "" } else { l(p, "（この版では映らない）", " (not shown by this version)") };
-                    row(ui, t, k == 0, |ui| {
+                    let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
+                    let r = row(ui, t, k == 0, |ui| {
                         ui.label(icon(I_MONITOR, 14.0));
-                        ui.add(egui::Label::new(format!("{}  {}{note}", k + 1, o.name)).truncate().selectable(false));
+                        if renaming {
+                            if let Some(name) = name_field(ui, e, &o.name) {
+                                if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
+                            }
+                        } else {
+                            ui.add(egui::Label::new(format!("{}  {}{note}", k + 1, o.name)).truncate().selectable(false));
+                        }
                     });
+                    if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
                 }
             });
             section(ui, t, e, "layers", "Layers", |ui, e| {
@@ -688,8 +720,11 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
                 // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
                 // layer when the view is sorted.
+                let mut rows: Vec<egui::Rect> = vec![];
                 for k in lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length) {
                     let layer = &o.layers[k];
+                    let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
+                    let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
                     let r = row(ui, t, chosen.as_ref() == Some(&layer.id), |ui| {
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
@@ -698,15 +733,31 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             length_text(ui, layer.length);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
-                                ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                                if renaming {
+                                    typed = name_field(ui, e, &layer.clip);
+                                } else {
+                                    let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
+                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                                }
                             });
                         });
                     });
+                    if let Some(name) = typed {
+                        let now = if layer.named { layer.name.as_str() } else { "" };
+                        if name.trim() != now { out.push(Action::Edit(Change::RenameLayer { layer: layer.id.clone(), name })); }
+                    }
+                    rows.push(r.rect);
+                    // A drag moves the layer (not while the view is sorted: the list's order is then not
+                    // front to back).
+                    let r = r.interact(egui::Sense::click_and_drag());
+                    if r.drag_started() && e.layer_sort.is_none() && !renaming { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
                     else if r.clicked() || r.secondary_clicked() { e.layer = Some(layer.id.clone()); }
+                    if r.double_clicked() && !on_eye && !renaming {
+                        e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
+                    }
                     let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
                     r.context_menu(|ui| {
                         ui.menu_button(l(p, "映像を替える", "Change Clip"), |ui| {
@@ -720,6 +771,25 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         }
                         if ui.button(l(p, "消す", "Delete")).clicked() { out.push(Action::Edit(Change::RemoveLayer { layer: layer.id.clone() })); ui.close(); }
                     });
+                }
+                if let Some((id, _)) = e.dragging.clone() {
+                    let pointer = ui.input(|i| i.pointer.latest_pos());
+                    if let Some(at) = pointer {
+                        let place = rows.iter().filter(|r| r.center().y < at.y).count();
+                        e.dragging = Some((id.clone(), place));
+                    }
+                    let place = e.dragging.as_ref().map(|d| d.1).unwrap_or(0).min(rows.len());
+                    let y = if place < rows.len() { rows[place].top() - 1.0 } else { rows.last().map(|r| r.bottom() + 1.0).unwrap_or(0.0) };
+                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(2.0, t.select)); }
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    if !ui.input(|i| i.pointer.primary_down()) {
+                        e.dragging = None;
+                        // From row `from` to the gap `place`: the number it ends up with.
+                        if let Some(from) = o.layers.iter().position(|l| l.id == id) {
+                            let number = if place > from { place } else { place + 1 };
+                            if number != from + 1 { out.push(Action::Edit(Change::PlaceLayer { layer: id, number })); }
+                        }
+                    }
                 }
                 layer_buttons(ui, v, p, e, out);
             });

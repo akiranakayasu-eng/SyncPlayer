@@ -79,6 +79,12 @@ pub enum Change {
     RemoveLayer { layer: String },
     /// Toward the front (+1) or the back (-1).
     MoveLayer { layer: String, by: i32 },
+    /// To a place in its Screen, counted from the front (1 = in front), as a drag in the list.
+    PlaceLayer { layer: String, number: usize },
+    /// The layer's own name; empty = shown by its movie's name again (ControlView.swift :642).
+    RenameLayer { layer: String, name: String },
+    /// A Screen's name; it cannot be empty (ControlView.swift :656).
+    RenameScreen { screen: String, name: String },
     /// New movies (paths as they go into the file); each also gets a layer on the seat's first Screen.
     AddClips { seat: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
@@ -155,6 +161,35 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                     a.swap(k, j as usize);
                     return Ok(());
                 }
+            }
+            return Err(gone());
+        }
+        Change::PlaceLayer { layer, number } => {
+            for s in list_mut(doc, "seats") {
+                for o in list_mut(s, "outputs") {
+                    let a = list_mut(o, "layers");
+                    let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
+                    // the file keeps the back first
+                    let to = a.len() - (*number).clamp(1, a.len());
+                    let l = a.remove(k);
+                    a.insert(to, l);
+                    return Ok(());
+                }
+            }
+            return Err(gone());
+        }
+        Change::RenameLayer { layer, name } => {
+            let l = layer_mut(doc, layer).ok_or_else(gone)?;
+            match name.trim() {
+                "" => { l.as_object_mut().map(|o| o.remove("name")); }
+                n => l["name"] = json!(n),
+            }
+        }
+        Change::RenameScreen { screen, name } => {
+            let name = name.trim();
+            if name.is_empty() { return Err("a Screen needs a name".into()); }
+            for s in list_mut(doc, "seats") {
+                if let Some(o) = list_mut(s, "outputs").iter_mut().find(|o| text(o, "id") == screen) { o["name"] = json!(name); return Ok(()); }
             }
             return Err(gone());
         }
@@ -379,6 +414,26 @@ mod tests {
         apply(&mut d, &Change::LayerClip { layer: front, clip: "c1".into() }).unwrap();
         assert_eq!(ids(&d, 1), ["c1", "c1", "c1"]);
         assert_eq!(ids(&d, 0), ["c1"], "the other seat is untouched");
+    }
+    #[test]
+    fn a_layer_is_dragged_to_a_place_and_names_are_set() {
+        let mut d = sample();
+        apply(&mut d, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "n".into() }).unwrap();
+        // back first in the file: c1, c2, n(c1). n is number 1; send it to the back (3)
+        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 3 }).unwrap();
+        assert_eq!(id(&d, 1, 0), "n");
+        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 2 }).unwrap();
+        assert_eq!(id(&d, 1, 1), "n");
+        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 99 }).unwrap();
+        assert_eq!(id(&d, 1, 0), "n");
+        apply(&mut d, &Change::RenameLayer { layer: "n".into(), name: "  Sky ".into() }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][0]["layers"][0]["name"], "Sky");
+        apply(&mut d, &Change::RenameLayer { layer: "n".into(), name: "".into() }).unwrap();
+        assert!(d["seats"][1]["outputs"][0]["layers"][0].get("name").is_none());
+        let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
+        apply(&mut d, &Change::RenameScreen { screen: screen.clone(), name: "Wall".into() }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][0]["name"], "Wall");
+        assert!(apply(&mut d, &Change::RenameScreen { screen, name: " ".into() }).is_err());
     }
     #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {

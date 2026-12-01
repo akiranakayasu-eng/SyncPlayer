@@ -22,7 +22,7 @@ pub fn sample_view() -> View {
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
+        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None,
     }
@@ -51,6 +51,9 @@ impl Ui2 {
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
+
+    /// So that the next click is not taken as part of a double click.
+    pub fn time_passes(&mut self) { self.time += 2.0; self.frame(vec![]); }
 
     /// The middles of every piece of text that reads exactly `word`, top to bottom.
     pub fn find_all(&self, word: &str) -> Vec<Pos2> {
@@ -305,4 +308,61 @@ fn removing_a_clip_takes_two_presses() {
     let plus = u.find(I_PLUS);
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);
+}
+fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
+
+#[test]
+fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
+    let mut u = Ui2::new();
+    // rows: bravo (l1), alpha (l2), charlie (l3)
+    let (from, below) = (in_list(&u, "bravo.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, below + egui::vec2(0.0, 12.0));
+    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l1".into(), number: 3 }]);
+    let (from, top) = (in_list(&u, "charlie.mp4"), in_list(&u, "bravo.mp4"));
+    u.drag(from, top - egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l3".into(), number: 1 }]);
+    // dropped where it was: nothing
+    let at = in_list(&u, "alpha.mp4");
+    u.drag(at, at + egui::vec2(40.0, 0.0));
+    assert!(edits(&u.take()).is_empty());
+    // while the view is sorted there is no dragging
+    let name = u.find("Name");
+    u.click(name);
+    let (from, to) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, to + egui::vec2(0.0, 12.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
+fn a_double_click_renames_a_layer_and_a_screen() {
+    let key = |k, pressed| Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let mut u = Ui2::new();
+    let double = |u: &mut Ui2, at: Pos2| {
+        u.frame(vec![Event::PointerMoved(at)]);
+        for _ in 0..2 { u.frame(vec![Ui2::button(at, true)]); u.frame(vec![Ui2::button(at, false)]); }
+        u.frame(vec![]);
+        u.frame(vec![]);
+    };
+    let at = in_list(&u, "alpha.mp4");
+    double(&mut u, at);
+    u.take();
+    u.type_and_enter("Sky");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameLayer { layer: "l2".into(), name: "Sky".into() }]);
+    // Esc leaves the name as it was
+    u.time_passes();
+    let at = in_list(&u, "charlie.mp4");
+    double(&mut u, at);
+    u.take();
+    u.frame(vec![Event::Text("zzz".into())]);
+    u.frame(vec![key(egui::Key::Escape, true)]);
+    u.frame(vec![key(egui::Key::Escape, false)]);
+    assert!(edits(&u.take()).is_empty());
+    u.time_passes();
+    let screen = in_list(&u, "1  Screen 1");
+    double(&mut u, screen);
+    u.take();
+    u.type_and_enter("Wall");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameScreen { screen: "o1".into(), name: "Wall".into() }]);
 }

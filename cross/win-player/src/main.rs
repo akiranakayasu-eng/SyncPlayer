@@ -230,7 +230,7 @@ impl Loaded {
         let found = |id: &str| media.iter().find(|(i, _)| i == id).and_then(|(_, m)| m.as_ref());
         let length = |id: &str| match found(id) { Some(Ok(m)) => m.len, _ => 0.0 };
         let base = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string();
-        let out = seat.outputs.first().cloned().unwrap_or(show::Output { name: "Screen".into(), layers: vec![], blend: show::Blend::default() });
+        let out = seat.outputs.first().cloned().unwrap_or(show::Output { id: String::new(), name: "Screen".into(), layers: vec![], blend: show::Blend::default() });
         let mut clips: Vec<ClipPlayer> = vec![];
         let mut missing = vec![];
         let mut layers = vec![];
@@ -262,7 +262,7 @@ impl Loaded {
         // front first, as on the Mac
         let layer_info = out.layers.iter().enumerate().rev().map(|(i, l)| format!("{} {} {}%{}", i + 1, sh.clip_label(l),
             (l.opacity * 100.0).round(), if l.visible { "" } else { " (hidden)" })).collect();
-        let outputs = seat.outputs.iter().map(|o| panels::OutputView { name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
+        let outputs = seat.outputs.iter().map(|o| panels::OutputView { id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());

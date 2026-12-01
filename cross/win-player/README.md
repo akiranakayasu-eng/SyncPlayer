@@ -62,9 +62,10 @@ egui on the same GPU device; it presents without waiting for the display so the 
   light / dark and Japanese / English (Setup tab), the preview.
 - Lists: the column names sort what is shown only (as Mac v0.3.8; the front and back don't change).
   The chosen layer or movie shows a still, a Size slider (30-100 %) and what the file is.
-- Editing (stage 2, minimum): show / hide, add, delete, duplicate and reorder layers; change a layer's
+- Editing: show / hide, add, delete, duplicate and reorder (buttons or drag) layers; double-click renames
+  a layer or Screen (Esc keeps the old name); change a layer's
   clip; opacity, X / Y, scale, rotation (drag or type); add, replace and remove (two presses) clips.
-- Not yet: sound, collect files, Guide, more than one Screen, renaming, drag to reorder, tiling, picking
+- Not yet: sound, collect files, Guide, more than one Screen, tiling, picking
   several rows, masks / corner pin / mesh / edge blend editing, seats (add, delete, rename), asking before
   a layer is deleted (undo instead).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as

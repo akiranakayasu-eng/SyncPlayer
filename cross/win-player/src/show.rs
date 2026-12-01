@@ -70,7 +70,7 @@ pub struct Blend { pub l: f64, pub r: f64, pub t: f64, pub b: f64, pub gamma: f6
 impl Default for Blend { fn default() -> Self { Blend { l: 0.0, r: 0.0, t: 0.0, b: 0.0, gamma: 2.2 } } }
 
 #[derive(Debug, Clone)]
-pub struct Output { pub name: String, pub layers: Vec<Layer>, pub blend: Blend }
+pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pub blend: Blend }
 #[derive(Debug, Clone)]
 pub struct Seat { pub id: String, pub name: String, pub outputs: Vec<Output> }
 
@@ -116,7 +116,7 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
             }
         }
         blend.gamma = blend.gamma.clamp(0.5, 4.0);
-        Output { name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend }
+        Output { id: o.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(), name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend }
     }).collect()).unwrap_or_default()
 }
 
