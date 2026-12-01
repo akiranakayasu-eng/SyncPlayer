@@ -97,6 +97,7 @@ pub enum Action {
     SelectScreen(String),
     SetFull(bool),
     SeatMap,
+    Collect,
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -346,11 +347,6 @@ fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str,
     }
 }
 
-/// A button for something the Windows version does not do yet: shown in its place, greyed.
-fn later(ui: &mut Ui, p: &Prefs, glyph: &str, ja: &str, en: &str) {
-    let tip = format!("{}{}", l(p, ja, en), l(p, "（Windows 版はまだ）", " (not in the Windows version yet)"));
-    ui.add_enabled(false, egui::Button::new(icon(glyph, 16.0))).on_disabled_hover_text(tip);
-}
 
 fn seat_letter(i: usize) -> String {
     if i < 26 { ((b'A' + i as u8) as char).to_string() } else { (i + 1).to_string() }
@@ -393,7 +389,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
             panel_toggle(ui, &mut p.hide_status, icon(I_BOTTOM, 16.0), &words[1]);
             panel_toggle(ui, &mut p.hide_left, icon(I_SIDEBAR, 16.0), &words[2]);
             ui.separator();
-            later(ui, p, I_PACKAGE, "素材をまとめる", "Collect Files");
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             ui.separator();

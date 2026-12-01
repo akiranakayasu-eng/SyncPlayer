@@ -20,6 +20,7 @@
 //!   --no-broadcast   as master, send the beacon only to this PC and --to (tests: leaves other masters alone)
 //! Keys: double-click = full screen, Esc = back to a window, I = hide/show the status,
 //!   S = show/hide the control window (panels.rs), Ctrl+O = open a show, Ctrl+Shift+M = Seat Map,
+//!   Ctrl+Shift+E = Collect Files,
 //!   F = the chosen Screen full screen, D = to the next display, O = next Screen, A = sound on / off, M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
 //!   ↑ or R = to the start, ↓ = 3 s before the loop point (as on the Mac).
 //! Log: follow-log.csv in the folder it was started from, one line per second.
@@ -27,6 +28,7 @@
 
 mod audio;
 mod clip;
+mod collect;
 mod control;
 mod decoder;
 mod edit;
@@ -137,6 +139,10 @@ struct App {
     /// The Seat Map's window, and a wish for it (opening a window needs the event loop).
     seat_map: Option<ui::Control>,
     want_seat_map: bool,
+    /// Collect Files: its window, a wish for it, and what it is set to.
+    collect_window: Option<ui::Control>,
+    want_collect: bool,
+    collecting: collect::State,
     prefs: panels::Prefs,
     /// A file dialog open on another thread, and what comes of it.
     picking: Option<std::sync::mpsc::Receiver<control::Picked>>,
@@ -387,7 +393,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
@@ -505,6 +511,7 @@ impl App {
     /// Network, following and the log. Called about every 2 ms.
     fn step(&mut self) {
         self.poll_picking();
+        self.poll_collect();
         self.save_when_due();
         let mut buf = [0u8; 4096];
         let mut got = vec![];
@@ -742,6 +749,7 @@ impl ApplicationHandler for App {
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
         if self.control.as_ref().map(|c| c.id()) == Some(id) { return self.control_event(el, ev); }
         if self.seat_map.as_ref().map(|c| c.id()) == Some(id) { return self.seat_map_event(el, ev); }
+        if self.collect_window.as_ref().map(|c| c.id()) == Some(id) { return self.collect_event(el, ev); }
         let Some(screen) = self.screen_of(id) else { return };
         let chosen = self.screens.get(self.screen_index()).map(|s| s.id == screen).unwrap_or(false);
         match ev {
@@ -783,6 +791,8 @@ impl ApplicationHandler for App {
         if self.gpu.is_some() { self.watch_displays(el); }
         if self.dirty { for w in &self.wins { w.window.request_redraw(); } }
         if self.want_seat_map { self.show_seat_map(el); }
+        if self.want_collect { self.show_collect(el); }
+        if let Some(c) = &mut self.collect_window { c.due(Instant::now()); }
         self.hide_covered_seat_map();
         if let Some(c) = &mut self.control { c.due(Instant::now()); }
         if let Some(c) = &mut self.seat_map { c.due(Instant::now()); }
@@ -802,6 +812,7 @@ impl App {
             Key::Character(c) if self.ctrl => match c.to_ascii_lowercase().as_str() {
                 "o" if !repeat => self.open_in_background(None, None),
                 "m" if !repeat && self.shift => self.want_seat_map = true,
+                "e" if !repeat && self.shift => self.want_collect = true,
                 "s" if !repeat => self.save_as_dialog(),
                 "z" => self.undo(self.shift),
                 _ => {}

@@ -134,6 +134,8 @@ pub enum Change {
     /// New movies (paths as they go into the file); each also gets a layer on `screen`.
     AddClips { screen: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
+    /// A movie or mask that was not found, pointed at its file everywhere the show names it.
+    Relink { mask: bool, from: String, to: String },
     RemoveClip { clip: String },
 }
 
@@ -335,6 +337,17 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                 let id = new_clip_id(list_mut(doc, "clips"));
                 list_mut(doc, "clips").push(json!({ "id": id, "path": p }));
                 if let Some(o) = screen_mut(doc, screen) { list_mut(o, "layers").push(new_layer(&new_id(), &id)); }
+            }
+        }
+        Change::Relink { mask, from, to } => {
+            if *mask {
+                for s in list_mut(doc, "seats") {
+                    for o in list_mut(s, "outputs") {
+                        for l in list_mut(o, "layers") { if l["mask"] == json!(from) { l["mask"] = json!(to); } }
+                    }
+                }
+            } else {
+                for c in list_mut(doc, "clips") { if c["path"] == json!(from) { c["path"] = json!(to); } }
             }
         }
         Change::ReplaceClip { clip, path } => {

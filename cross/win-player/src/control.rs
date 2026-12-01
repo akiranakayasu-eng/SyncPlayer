@@ -18,6 +18,10 @@ pub enum Picked {
     Movies(Vec<PathBuf>, Option<String>),
     /// A mask image for a layer.
     Mask(Option<PathBuf>, String),
+    /// Where Collect Files writes.
+    CollectTo(Option<PathBuf>),
+    /// The file of a movie or mask that was not found.
+    Located(Option<PathBuf>, crate::collect::Item),
 }
 
 /// How long a message stays in the headline and the status.
@@ -269,6 +273,7 @@ impl App {
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
             Action::SeatMap => self.want_seat_map = true,
+            Action::Collect => self.want_collect = true,
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
@@ -348,6 +353,32 @@ impl App {
         self.pick(move || Picked::Mask(dialog().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file(), layer));
     }
 
+    /// Where to put the collected folder or zip.
+    pub fn collect_dialog(&mut self) {
+        let zip = self.collecting.zip;
+        let base = self.path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or("show".into());
+        let name = if self.collecting.seat_only { format!("{base}-{}", self.seat_name) } else { base };
+        // beside the show itself a folder of the show's name would be taken for its own
+        let name = format!("{name}-{}{}", self.tr("まとめ", "collected"), if zip { ".zip" } else { "" });
+        let title = if zip { self.tr("zip の名前と置き場所", "Name and place of the zip") }
+            else { self.tr("新しいフォルダの名前と置き場所（中に .syncshow・movies・masks を作ります）", "Name and place of a new folder (the .syncshow, movies and masks go inside)") };
+        let dialog = self.dialog(title);
+        self.pick(move || {
+            let d = dialog().set_file_name(name);
+            Picked::CollectTo(if zip { d.add_filter("zip", &["zip"]) } else { d }.save_file())
+        });
+    }
+
+    pub fn locate_dialog(&mut self, item: crate::collect::Item) {
+        let title = if self.prefs.japanese { format!("「{}」を探す", item.name()) } else { format!("Locate \"{}\"", item.name()) };
+        let dialog = self.dialog(title);
+        self.pick(move || {
+            let d = dialog();
+            let d = if item.mask { d.add_filter("Images", &["png", "jpg", "jpeg"]) } else { d.add_filter("Movies", &["mov", "mp4", "m4v", "avi", "mkv", "webm"]).add_filter("All files", &["*"]) };
+            Picked::Located(d.pick_file(), item)
+        });
+    }
+
     /// Takes what a finished file dialog gave.
     pub fn poll_picking(&mut self) {
         let Some(rx) = &self.picking else { return };
@@ -365,6 +396,11 @@ impl App {
             // A show that can't be read leaves the one that is open as it is.
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),
+            Some(Picked::CollectTo(Some(to))) => self.start_collect(to),
+            Some(Picked::Located(Some(file), item)) => {
+                let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();
+                self.change(Change::Relink { mask: item.mask, from: item.path, to: crate::edit::path_for_show(&file, &folder) });
+            }
             Some(Picked::Mask(Some(file), layer)) => match crate::gpu::load_mask_cached(&file) {
                 Ok(_) => {
                     let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();

@@ -248,6 +248,14 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
 }
 
 #[test]
+fn the_box_button_asks_for_collect_files() {
+    let mut u = Ui2::new();
+    let at = u.find(I_PACKAGE);
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::Collect]);
+}
+
+#[test]
 fn the_seat_map_is_asked_for_in_setup() {
     let mut u = Ui2::new();
     u.prefs.right_tab = 1;

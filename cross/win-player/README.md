@@ -69,7 +69,7 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
   preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
-- Not yet: collect files, Guide, tiling, picking
+- Not yet: Guide, tiling, picking
   several rows, seats (add, delete, rename), asking before
   a layer is deleted (undo instead).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
@@ -100,6 +100,15 @@ The preview, Layers and Properties are the chosen Screen's.
   for each other (Mailbox).
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
+
+## Collect Files (素材をまとめる)
+The box button or Ctrl+Shift+E, as the Mac's (`Show.swift` `Collect`, `SeatsView.swift` `CollectView`):
+a window lists every movie and mask the show uses, the seats using each and its size; a missing one
+can be located. Folder or zip; every seat or this PC's only. Inside: `<name>.syncshow` (paths
+relative to the folder), `movies/`, `masks/`, `report.txt`. A folder that exists is not written
+into; a failure leaves nothing behind; the zip stores the files without compressing them (UTF-8
+names). Differences: the offered name ends in "-まとめ" (beside the show), "Show in Explorer".
+**A zip or folder made here has not been opened on a Mac yet.**
 
 ## Seat Map
 Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as the Mac's

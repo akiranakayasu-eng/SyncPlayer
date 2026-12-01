@@ -17,3 +17,4 @@ serde_json = "1.0.154"
 syncplayer-proto = { version = "0.1.0", path = "../proto" }
 wgpu = "30.0.2"
 winit = "0.30"
+zip = { version = "9.9.0", default-features = false }
