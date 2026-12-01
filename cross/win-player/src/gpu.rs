@@ -215,6 +215,12 @@ impl Gpu {
 
     /// The movies and layers to draw (at start, and when another show or seat is opened).
     pub fn set_show(&mut self, clips: usize, layers: Vec<LayerSpec>) {
+        self.set_layers(layers);
+        self.clips = (0..clips).map(|_| None).collect();
+    }
+
+    /// New layers over the same movies (a change to the show): their pictures stay on the GPU.
+    pub fn set_layers(&mut self, layers: Vec<LayerSpec>) {
         let (device, queue) = (&self.device, &self.queue);
         self.layers = layers.into_iter().map(|spec| {
             let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
@@ -224,7 +230,6 @@ impl Gpu {
                 spec, vbuf: None, bind: None, mask,
             }
         }).collect();
-        self.clips = (0..clips).map(|_| None).collect();
     }
 
     pub fn resize(&mut self, w: u32, h: u32) {

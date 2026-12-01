@@ -62,8 +62,12 @@ egui on the same GPU device; it presents without waiting for the display so the 
   light / dark and Japanese / English (Setup tab), the preview.
 - Lists: the column names sort what is shown only (as Mac v0.3.8; the front and back don't change).
   The chosen layer or movie shows a still, a Size slider (30-100 %) and what the file is.
-- Not yet (greyed or noted in the window): sound, save, collect files, editing (Properties is read only), Guide, more than one Screen.
-- Loop settings changed here are not written to the show file.
+- Not yet (greyed or noted in the window): sound, collect files, editing (Properties is read only), Guide, more than one Screen.
+- **The open show file is written** half a second after a change (as the Mac), after a copy of it as
+  it was has gone to `%APPDATA%\SyncPlayer\backups`; what this player does not know stays in the
+  file. Ctrl+S saves under another name, Ctrl+Z / Ctrl+Shift+Z undo / redo. `--no-save`: never write.
+  Paths added here are relative (with `/`) inside the show's folder; outside it the Mac looks for the
+  same file name next to the show.
 - Fonts: Windows' own for Japanese (Yu Gothic / Meiryo); icons are Phosphor (MIT,
   `assets/PHOSPHOR-LICENSE.txt`).
 - Look (`src/theme.rs`): after Blender (chosen 2026-12-01), dark and light (Setup). Pictures:

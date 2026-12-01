@@ -3,6 +3,7 @@
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
+use crate::edit::Change;
 use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
@@ -68,6 +69,13 @@ pub enum Action {
     LoopToClip(Option<String>),
     SwitchSeat(String),
     OpenShow,
+    /// Save the show under a name (the file dialog).
+    SaveAs,
+    /// A change to the show (edit.rs).
+    Edit(Change),
+    /// Movies to add / to put in place of a clip (the file dialog).
+    AddClips,
+    ReplaceClip(String),
     ClearCounts,
     /// A message for the status (e.g. a time that could not be read).
     Notice(String),
@@ -299,7 +307,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
             panel_toggle(ui, &mut p.hide_left, icon(I_SIDEBAR, 16.0), &words[2]);
             ui.separator();
             later(ui, p, I_PACKAGE, "素材をまとめる", "Collect Files");
-            later(ui, p, I_SAVE, "ショーとして保存", "Save Show");
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             ui.separator();
             later(ui, p, I_MUTE, "音声", "Audio");

@@ -5,6 +5,7 @@
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
 //!   --no-control  start without the control window (S shows it)
+//!   --no-save     never write the show file (tests, pictures)
 //!   --dark, --control-size WxH: the control window's colours and size for this start (for pictures)
 //!   --seat   seat name (default: the first seat)
 //!   --size   largest size movies are decoded at, aspect kept (default 1920x1080)
@@ -26,6 +27,7 @@
 mod clip;
 mod control;
 mod decoder;
+mod edit;
 mod font;
 mod fonts;
 mod gpu;
@@ -34,6 +36,7 @@ mod master;
 mod memory;
 mod panels;
 mod show;
+mod store;
 mod theme;
 mod thumbs;
 mod timefmt;
@@ -55,13 +58,13 @@ use winit::window::{Fullscreen, Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, control_size: Option<(u32, u32)> }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, control_size: None };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -72,6 +75,7 @@ fn parse_args() -> Result<Args, String> {
             "--exhibit" => { out.exhibit = true; out.fullscreen = true; }
             "--no-broadcast" => out.no_broadcast = true,
             "--no-control" => out.no_control = true,
+            "--no-save" => out.no_save = true,
 
             "--dark" => out.dark = true,
             "--control-size" => {
@@ -123,8 +127,11 @@ struct App {
     clip_views: Vec<(String, panels::ClipView)>,
     control: Option<ui::Control>,
     prefs: panels::Prefs,
-    /// A show being opened on another thread (None from it: the dialog was cancelled).
-    opening: Option<std::sync::mpsc::Receiver<Option<Result<Loaded, String>>>>,
+    /// A file dialog open on another thread, and what comes of it.
+    picking: Option<std::sync::mpsc::Receiver<control::Picked>>,
+    /// The show's JSON as it is now (edit.rs), and its file (store.rs).
+    doc: serde_json::Value,
+    store: store::Store,
     notice: Option<(String, Instant)>,
     /// The schedule the picture follows now, and its clock offset.
     shown: Option<(Schedule, f64)>,
@@ -195,6 +202,7 @@ struct Loaded {
     clip_views: Vec<(String, panels::ClipView)>,
     /// A new number for every show or seat read (the lists forget their sorting and choice).
     serial: u64,
+    doc: serde_json::Value,
 }
 
 impl Loaded {
@@ -203,7 +211,14 @@ impl Loaded {
         // Full path (remembered for the next launch), without Windows' \\?\ prefix.
         let path = std::fs::canonicalize(path)
             .map(|p| std::path::PathBuf::from(p.to_string_lossy().trim_start_matches(r"\\?\").to_string())).unwrap_or(path.to_path_buf());
-        let sh = show::ShowFile::read(&path)?;
+        let mut doc = edit::read(&path)?;
+        edit::normalize(&mut doc)?;
+        Self::build(path, doc, want, w, h)
+    }
+
+    /// The same from the show's JSON (also after a change to it). `want` None: as `read`.
+    fn build(path: std::path::PathBuf, doc: serde_json::Value, want: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
+        let sh = show::ShowFile::parse(&doc.to_string(), &path)?;
         let seat = match want {
             Some(n) => sh.seats.iter().find(|s| s.name == n).ok_or_else(|| format!(
                 "no seat '{n}' in the show (seats: {})", sh.seats.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ")))?,
@@ -211,7 +226,7 @@ impl Loaded {
         };
         // Every movie of the show is read once, for the lengths in the lists.
         let media: Vec<(String, Option<Result<decoder::Media, String>>)> = sh.clips.iter()
-            .map(|c| (c.id.clone(), sh.clip_path(&c.id).map(|p| decoder::Media::probe(&p)))).collect();
+            .map(|c| (c.id.clone(), sh.clip_path(&c.id).map(|p| decoder::Media::probe_cached(&p)))).collect();
         let found = |id: &str| media.iter().find(|(i, _)| i == id).and_then(|(_, m)| m.as_ref());
         let length = |id: &str| match found(id) { Some(Ok(m)) => m.len, _ => 0.0 };
         let base = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string();
@@ -272,7 +287,7 @@ impl Loaded {
         };
         Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
             blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
-            outputs, clip_views, serial })
+            outputs, clip_views, serial, doc })
     }
 }
 
@@ -282,7 +297,7 @@ impl App {
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial } = loaded;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc } = loaded;
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -313,7 +328,7 @@ impl App {
             f
         });
         let mut app = App {
-            path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, opening: None, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, specs: Some(layers), blend, layer_info, missing,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
@@ -327,29 +342,46 @@ impl App {
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
     fn take_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial } = l;
-        if !self.args.local { memory::remember(&path, &seat_name); }
+        if !self.args.local { memory::remember(&l.path, &l.seat_name); }
+        self.store.restart(l.doc.clone());
+        self.serial = l.serial;
+        self.last_cycle = None;
+        self.tick_err = 0.0;
+        self.max_abs_err = 0.0;
+        self.update_show(l);
+    }
+
+    /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
+    /// on without a break, so a change to the show does not stop the picture.
+    fn update_show(&mut self, l: Loaded) {
+        let Loaded { path, seat_name, seats, file_label, mut clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc } = l;
+        let same = clips.len() == self.clips.len() && clips.iter().zip(&self.clips).all(|(a, b)| a.id == b.id && a.media.path == b.media.path && (a.w, a.h) == (b.w, b.h));
+        let mut old: Vec<Option<ClipPlayer>> = std::mem::take(&mut self.clips).into_iter().map(Some).collect();
+        for c in clips.iter_mut() {
+            let kept = old.iter_mut().find(|o| o.as_ref().map(|b| b.id == c.id && b.media.path == c.media.path && (b.w, b.h) == (c.w, c.h)).unwrap_or(false));
+            if let Some(b) = kept.and_then(Option::take) { *c = b; }
+        }
+        drop(old); // movies no longer shown stop their ffmpeg here
         if let Some(g) = &mut self.gpu {
-            g.set_show(clips.len(), layers);
+            if same { g.set_layers(layers); } else { g.set_show(clips.len(), layers); self.uploaded = vec![0; clips.len()]; }
             layer_info.push(format!("GPU {}", g.adapter_name));
-        } else { self.specs = Some(layers); }
+        } else {
+            self.specs = Some(layers);
+            self.uploaded = vec![0; clips.len()];
+        }
         if let Some(m) = &mut self.master { m.set_file(file_label.clone()); }
-        self.uploaded = vec![0; clips.len()];
         self.clips = clips;
         (self.path, self.seat_name, self.seats, self.file_label) = (path, seat_name, seats, file_label);
         (self.blend, self.layer_info, self.missing) = (blend, layer_info, missing);
         (self.loop_together, self.loop_fixed) = (loop_together, loop_fixed);
         (self.outputs, self.clip_views) = (outputs, clip_views);
-        self.serial = serial;
         self.loop_clip = loop_clip;
-        self.follow_loop_clip();
-        self.last_cycle = None;
-        self.tick_err = 0.0;
-        self.max_abs_err = 0.0;
+        self.doc = doc;
         self.dirty = true;
         self.overlay_dirty = true;
         self.next_status = 0.0;
     }
+
 
     /// The master counts as there for 5 s after its last beacon (master_alive is 1 s): over a VPN
     /// (Tailscale) beacons can pause for a second or two, and stopping would restart every clip.
@@ -394,7 +426,8 @@ impl App {
 
     /// Network, following and the log. Called about every 2 ms.
     fn step(&mut self) {
-        self.poll_opening();
+        self.poll_picking();
+        self.save_when_due();
         let mut buf = [0u8; 4096];
         let mut got = vec![];
         if let Some(b) = &self.beacon {
@@ -464,6 +497,7 @@ impl App {
 
         if now >= self.next_status {
             self.next_status = now + 0.25;
+            self.follow_loop_clip();
             self.update_status(now, sched.as_ref());
         }
     }
@@ -626,7 +660,13 @@ impl App {
         let (longest, frame, end) = (self.longest(), self.frame_step(), self.duration());
         let step = if self.shift { 1.0 } else { frame };
         match key {
-            Key::Character(c) if self.ctrl => if c.eq_ignore_ascii_case("o") && !repeat { self.open_in_background(None, None) },
+            // Ctrl+O open, Ctrl+S save under another name, Ctrl+Z / Ctrl+Shift+Z undo / redo.
+            Key::Character(c) if self.ctrl => match c.to_ascii_lowercase().as_str() {
+                "o" if !repeat => self.open_in_background(None, None),
+                "s" if !repeat => self.save_as_dialog(),
+                "z" => self.undo(self.shift),
+                _ => {}
+            },
             Key::Named(NamedKey::Escape) => self.toggle_full(false),
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
             Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
@@ -702,4 +742,5 @@ fn main() {
     if start_master { app.become_master().unwrap_or_else(|e| fail(&e)); }
     let el = EventLoop::new().unwrap_or_else(|e| fail(&format!("event loop: {e}")));
     let _ = el.run_app(&mut app);
+    app.save_now(); // a change in the last half second
 }

@@ -1,0 +1,454 @@
+//! Changing and saving a `.syncshow`. The file's JSON itself is edited, so everything this player
+//! does not know about stays as it is. Follows the Mac: Show.swift (what a show is, how paths are
+//! read), AppModel.swift (layers :1167, loop :1296, clips :1351, undo :805, saving :498-576).
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+fn text<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
+
+fn list_mut<'a>(v: &'a mut Value, k: &str) -> &'a mut Vec<Value> {
+    if !v.get(k).map(|x| x.is_array()).unwrap_or(false) { v[k] = json!([]); }
+    v[k].as_array_mut().unwrap()
+}
+
+/// A new id, unlike any other (the Mac uses UUIDs; any distinct string reads).
+pub fn new_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(0);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    format!("{:016X}-{:04X}-{:04X}-WIN", t, std::process::id() & 0xffff, n & 0xffff)
+}
+
+/// Brings a show as read into the shape edits expect: seats (a show from before seats gets one),
+/// and an id on every seat, Screen and layer. Nothing is written until something is changed.
+pub fn normalize(doc: &mut Value) -> Result<(), String> {
+    if !doc.is_object() || !doc.get("clips").map(|c| c.is_array()).unwrap_or(false) { return Err("not a SyncPlayer show".into()); }
+    let has_seats = doc.get("seats").and_then(|s| s.as_array()).map(|s| !s.is_empty()).unwrap_or(false);
+    if !has_seats {
+        let mut seat = Map::new();
+        seat.insert("name".into(), json!("A"));
+        seat.insert("outputs".into(), doc.get("outputs").cloned().unwrap_or(json!([])));
+        for k in ["audioClip", "audioOn"] { if let Some(v) = doc.get(k) { seat.insert(k.into(), v.clone()); } }
+        doc["seats"] = Value::Array(vec![Value::Object(seat)]);
+    }
+    // Ids by place, so reading the same file twice gives the same ids.
+    for (s, seat) in list_mut(doc, "seats").iter_mut().enumerate() {
+        if text(seat, "id").is_empty() { seat["id"] = json!(format!("win-seat-{s}")); }
+        for (o, out) in list_mut(seat, "outputs").iter_mut().enumerate() {
+            if text(out, "id").is_empty() { out["id"] = json!(format!("win-screen-{s}-{o}")); }
+            for (l, layer) in list_mut(out, "layers").iter_mut().enumerate() {
+                if text(layer, "id").is_empty() { layer["id"] = json!(format!("win-layer-{s}-{o}-{l}")); }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The Screen's layers (back first, as in the file).
+fn layers_mut<'a>(doc: &'a mut Value, seat: &str, screen: usize) -> Option<&'a mut Vec<Value>> {
+    let s = list_mut(doc, "seats").iter_mut().find(|s| text(s, "name") == seat)?;
+    let o = list_mut(s, "outputs").get_mut(screen)?;
+    Some(list_mut(o, "layers"))
+}
+
+fn layer_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    for s in list_mut(doc, "seats") {
+        for o in list_mut(s, "outputs") {
+            if let Some(l) = list_mut(o, "layers").iter_mut().find(|l| text(l, "id") == id) { return Some(l); }
+        }
+    }
+    None
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Field { Opacity, PosX, PosY, Scale, Rotation }
+
+/// One change to the show.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    /// Loop together, its length (0 = the longest clip) and the clip it follows.
+    Loop { together: bool, length: f64, clip: Option<String> },
+    Visible { layer: String, on: bool },
+    Number { layer: String, field: Field, value: f64 },
+    LayerClip { layer: String, clip: String },
+    /// A new layer in front, showing `clip`.
+    AddLayer { seat: String, clip: String, id: String },
+    DuplicateLayer { layer: String, id: String },
+    RemoveLayer { layer: String },
+    /// Toward the front (+1) or the back (-1).
+    MoveLayer { layer: String, by: i32 },
+    /// New movies (paths as they go into the file); each also gets a layer on the seat's first Screen.
+    AddClips { seat: String, paths: Vec<String> },
+    ReplaceClip { clip: String, path: String },
+    RemoveClip { clip: String },
+}
+
+/// A free clip id, as Show.swift newClipID.
+fn new_clip_id(clips: &[Value]) -> String {
+    let mut n = clips.len() + 1;
+    while clips.iter().any(|c| text(c, "id") == format!("c{n}")) { n += 1; }
+    format!("c{n}")
+}
+
+fn new_layer(id: &str, clip: &str) -> Value { json!({ "id": id, "clipID": clip, "visible": true, "opacity": 1.0, "maskInvert": false }) }
+
+/// Applies one change. Err: it cannot be done (the show is left as it was).
+pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
+    let gone = || "that layer or clip is no longer in the show".to_string();
+    let has_clip = |doc: &Value, id: &str| doc["clips"].as_array().map(|a| a.iter().any(|c| text(c, "id") == id)).unwrap_or(false);
+    match c {
+        Change::Loop { together, length, clip } => {
+            doc["loopTogether"] = json!(together);
+            doc["loopLength"] = json!(if *length <= 0.0 { 0.0 } else { length.max(0.5) });
+            match clip {
+                Some(id) => doc["loopClip"] = json!(id),
+                None => { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+            }
+        }
+        Change::Visible { layer, on } => layer_mut(doc, layer).ok_or_else(gone)?["visible"] = json!(on),
+        Change::Number { layer, field, value } => {
+            if !value.is_finite() { return Err("not a number".into()); }
+            let l = layer_mut(doc, layer).ok_or_else(gone)?;
+            if *field == Field::Opacity { l["opacity"] = json!(value.clamp(0.0, 1.0)); return Ok(()); }
+            if !l.get("look").map(|v| v.is_object()).unwrap_or(false) { l["look"] = json!({}); }
+            let (key, v) = match field {
+                Field::PosX => ("posX", value.clamp(-4.0, 4.0)),
+                Field::PosY => ("posY", value.clamp(-4.0, 4.0)),
+                Field::Scale => ("scale", value.clamp(0.01, 20.0)),
+                _ => ("rotation", value.clamp(-3600.0, 3600.0)),
+            };
+            l["look"][key] = json!(v);
+        }
+        Change::LayerClip { layer, clip } => {
+            if !has_clip(doc, clip) { return Err(gone()); }
+            layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(clip);
+        }
+        Change::AddLayer { seat, clip, id } => {
+            if !has_clip(doc, clip) { return Err(gone()); }
+            layers_mut(doc, seat, 0).ok_or("this seat has no Screen")?.push(new_layer(id, clip));
+        }
+        Change::DuplicateLayer { layer, id } | Change::RemoveLayer { layer: layer @ id } => {
+            let duplicate = matches!(c, Change::DuplicateLayer { .. });
+            for s in list_mut(doc, "seats") {
+                for o in list_mut(s, "outputs") {
+                    let a = list_mut(o, "layers");
+                    let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
+                    if duplicate {
+                        let mut copy = a[k].clone();
+                        copy["id"] = json!(id);
+                        a.insert(k + 1, copy);
+                    } else { a.remove(k); }
+                    return Ok(());
+                }
+            }
+            return Err(gone());
+        }
+        Change::MoveLayer { layer, by } => {
+            for s in list_mut(doc, "seats") {
+                for o in list_mut(s, "outputs") {
+                    let a = list_mut(o, "layers");
+                    let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
+                    let j = k as i64 + *by as i64;
+                    if j < 0 || j >= a.len() as i64 { return Err("it is already at that end".into()); }
+                    a.swap(k, j as usize);
+                    return Ok(());
+                }
+            }
+            return Err(gone());
+        }
+        Change::AddClips { seat, paths } => {
+            for p in paths {
+                let id = new_clip_id(list_mut(doc, "clips"));
+                list_mut(doc, "clips").push(json!({ "id": id, "path": p }));
+                if let Some(layers) = layers_mut(doc, seat, 0) { layers.push(new_layer(&new_id(), &id)); }
+            }
+        }
+        Change::ReplaceClip { clip, path } => {
+            let c = list_mut(doc, "clips").iter_mut().find(|c| text(c, "id") == clip).ok_or_else(gone)?;
+            c["path"] = json!(path);
+        }
+        Change::RemoveClip { clip } => {
+            if !has_clip(doc, clip) { return Err(gone()); }
+            if doc["clips"].as_array().map(|a| a.len()).unwrap_or(0) < 2 { return Err("a show needs at least one clip".into()); }
+            list_mut(doc, "clips").retain(|c| text(c, "id") != clip);
+            for s in list_mut(doc, "seats") {
+                if text(s, "audioClip") == clip { s.as_object_mut().map(|o| o.remove("audioClip")); }
+                for o in list_mut(s, "outputs") { list_mut(o, "layers").retain(|l| text(l, "clipID") != clip); }
+            }
+            if text(doc, "loopClip") == clip { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+        }
+    }
+    Ok(())
+}
+
+/// The JSON that goes into the file: version 3, and (as the Mac writes them, so older versions can
+/// open the file) this machine's seat also at the top.
+pub fn for_file(doc: &Value, seat: &str) -> Value {
+    let mut d = doc.clone();
+    d["version"] = json!(3);
+    let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat).or_else(|| a.first())).cloned().unwrap_or(json!({}));
+    d["outputs"] = mine.get("outputs").cloned().unwrap_or(json!([]));
+    for k in ["audioClip", "audioOn"] {
+        match mine.get(k) {
+            Some(v) => d[k] = v.clone(),
+            None => { d.as_object_mut().map(|o| o.remove(k)); }
+        }
+    }
+    d
+}
+
+/// Others may write the same file (a shared folder). `base` is what was last read or written here,
+/// `mine` what this PC has now, `disk` what the file says now: other seats changed elsewhere are
+/// taken, seats and clips added elsewhere are kept (AppModel.swift mergeFromDisk, :536).
+pub fn merge_from_disk(base: &Value, mine: &Value, disk: &Value, my_seat: &str) -> Value {
+    let arr = |v: &Value, k: &str| v[k].as_array().cloned().unwrap_or_default();
+    let find = |a: &[Value], id: &str| a.iter().find(|s| text(s, "id") == id).cloned();
+    let (bs, ds) = (arr(base, "seats"), arr(disk, "seats"));
+    let mut seats = arr(mine, "seats");
+    for d in &ds {
+        let id = text(d, "id");
+        if text(d, "name") == my_seat { continue; }
+        match seats.iter().position(|s| text(s, "id") == id) {
+            Some(i) => if find(&bs, id).as_ref() == Some(&seats[i]) { seats[i] = d.clone(); },
+            None => if find(&bs, id).is_none() { seats.push(d.clone()); },
+        }
+    }
+    // A seat deleted elsewhere and not changed here goes too; never this PC's seat.
+    seats.retain(|s| {
+        let id = text(s, "id");
+        !(text(s, "name") != my_seat && find(&ds, id).is_none() && find(&bs, id).as_ref() == Some(s))
+    });
+    let mut clips = arr(mine, "clips");
+    let bc = arr(base, "clips");
+    for c in arr(disk, "clips") {
+        if find(&clips, text(&c, "id")).is_none() && find(&bc, text(&c, "id")).is_none() { clips.push(c); }
+    }
+    let mut out = mine.clone();
+    out["seats"] = Value::Array(seats);
+    out["clips"] = Value::Array(clips);
+    out
+}
+
+/// How a file this player adds is written: next to the show or below it, relative with `/` (so the
+/// Mac finds it in a copied folder); elsewhere, the full path with `/` (the Mac then looks for the
+/// same file name next to the show).
+pub fn path_for_show(file: &Path, show_folder: &Path) -> String {
+    let slashed = |p: &Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+    let (f, d) = (slashed(file), slashed(show_folder));
+    let d = d.trim_end_matches('/');
+    // Windows names compare without case.
+    if !d.is_empty() && f.len() > d.len() + 1 && f.to_lowercase().starts_with(&(d.to_lowercase() + "/")) { f[d.len() + 1..].to_string() } else { f }
+}
+
+/// For Save As into another folder: every movie and mask found on this PC is written so that it is
+/// found from there; ones not found keep what the file said.
+pub fn repath(doc: &mut Value, find: impl Fn(&str) -> Option<PathBuf>, new_folder: &Path) {
+    let fix = |v: &mut Value, key: &str| {
+        let Some(old) = v.get(key).and_then(|p| p.as_str()).map(String::from) else { return };
+        // An absolute path from a Mac stays: it is right on that Mac.
+        if old.starts_with('/') { return; }
+        if let Some(found) = find(&old) { v[key] = json!(path_for_show(&found, new_folder)); }
+    };
+    for c in list_mut(doc, "clips") { fix(c, "path"); }
+    for s in list_mut(doc, "seats") {
+        for o in list_mut(s, "outputs") { for l in list_mut(o, "layers") { fix(l, "mask"); } }
+    }
+}
+
+/// Undo and redo. Changes in quick succession (a number dragged) are one step (AppModel :817).
+#[derive(Default)]
+pub struct History { undo: Vec<Value>, redo: Vec<Value>, last: Option<(Instant, String)> }
+
+const SAME_STEP: Duration = Duration::from_millis(700);
+
+impl History {
+    /// `before`: the show before a change of kind `what` (e.g. one layer's opacity).
+    pub fn record(&mut self, before: Value, what: &str, now: Instant) {
+        let same = self.last.as_ref().map(|(t, w)| w == what && now.duration_since(*t) <= SAME_STEP).unwrap_or(false);
+        if !same || self.undo.is_empty() {
+            self.undo.push(before);
+            if self.undo.len() > 100 { self.undo.remove(0); }
+        }
+        self.last = Some((now, what.to_string()));
+        self.redo.clear();
+    }
+
+    pub fn undo(&mut self, now: &Value) -> Option<Value> {
+        let back = self.undo.pop()?;
+        self.redo.push(now.clone());
+        self.last = None;
+        Some(back)
+    }
+
+    pub fn redo(&mut self, now: &Value) -> Option<Value> {
+        let next = self.redo.pop()?;
+        self.undo.push(now.clone());
+        self.last = None;
+        Some(next)
+    }
+}
+
+/// What a change is, for putting quick repeats into one undo step. Adding and removing are always
+/// steps of their own.
+pub fn step_name(c: &Change) -> String {
+    match c {
+        Change::Loop { .. } => "loop".into(),
+        Change::Number { layer, field, .. } => format!("{field:?} {layer}"),
+        _ => new_id(),
+    }
+}
+
+/// Reads a show's JSON (a Windows editor may have put a byte order mark first).
+pub fn read(path: &Path) -> Result<Value, String> {
+    let t = std::fs::read_to_string(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    serde_json::from_str(t.trim_start_matches('\u{feff}')).map_err(|e| format!("not a SyncPlayer show: {e}"))
+}
+
+/// Writes next to the file and renames, so a power cut never leaves half a show.
+pub fn write(path: &Path, doc: &Value) -> Result<(), String> {
+    let bytes = serde_json::to_vec_pretty(doc).map_err(|e| e.to_string())?;
+    let tmp = path.with_extension("syncshow.tmp");
+    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| { let _ = std::fs::remove_file(&tmp); format!("{}: {e}", path.display()) })
+}
+
+/// A copy of the show as it was before this run first changed it, in `backups` (one per file name,
+/// as the Mac's backups/).
+pub fn back_up(path: &Path, backups: &Path) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(backups).map_err(|e| format!("{}: {e}", backups.display()))?;
+    let to = backups.join(path.file_name().ok_or("no file name")?);
+    std::fs::copy(path, &to).map_err(|e| format!("backup of {}: {e}", path.display()))?;
+    Ok(to)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Value {
+        let mut d = json!({ "version": 3, "id": "x", "future": { "keep": 1 },
+            "clips": [ { "id": "c1", "path": "a.mp4" }, { "id": "c2", "path": "/Users/someone/b.mp4" } ],
+            "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [ { "clipID": "c1" } ] } ] },
+                       { "name": "B", "audioClip": "c2", "outputs": [ { "name": "Screen 1", "layers": [ { "clipID": "c1", "extra": true }, { "clipID": "c2" } ] } ] } ],
+            "loopTogether": true, "loopLength": 0 });
+        normalize(&mut d).unwrap();
+        d
+    }
+    fn ids(d: &Value, seat: usize) -> Vec<String> {
+        d["seats"][seat]["outputs"][0]["layers"].as_array().unwrap().iter().map(|l| text(l, "clipID").to_string()).collect()
+    }
+    fn id(d: &Value, seat: usize, k: usize) -> String { text(&d["seats"][seat]["outputs"][0]["layers"][k], "id").to_string() }
+
+    #[test]
+    fn what_is_not_understood_stays() {
+        let mut d = sample();
+        let l = id(&d, 1, 0);
+        apply(&mut d, &Change::Number { layer: l, field: Field::Opacity, value: 0.5 }).unwrap();
+        let f = for_file(&d, "B");
+        assert_eq!(f["future"]["keep"], 1);
+        assert_eq!(f["seats"][1]["outputs"][0]["layers"][0]["extra"], true);
+        assert_eq!(f["outputs"], f["seats"][1]["outputs"]);
+        assert_eq!(f["audioClip"], "c2");
+        assert!(for_file(&d, "A").get("audioClip").is_none());
+        assert_eq!(f["clips"][1]["path"], "/Users/someone/b.mp4");
+    }
+    #[test]
+    fn a_show_from_before_seats_gets_one() {
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "outputs": [ { "name": "o", "layers": [ { "clipID": "c1" } ] } ] });
+        normalize(&mut d).unwrap();
+        assert_eq!(d["seats"][0]["name"], "A");
+        assert!(!id(&d, 0, 0).is_empty());
+        let again = { let mut e = d.clone(); normalize(&mut e).unwrap(); e };
+        assert_eq!(again, d);
+        assert!(normalize(&mut json!({ "x": 1 })).is_err());
+    }
+    #[test]
+    fn layers_are_added_moved_copied_and_removed() {
+        let mut d = sample();
+        apply(&mut d, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "n".into() }).unwrap();
+        assert_eq!(ids(&d, 1), ["c1", "c2", "c1"]);
+        apply(&mut d, &Change::MoveLayer { layer: "n".into(), by: -1 }).unwrap();
+        assert_eq!(ids(&d, 1), ["c1", "c1", "c2"]);
+        let front = id(&d, 1, 2);
+        assert!(apply(&mut d, &Change::MoveLayer { layer: front.clone(), by: 1 }).is_err());
+        apply(&mut d, &Change::DuplicateLayer { layer: front.clone(), id: "copy".into() }).unwrap();
+        assert_eq!(ids(&d, 1), ["c1", "c1", "c2", "c2"]);
+        apply(&mut d, &Change::RemoveLayer { layer: "copy".into() }).unwrap();
+        apply(&mut d, &Change::LayerClip { layer: front, clip: "c1".into() }).unwrap();
+        assert_eq!(ids(&d, 1), ["c1", "c1", "c1"]);
+        assert_eq!(ids(&d, 0), ["c1"], "the other seat is untouched");
+    }
+    #[test]
+    fn clips_are_added_with_a_layer_and_removed_with_theirs() {
+        let mut d = sample();
+        apply(&mut d, &Change::AddClips { seat: "B".into(), paths: vec!["movies/c.mp4".into()] }).unwrap();
+        assert_eq!(d["clips"][2]["id"], "c3");
+        assert_eq!(ids(&d, 1), ["c1", "c2", "c3"]);
+        apply(&mut d, &Change::RemoveClip { clip: "c2".into() }).unwrap();
+        assert_eq!(ids(&d, 1), ["c1", "c3"]);
+        assert!(d["seats"][1].get("audioClip").is_none());
+        apply(&mut d, &Change::RemoveClip { clip: "c3".into() }).unwrap();
+        assert!(apply(&mut d, &Change::RemoveClip { clip: "c1".into() }).is_err(), "one clip stays");
+    }
+    #[test]
+    fn the_loop_is_kept_as_the_mac_reads_it() {
+        let mut d = sample();
+        apply(&mut d, &Change::Loop { together: true, length: 0.2, clip: Some("c1".into()) }).unwrap();
+        assert_eq!((d["loopLength"].as_f64(), text(&d, "loopClip")), (Some(0.5), "c1"));
+        apply(&mut d, &Change::Loop { together: false, length: 0.0, clip: None }).unwrap();
+        assert!(d.get("loopClip").is_none() && d["loopTogether"] == false);
+    }
+    #[test]
+    fn paths_a_mac_can_read() {
+        let show = Path::new(r"C:\Shows\Piece");
+        assert_eq!(path_for_show(Path::new(r"c:\shows\piece\movies\a.mp4"), show), "movies/a.mp4");
+        assert_eq!(path_for_show(Path::new(r"D:\other\a.mp4"), show), "D:/other/a.mp4");
+        assert_eq!(path_for_show(Path::new(r"C:\Shows\Piece2\a.mp4"), show), "C:/Shows/Piece2/a.mp4");
+        let mut d = sample();
+        repath(&mut d, |p| (p == "a.mp4").then(|| PathBuf::from(r"C:\Shows\Piece\a.mp4")), Path::new(r"C:\Shows\Other"));
+        assert_eq!(d["clips"][0]["path"], "C:/Shows/Piece/a.mp4");
+        assert_eq!(d["clips"][1]["path"], "/Users/someone/b.mp4");
+    }
+    #[test]
+    fn quick_repeats_are_one_undo_step() {
+        let mut h = History::default();
+        let t = Instant::now();
+        let (a, b, c) = (json!(1), json!(2), json!(3));
+        h.record(a.clone(), "opacity x", t);
+        h.record(b.clone(), "opacity x", t + Duration::from_millis(100));
+        assert_eq!(h.undo(&c), Some(a.clone()));
+        assert_eq!(h.redo(&a), Some(c.clone()));
+        h.record(c.clone(), "opacity x", t + Duration::from_secs(5));
+        h.record(json!(4), "loop", t + Duration::from_millis(5100));
+        assert_eq!(h.undo(&json!(5)), Some(json!(4)));
+        assert_eq!(h.undo(&json!(4)), Some(c));
+    }
+    #[test]
+    fn others_seats_from_the_file_are_kept() {
+        let base = sample();
+        let mut mine = base.clone();
+        apply(&mut mine, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "mine".into() }).unwrap();
+        let mut disk = base.clone();
+        apply(&mut disk, &Change::AddLayer { seat: "A".into(), clip: "c2".into(), id: "theirs".into() }).unwrap();
+        list_mut(&mut disk, "clips").push(json!({ "id": "c9", "path": "z.mp4" }));
+        let m = merge_from_disk(&base, &mine, &disk, "B");
+        assert_eq!(ids(&m, 0), ["c1", "c2"]);
+        assert_eq!(ids(&m, 1), ["c1", "c2", "c1"]);
+        assert_eq!(m["clips"].as_array().unwrap().len(), 3);
+    }
+    #[test]
+    fn writing_replaces_the_file_whole_and_a_backup_keeps_the_old_one() {
+        let dir = std::env::temp_dir().join(format!("win-player-edit-{}", new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let show = dir.join("x.syncshow");
+        std::fs::write(&show, "\u{feff}{\"clips\":[]}").unwrap();
+        let kept = back_up(&show, &dir.join("backups")).unwrap();
+        write(&show, &json!({ "clips": [1] })).unwrap();
+        assert_eq!(read(&show).unwrap()["clips"][0], 1);
+        assert_eq!(read(&kept).unwrap()["clips"], json!([]));
+        assert!(!show.with_extension("syncshow.tmp").exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -3,11 +3,20 @@
 //! (:2416), the rows are `statusLines` (:2646), the loop settings are TopBar `setLoop`
 //! (ControlView.swift:322), opening a show runs off this thread so the picture and the master's
 //! beacons go on while the file dialog is up.
+use crate::edit::Change;
 use crate::panels::{Action, Prefs, StatusLine, View};
 use crate::timefmt::time_string;
 use crate::{memory, App, Loaded};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+
+/// What came of a file dialog (None / empty: it was cancelled).
+pub enum Picked {
+    Show(Option<Result<Loaded, String>>),
+    SaveAs(Option<PathBuf>),
+    /// Movies to add, or to put in place of a clip.
+    Movies(Vec<PathBuf>, Option<String>),
+}
 
 /// How long a message stays in the headline and the status.
 const NOTICE: Duration = Duration::from_secs(6);
@@ -40,7 +49,7 @@ fn windows_is_japanese() -> bool {
 }
 
 impl App {
-    fn tr(&self, ja: &str, en: &str) -> String { if self.prefs.japanese { ja.into() } else { en.into() } }
+    pub fn tr(&self, ja: &str, en: &str) -> String { if self.prefs.japanese { ja.into() } else { en.into() } }
 
     pub fn notify(&mut self, text: String) {
         self.notice = Some((text, Instant::now() + NOTICE));
@@ -176,19 +185,26 @@ impl App {
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
-            status: self.status_lines(now, &peers), busy: self.opening.is_some(), serial: self.serial, still: None,
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None,
         }
     }
 
-    /// Keeps the loop as long as the followed clip (AppModel.swift followLoopClip, :1312).
+    /// Keeps the loop as long as the followed clip (AppModel.swift followLoopClip, :1312): the
+    /// master's loop is the one used, and the file keeps that length too.
     pub fn follow_loop_clip(&mut self) {
+        if self.master.is_none() { return; }
         let Some(id) = &self.loop_clip else { return };
-        match self.clip_views.iter().find(|(i, _)| i == id) {
-            Some((_, c)) if c.length > 0.0 => self.loop_fixed = c.length.max(0.5),
-            Some(_) => {}
-            None => self.loop_clip = None,
+        let len = self.clip_length(id);
+        if len <= 0.0 { return; }
+        let want = len.max(0.5);
+        if (self.loop_fixed - want).abs() > 0.0005 {
+            self.loop_fixed = want;
+            let mut d = self.doc.clone();
+            d["loopLength"] = serde_json::json!(want);
+            self.set_quietly(d);
         }
     }
+
 
     pub fn apply(&mut self, a: Action) {
         let now = self.host();
@@ -206,72 +222,107 @@ impl App {
                 m.jump_to(if t >= end - 0.001 && t <= end + 0.001 { last } else { t }, longest, now);
             },
             Action::SetLoop(x) => {
-                self.loop_together = true;
-                self.loop_clip = None; // a typed or dragged length no longer follows a clip
-                self.loop_fixed = if x <= 0.0 { 0.0 } else { x.max(0.5) };
+                // A typed or dragged length no longer follows a clip.
+                self.change(Change::Loop { together: true, length: x, clip: None });
                 let what = if x <= 0.0 { self.tr("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip") }
-                    else { format!("{}: {}", self.tr("ループの長さ", "Loop length"), time_string(self.loop_fixed)) };
-                self.notify(what + &self.tr("（ショーのファイルは書き換えない）", " (the show file is not changed)"));
+                    else { format!("{}: {}", self.tr("ループの長さ", "Loop length"), time_string(x.max(0.5))) };
+                self.notify(what);
             }
             Action::SetLoopTogether(v) => {
-                self.loop_together = v;
-                if !v { self.loop_clip = None; } // each clip's own length: nothing to follow
+                // Off: each clip loops by its own length, so there is nothing to follow.
+                let clip = if v { self.loop_clip.clone() } else { None };
+                self.change(Change::Loop { together: v, length: self.loop_fixed, clip });
             }
             Action::LoopToClip(id) => {
                 // AppModel.swift loopToClip (:1296)
-                self.loop_together = true;
-                self.loop_clip = id;
-                let name = self.loop_clip.as_ref().and_then(|id| self.clip_views.iter().find(|(i, _)| i == id)).map(|(_, c)| c.name.clone());
-                if self.loop_clip.is_none() { self.loop_fixed = 0.0; }
-                self.follow_loop_clip();
+                let length = id.as_ref().map(|i| self.clip_length(i)).unwrap_or(0.0);
+                let name = id.as_ref().and_then(|id| self.clip_views.iter().find(|(i, _)| i == id)).map(|(_, c)| c.name.clone());
+                self.change(Change::Loop { together: true, length, clip: id });
                 let t = match name {
                     Some(n) => format!("{}「{n}」", self.tr("ループの長さを合わせる映像: ", "Loop length follows ")),
                     None => self.tr("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip"),
                 };
                 self.notify(t);
             }
+
             Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
             Action::OpenShow => self.open_in_background(None, None),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
+            Action::SaveAs => self.save_as_dialog(),
+            Action::Edit(c) => self.change(c),
+            Action::AddClips => self.movies_dialog(None),
+            Action::ReplaceClip(id) => self.movies_dialog(Some(id)),
         }
         self.next_status = 0.0;
     }
 
+    /// A file dialog on its own thread, so the picture and the master's beacons go on while it is up.
+    fn pick(&mut self, job: impl FnOnce() -> Picked + Send + 'static) {
+        if self.picking.is_some() { return; }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.picking = Some(rx);
+        std::thread::spawn(move || { let _ = tx.send(job()); });
+    }
+
+    fn dialog(&self, title: String) -> impl FnOnce() -> rfd::FileDialog + Send + 'static {
+        let folder = self.path.parent().map(PathBuf::from);
+        move || {
+            let mut d = rfd::FileDialog::new().set_title(title);
+            if let Some(f) = folder { d = d.set_directory(f); }
+            d
+        }
+    }
+
     /// `path` None: ask with the file dialog. The movies are read on the same thread.
     pub fn open_in_background(&mut self, path: Option<PathBuf>, seat: Option<String>) {
-        if self.opening.is_some() { return; }
-        let (tx, rx) = std::sync::mpsc::channel();
-        self.opening = Some(rx);
+        self.save_now(); // what was done to the open show is on disk before it is read again
         let (w, h) = (self.args.w, self.args.h);
-        let folder = self.path.parent().map(PathBuf::from);
-        let title = self.tr("ショーを開く", "Open Show");
-        std::thread::spawn(move || {
-            let path = path.or_else(|| {
-                let mut d = rfd::FileDialog::new().set_title(title).add_filter("SyncPlayer show", &["syncshow"]);
-                if let Some(f) = folder { d = d.set_directory(f); }
-                d.pick_file()
-            });
-            let _ = tx.send(path.map(|p| Loaded::read(&p, seat.as_deref(), w, h)));
+        let dialog = self.dialog(self.tr("ショーを開く", "Open Show"));
+        self.pick(move || {
+            let path = path.or_else(|| dialog().add_filter("SyncPlayer show", &["syncshow"]).pick_file());
+            Picked::Show(path.map(|p| Loaded::read(&p, seat.as_deref(), w, h)))
         });
     }
 
-    /// Takes a show that finished opening.
-    pub fn poll_opening(&mut self) {
-        let Some(rx) = &self.opening else { return };
+    pub fn save_as_dialog(&mut self) {
+        let name = self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or("show.syncshow".into());
+        let dialog = self.dialog(self.tr("ショーとして保存", "Save Show"));
+        self.pick(move || Picked::SaveAs(dialog().add_filter("SyncPlayer show", &["syncshow"]).set_file_name(name).save_file()));
+    }
+
+    /// `replace`: the clip whose movie is changed; None: add movies (several may be chosen).
+    pub fn movies_dialog(&mut self, replace: Option<String>) {
+        let title = if replace.is_some() { self.tr("入れ替える映像", "Replace with") } else { self.tr("足す映像を選んでください（複数選べます）", "Choose clips to add (several allowed)") };
+        let dialog = self.dialog(title);
+        self.pick(move || {
+            let d = dialog().add_filter("Movies", &["mov", "mp4", "m4v", "avi", "mkv", "webm"]).add_filter("All files", &["*"]);
+            let files = if replace.is_some() { d.pick_file().into_iter().collect() } else { d.pick_files().unwrap_or_default() };
+            // read each here, so the player does not wait for it
+            for f in &files { let _ = crate::decoder::Media::probe_cached(f); }
+            Picked::Movies(files, replace)
+        });
+    }
+
+    /// Takes what a finished file dialog gave.
+    pub fn poll_picking(&mut self) {
+        let Some(rx) = &self.picking else { return };
         use std::sync::mpsc::TryRecvError;
-        let got = match rx.try_recv() { Ok(g) => g, Err(TryRecvError::Empty) => return, Err(TryRecvError::Disconnected) => None };
-        self.opening = None;
+        let got = match rx.try_recv() { Ok(g) => Some(g), Err(TryRecvError::Empty) => return, Err(TryRecvError::Disconnected) => None };
+        self.picking = None;
         match got {
-            Some(Ok(l)) => {
+            Some(Picked::Show(Some(Ok(l)))) => {
                 let name = l.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let text = format!("{}: {name}  seat {}", self.tr("開いた", "Opened"), l.seat_name);
+                self.save_now();
                 self.take_show(l);
                 self.notify(text);
             }
             // A show that can't be read leaves the one that is open as it is.
-            Some(Err(e)) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
-            None => {} // the dialog was cancelled
+            Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
+            Some(Picked::SaveAs(Some(to))) => self.save_as(to),
+            Some(Picked::Movies(files, replace)) if !files.is_empty() => self.take_movies(files, replace),
+            _ => {} // the dialog was cancelled
         }
     }
 }
