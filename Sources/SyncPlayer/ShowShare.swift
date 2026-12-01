@@ -5,13 +5,6 @@ import CryptoKit
 /// Show sharing (docs/protocol.md "Show sharing"): the master hands its show (seats, screens, layers;
 /// not the footage) to every follower over a small read-only TCP service, so a seat added on the
 /// master appears on every follower without copying files.
-struct ShowRef: Codable, Equatable {
-    var id: String      // the show's id
-    var rev: String     // first 16 hex chars of the SHA-256 of the served bytes
-    var size: Int       // bytes served
-    var port: Int       // TCP port of the service
-}
-
 enum ShowShare {
     static let port: UInt16 = 47802
     static let maxBytes = 1_000_000          // at most 1 MB

@@ -25,6 +25,15 @@ struct Schedule: Codable, Equatable {
     var cycle: Double? = nil
 }
 
+/// Beacon: the show the master hands to followers (docs/protocol.md "Show sharing", 2026-12-01).
+/// rev = first 16 hex chars of the SHA-256 of the served bytes.
+struct ShowRef: Codable, Equatable {
+    var id: String
+    var rev: String
+    var size: Int
+    var port: Int
+}
+
 struct Message: Codable {
     var k: String           // "b" beacon, "p" ping, "q" pong
     var s: Schedule? = nil
@@ -42,8 +51,8 @@ struct Message: Codable {
     var err: Double? = nil  // ping: the follower's current offset (ms)
     var warn: String? = nil // ping: the follower's first problem in a few words
     var seat: String? = nil // ping: the seat the follower is (its name), when the show has several
-    var sh: ShowRef? = nil  // beacon: where the master hands out its show (Show sharing)
     var os: String? = nil   // ping: the follower's kind of machine: "mac", "win", "ios", "linux" (Seat Map)
+    var sh: ShowRef? = nil  // beacon: the master's show, fetched with GET /show on sh.port (docs/protocol.md "Show sharing")
 
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decode(_ d: Data) -> Message? { try? JSONDecoder().decode(Message.self, from: d) }
