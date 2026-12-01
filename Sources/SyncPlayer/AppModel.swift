@@ -2450,15 +2450,17 @@ final class AppModel: ObservableObject {
         add(openAtLogin, L("ログインしたら SyncPlayer を開く", "SyncPlayer opens at login"), L("下の「ログインしたら SyncPlayer を開く」を入れる（全台）", "Turn on Open SyncPlayer at Login below (all Macs)"))
         if isMaster {
             add(exhibitMaster, L("この Mac は展示のマスター", "This Mac is the exhibition master"), L("マスターの Mac なら「この Mac を展示のマスターにする」を入れる（1 台だけ）", "On the master Mac, turn on Make This Mac the Exhibition Master (one Mac only)"))
-            let other = peers.filter { $0.ver != AppModel.version }.count
-            add(peers.isEmpty ? nil : other == 0,
-                peers.isEmpty ? L("フォロワーが見えない（ほかの Mac を開いてから点検すると、版もそろっているか見られる）", "No followers seen (open the other Macs first to also check their versions)")
-                    : other == 0 ? L("フォロワー \(peers.count) 台が同じ版（\(AppModel.version)）", "\(peers.count) follower(s) on the same version (\(AppModel.version))")
-                    : L("フォロワー \(peers.count) 台のうち \(other) 台が別の版か古い版（この Mac は \(AppModel.version)）", "\(other) of \(peers.count) follower(s) on another or old version (this Mac: \(AppModel.version))"),
+            // Versions are compared among Macs only: Windows and iOS have their own numbers ("-win", "-ios").
+            let macPeers = peers.filter { AppModel.comparesVersion(ver: $0.ver, os: $0.os) }
+            let other = macPeers.filter { $0.ver != AppModel.version }.count
+            add(macPeers.isEmpty ? nil : other == 0,
+                macPeers.isEmpty ? L("フォロワーが見えない（ほかの Mac を開いてから点検すると、版もそろっているか見られる）", "No followers seen (open the other Macs first to also check their versions)")
+                    : other == 0 ? L("フォロワーの Mac \(macPeers.count) 台が同じ版（\(AppModel.version)）", "\(macPeers.count) follower Mac(s) on the same version (\(AppModel.version))")
+                    : L("フォロワーの Mac \(macPeers.count) 台のうち \(other) 台が別の版か古い版（この Mac は \(AppModel.version)）", "\(other) of \(macPeers.count) follower Mac(s) on another or old version (this Mac: \(AppModel.version))"),
                 L("版のちがう Mac に、同じ版の SyncPlayer を入れ直す", "Install the same SyncPlayer version on those Macs"))
         } else {
             add(follower?.masterAlive ?? false, L("マスターが見えている", "The master is seen"), L("マスターの Mac を開く。開いているなら同じネットワークか確かめる", "Open the master Mac. If it is open, check the network"))
-            add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { $0 == AppModel.version } ?? false) : nil },
+            add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { AppModel.comparesVersion(ver: $0, os: nil) ? $0 == AppModel.version : true } ?? false) : nil },
                 L("マスターと同じ版", "Same version as the master"), L("同じ版の SyncPlayer を全台に入れる（版が分からないときはマスターが古い版）", "Install the same version on all Macs (unknown means the master is old)"))
         }
         add(!(exhibitTakenOver && exhibitMaster && master == nil), L("展示のマスターは 1 台だけ", "Only one exhibition master"), L("ほかの Mac の「展示のマスター」を切る", "Turn off Exhibition Master on the other Mac"))
@@ -2505,14 +2507,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Whether a machine's version is a Mac version to compare with this one. Windows ("0.1.0-win") and
+    /// iOS ("-ios") number their own versions, so they are left out (Windows check M2). `os` is what the
+    /// ping said; without it the version's ending tells.
+    static func comparesVersion(ver: String, os: String?) -> Bool {
+        if let os { return os == "mac" }
+        return !(ver.contains("-win") || ver.contains("-ios") || ver.contains("-linux"))
+    }
+
     /// The first thing the detailed status warns about, in a few words (nil when all is well).
     func problemNow() -> String? {
-        if let mv = follower?.masterVer, mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
+        if let mv = follower?.masterVer, AppModel.comparesVersion(ver: mv, os: nil), mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
         // A master older than v0.3.3 does not send its version: say so rather than look all right.
         if let f = follower, f.masterAlive, f.masterVer == nil { return L("マスターの版が分からない（古い版かも。全台を同じ版にする）", "Master version unknown (maybe old; use one version on all Macs)") }
         if master != nil {
-            if let p = peers.first(where: { $0.ver == "?" }) { return L("古い版の Mac がある: \(String(p.name.prefix(16)))（全台を同じ版にする）", "A Mac has an old version: \(String(p.name.prefix(16))) (use one version on all Macs)") }
-            if let p = peers.first(where: { $0.ver != AppModel.version }) { return L("版がちがう Mac がある: \(String(p.name.prefix(16)))（\(p.ver)）", "A Mac has another version: \(String(p.name.prefix(16))) (\(p.ver))") }
+            if let p = peers.first(where: { $0.ver == "?" && AppModel.comparesVersion(ver: $0.ver, os: $0.os) }) { return L("古い版の Mac がある: \(String(p.name.prefix(16)))（全台を同じ版にする）", "A Mac has an old version: \(String(p.name.prefix(16))) (use one version on all Macs)") }
+            if let p = peers.first(where: { AppModel.comparesVersion(ver: $0.ver, os: $0.os) && $0.ver != AppModel.version }) { return L("版がちがう Mac がある: \(String(p.name.prefix(16)))（\(p.ver)）", "A Mac has another version: \(String(p.name.prefix(16))) (\(p.ver))") }
             if let p = peers.first(where: { $0.warn != nil }) { return L("\(String(p.name.prefix(16))) に注意: \(p.warn!)", "Check \(String(p.name.prefix(16))): \(p.warn!)") }
         }
         if exhibitTakenOver && exhibitMaster && master == nil { return L("ほかの Mac がマスター（展示のマスターは 1 台だけ）", "Another Mac is master (only one exhibition master)") }
