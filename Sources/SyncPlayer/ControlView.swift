@@ -126,9 +126,9 @@ struct StatusRow: View {
     let line: StatusLine
     var color: Color {
         switch line.level {
-        case 1: return .green
-        case 2: return .orange
-        case 3: return .red
+        case 1: return Color(nsColor: UIColors.ok)
+        case 2: return Color(nsColor: UIColors.warn)
+        case 3: return Color(nsColor: UIColors.bad)
         default: return .secondary
         }
     }
@@ -148,7 +148,7 @@ struct StatusRow: View {
                     .opacity(line.level == 0 ? 0.35 : 1)
                 Text(line.text)
                     .font(.system(size: 11, weight: line.level >= 2 ? .semibold : .regular, design: .monospaced))
-                    .foregroundColor(line.level == 3 ? .red : .primary)
+                    .foregroundColor(line.level == 3 ? Color(nsColor: UIColors.bad) : .primary)
                     .lineLimit(1).fixedSize()
                     .textSelection(.enabled)
             }

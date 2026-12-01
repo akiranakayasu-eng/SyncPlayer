@@ -47,6 +47,11 @@ enum UIColors {
     static let selectText = dynamic(dark: 0x151515, light: 0x111111)
     /// Numbers that can be clicked and typed: plain bright text in a rounded box (no longer blue).
     static let editable = dynamic(dark: 0xf2f2f2, light: 0x000000)
+    /// State colours for words on the panels: in light the system orange, green and red are too pale on
+    /// the grey (Akira 2026-12-01: the orange could not be read), so they are darker there.
+    static let warn = dynamic(dark: 0xff9f0a, light: 0x8a3f00)
+    static let ok = dynamic(dark: 0x32d74b, light: 0x14631f)
+    static let bad = dynamic(dark: 0xff5a52, light: 0x9a1212)
     /// The master's amber: the switch and, in dark, the word. In light the word is a darker amber
     /// so it reads on the light window.
     static let masterText = dynamic(dark: 0xf5b300, light: 0x8c5c00)
