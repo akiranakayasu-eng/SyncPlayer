@@ -34,6 +34,13 @@ pub fn seat_for(show: &std::path::Path) -> Option<String> {
     load().get("seats").and_then(|s| s.get(&key)).and_then(|s| s.as_str()).map(String::from)
 }
 
+/// Remember the show to open next time, without settling its seat (the question is still open).
+pub fn remember_show(show: &std::path::Path) {
+    let mut v = load();
+    v["lastShow"] = json!(show.to_string_lossy().to_string());
+    save(&v);
+}
+
 /// Remember this show (by its full path) and its seat.
 pub fn remember(show: &std::path::Path, seat: &str) {
     let mut v = load();

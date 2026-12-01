@@ -27,7 +27,8 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], checks: None,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], checks: None, choose_seat: false,
+        seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
 
@@ -405,6 +406,82 @@ fn the_guide_and_the_check_ask_for_their_things() {
     assert!(!u.find_all("The show is saved").is_empty());
 }
 
+fn double(u: &mut Ui2, at: Pos2) {
+    u.frame(vec![Event::PointerMoved(at)]);
+    for _ in 0..2 { u.frame(vec![Ui2::button(at, true)]); u.frame(vec![Ui2::button(at, false)]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+}
+
+/// Opens the seats' list from the seat chip.
+fn open_seats(u: &mut Ui2) {
+    u.time_passes();
+    let chip = u.find(&format!("B  {I_CARET_DOWN}"));
+    u.click(chip);
+    u.frame(vec![]);
+    let item = u.find("Seats… (add, rename, delete)");
+    u.click(item);
+    u.time_passes();
+}
+
+#[test]
+fn seats_are_listed_added_renamed_switched_and_deleted() {
+    let mut u = Ui2::new();
+    open_seats(&mut u);
+    let add = u.find("Add");
+    u.click(add);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddSeat { .. }]));
+    // pick A: switching and deleting both ask first
+    u.time_passes();
+    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    u.click(a);
+    u.time_passes();
+    let switch = u.find("Make This PC This Seat");
+    u.click(switch);
+    assert!(u.take().is_empty(), "it asks first");
+    u.time_passes();
+    let ok = u.find("Switch");
+    u.click(ok);
+    assert_eq!(u.take(), vec![Action::SwitchSeat("A".into())]);
+    open_seats(&mut u);
+    let delete = u.find("Delete…");
+    u.click(delete);
+    u.take();
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveSeat { seat: "s0".into() }]);
+    // double click renames; a name another seat has is refused
+    open_seats(&mut u);
+    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    double(&mut u, a);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("Wall");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
+}
+
+#[test]
+fn the_tile_button_asks_for_a_grid() {
+    let mut u = Ui2::new();
+    let at = u.find(I_TILE);
+    u.click(at);
+    assert_eq!(edits(&u.take()), vec![Change::Tile { screen: "o1".into() }]);
+}
+
+#[test]
+fn which_seat_is_asked_when_the_show_has_several_and_none_is_chosen() {
+    let mut u = Ui2::new();
+    u.view.choose_seat = true;
+    u.time_passes();
+    u.frame(vec![]);
+    let use_b = u.find("Use B");
+    u.click(use_b);
+    assert_eq!(u.take(), vec![Action::ChoseSeat(Some("B".into()))]);
+    u.time_passes();
+    let later = u.find("Later (use the first seat)");
+    u.click(later);
+    assert_eq!(u.take(), vec![Action::ChoseSeat(None)]);
+}
+
 #[test]
 fn delete_takes_the_row_pressed_last() {
     let mut u = Ui2::new();
@@ -531,12 +608,6 @@ fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
 fn a_double_click_renames_a_layer_and_a_screen() {
     let key = |k, pressed| Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
     let mut u = Ui2::new();
-    let double = |u: &mut Ui2, at: Pos2| {
-        u.frame(vec![Event::PointerMoved(at)]);
-        for _ in 0..2 { u.frame(vec![Ui2::button(at, true)]); u.frame(vec![Ui2::button(at, false)]); }
-        u.frame(vec![]);
-        u.frame(vec![]);
-    };
     let at = in_list(&u, "alpha.mp4");
     double(&mut u, at);
     u.take();

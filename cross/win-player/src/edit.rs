@@ -126,6 +126,14 @@ pub enum Change {
     MeshSize { layer: String, points: u64 },
     ResetTransform { layer: String },
     Grid { layer: String, on: bool },
+    /// A new seat with one empty Screen, named by the first free letter (AppModel.swift addSeat).
+    AddSeat { id: String },
+    /// A copy of a seat (its Screens and layers) as a start for a similar place.
+    DuplicateSeat { seat: String, id: String },
+    RenameSeat { seat: String, name: String },
+    RemoveSeat { seat: String },
+    /// A Screen's layers in a grid, the front one first (Show.swift arrangeGrid).
+    Tile { screen: String },
     Mask { layer: String, path: Option<String> },
     MaskInvert { layer: String, on: bool },
     Blend { screen: String, edge: Edge, value: f64 },
@@ -138,6 +146,28 @@ pub enum Change {
     /// A movie or mask that was not found, pointed at its file everywhere the show names it.
     Relink { mask: bool, from: String, to: String },
     RemoveClip { clip: String },
+}
+
+/// The first letter no seat has, else a number (Show.swift newSeatName).
+fn new_seat_name(doc: &Value) -> String {
+    let taken = |n: &str| doc["seats"].as_array().map(|a| a.iter().any(|s| text(s, "name") == n)).unwrap_or(false);
+    if let Some(n) = (b'A'..=b'Z').map(|u| (u as char).to_string()).find(|n| !taken(n)) { return n; }
+    let mut k = doc["seats"].as_array().map(|a| a.len()).unwrap_or(0) + 1;
+    while taken(&k.to_string()) { k += 1; }
+    k.to_string()
+}
+
+/// `n` cells filling the Screen, row by row from the top left; each is BL, BR, TR, TL with y up.
+pub fn grid_corners(n: usize) -> Vec<[f64; 8]> {
+    if n == 0 { return vec![]; }
+    let cols = (n as f64).sqrt().ceil() as usize;
+    let rows = n.div_ceil(cols);
+    (0..n).map(|k| {
+        let (c, r) = (k % cols, k / cols);
+        let (x0, x1) = (c as f64 / cols as f64, (c + 1) as f64 / cols as f64);
+        let (top, bottom) = (1.0 - r as f64 / rows as f64, 1.0 - (r + 1) as f64 / rows as f64);
+        [x0, bottom, x1, bottom, x1, top, x0, top]
+    }).collect()
 }
 
 /// A free clip id, as Show.swift newClipID.
@@ -201,6 +231,43 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
         }
         Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
+        Change::AddSeat { id } => {
+            let name = new_seat_name(doc);
+            let screen = json!({ "id": new_id(), "name": "Screen 1", "screen": 0, "fullscreen": false, "layers": [],
+                "blend": { "l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0, "gamma": 2.2 } });
+            list_mut(doc, "seats").push(json!({ "id": id, "name": name, "outputs": [screen] }));
+        }
+        Change::DuplicateSeat { seat, id } => {
+            let name = new_seat_name(doc);
+            let mut copy = list_mut(doc, "seats").iter().find(|s| text(s, "id") == seat).cloned().ok_or_else(gone)?;
+            (copy["id"], copy["name"]) = (json!(id), json!(name));
+            for o in list_mut(&mut copy, "outputs") {
+                o["id"] = json!(new_id());
+                for l in list_mut(o, "layers") { l["id"] = json!(new_id()); }
+            }
+            list_mut(doc, "seats").push(copy);
+        }
+        Change::RenameSeat { seat, name } => {
+            let name = name.trim();
+            if name.is_empty() { return Err("a seat needs a name".into()); }
+            if list_mut(doc, "seats").iter().any(|s| text(s, "name") == name && text(s, "id") != seat) { return Err("there is already a seat of that name".into()); }
+            list_mut(doc, "seats").iter_mut().find(|s| text(s, "id") == seat).ok_or_else(gone)?["name"] = json!(name);
+        }
+        Change::RemoveSeat { seat } => {
+            let seats = list_mut(doc, "seats");
+            if !seats.iter().any(|s| text(s, "id") == seat) { return Err(gone()); }
+            if seats.len() < 2 { return Err("a show needs at least one seat".into()); }
+            seats.retain(|s| text(s, "id") != seat);
+        }
+        Change::Tile { screen } => {
+            let layers = list_mut(screen_mut(doc, screen).ok_or_else(gone)?, "layers");
+            let cells = grid_corners(layers.len());
+            // the list shows the front layer (last in the file) first: it takes the first cell
+            for (k, l) in layers.iter_mut().rev().enumerate() {
+                if !l.get("look").map(|v| v.is_object()).unwrap_or(false) { l["look"] = json!({}); }
+                (l["look"]["corners"], l["look"]["mesh"]) = (json!(cells[k]), json!([]));
+            }
+        }
         Change::ResetTransform { layer } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
@@ -634,6 +701,30 @@ mod tests {
         let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
         apply(&mut d, &Change::Blend { screen, edge: Edge::Right, value: 0.1 }).unwrap();
         assert_eq!(d["seats"][1]["outputs"][0]["blend"], json!({ "l": 0.2, "r": 0.1, "t": 0.0, "b": 0.0, "gamma": 2.2 }));
+    }
+    #[test]
+    fn seats_are_added_copied_renamed_and_removed_and_layers_tiled() {
+        let mut d = sample();
+        apply(&mut d, &Change::AddSeat { id: "new".into() }).unwrap();
+        assert_eq!((d["seats"][2]["name"].as_str(), d["seats"][2]["outputs"].as_array().unwrap().len()), (Some("C"), 1));
+        let b = text(&d["seats"][1], "id").to_string();
+        apply(&mut d, &Change::DuplicateSeat { seat: b.clone(), id: "copy".into() }).unwrap();
+        assert_eq!(d["seats"][3]["name"], "D");
+        assert_eq!(ids(&d, 3), ids(&d, 1));
+        assert_ne!(id(&d, 3, 0), id(&d, 1, 0), "the copy's layers have ids of their own");
+        assert!(apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: "A".into() }).is_err());
+        apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: " Wall ".into() }).unwrap();
+        assert_eq!(d["seats"][1]["name"], "Wall");
+        let screen = first_screen(&d, 1);
+        apply(&mut d, &Change::Tile { screen }).unwrap();
+        // two layers: side by side, the front one (last in the file) on the left
+        let corners = |l: usize| d["seats"][1]["outputs"][0]["layers"][l]["look"]["corners"].clone();
+        assert_eq!(corners(1), json!([0.0, 0.0, 0.5, 0.0, 0.5, 1.0, 0.0, 1.0]));
+        assert_eq!(corners(0), json!([0.5, 0.0, 1.0, 0.0, 1.0, 1.0, 0.5, 1.0]));
+        assert_eq!(grid_corners(4)[2], [0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.0, 0.5]);
+        for seat in ["new", "copy", &b] { apply(&mut d, &Change::RemoveSeat { seat: seat.into() }).unwrap(); }
+        let last = text(&d["seats"][0], "id").to_string();
+        assert!(apply(&mut d, &Change::RemoveSeat { seat: last }).is_err(), "one seat stays");
     }
     #[test]
     fn sound_is_kept_per_seat_and_mirrored_for_this_one() {

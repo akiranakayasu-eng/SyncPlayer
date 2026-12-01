@@ -216,6 +216,8 @@ impl App {
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.show_status,
+            seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
+            choose_seat: self.choose_seat,
             show_ident: self.show_ident, outline: self.chosen_outline(),
             labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
@@ -304,6 +306,13 @@ impl App {
                 save_prefs(&self.prefs);
             }
             Action::ForgetDone => { self.prefs.learned = 0; save_prefs(&self.prefs); }
+            Action::ChoseSeat(name) => {
+                self.choose_seat = false;
+                if let Some(name) = name {
+                    if !self.args.local { crate::memory::remember(&self.path, &name); }
+                    if name != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(name)); }
+                }
+            }
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
@@ -318,6 +327,8 @@ impl App {
             Action::Chosen => { self.handle = 0; self.dirty = true; }
             Action::Edit(c) => {
                 let told = match &c {
+                    Change::RemoveSeat { .. } => Some(self.tr("Seat を消しました（Ctrl+Z で戻せる）", "Seat deleted (Ctrl+Z brings it back)")),
+                    Change::Tile { .. } => Some(self.tr("レイヤーを格子に並べました", "Layers tiled in a grid")),
                     Change::RemoveScreen { .. } => Some(self.tr("Screen を消しました（Ctrl+Z で戻せる）", "Screen deleted (Ctrl+Z brings it back)")),
                     Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
                     Change::RemoveClip { .. } => Some(self.tr("映像を外しました（Ctrl+Z で戻せる）。ファイルは消していません", "Clip removed (Ctrl+Z brings it back). The movie file is kept")),

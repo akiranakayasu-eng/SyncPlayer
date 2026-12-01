@@ -49,6 +49,7 @@ mod memory;
 mod panels;
 mod screens;
 mod seatmap;
+mod seats;
 mod settings;
 mod show;
 mod store;
@@ -204,6 +205,10 @@ struct App {
     /// The pointer on the Screen window (pixels).
     pointer: (f64, f64),
     seat_name: String,
+    /// This PC's seat by id (it stays when the seat is renamed), and whether the question which
+    /// seat this PC is waits for an answer.
+    seat_id: String,
+    choose_seat: bool,
     file_label: String,
     clips: Vec<ClipPlayer>,
     /// The clip whose sound this seat plays, and what the show says about playing it.
@@ -253,6 +258,10 @@ struct App {
 /// The clip whose sound a seat plays (AppModel.swift applyAudio :1673).
 #[derive(Clone, Default)]
 struct Source { id: String, path: Option<std::path::PathBuf>, len: f64 }
+
+fn seat_id_of(doc: &serde_json::Value, name: &str) -> String {
+    doc["seats"].as_array().and_then(|a| a.iter().find(|s| s["name"] == name)).and_then(|s| s["id"].as_str()).unwrap_or("").to_string()
+}
 
 /// A show read from disk for one seat (no GPU or network needed, so it can be read on any thread).
 struct Loaded {
@@ -391,7 +400,10 @@ impl App {
 
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
-        if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
+        // Several seats and none chosen for this show yet: ask (AppModel.swift chooseSeat).
+        let unsettled = !args.local && args.seat.is_none() && !args.master && !args.follower && loaded.seats.len() > 1 && memory::seat_for(&loaded.path).is_none();
+        if !args.local { if unsettled { memory::remember_show(&loaded.path) } else { memory::remember(&loaded.path, &loaded.seat_name) } }
+        let seat_id = seat_id_of(&loaded.doc, &loaded.seat_name);
         let Loaded { path, seat_name, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
@@ -427,7 +439,7 @@ impl App {
         let mut app = App {
             audio, audio_saved, sound,
             path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
-            seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
+            seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
             beacon, clock, pongs, f: Follower::new(), master: None, hold: None,
@@ -442,7 +454,9 @@ impl App {
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
     fn take_show(&mut self, l: Loaded) {
-        if !self.args.local { memory::remember(&l.path, &l.seat_name); }
+        // The same show for another seat has been chosen; another show may need the question.
+        self.choose_seat = !self.args.local && l.path != self.path && l.seats.len() > 1 && memory::seat_for(&l.path).is_none();
+        if !self.args.local { if self.choose_seat { memory::remember_show(&l.path) } else { memory::remember(&l.path, &l.seat_name) } }
         self.store.restart(l.doc.clone());
         self.serial = l.serial;
         self.edit_mode = Default::default();
@@ -475,6 +489,9 @@ impl App {
         }
         self.pending_layers = layers;
         self.flush_layers();
+        let renamed = seat_name != self.seat_name && path == self.path;
+        self.seat_id = seat_id_of(&doc, &seat_name);
+        if renamed && !self.args.local && !self.choose_seat { memory::remember(&path, &seat_name); }
         self.windows_dirty = true;
         if !screens.iter().any(|s| s.id == self.selected) { self.selected = screens.first().map(|s| s.id.clone()).unwrap_or_default(); }
         self.screens = screens;

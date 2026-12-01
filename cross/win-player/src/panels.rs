@@ -75,6 +75,9 @@ pub struct View {
     pub opens_at_login: bool,
     pub show_info: bool,
     pub show_ident: bool,
+    /// The seats, and whether the question which one this PC is waits.
+    pub seat_rows: Vec<crate::seats::SeatRow>,
+    pub choose_seat: bool,
     /// The last pre-show check.
     pub checks: Option<Vec<crate::guide::Item>>,
     /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
@@ -125,6 +128,8 @@ pub enum Action {
     OpenUrl(&'static str),
     SawReboot(bool),
     ForgetDone,
+    /// The answer to "which seat is this PC" (None: later).
+    ChoseSeat(Option<String>),
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -195,11 +200,16 @@ pub struct Edit {
     clip: Option<String>,
     /// A question before something is deleted, or before quitting.
     pub question: Option<crate::settings::Question>,
+    /// The seats' list: open, the row picked, a name being typed (in `renaming`),
+    /// and the card picked in the chooser.
+    pub seats_open: bool,
+    pub seat_row: Option<String>,
+    pub choosing: Option<usize>,
     /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
     last_list: Option<List>,
     pub delete_wanted: bool,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
-    renaming: Option<(String, String, bool)>,
+    pub(crate) renaming: Option<(String, String, bool)>,
     /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
     dragging: Option<(String, usize)>,
     /// The point held in the preview.
@@ -247,6 +257,7 @@ const I_OPEN: &str = "\u{e256}";
 const I_SAVE: &str = "\u{e248}";
 const I_PACKAGE: &str = "\u{e390}";
 const I_MUTE: &str = "\u{e45a}";
+const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
@@ -292,7 +303,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
-        top_row(ui, v, p, &t, out);
+        top_row(ui, v, p, &t, e, out);
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
@@ -312,6 +323,8 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
+    crate::seats::list_window(ui, v, p, e, out);
+    crate::seats::chooser(ui, v, p, e, out);
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     crate::settings::question(ui, p, e, out);
 }
@@ -419,7 +432,7 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // SeatChip (SeatsView.swift:23): this PC's seat, a menu to switch.
         badge(ui, &seat_letter(v.seat_index));
@@ -429,10 +442,12 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
                 ui.label(RichText::new(l(p, "この PC の Seat", "This PC's seat")).small());
                 for (k, s) in v.seats.iter().enumerate() {
                     if ui.selectable_label(k == v.seat_index, format!("{}  {s}", seat_letter(k))).clicked() {
-                        if k != v.seat_index { out.push(Action::SwitchSeat(s.clone())); }
+                        if k != v.seat_index { crate::seats::ask_switch(p, v, e, out, s); }
                         ui.close();
                     }
                 }
+                ui.separator();
+                if ui.button(l(p, "Seat の一覧…（追加・名前・消す）", "Seats… (add, rename, delete)")).clicked() { e.seats_open = true; ui.close(); }
             });
         });
         ui.separator();
@@ -743,7 +758,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
 /// not (ControlView.swift :672). Some(name) when it is to be kept.
-fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
+pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
     let (_, text, focus) = e.renaming.as_mut()?;
     let r = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()));
     if *focus {
@@ -869,6 +884,9 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
                 e.layer = Some(id.clone());
                 out.push(Action::Edit(Change::DuplicateLayer { layer: c.0.clone(), id }));
             }
+        }
+        if tool(ui, I_TILE, o.layers.len() > 1, l(p, "4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) {
+            out.push(Action::Edit(Change::Tile { screen: o.id.clone() }));
         }
         ui.add_space(6.0);
         // number 1 is the front

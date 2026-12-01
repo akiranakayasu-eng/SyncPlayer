@@ -47,7 +47,10 @@ impl App {
 
     /// Shows `doc` and plans its writing. Movies that stay keep playing. false: it could not be shown.
     pub fn set_doc(&mut self, doc: Value) -> bool {
-        match Loaded::build(self.path.clone(), doc, Some(&self.seat_name), self.args.w, self.args.h) {
+        // This PC's seat by id: renamed, it goes on under its new name; removed, the first one.
+        let seats = doc["seats"].as_array();
+        let name = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["name"].as_str()).map(String::from);
+        match Loaded::build(self.path.clone(), doc, name.as_deref(), self.args.w, self.args.h) {
             Ok(l) => {
                 self.update_show(l);
                 self.store.due = Some(Instant::now() + AFTER);

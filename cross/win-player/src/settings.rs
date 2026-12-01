@@ -10,16 +10,17 @@ use winit::event_loop::ActiveEventLoop;
 
 /// What is asked about first (each can be turned off on its own; asked by default).
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ConfirmKind { Layer, Clip, Screen, Quit }
+pub enum ConfirmKind { Layer, Clip, Screen, Quit, Seat }
 
 impl ConfirmKind {
-    pub const ALL: [ConfirmKind; 4] = [ConfirmKind::Layer, ConfirmKind::Clip, ConfirmKind::Screen, ConfirmKind::Quit];
+    pub const ALL: [ConfirmKind; 5] = [ConfirmKind::Layer, ConfirmKind::Clip, ConfirmKind::Screen, ConfirmKind::Seat, ConfirmKind::Quit];
     fn bit(self) -> u8 { 1 << self as u8 }
     fn label(self, japanese: bool) -> &'static str {
         let (ja, en) = match self {
             ConfirmKind::Layer => ("レイヤーを消すとき", "Deleting layers"),
             ConfirmKind::Clip => ("素材から外すとき", "Removing footage"),
             ConfirmKind::Screen => ("Screen を消すとき", "Deleting screens"),
+            ConfirmKind::Seat => ("Seat を消すとき", "Deleting seats"),
             ConfirmKind::Quit => ("SyncPlayer を終了するとき（Q・窓の ×）", "Quitting SyncPlayer (Q, the close button)"),
         };
         if japanese { ja } else { en }
@@ -30,16 +31,16 @@ impl ConfirmKind {
 
 /// A question that is up, and what happens on yes.
 #[derive(Debug, Clone)]
-pub struct Question { pub kind: ConfirmKind, pub title: String, pub detail: String, pub ok: String, pub then: Action, pub never_again: bool }
+pub struct Question { pub kind: Option<ConfirmKind>, pub title: String, pub detail: String, pub ok: String, pub then: Action, pub never_again: bool }
 
 /// Asks first, unless that kind was turned off.
 pub fn ask(p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, q: Question) {
-    if q.kind.asked(p) { e.question = Some(q) } else { out.push(q.then) }
+    if q.kind.map(|k| k.asked(p)).unwrap_or(true) { e.question = Some(q) } else { out.push(q.then) }
 }
 
 pub fn delete_layer(p: &Prefs, name: &str, id: &str) -> Question {
     let ja = p.japanese;
-    Question { kind: ConfirmKind::Layer,
+    Question { kind: Some(ConfirmKind::Layer),
         title: if ja { format!("レイヤー「{name}」を消しますか？") } else { format!("Delete layer \"{name}\"?") },
         detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Its adjustments (transform, corners, mesh, mask…) go too (Ctrl+Z brings them back). Movie files are kept."),
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveLayer { layer: id.into() }), never_again: false }
@@ -47,7 +48,7 @@ pub fn delete_layer(p: &Prefs, name: &str, id: &str) -> Question {
 
 pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
     let ja = p.japanese;
-    Question { kind: ConfirmKind::Screen,
+    Question { kind: Some(ConfirmKind::Screen),
         title: if ja { format!("Screen「{name}」を消しますか？") } else { format!("Delete screen \"{name}\"?") },
         detail: pick(ja, "この Screen のレイヤーと、その調整（四隅・メッシュなど）も消えます（Ctrl+Z で戻せます）。", "Its layers and their adjustments (corners, mesh…) are deleted too (Ctrl+Z brings them back)."),
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreen { screen: id.into() }), never_again: false }
@@ -55,7 +56,7 @@ pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
 
 pub fn remove_clip(p: &Prefs, name: &str, id: &str) -> Question {
     let ja = p.japanese;
-    Question { kind: ConfirmKind::Clip,
+    Question { kind: Some(ConfirmKind::Clip),
         title: if ja { format!("「{name}」を素材から外しますか？") } else { format!("Remove \"{name}\" from the footage?") },
         detail: pick(ja, "この映像を出しているレイヤーも、どの Seat のものも消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "The layers showing it go too, on every seat (Ctrl+Z brings them back). The movie file is kept."),
         ok: pick(ja, "外す", "Remove"), then: Action::Edit(crate::edit::Change::RemoveClip { clip: id.into() }), never_again: false }
@@ -63,7 +64,7 @@ pub fn remove_clip(p: &Prefs, name: &str, id: &str) -> Question {
 
 pub fn quit(p: &Prefs) -> Question {
     let ja = p.japanese;
-    Question { kind: ConfirmKind::Quit, title: pick(ja, "SyncPlayer を終了しますか？", "Quit SyncPlayer?"),
+    Question { kind: Some(ConfirmKind::Quit), title: pick(ja, "SyncPlayer を終了しますか？", "Quit SyncPlayer?"),
         detail: pick(ja, "この PC の Screen（全画面も）が閉じ、映像が止まります。ほかの機器はそのまま動きます。", "This PC's screens (full screen too) close and its picture stops. Other machines keep playing."),
         ok: pick(ja, "終了", "Quit"), then: Action::QuitNow, never_again: false }
 }
@@ -80,7 +81,7 @@ pub fn question(root: &mut Ui, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         ui.add_space(4.0);
         ui.label(&q.detail);
         ui.add_space(8.0);
-        ui.checkbox(&mut q.never_again, if p.japanese { "次から確かめない" } else { "Don't ask again" });
+        if q.kind.is_some() { ui.checkbox(&mut q.never_again, if p.japanese { "次から確かめない" } else { "Don't ask again" }); }
         ui.add_space(6.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(&q.ok).clicked() { answer = Some(true); }
@@ -90,7 +91,7 @@ pub fn question(root: &mut Ui, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     if r.should_close() && answer.is_none() { answer = Some(false); } // Esc, or a press outside
     match answer {
         Some(true) => {
-            if q.never_again { out.push(Action::DontAsk(q.kind)); }
+            if let (true, Some(k)) = (q.never_again, q.kind) { out.push(Action::DontAsk(k)); }
             out.push(q.then);
         }
         Some(false) => {}
@@ -239,7 +240,7 @@ impl App {
         let Some(g) = &self.gpu else { return };
         if self.settings_window.is_none() {
             let title = format!("SyncPlayer — {}", self.tr("設定（この PC）", "Settings (this PC)"));
-            match ui::Control::new_window(el, g, &title, (560.0, 380.0), (520.0, 360.0)) {
+            match ui::Control::new_window(el, g, &title, (560.0, 410.0), (520.0, 390.0)) {
                 Ok(c) => self.settings_window = Some(c),
                 Err(e) => return self.notify(e),
             }
@@ -277,7 +278,7 @@ mod tests {
         let mut p = crate::panels::tests::Ui2::new().prefs;
         assert!(ConfirmKind::ALL.iter().all(|k| k.asked(&p)));
         ConfirmKind::Screen.set_asked(&mut p, false);
-        assert_eq!(ConfirmKind::ALL.map(|k| k.asked(&p)), [true, true, false, true]);
+        assert_eq!(ConfirmKind::ALL.map(|k| k.asked(&p)), [true, true, false, true, true]);
         ConfirmKind::Screen.set_asked(&mut p, true);
         assert_eq!(p.skips, 0);
     }

@@ -101,6 +101,13 @@ The preview, Layers and Properties are the chosen Screen's.
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
 
+## Seats and tiling
+The seat chip (top left) switches this PC's seat (asked first, `AppModel.swift` `switchSeat` :613);
+"Seats…" in it opens the list (`ControlView.swift` `SeatsPanel` :549): add, duplicate, rename
+(double-click), delete (asked), who is in each. A show with several seats opened for the first time
+asks which seat this PC is (`chooseSeat` :576; not with `--seat`, `--master`, `--follower`; "Later"
+uses the first and asks again next time). The grid button under Layers tiles them (`arrangeGrid`).
+
 ## Guide, pre-show check, practice show
 - Guide tab: the Mac's steps with a ✓ for what this PC has been seen to do (`ControlView.swift`
   `stepsSection` :1762, `AppModel.swift` `learned` :856), links to the manual and the samples page.
@@ -205,8 +212,6 @@ The window lists the followers heard (name, seat, error). Shows are still edited
 2026-12-01 の時点。Mac 版 v0.3.8 の画面と機能に対して、Windows 版にないもの・ちがうもの。
 
 **ないもの**
-- Seat の追加・複製・削除・名前の変更、ショーを初めて開くときの「どの Seat か」の窓（Windows は左上のメニューで切り替え、最初は 1 番目）。
-- レイヤーを格子に並べるボタン（Tile）。
 - 一覧の複数選択（Ctrl・Shift クリック）、↑ ↓ キーで一覧の行を移ること、映像を一覧からレイヤーへドラッグすること。
 - プレビューの拡大・移動と ⇧Z、プレビューをクリックしてレイヤーを選ぶこと、プレビューの下のボタン列（G・B・T・N・F）。
 - ほかのソフト（Claude・Max・TouchDesigner）からの命令の受け口（Settings の Control）。API とプラグインは卒制の後の予定。
