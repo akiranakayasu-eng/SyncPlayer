@@ -1747,7 +1747,7 @@ final class AppModel: ObservableObject {
 
     func applyTheme() {
         NSApp.appearance = NSAppearance(named: uiTheme == .light ? .aqua : .darkAqua)
-        control?.backgroundColor = UIColors.base
+        control?.backgroundColor = UIColors.gap
     }
 
     private func buildControlWindow() {
