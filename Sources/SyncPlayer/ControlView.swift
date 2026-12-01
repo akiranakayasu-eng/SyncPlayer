@@ -1201,14 +1201,11 @@ extension View {
 extension SettingsView {
     @ViewBuilder var controlSection: some View {
         Section("Control from other software (Claude, Max, TouchDesigner)") {
-            Picker(L("命令を受ける", "Accept commands"), selection: Binding(
+            Text(L("命令を受ける", "Accept commands"))
+            BlenderTabs(items: [(0, L("切", "Off")), (1, L("この Mac の中だけ", "This Mac only")), (2, L("ほかの Mac からも", "Also other Macs"))],
+                        selection: Binding(
                 get: { model.controlMode.rawValue },
-                set: { UserDefaults.standard.set($0, forKey: AppModel.controlModeKey); model.applyControlPort() })) {
-                Text(L("切", "Off")).tag(0)
-                Text(L("この Mac の中だけ", "This Mac only")).tag(1)
-                Text(L("ほかの Mac からも", "Also other Macs")).tag(2)
-            }
-            .pickerStyle(.segmented)
+                set: { UserDefaults.standard.set($0, forKey: AppModel.controlModeKey); model.applyControlPort() }))
             .disabled(model.opts.control != nil)
             .help(model.opts.control != nil ? L("起動のときの --control で決めているので、ここでは変えられない", "Set by --control at launch") : "")
             Text(L("入れると、ここで選んだ範囲の機器から、鍵を使って再生・停止・位置・役・音・レイヤーの表示と不透明度・N/I/G の表示・同じフォルダのショーを開く、ができるようになります。「ほかの Mac からも」は、インターネットにつながない展示用のネットワーク（有線ルーターか Wi‑Fi ルーター）でだけ入れてください。通信は暗号化されないので、同じネットワークの人には鍵が見えることがあります。大学や会場の共有 Wi‑Fi では入れないでください。消す・終了・設定を変える命令はありません。",
@@ -1872,16 +1869,12 @@ struct Inspector: View {
         FoldSection("This Mac", key: "thisMac", help: "exhibit") {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
             GridRow { Text(L("操作の窓の色", "Appearance")).foregroundColor(.secondary)
-                      Picker("", selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 })) {
-                          ForEach(AppModel.UITheme.allCases) { Text($0.label).tag($0) }
-                      }
-                      .labelsHidden().pickerStyle(.segmented).fixedSize()
+                      BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
+                                  selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }), spread: false)
                       .help(L("ライトかダーク。この Mac だけの設定", "Light or dark. This Mac only")) }
             GridRow { Text("Language / 言語").foregroundColor(.secondary)
-                      Picker("", selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 })) {
-                          ForEach(UILang.allCases) { Text($0.label).tag($0) }
-                      }
-                      .labelsHidden().pickerStyle(.segmented).fixedSize()
+                      BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
+                                  selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }), spread: false)
                       .help("English / 日本語 (this Mac only・この Mac だけ)") }
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
@@ -2069,14 +2062,12 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker(L("操作の窓の色", "Appearance"), selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 })) {
-                    ForEach(AppModel.UITheme.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker("Language / 言語", selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 })) {
-                    ForEach(UILang.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                Text(L("操作の窓の色", "Appearance"))
+                BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }))
+                Text("Language / 言語")
+                BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }))
             }
             Section("While Playing") {
                 Picker(L("操作の窓を休ませる", "Rest the control window"), selection: Binding(get: { model.restAfter }, set: { model.restAfter = $0 })) {

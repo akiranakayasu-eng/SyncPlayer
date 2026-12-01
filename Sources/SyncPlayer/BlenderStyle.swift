@@ -35,22 +35,30 @@ private struct BlenderButtonBody: View {
 struct BlenderTabs<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
+    /// The items' texts are SF Symbol names.
+    var icons = false
+    /// Spread over the whole width (the tabs); false: as wide as the words (a small choice).
+    var spread = true
     var body: some View {
         HStack(spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                 let on = selection == it.0
                 Button { selection = it.0 } label: {
-                    Text(it.1)
+                    Group {
+                        if icons { Image(systemName: it.1) } else { Text(it.1) }
+                    }
                         .font(.system(size: 12, weight: on ? .semibold : .regular))
                         .lineLimit(1)
                         .foregroundColor(on ? Color(nsColor: UIColors.selectText) : Color.primary)
-                        .frame(maxWidth: .infinity, minHeight: 24)
+                        .padding(.horizontal, spread ? 0 : 10)
+                        .frame(maxWidth: spread ? .infinity : nil, minHeight: 24)
                         .background(RoundedRectangle(cornerRadius: 5).fill(on ? Color(nsColor: UIColors.select) : Color.clear))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
             }
         }
+        .fixedSize(horizontal: !spread, vertical: false)
     }
 }
 

@@ -136,11 +136,8 @@ struct SeatMapView: View {
                     .help(L("確かめることがある機器の数", "Machines that need a look"))
             }
             Spacer()
-            Picker("", selection: $asList) {
-                Image(systemName: "square.grid.2x2").tag(false).help(L("札で並べる", "Cards"))
-                Image(systemName: "list.bullet").tag(true).help(L("一覧で並べる", "List"))
-            }
-            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
+                .help(L("札で並べる / 一覧で並べる", "Cards / List"))
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
