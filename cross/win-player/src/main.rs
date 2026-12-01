@@ -29,11 +29,13 @@ mod decoder;
 mod font;
 mod fonts;
 mod gpu;
+mod lists;
 mod master;
 mod memory;
 mod panels;
 mod show;
 mod theme;
+mod thumbs;
 mod timefmt;
 mod ui;
 mod warp;
@@ -150,6 +152,7 @@ struct App {
     loop_together: bool,
     loop_fixed: f64,
     loop_clip: Option<String>,
+    serial: u64,
     master_ip: Option<IpAddr>,
     start: Instant,
     next_ping: f64,
@@ -190,6 +193,8 @@ struct Loaded {
     loop_clip: Option<String>,
     outputs: Vec<panels::OutputView>,
     clip_views: Vec<(String, panels::ClipView)>,
+    /// A new number for every show or seat read (the lists forget their sorting and choice).
+    serial: u64,
 }
 
 impl Loaded {
@@ -246,13 +251,16 @@ impl Loaded {
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());
-                panels::LayerView { number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
+                panels::LayerView { id: l.id.clone(), clip_id: l.clip_id.clone(), number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
                     pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation, masked: l.mask.is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
-            length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))) })).collect();
+            length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
+            info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None } })).collect();
+        static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
         let mut names: Vec<String> = sh.clips.iter().map(|c| base(&c.path)).collect();
         names.sort();
@@ -264,7 +272,7 @@ impl Loaded {
         };
         Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
             blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
-            outputs, clip_views })
+            outputs, clip_views, serial })
     }
 }
 
@@ -274,7 +282,7 @@ impl App {
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views } = loaded;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial } = loaded;
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -311,7 +319,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             window: None, gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip,
+            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip, serial,
         };
         app.follow_loop_clip();
         app
@@ -319,7 +327,7 @@ impl App {
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
     fn take_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views } = l;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial } = l;
         if !self.args.local { memory::remember(&path, &seat_name); }
         if let Some(g) = &mut self.gpu {
             g.set_show(clips.len(), layers);
@@ -332,6 +340,7 @@ impl App {
         (self.blend, self.layer_info, self.missing) = (blend, layer_info, missing);
         (self.loop_together, self.loop_fixed) = (loop_together, loop_fixed);
         (self.outputs, self.clip_views) = (outputs, clip_views);
+        self.serial = serial;
         self.loop_clip = loop_clip;
         self.follow_loop_clip();
         self.last_cycle = None;
@@ -675,7 +684,7 @@ impl App {
                     view.preview = Some((c.preview_id(g, &texture, generation), [w as f32, h as f32]));
                 }
                 c.set_pace(view.playing && !view.resting, view.resting);
-                let actions = c.paint(g, &view, &mut self.prefs);
+                let actions = c.paint(g, &mut view, &mut self.prefs);
                 if self.prefs != before { control::save_prefs(&self.prefs); }
                 for a in actions { self.apply(a); }
             }

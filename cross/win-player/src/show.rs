@@ -59,7 +59,8 @@ impl Look {
 
 #[derive(Debug, Clone)]
 pub struct Layer {
-    pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
+    /// "" in a hand-written file without ids (edit.rs gives it one when the show is first read).
+    pub id: String, pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
     pub look: Look, pub mask: Option<String>, pub mask_invert: bool,
 }
 
@@ -88,8 +89,9 @@ pub struct ShowFile {
 
 fn outputs_of(v: Option<&Value>) -> Vec<Output> {
     v.and_then(|o| o.as_array()).map(|outs| outs.iter().map(|o| {
-        let layers: Vec<Layer> = o.get("layers").and_then(|l| l.as_array()).map(|ls| ls.iter().filter_map(|l| {
+        let mut layers: Vec<Layer> = o.get("layers").and_then(|l| l.as_array()).map(|ls| ls.iter().filter_map(|l| {
             Some(Layer {
+                id: l.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                 clip_id: l.get("clipID")?.as_str()?.to_string(),
                 visible: l.get("visible").and_then(|v| v.as_bool()).unwrap_or(true),
                 opacity: l.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
@@ -99,6 +101,8 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
                 mask_invert: l.get("maskInvert").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         }).collect()).unwrap_or_default();
+        // A hand-written file may have no ids: each layer still needs its own (to be chosen by).
+        for (k, l) in layers.iter_mut().enumerate() { if l.id.is_empty() { l.id = format!("auto-{k}"); } }
         let mut blend = Blend::default();
         if let Some(b) = o.get("blend") {
             let n = |k: &str, d: f64| b.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
@@ -194,5 +198,7 @@ mod tests {
         assert_eq!(s.seats[1].name, "B");
         let l = &s.seats[1].outputs[0].layers[1];
         assert_eq!((l.opacity, l.visible), (0.5, false));
+        // without ids in the file, the layers still differ
+        assert_ne!(s.seats[1].outputs[0].layers[0].id, s.seats[1].outputs[0].layers[1].id);
     }
 }

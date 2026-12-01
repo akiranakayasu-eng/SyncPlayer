@@ -1,0 +1,243 @@
+//! The control window worked without a window: pointer and key events go straight to egui, the
+//! widgets are found by the words they show, and what comes back is the list of actions
+//! (回帰項目.md, item 3). Included by panels.rs as its test module.
+use super::*;
+use egui::{pos2, Event, Modifiers, PointerButton, Pos2, Rect, Shape};
+
+pub struct Ui2 {
+    ctx: egui::Context,
+    pub view: View,
+    pub prefs: Prefs,
+    pub edit: Edit,
+    time: f64,
+    /// Everything asked for since `take`.
+    asked: Vec<Action>,
+    shapes: Vec<egui::epaint::ClippedShape>,
+}
+
+pub fn sample_view() -> View {
+    let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, masked: false, id: format!("l{number}"), clip_id: format!("c{number}") };
+    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+    View {
+        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
+        playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
+        outputs: vec![OutputView { name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
+        clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
+        status: vec![], busy: false, serial: 0, still: None,
+    }
+}
+
+impl Ui2 {
+    pub fn new() -> Ui2 {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5 };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, asked: vec![], shapes: vec![] };
+        u.frame(vec![]);
+        u.frame(vec![]);
+        u
+    }
+
+    pub fn frame(&mut self, events: Vec<Event>) {
+        self.time += 0.05;
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 720.0))), time: Some(self.time), events, focused: true, ..Default::default() };
+        let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
+        let mut out = vec![];
+        let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
+        self.asked.extend(out);
+        self.shapes = full.shapes;
+    }
+
+    pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
+
+    /// The middles of every piece of text that reads exactly `word`, top to bottom.
+    pub fn find_all(&self, word: &str) -> Vec<Pos2> {
+        fn walk(s: &Shape, word: &str, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Text(t) if t.galley.text() == word => out.push(t.pos + t.galley.rect.center().to_vec2()),
+                Shape::Vec(v) => for s in v { walk(s, word, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, word, &mut out); }
+        out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        out
+    }
+
+    pub fn find(&self, word: &str) -> Pos2 {
+        *self.find_all(word).first().unwrap_or_else(|| panic!("'{word}' is not shown"))
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+
+    pub fn click(&mut self, at: Pos2) {
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![Self::button(at, true)]);
+        self.frame(vec![Self::button(at, false)]);
+        self.frame(vec![]);
+    }
+
+    pub fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(vec![Self::button(from, true)]);
+        for k in 1..=10 { self.frame(vec![Event::PointerMoved(from + (to - from) * (k as f32 / 10.0))]); }
+        self.frame(vec![Self::button(to, false)]);
+        self.frame(vec![]);
+    }
+
+    pub fn leave(&mut self) { self.frame(vec![Event::PointerGone]); self.frame(vec![]); }
+
+    pub fn type_and_enter(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.into())]);
+        let key = |pressed| Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        self.frame(vec![key(true)]);
+        self.frame(vec![key(false)]);
+    }
+}
+
+fn jumps(a: &[Action]) -> Vec<f64> { a.iter().filter_map(|a| if let Action::JumpTo(t) = a { Some(*t) } else { None }).collect() }
+fn loops(a: &[Action]) -> Vec<f64> { a.iter().filter_map(|a| if let Action::SetLoop(t) = a { Some(*t) } else { None }).collect() }
+
+#[test]
+fn transport_buttons_ask_for_their_moves() {
+    let mut u = Ui2::new();
+    for (glyph, want) in [(I_SKIP_BACK, Action::Home), (I_BACK, Action::JumpBy(-5.0)), (I_PLAY, Action::TogglePlay), (I_FORWARD, Action::JumpBy(5.0))] {
+        let at = u.find(glyph);
+        u.click(at);
+        assert_eq!(u.take(), vec![want.clone()], "{want:?}");
+        // pressing the same one again works too
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+}
+
+#[test]
+fn the_numbers_can_be_dragged_again_and_again() {
+    let mut u = Ui2::new();
+    for round in 0..3 {
+        let at = u.find("0:12.0");
+        u.drag(at, at + egui::vec2(60.0, 0.0));
+        let j = jumps(&u.take());
+        assert_eq!(j.len(), 1, "round {round}: one jump on release, got {j:?}");
+        // 0.1 s a point; the first few points are slack
+        assert!(j[0] > 16.0 && j[0] <= 18.05, "round {round}: {}", j[0]);
+    }
+    let at = u.find("1:00.0");
+    u.drag(at, at - egui::vec2(200.0, 0.0));
+    let l = loops(&u.take());
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0] > 39.0 && l[0] < 43.0, "{}", l[0]);
+}
+
+#[test]
+fn a_number_drag_works_after_the_slider_a_click_and_the_pointer_leaving() {
+    let mut u = Ui2::new();
+    // the slider: from near its start to its middle
+    let toggle = u.find("Loop Together");
+    let menu = u.find(I_CARET_DOWN);
+    let (from, to) = (pos2(menu.x + 30.0, menu.y), pos2((menu.x + toggle.x) / 2.0, menu.y));
+    u.drag(from, to);
+    let first = u.take();
+    assert!(!jumps(&first).is_empty(), "the slider jumps: {first:?}");
+    let home = u.find(I_SKIP_BACK);
+    u.click(home);
+    assert_eq!(u.take(), vec![Action::Home]);
+    u.leave();
+    let at = u.find("0:12.0");
+    u.drag(at, at + egui::vec2(60.0, 0.0));
+    assert_eq!(jumps(&u.take()).len(), 1);
+}
+
+#[test]
+fn typing_replaces_the_time_shown() {
+    let mut u = Ui2::new();
+    let at = u.find("0:12.0");
+    u.click(at);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("3000");
+    assert_eq!(jumps(&u.take()), vec![30.0]);
+    let at = u.find("1:00.0");
+    u.click(at);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("4500");
+    assert_eq!(loops(&u.take()), vec![45.0]);
+}
+
+#[test]
+fn loop_together_and_the_loop_menu() {
+    let mut u = Ui2::new();
+    let at = u.find("Loop Together");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SetLoopTogether(false)]);
+    let menu = u.find(I_CARET_DOWN);
+    u.click(menu);
+    u.frame(vec![]);
+    let item = u.find("charlie.mp4  0:07.0");
+    u.click(item);
+    assert_eq!(u.take(), vec![Action::LoopToClip(Some("c3".into()))]);
+}
+
+#[test]
+fn a_follower_cannot_move_the_time() {
+    let mut u = Ui2::new();
+    u.view.is_master = false;
+    u.frame(vec![]);
+    let at = u.find("0:12.0");
+    u.drag(at, at + egui::vec2(60.0, 0.0));
+    let play = u.find(I_PLAY);
+    u.click(play);
+    assert!(u.take().is_empty());
+}
+
+/// The names in the Layers list, top to bottom (the rows left of the preview).
+fn layer_names(u: &Ui2) -> Vec<&'static str> {
+    let mut found: Vec<(f32, &'static str)> = ["alpha.mp4", "bravo.mp4", "charlie.mp4"].into_iter()
+        .map(|n| (u.find_all(n).into_iter().filter(|p| p.x < 250.0).map(|p| p.y).next().unwrap_or_else(|| panic!("{n} is not in the list")), n)).collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|x| x.1).collect()
+}
+
+#[test]
+fn a_column_header_sorts_only_what_the_list_shows() {
+    let mut u = Ui2::new();
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    let name = u.find("Name");
+    u.click(name);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
+    let up = u.find(&format!("Name {I_CARET_UP}"));
+    u.click(up);
+    assert_eq!(layer_names(&u), ["charlie.mp4", "bravo.mp4", "alpha.mp4"]);
+    let down = u.find(&format!("Name {I_CARET_DOWN}"));
+    u.click(down);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    let length = u.find("Duration");
+    u.click(length);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "charlie.mp4", "alpha.mp4"]);
+    // nothing was asked of the player: the show is as it was
+    assert!(u.take().is_empty());
+    // another show: its own order again
+    u.view.serial = 1;
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+}
+
+#[test]
+fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
+    let mut u = Ui2::new();
+    // the front layer is chosen at first
+    assert_eq!(u.edit.details_of(&u.view, &u.prefs).map(|c| c.name.clone()).as_deref(), Some("bravo.mp4"));
+    let row = u.find_all("alpha.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(row);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.name.clone()).as_deref(), Some("alpha.mp4"));
+    u.prefs.preview_size = 0.8;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("80 %").is_empty(), "the size is shown");
+}

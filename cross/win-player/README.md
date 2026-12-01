@@ -60,8 +60,9 @@ egui on the same GPU device; it presents without waiting for the display so the 
   typing the position and the loop length (as the Mac: digits read from the right), the slider,
   Loop Together, Screens / Layers / Footage lists (view only), Status, hiding the columns,
   light / dark and Japanese / English (Setup tab), the preview.
-- Not yet (greyed or noted in the window): sound, save, collect files, the preview, editing, drag on the
-  time numbers, the loop-length-follows-a-clip menu, Properties / Guide, more than one Screen.
+- Lists: the column names sort what is shown only (as Mac v0.3.8; the front and back don't change).
+  The chosen layer or movie shows a still, a Size slider (30-100 %) and what the file is.
+- Not yet (greyed or noted in the window): sound, save, collect files, editing (Properties is read only), Guide, more than one Screen.
 - Loop settings changed here are not written to the show file.
 - Fonts: Windows' own for Japanese (Yu Gothic / Meiryo); icons are Phosphor (MIT,
   `assets/PHOSPHOR-LICENSE.txt`).

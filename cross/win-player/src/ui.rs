@@ -27,6 +27,7 @@ pub struct Control {
     input: egui_winit::State,
     renderer: egui_wgpu::Renderer,
     edit: Edit,
+    stills: crate::thumbs::Thumbs,
     visible: bool,
     last_paint: Instant,
     next_paint: Instant,
@@ -68,7 +69,7 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
+        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
         c.set_visible(true, on_top);
         Ok(c)
     }
@@ -130,12 +131,15 @@ impl Control {
         }
     }
 
-    pub fn paint(&mut self, gpu: &Gpu, view: &View, prefs: &mut Prefs) -> Vec<Action> {
+    pub fn paint(&mut self, gpu: &Gpu, view: &mut View, prefs: &mut Prefs) -> Vec<Action> {
         let mut actions = vec![];
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         self.last_paint = Instant::now();
         self.ctx.set_theme(match prefs.theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
         let raw = self.input.take_egui_input(&self.window);
+        // The still of the movie whose details are open.
+        view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
+        let view = &*view;
         let edit = &mut self.edit;
         let full = self.ctx.run_ui(raw, |ui| { actions.clear(); panels::draw(ui, view, prefs, edit, &mut actions) });
         // Only text fields keep the keyboard: a clicked button must not take space away from play / stop.

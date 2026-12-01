@@ -17,12 +17,13 @@ pub fn load_prefs() -> Prefs {
     let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), theme: n("theme"), hide_left: b("hideLeft", false),
-        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab") }
+        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"),
+        preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5) }
 }
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab }));
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size }));
 }
 
 /// As Lang.swift: with nothing saved, follow the system's language.
@@ -175,7 +176,7 @@ impl App {
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
-            status: self.status_lines(now, &peers), busy: self.opening.is_some(),
+            status: self.status_lines(now, &peers), busy: self.opening.is_some(), serial: self.serial, still: None,
         }
     }
 

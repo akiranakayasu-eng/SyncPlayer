@@ -3,6 +3,7 @@
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
+use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
@@ -10,7 +11,7 @@ use std::collections::HashSet;
 
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
-pub struct LayerView { pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
     /// Position (fractions of the Screen), scale, rotation (degrees), and whether it has a mask.
     pub pos: [f64; 2], pub scale: f64, pub rotation: f64, pub masked: bool }
 #[derive(Clone)]
@@ -18,7 +19,9 @@ pub struct OutputView { pub name: String, pub layers: Vec<LayerView>,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
     pub blend: [f64; 5] }
 #[derive(Clone)]
-pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool }
+pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
+    /// Width, height, frames a second, and whether the spacing varies.
+    pub info: Option<(u32, u32, f64, bool)> }
 
 pub struct View {
     pub seats: Vec<String>,
@@ -45,6 +48,10 @@ pub struct View {
     pub status: Vec<StatusLine>,
     /// A show is being opened (the file dialog is up, or movies are being read).
     pub busy: bool,
+    /// Changes when another show or seat is opened.
+    pub serial: u64,
+    /// The still picture of the movie whose details are open: (clip id, texture, size).
+    pub still: Option<(String, egui::TextureId, [f32; 2])>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +84,8 @@ pub struct Prefs {
     pub hide_right: bool,
     pub left_tab: u8,
     pub right_tab: u8,
+    /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
+    pub preview_size: f32,
 }
 
 /// Fields being typed or dragged, and folded sections.
@@ -89,6 +98,29 @@ pub struct Edit {
     time_drag: Option<Scrub>,
     loop_drag: Option<Scrub>,
     folded: HashSet<&'static str>,
+    /// The show the choices below belong to.
+    serial: u64,
+    /// How the lists are shown (only the view; not saved).
+    layer_sort: Option<Sort>,
+    clip_sort: Option<Sort>,
+    /// The chosen layer and movie (ids).
+    layer: Option<String>,
+    clip: Option<String>,
+}
+
+impl Edit {
+    /// The chosen layer of the shown Screen, else the front one.
+    pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
+        let layers = &v.outputs.first()?.layers;
+        layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
+    }
+
+    /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
+    pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
+        if p.hide_left || self.folded.contains("details") { return None; }
+        let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
+        v.clips.iter().find(|c| c.id == id)
+    }
 }
 
 /// A number being dragged left / right (the Mac's `Scrub`): 0.1 s a point, a tenth of that with shift.
@@ -111,6 +143,8 @@ const I_PACKAGE: &str = "\u{e390}";
 const I_MUTE: &str = "\u{e45a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
+const I_CARET_UP: &str = "\u{e13c}";
+const I_RESET: &str = "\u{e038}";
 const I_CARET_DOWN: &str = "\u{e136}";
 const I_CARET_RIGHT: &str = "\u{e13a}";
 const I_FILM: &str = "\u{e792}";
@@ -136,6 +170,11 @@ fn area(t: &Theme, margin: i8) -> egui::Frame {
 
 pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let t = theme::theme(ui.visuals().dark_mode);
+    if e.serial != v.serial {
+        // Another show or seat: its own order, nothing chosen.
+        e.serial = v.serial;
+        (e.layer_sort, e.clip_sort, e.layer, e.clip) = (None, None, None, None);
+    }
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
@@ -455,14 +494,84 @@ fn length_text(ui: &mut Ui, seconds: f64) {
     ui.label(RichText::new(s).monospace().small().color(weak(ui)));
 }
 
-/// A list row with the chosen one filled, text in the matching ink.
+/// A list row with the chosen one filled, text in the matching ink. Returns the whole row's presses.
 fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui::Response {
     let fill = if chosen { t.select } else { Color32::TRANSPARENT };
-    egui::Frame::new().fill(fill).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+    let r = egui::Frame::new().fill(fill).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         if chosen { ui.visuals_mut().override_text_color = Some(t.select_text); ui.visuals_mut().weak_text_color = Some(t.select_text); }
         ui.horizontal(body);
-    }).response.interact(egui::Sense::click())
+    }).response;
+    r.interact(egui::Sense::click())
+}
+
+/// The column names over a list: a press sorts what the list shows (ascending, descending, off).
+fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, with_number: bool) {
+    let arrow = |s: &Option<Sort>, key: SortKey| match s {
+        Some(s) if s.key == key => format!(" {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }),
+        _ => String::new(),
+    };
+    let head = |ui: &mut Ui, text: String, on: bool| {
+        let ink = if on { t.text } else { t.weak };
+        ui.add(egui::Label::new(RichText::new(text).small().strong().color(ink)).selectable(false).sense(egui::Sense::click()))
+            .on_hover_text(l(p, "押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順）。手前・奥は変わらない", "Sorts what the list shows (up, down, off). The front and back don't change"))
+    };
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        if with_number {
+            // # ascending (1 on top) is the list's own order.
+            let text = match sort { None => format!("# {I_CARET_UP}"), Some(s) if s.key == SortKey::Number => format!("# {I_CARET_DOWN}"), _ => "#".into() };
+            let on = sort.map(|s| s.key == SortKey::Number).unwrap_or(true);
+            if head(ui, text, on).clicked() { *sort = lists::next_number(*sort); }
+            ui.add_space(10.0);
+        }
+        let name = format!("Name{}", arrow(sort, SortKey::Name));
+        if head(ui, name, sort.map(|s| s.key == SortKey::Name).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Name); }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(4.0);
+            let length = format!("Duration{}", arrow(sort, SortKey::Length));
+            if head(ui, length, sort.map(|s| s.key == SortKey::Length).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Length); }
+        });
+    });
+}
+
+/// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
+/// what the file is (ControlView.swift `clipDetails`).
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
+    let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
+    ui.add_space(4.0);
+    section(ui, t, e, "details", &c.name, |ui, _| {
+        let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
+        match &v.still {
+            Some((of, tex, [w, h])) if of == id && *w > 0.0 && *h > 0.0 => {
+                let k = (rect.width() / w).min(rect.height() / h);
+                let at = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
+                ui.painter().image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            _ => {
+                let words = if c.broken { l(p, "開けません", "can't open") } else { l(p, "読み込み中…", "Reading…") };
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(t.small), Color32::from_gray(170));
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Size").color(weak(ui)));
+            let mut percent = p.preview_size * 100.0;
+            ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(40.0);
+            if ui.add(egui::Slider::new(&mut percent, 30.0..=100.0).show_value(false)).changed() { p.preview_size = percent.round() / 100.0; }
+            ui.label(RichText::new(format!("{:.0} %", p.preview_size * 100.0)).monospace());
+            if ui.add_enabled((p.preview_size - 0.5).abs() > 0.001, egui::Button::new(icon(I_RESET, 12.0))).on_hover_text(l(p, "50 % に戻す", "Back to 50 %")).clicked() {
+                p.preview_size = 0.5;
+            }
+        });
+        if let Some((w, h, fps, vfr)) = c.info {
+            property(ui, t, l(p, "大きさ", "Size (px)"), format!("{w} × {h}"));
+            property(ui, t, l(p, "コマ数/秒", "Frame rate"), if vfr { format!("{fps:.3} fps (VFR)") } else { format!("{fps:.3} fps") });
+            property(ui, t, l(p, "長さ", "Duration"), time_string(c.length));
+        }
+        ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
+    });
 }
 
 fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
@@ -479,15 +588,18 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
                     });
                 }
             });
-            section(ui, t, e, "layers", "Layers", |ui, _| {
+            section(ui, t, e, "layers", "Layers", |ui, e| {
                 let Some(o) = v.outputs.first() else { return };
-                if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); }
-                // Numbered from the front (1 = frontmost), as on the Mac. The first is the one
-                // Properties shows.
-                for (k, layer) in o.layers.iter().enumerate() {
-                    row(ui, t, k == 0, |ui| {
-                        ui.label(RichText::new(layer.number.to_string()).monospace().color(weak(ui)));
-                        ui.label(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0))
+                if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); return; }
+                column_header(ui, p, t, &mut e.layer_sort, true);
+                let chosen = e.chosen_layer(v).map(|l| l.id.clone());
+                // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
+                // layer when the view is sorted.
+                for k in lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length) {
+                    let layer = &o.layers[k];
+                    let r = row(ui, t, chosen.as_ref() == Some(&layer.id), |ui| {
+                        ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
+                        ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false))
                             .on_hover_text(if layer.visible { l(p, "見えている", "Visible") } else { l(p, "隠している", "Hidden") });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length);
@@ -498,13 +610,17 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
                             });
                         });
                     });
+                    if r.clicked() { e.layer = Some(layer.id.clone()); }
                 }
             });
+            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
         } else {
-            section(ui, t, e, "footage", "Footage", |ui, _| {
-                for c in &v.clips {
-                    row(ui, t, false, |ui| {
-                        ui.label(icon(I_FILM, 14.0));
+            section(ui, t, e, "footage", "Footage", |ui, e| {
+                column_header(ui, p, t, &mut e.clip_sort, false);
+                for k in lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length) {
+                    let c = &v.clips[k];
+                    let r = row(ui, t, e.clip.as_ref() == Some(&c.id), |ui| {
+                        ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, c.length);
@@ -513,8 +629,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
                             });
                         });
                     });
+                    if r.clicked() { e.clip = Some(c.id.clone()); }
                 }
             });
+            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
         }
         ui.add_space(8.0);
         ui.label(RichText::new(l(p, "この版では見るだけです。直すのは Mac で", "View only in this version; edit on the Mac")).small().color(weak(ui)));
@@ -560,7 +678,7 @@ fn property(ui: &mut Ui, t: &Theme, name: &str, value: String) {
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit) {
     let Some(o) = v.outputs.first() else { return };
     let percent = |x: f64| format!("{:.0} %", x * 100.0);
-    if let Some(layer) = o.layers.first() {
+    if let Some(layer) = e.chosen_layer(v) {
         ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             property(ui, t, "X", format!("{:+.1} %", layer.pos[0] * 100.0));
@@ -613,3 +731,7 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit) {
         _ => properties(ui, v, p, t, e),
     });
 }
+
+#[cfg(test)]
+#[path = "panels_tests.rs"]
+mod tests;
