@@ -75,6 +75,8 @@ pub struct View {
     pub opens_at_login: bool,
     pub show_info: bool,
     pub show_ident: bool,
+    /// The last pre-show check.
+    pub checks: Option<Vec<crate::guide::Item>>,
     /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
     pub outline: Vec<Vec<(f32, f32)>>,
     pub labels: Vec<crate::marks::Label>,
@@ -117,6 +119,12 @@ pub enum Action {
     SetHideControl(bool),
     ShowInfo(bool),
     ShowIdent(bool),
+    Check,
+    ClearCheck,
+    OpenPractice,
+    OpenUrl(&'static str),
+    SawReboot(bool),
+    ForgetDone,
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -163,6 +171,8 @@ pub struct Prefs {
     pub hide_control: bool,
     /// The chosen layer's outline on the preview (B).
     pub show_selection: bool,
+    /// What the Guide has ticked (guide.rs Done).
+    pub learned: u16,
 }
 
 /// Fields being typed or dragged, and folded sections.
@@ -1228,6 +1238,7 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
     tabs(ui, &mut p.right_tab, &["Properties", "Setup", "Guide"]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
         1 => {
+            section(ui, t, e, "check", "Pre-show Check", |ui, _| crate::guide::check_list(ui, v, p, out));
             section(ui, t, e, "appearance", l(p, "この PC の見た目", "This PC's appearance"), |ui, _| {
                 ui.label(RichText::new(l(p, "色", "Colors")).small().color(weak(ui)));
                 let colors = [l(p, "Windows に合わせる", "System"), l(p, "ライト", "Light"), l(p, "ダーク", "Dark")].map(String::from);
@@ -1244,7 +1255,7 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
             setup_this_pc(ui, v, p, t, e, out);
         }
 
-        2 => { ui.label(RichText::new(l(p, "Guide は、これから足します", "The Guide comes later")).color(weak(ui))); }
+        2 => crate::guide::steps(ui, v, p, out),
         _ => properties(ui, v, p, t, e, out),
     });
 }

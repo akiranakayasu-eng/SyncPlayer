@@ -71,8 +71,7 @@ egui on the same GPU device; it presents without waiting for the display so the 
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
 - Asking first: deleting a layer or Screen, removing footage and quitting ask, each with
   "Don't ask again" (back on in Settings), as the Mac's.
-- Not yet: Guide, tiling, picking
-  several rows, seats (add, delete, rename).
+- What the Mac has and this does not: the list at the end ("Mac との差").
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
   it was has gone to `%APPDATA%\SyncPlayer\backups`; what this player does not know stays in the
   file. Ctrl+S saves under another name, Ctrl+Z / Ctrl+Shift+Z undo / redo. `--no-save`: never write.
@@ -101,6 +100,17 @@ The preview, Layers and Properties are the chosen Screen's.
   for each other (Mailbox).
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
+
+## Guide, pre-show check, practice show
+- Guide tab: the Mac's steps with a ✓ for what this PC has been seen to do (`ControlView.swift`
+  `stepsSection` :1762, `AppModel.swift` `learned` :856), links to the manual and the samples page.
+- Setup → Pre-show Check (`runExhibitCheck` :2441), with Windows' items: automatic sign-in is read
+  from the registry; power-on after a power cut and Windows Update cannot be told from the app.
+  Versions are compared between Windows players only (Mac and iPad number theirs apart).
+- Practice show: four numbered movies and a round mask made with ffmpeg in
+  `%APPDATA%\SyncPlayer\practice` (as `Practice.swift`; MP4, drawn with Arial).
+- While playing or with a full-screen Screen, Windows is asked not to sleep or turn the display
+  off (`AppModel.swift` :2291). No Windows power setting is changed.
 
 ## Keys
 Every key: Ctrl+/ (a window) or H (on the Screens); the list is `src/keys.rs`, after the Mac's
@@ -190,3 +200,28 @@ The window lists the followers heard (name, seat, error). Shows are still edited
   only starts full screen.
 - To start it when Windows starts, put a shortcut in the Startup folder (`shell:startup`) whose
   target is `win-player.exe --exhibit` (ffmpeg on PATH or next to the exe).
+
+## Mac との差（残り）
+2026-12-01 の時点。Mac 版 v0.3.8 の画面と機能に対して、Windows 版にないもの・ちがうもの。
+
+**ないもの**
+- Seat の追加・複製・削除・名前の変更、ショーを初めて開くときの「どの Seat か」の窓（Windows は左上のメニューで切り替え、最初は 1 番目）。
+- レイヤーを格子に並べるボタン（Tile）。
+- 一覧の複数選択（Ctrl・Shift クリック）、↑ ↓ キーで一覧の行を移ること、映像を一覧からレイヤーへドラッグすること。
+- プレビューの拡大・移動と ⇧Z、プレビューをクリックしてレイヤーを選ぶこと、プレビューの下のボタン列（G・B・T・N・F）。
+- ほかのソフト（Claude・Max・TouchDesigner）からの命令の受け口（Settings の Control）。API とプラグインは卒制の後の予定。
+- 各見出しの「?」（使い方の該当ページ）。Guide の「使い方のページ」だけあります。
+- Setup の接続中の機器の表（Windows は Seat Map の窓で見ます）。
+- 欄の幅や一覧の高さを覚えること、ローカルネットワークの許可の案内（Windows にはありません）。
+
+**ちがうもの**
+- ⌘ は Ctrl。終了は Q・Ctrl+Q・Screen の窓の ×（確かめてから）。
+- ログインで開くは、レジストリの Run キー（exe の場所を覚える）。
+- 音の出力は Windows の既定のデバイス。画面と音のずれを合わせる設定は、どちらにもありません。
+- 素材をまとめるの zip は圧縮しません。
+- 点検の項目の一部は Windows 用です。
+- 映像の読み込みは ffmpeg（fmpeg.exe・fprobe.exe が要ります）。
+
+**まだ実機で確かめていないもの**
+- 実際のマウスでの操作、音を出しての確認と画面と音のずれ、ディスプレイ 2 枚、本物の Mac・iPad との接続（この版）、
+  Windows で直した・まとめたショーを Mac で開くこと、ログインで開く（サインインし直して）。

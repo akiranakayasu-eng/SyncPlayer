@@ -39,6 +39,7 @@ mod editing;
 mod font;
 mod fonts;
 mod gpu;
+mod guide;
 mod handles;
 mod keys;
 mod lists;
@@ -180,6 +181,9 @@ struct App {
     show_help: bool,
     /// The master's N as last drawn.
     ident_seen: bool,
+    /// The last pre-show check, and whether Windows is being kept awake.
+    checks: Option<Vec<guide::Item>>,
+    awake: bool,
     keys_window: Option<ui::Control>,
     want_keys: bool,
     /// The seat's Screens, the chosen one, their windows, and the connected displays.
@@ -422,7 +426,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
@@ -621,6 +625,7 @@ impl App {
         if now >= self.next_status {
             self.next_status = now + 0.25;
             self.follow_loop_clip();
+            self.watch_done(now);
             self.update_status(now, sched.as_ref());
         }
     }

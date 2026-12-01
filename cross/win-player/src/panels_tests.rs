@@ -10,6 +10,8 @@ pub struct Ui2 {
     pub prefs: Prefs,
     pub edit: Edit,
     time: f64,
+    /// The window's height (the right column scrolls: what is below it is not drawn).
+    pub height: f32,
     /// Everything asked for since `take`.
     asked: Vec<Action>,
     shapes: Vec<egui::epaint::ClippedShape>,
@@ -25,7 +27,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![],
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], checks: None,
     }
 }
 
@@ -34,8 +36,8 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, asked: vec![], shapes: vec![] };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0 };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -43,7 +45,7 @@ impl Ui2 {
 
     pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.05;
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, 720.0))), time: Some(self.time), events, focused: true, ..Default::default() };
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events, focused: true, ..Default::default() };
         let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
         let mut out = vec![];
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
@@ -382,6 +384,28 @@ fn a_question_can_be_cancelled_or_turned_off() {
 }
 
 #[test]
+fn the_guide_and_the_check_ask_for_their_things() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.prefs.right_tab = 2;
+    u.time_passes();
+    for (words, want) in [("Open the Practice Show", Action::OpenPractice), ("Clear ✓ Marks", Action::ForgetDone)] {
+        u.time_passes();
+        let at = u.find(words);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    let at = u.find("Check");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::Check]);
+    u.view.checks = Some(crate::guide::check(&Default::default(), false));
+    u.time_passes();
+    assert!(!u.find_all("The show is saved").is_empty());
+}
+
+#[test]
 fn delete_takes_the_row_pressed_last() {
     let mut u = Ui2::new();
     u.edit.delete_wanted = true;
@@ -398,6 +422,7 @@ fn delete_takes_the_row_pressed_last() {
 #[test]
 fn setup_has_the_exhibition_switches() {
     let mut u = Ui2::new();
+    u.height = 1600.0;
     u.prefs.right_tab = 1;
     u.time_passes();
     for (words, want) in [("Open SyncPlayer at Login", Action::SetOpenAtLogin(true)), ("Start Without the Control Window", Action::SetHideControl(true)),

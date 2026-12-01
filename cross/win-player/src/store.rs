@@ -41,6 +41,7 @@ impl App {
         let mut after = self.doc.clone();
         if let Err(e) = edit::apply(&mut after, &c) { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); return self.notify(t); }
         if after == before { return; }
+        self.did_change(&c);
         if self.set_doc(after) { self.store.history.record(before, &edit::step_name(&c), Instant::now()); }
     }
 

@@ -38,12 +38,13 @@ pub fn load_prefs() -> Prefs {
         rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
         skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
         exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false),
-        show_selection: b("showSelection", true) }
+        show_selection: b("showSelection", true),
+        learned: v.get("learned").and_then(|x| x.as_u64()).unwrap_or(0) as u16 }
 }
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection }));
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned }));
 }
 
 /// As Lang.swift: with nothing saved, follow the system's language.
@@ -217,6 +218,7 @@ impl App {
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.show_status,
             show_ident: self.show_ident, outline: self.chosen_outline(),
             labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
+            checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             screen: self.screen_index(),
             displays: self.displays.iter().enumerate().map(|(i, d)| crate::screens::label(i, Some(d), self.prefs.japanese)).collect(),
@@ -292,6 +294,16 @@ impl App {
             Action::SetExhibitMaster(on) => { self.set_exhibit_master(on); self.exhibit_taken_over = false; }
             Action::SetOpenAtLogin(on) => self.set_login(on),
             Action::SetHideControl(on) => { self.prefs.hide_control = on; save_prefs(&self.prefs); }
+            Action::Check => self.run_check(),
+            Action::ClearCheck => self.checks = None,
+            Action::OpenPractice => self.open_practice(),
+            Action::OpenUrl(url) => crate::guide::open_url(url),
+            Action::SawReboot(on) => {
+                let bit = crate::guide::Done::Rebooted.bit();
+                if on { self.prefs.learned |= bit } else { self.prefs.learned &= !bit }
+                save_prefs(&self.prefs);
+            }
+            Action::ForgetDone => { self.prefs.learned = 0; save_prefs(&self.prefs); }
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
@@ -322,7 +334,7 @@ impl App {
     }
 
     /// A file dialog on its own thread, so the picture and the master's beacons go on while it is up.
-    fn pick(&mut self, job: impl FnOnce() -> Picked + Send + 'static) {
+    pub fn pick(&mut self, job: impl FnOnce() -> Picked + Send + 'static) {
         if self.picking.is_some() { return; }
         let (tx, rx) = std::sync::mpsc::channel();
         self.picking = Some(rx);
