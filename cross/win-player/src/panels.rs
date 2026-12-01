@@ -67,6 +67,13 @@ pub struct View {
     /// This PC plays sound, and the clip (id) it plays.
     pub audio_on: bool,
     pub audio_clip: String,
+    /// For Setup: this PC's name and version, the open show's file, whether Windows opens the player
+    /// at login, and whether the Screens show the status text.
+    pub pc_name: String,
+    pub version: String,
+    pub show_name: String,
+    pub opens_at_login: bool,
+    pub show_info: bool,
     /// The chosen Screen (place in `outputs`) and the connected displays' names.
     pub screen: usize,
     pub displays: Vec<String>,
@@ -98,6 +105,13 @@ pub enum Action {
     SetFull(bool),
     SeatMap,
     Collect,
+    Settings,
+    DontAsk(ConfirmKind),
+    QuitNow,
+    SetExhibitMaster(bool),
+    SetOpenAtLogin(bool),
+    SetHideControl(bool),
+    ShowInfo(bool),
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -135,6 +149,13 @@ pub struct Prefs {
     pub preview_size: f32,
     /// The Seat Map as a list, not cards.
     pub seat_list: bool,
+    /// Seconds unused before the window rests while playing (0 = never), and the questions turned
+    /// off (settings.rs ConfirmKind).
+    pub rest_after: u16,
+    pub skips: u8,
+    /// This PC opens as master and plays; it starts without the control window.
+    pub exhibit_master: bool,
+    pub hide_control: bool,
 }
 
 /// Fields being typed or dragged, and folded sections.
@@ -155,8 +176,8 @@ pub struct Edit {
     /// The chosen layer and movie (ids).
     layer: Option<String>,
     clip: Option<String>,
-    /// A movie that is about to be removed: the press has to come twice.
-    removing: Option<String>,
+    /// A question before something is deleted, or before quitting.
+    pub question: Option<crate::settings::Question>,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     renaming: Option<(String, String, bool)>,
     /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
@@ -191,6 +212,7 @@ const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 const FOLD: bool = true;
 
 use crate::fonts::ICONS;
+use crate::settings::ConfirmKind;
 const I_SKIP_BACK: &str = "\u{e5a4}";
 const I_BACK: &str = "\u{e038}";
 const I_FORWARD: &str = "\u{e036}";
@@ -239,7 +261,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if e.serial != v.serial {
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
-        (e.layer_sort, e.clip_sort, e.layer, e.clip, e.removing) = (None, None, None, None, None);
+        (e.layer_sort, e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None, None);
         (e.renaming, e.dragging) = (None, None);
     }
     // What shows between panels.
@@ -265,6 +287,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
+    crate::settings::question(ui, p, e, out);
 }
 
 fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
@@ -728,7 +751,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
         }
         if (r.clicked() || r.secondary_clicked()) && !here {
-            (e.layer, e.removing) = (None, None);
+            e.layer = None;
             out.push(Action::SelectScreen(o.id.clone()));
         }
         if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
@@ -747,7 +770,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             out.push(Action::Edit(Change::AddScreen { seat, id: id.clone(), name: format!("Screen {}", v.outputs.len() + 1), display: display as u64 }));
             out.push(Action::SelectScreen(id));
         }
-        if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す（2 回押す）", "Delete the chosen screen (press twice)")) {
+        if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す…", "Delete the chosen screen")) {
             if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
         }
     });
@@ -767,18 +790,13 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
 }
 
-/// Deleting a Screen takes its layers and their adjustments: it takes two presses.
+/// Deleting a Screen takes its layers and their adjustments: asked first.
 fn remove_screen(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     if v.outputs.len() < 2 {
         out.push(Action::Notice(l(p, "Screen は 1 つ以上要ります", "At least one screen is needed").into()));
-    } else if e.removing.as_deref() == Some(id) {
-        out.push(Action::Edit(Change::RemoveScreen { screen: id.into() }));
-        (e.removing, e.layer) = (None, None);
-    } else {
-        e.removing = Some(id.into());
-        let name = v.outputs.iter().find(|o| o.id == id).map(|o| o.name.clone()).unwrap_or_default();
-        out.push(Action::Notice(if p.japanese { format!("もう一度押すと Screen「{name}」を消します（レイヤーと調整も消えます。Ctrl+Z で戻せる）") }
-            else { format!("Press again to delete screen \"{name}\" with its layers (Ctrl+Z brings it back)") }));
+    } else if let Some(o) = v.outputs.iter().find(|o| o.id == id) {
+        e.layer = None;
+        crate::settings::ask(p, e, out, crate::settings::delete_screen(p, &o.name, id));
     }
 }
 
@@ -800,7 +818,7 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
             out.push(Action::Edit(Change::AddLayer { screen: o.id.clone(), clip: clip.unwrap_or_default(), id }));
         }
         if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだレイヤーを消す（Ctrl+Z で戻せる）", "Delete the chosen layer (Ctrl+Z brings it back)")) {
-            if let Some(c) = &chosen { out.push(Action::Edit(Change::RemoveLayer { layer: c.0.clone() })); e.layer = None; }
+            if let Some(c) = &chosen { remove_layer(p, v, e, out, &c.0); }
         }
         if tool(ui, I_COPY, chosen.is_some(), l(p, "選んだレイヤーを複製（すぐ手前に）", "Duplicate the chosen layer (just in front)")) {
             if let Some(c) = &chosen {
@@ -830,18 +848,19 @@ fn clip_menu(ui: &mut Ui, v: &View, current: &str) -> Option<String> {
     chosen
 }
 
-/// Removing a movie takes the layers that show it with it, on every seat: it takes two presses.
+fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    let name = v.shown().and_then(|o| o.layers.iter().find(|l| l.id == id)).map(|l| l.name.clone()).unwrap_or_default();
+    e.layer = None;
+    crate::settings::ask(p, e, out, crate::settings::delete_layer(p, &name, id));
+}
+
+/// Removing a movie takes the layers that show it with it, on every seat: asked first.
 fn remove_clip(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     if v.clips.len() < 2 {
         out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
-    } else if e.removing.as_deref() == Some(id) {
-        out.push(Action::Edit(Change::RemoveClip { clip: id.into() }));
-        (e.removing, e.clip) = (None, None);
-    } else {
-        e.removing = Some(id.into());
-        let name = v.clips.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
-        out.push(Action::Notice(if p.japanese { format!("もう一度押すと「{name}」を外します。この映像のレイヤーは、どの Seat のものも消えます") }
-            else { format!("Press again to remove \"{name}\". Its layers go too, on every seat") }));
+    } else if let Some(c) = v.clips.iter().find(|c| c.id == id) {
+        e.clip = None;
+        crate::settings::ask(p, e, out, crate::settings::remove_clip(p, &c.name, id));
     }
 }
 
@@ -852,7 +871,7 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
         if tool(ui, I_SWAP, !v.busy && chosen.is_some(), l(p, "選んだ映像を別のファイルに差し替える…", "Replace the chosen clip's file…")) {
             if let Some(id) = &chosen { out.push(Action::ReplaceClip(id.clone())); }
         }
-        if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだ映像をショーから外す（2 回押す。ファイルは消さない）", "Remove the chosen clip from the show (press twice; the file is kept)")) {
+        if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだ映像をショーから外す…（ファイルは消さない）", "Remove the chosen clip from the show (the file is kept)")) {
             if let Some(id) = &chosen { remove_clip(p, v, e, out, id); }
         }
     });
@@ -923,7 +942,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
                             ui.close();
                         }
-                        if ui.button(l(p, "消す", "Delete")).clicked() { out.push(Action::Edit(Change::RemoveLayer { layer: layer.id.clone() })); ui.close(); }
+                        if ui.button(l(p, "消す", "Delete")).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
                     });
                 }
                 if let Some((id, _)) = e.dragging.clone() {
@@ -964,7 +983,6 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         });
                     });
                     if r.clicked() || r.secondary_clicked() {
-                        if e.clip.as_ref() != Some(&c.id) { e.removing = None; }
                         e.clip = Some(c.id.clone());
                     }
                     r.context_menu(|ui| {
@@ -1116,6 +1134,49 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
 }
 
 
+/// The rest of Setup (ControlView.swift "This Mac" :1869, "Exhibition Setup" :1896, "Checks and
+/// Troubleshooting" :1909).
+fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let yes = |on: bool| if on { l(p, "はい", "Yes") } else { l(p, "いいえ", "No") };
+    section(ui, t, e, "thispc", "This PC", |ui, _| {
+        egui::Grid::new("this pc").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
+            let rows = [(l(p, "名前", "Name"), v.pc_name.clone()), (l(p, "版", "Version"), v.version.clone()),
+                (l(p, "役", "Role"), if v.is_master { l(p, "マスター", "Master") } else { l(p, "フォロワー", "Follower") }.to_string()),
+                (l(p, "展示のマスター", "Exhibition master"), yes(p.exhibit_master).to_string()),
+                (l(p, "操作の窓なしで開始", "Start without window"), yes(p.hide_control).to_string()),
+                (l(p, "ログインで開く", "Open at login"), yes(v.opens_at_login).to_string()),
+                (l(p, "ショー", "Show"), v.show_name.clone())];
+            for (what, value) in rows {
+                ui.label(RichText::new(what).color(weak(ui)));
+                ui.add(egui::Label::new(value).truncate());
+                ui.end_row();
+            }
+        });
+        if ui.button(l(p, "設定…（Ctrl+,）", "Settings… (Ctrl+,)")).clicked() { out.push(Action::Settings); }
+    });
+    section(ui, t, e, "exhibit", l(p, "展示の準備（設置のとき 1 回）", "Exhibition Setup (once)"), |ui, _| {
+        let note = |ui: &mut Ui, words: &str| { ui.add(egui::Label::new(RichText::new(words).small().color(weak(ui))).wrap()); ui.add_space(4.0); };
+        let mut on = v.opens_at_login;
+        if ui.checkbox(&mut on, l(p, "ログインしたら SyncPlayer を開く", "Open SyncPlayer at Login")).changed() { out.push(Action::SetOpenAtLogin(on)); }
+        note(ui, l(p, "全台で入れる。サインインするだけで、前に開いたショーを、この PC の Seat・全画面・音で開きます。この版の exe の場所を覚えます（動かしたら入れ直す）。",
+            "Turn on for all machines. Signing in opens the last show in this PC's seat. It remembers where this exe is (turn it on again after moving it)."));
+        let mut on = p.hide_control;
+        if ui.checkbox(&mut on, l(p, "起動したとき操作の窓を出さない", "Start Without the Control Window")).changed() { out.push(Action::SetHideControl(on)); }
+        note(ui, l(p, "展示でフォロワーだけをする PC に入れる。操作の窓は S で出し入れできます。", "For machines that only follow. S shows and hides the control window."));
+        let mut on = p.exhibit_master;
+        if ui.checkbox(&mut on, l(p, "この PC を展示のマスターにする", "Make This PC the Exhibition Master")).changed() { out.push(Action::SetExhibitMaster(on)); }
+        note(ui, l(p, "全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生します。",
+            "One machine only. It becomes master now, and from then on starts as master and plays 3 s after opening."));
+    });
+    section(ui, t, e, "trouble", l(p, "点検と困ったとき", "Checks and Troubleshooting"), |ui, _| {
+        let mut on = v.show_info;
+        if ui.checkbox(&mut on, l(p, "動作確認の文字を出す（I）", "Show Info Text (I)")).changed() { out.push(Action::ShowInfo(on)); }
+        if v.is_master && ui.button(l(p, "全台を頭からやり直す（R）", "Restart All from the Top (R)")).clicked() { out.push(Action::Home); }
+        ui.add(egui::Label::new(RichText::new(l(p, "1 台だけ映らない・ずれるときは、その機器の SyncPlayer を終了して開き直します（数秒でそろう）。全部止まったときは、展示のマスターを開き直します。",
+            "If one machine is blank or off, quit SyncPlayer on it and open it again (syncs in seconds). If all stopped, reopen the exhibition master.")).small().color(weak(ui))).wrap());
+    });
+}
+
 /// A choice among a few words.
 fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
     ui.horizontal_wrapped(|ui| {
@@ -1142,9 +1203,9 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
             section(ui, t, e, "machines", "Connected Machines", |ui, _| {
                 if ui.button("Seat Map").on_hover_text(l(p, "全部の Seat と機器を図で見る（Ctrl+Shift+M）", "See every seat and machine as a map (Ctrl+Shift+M)")).clicked() { out.push(Action::SeatMap); }
             });
-            ui.add_space(8.0);
-            ui.label(RichText::new(l(p, "展示の設定と点検は、これから足します", "Exhibition settings and checks come later")).color(weak(ui)));
+            setup_this_pc(ui, v, p, t, e, out);
         }
+
         2 => { ui.label(RichText::new(l(p, "Guide は、これから足します", "The Guide comes later")).color(weak(ui))); }
         _ => properties(ui, v, p, t, e, out),
     });
@@ -1152,4 +1213,4 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
 
 #[cfg(test)]
 #[path = "panels_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -4,6 +4,8 @@
 //! SyncPlayer master (protocol 1, docs/protocol.md), or is the master itself.
 //!
 //! Usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--local]
+//!   --follower   start as a follower even on the exhibition master (as --master gives the role)
+//!   --no-ask     quit without asking (tests)
 //!   --audio / --mute  sound on / off for this start (else as saved for the seat; else only a master)
 //!   --no-control  start without the control window (S shows it)
 //!   --no-save     never write the show file (tests, pictures)
@@ -43,6 +45,7 @@ mod memory;
 mod panels;
 mod screens;
 mod seatmap;
+mod settings;
 mod show;
 mod store;
 mod theme;
@@ -66,13 +69,13 @@ use winit::window::{Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool> }
+    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None };
+        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -85,6 +88,8 @@ fn parse_args() -> Result<Args, String> {
             "--no-control" => out.no_control = true,
             "--no-save" => out.no_save = true,
             "--audio" => out.audio = Some(true),
+            "--follower" => out.follower = true,
+            "--no-ask" => out.no_ask = true,
             "--mute" => out.audio = Some(false),
 
             "--dark" => out.dark = true,
@@ -112,6 +117,9 @@ fn parse_args() -> Result<Args, String> {
     if out.show.is_empty() { return Err("usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--fullscreen] [--exhibit] [--local]\n(no show to open yet: give one the first time)".into()); }
     Ok(out)
 }
+
+/// Master at start: as --master / --follower say, else the exhibition master (AppModel.swift :321).
+fn start_role(a: &Args, p: &panels::Prefs) -> bool { if a.master || a.follower { a.master } else { p.exhibit_master && !a.local } }
 
 /// Shown as a message box, since the app has no console.
 fn fail(msg: &str) -> ! {
@@ -143,6 +151,15 @@ struct App {
     collect_window: Option<ui::Control>,
     want_collect: bool,
     collecting: collect::State,
+    settings_window: Option<ui::Control>,
+    want_settings: bool,
+    /// Whether Windows opens this player at login (read at start and after a change).
+    opens_at_login: bool,
+    /// When the exhibition master starts playing by itself, and whether another master took over.
+    autoplay_at: Option<f64>,
+    exhibit_taken_over: bool,
+    /// Asked to end.
+    quit: bool,
     prefs: panels::Prefs,
     /// A file dialog open on another thread, and what comes of it.
     picking: Option<std::sync::mpsc::Receiver<control::Picked>>,
@@ -362,7 +379,7 @@ impl App {
         let Loaded { path, seat_name, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
-        let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or(args.master), start);
+        let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -393,7 +410,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false,
             seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
@@ -512,6 +529,8 @@ impl App {
     fn step(&mut self) {
         self.poll_picking();
         self.poll_collect();
+        let now = self.host();
+        self.autoplay_when_due(now);
         self.save_when_due();
         let mut buf = [0u8; 4096];
         let mut got = vec![];
@@ -525,7 +544,10 @@ impl App {
                 // Our own beacon (sent to 127.0.0.1 too) is not another master.
                 if m.mid.as_deref() == Some(ms.id.as_str()) { continue; }
                 // A newer master: step down (as the Mac's onDemote) and follow it.
-                if ms.outranked_by(&m) { self.step_down(now); }
+                if ms.outranked_by(&m) {
+                    self.step_down(now);
+                    if self.prefs.exhibit_master { self.exhibit_taken_over = true; }
+                }
             }
             let before = self.f.master_id.clone();
             self.f.on_beacon(&m, &ip.to_string(), now);
@@ -743,17 +765,18 @@ impl ApplicationHandler for App {
         // The control window opens with the player, except for an exhibition and when a full screen
         // would cover it (S shows it).
         let covered = self.force_full || self.screens.iter().any(|s| s.full && (s.display == 0 || s.display >= self.displays.len()));
-        if !self.args.no_control && !covered { self.toggle_control(el); }
+        if !self.args.no_control && !self.prefs.hide_control && !covered { self.toggle_control(el); }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
         if self.control.as_ref().map(|c| c.id()) == Some(id) { return self.control_event(el, ev); }
         if self.seat_map.as_ref().map(|c| c.id()) == Some(id) { return self.seat_map_event(el, ev); }
         if self.collect_window.as_ref().map(|c| c.id()) == Some(id) { return self.collect_event(el, ev); }
+        if self.settings_window.as_ref().map(|c| c.id()) == Some(id) { return self.settings_event(el, ev); }
         let Some(screen) = self.screen_of(id) else { return };
         let chosen = self.screens.get(self.screen_index()).map(|s| s.id == screen).unwrap_or(false);
         match ev {
-            WindowEvent::CloseRequested => el.exit(),
+            WindowEvent::CloseRequested => self.request_quit(el),
             WindowEvent::RedrawRequested => self.redraw(&screen),
             WindowEvent::Resized(s) => {
                 if let Some(g) = &mut self.gpu { g.resize(&screen, s.width, s.height); }
@@ -792,6 +815,9 @@ impl ApplicationHandler for App {
         if self.dirty { for w in &self.wins { w.window.request_redraw(); } }
         if self.want_seat_map { self.show_seat_map(el); }
         if self.want_collect { self.show_collect(el); }
+        if self.want_settings { self.show_settings(el); }
+        if let Some(c) = &mut self.settings_window { c.due(Instant::now()); }
+        if self.quit { el.exit(); }
         if let Some(c) = &mut self.collect_window { c.due(Instant::now()); }
         self.hide_covered_seat_map();
         if let Some(c) = &mut self.control { c.due(Instant::now()); }
@@ -813,6 +839,8 @@ impl App {
                 "o" if !repeat => self.open_in_background(None, None),
                 "m" if !repeat && self.shift => self.want_seat_map = true,
                 "e" if !repeat && self.shift => self.want_collect = true,
+                "," if !repeat => self.want_settings = true,
+                "q" if !repeat => self.request_quit(el),
                 "s" if !repeat => self.save_as_dialog(),
                 "z" => self.undo(self.shift),
                 _ => {}
@@ -838,6 +866,7 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
             Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
             Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound.on),
+            Key::Character(c) if c.eq_ignore_ascii_case("q") && !repeat => self.request_quit(el),
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
                 if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
@@ -886,7 +915,8 @@ impl App {
                 let (Some(c), Some(g)) = (&mut self.control, &mut self.gpu) else { return };
                 // While playing, a window nobody uses rests: no preview, words once a second, so the
                 // Screen keeps its time (AppModel.swift updateResting, :2277).
-                view.resting = view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(10);
+                let after = self.prefs.rest_after as u64;
+                view.resting = after > 0 && view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(after);
                 if !view.resting && c.visible() {
                     upload_frames(g, &self.clips, &mut self.uploaded);
                     if let Some((texture, (w, h), generation)) = shown.and_then(|(id, blend)| g.render_preview(&id, &blend, 960)) {
@@ -907,9 +937,12 @@ impl App {
 
 fn main() {
     let args = parse_args().unwrap_or_else(|e| fail(&e));
-    let start_master = args.master;
     let mut app = App::new(args);
-    if start_master { app.become_master().unwrap_or_else(|e| fail(&e)); }
+    if start_role(&app.args, &app.prefs) {
+        app.become_master().unwrap_or_else(|e| fail(&e));
+        // The exhibition master plays by itself 3 s after opening; with --master the keys do it.
+        if !app.args.master { app.autoplay_at = Some(app.host() + 3.0); }
+    }
     let el = EventLoop::new().unwrap_or_else(|e| fail(&format!("event loop: {e}")));
     let _ = el.run_app(&mut app);
     app.save_now(); // a change in the last half second

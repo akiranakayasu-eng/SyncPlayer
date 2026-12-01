@@ -34,12 +34,15 @@ pub fn load_prefs() -> Prefs {
     Prefs { japanese: b("japanese", windows_is_japanese()), theme: n("theme"), hide_left: b("hideLeft", false),
         hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"),
         preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
-        seat_list: b("seatList", false) }
+        seat_list: b("seatList", false),
+        rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
+        skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
+        exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false) }
 }
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list }));
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control }));
 }
 
 /// As Lang.swift: with nothing saved, follow the system's language.
@@ -139,6 +142,10 @@ impl App {
         let mut add = |text: String, level: u8, fix: Option<String>| out.push(StatusLine { text, level, fix });
         let is_master = self.master.is_some();
         if let Some(n) = self.notice_now() { add(n.to_string(), 2, None); }
+        if self.exhibit_taken_over && self.prefs.exhibit_master && !is_master {
+            add(self.tr("ほかの機器がマスター（展示のマスターは 1 台だけ）", "Another machine is master (only one exhibition master)"), 3,
+                Some(self.tr("ほかの機器の「展示のマスター」を切る", "Turn off Exhibition Master on the other machine")));
+        }
         add(format!("{} {}  {}", if is_master { "MASTER" } else { "follower" }, self.args.name, self.file_label), 0, None);
         let err = self.tick_err * 1000.0;
         add(format!("pos {:.3} s  error {err:+.1} ms  jumps {}  loops {}", self.position(now), self.resyncs(), self.loops),
@@ -206,6 +213,8 @@ impl App {
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
+            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.show_status,
+            show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             screen: self.screen_index(),
             displays: self.displays.iter().enumerate().map(|(i, d)| crate::screens::label(i, Some(d), self.prefs.japanese)).collect(),
         }
@@ -274,6 +283,13 @@ impl App {
             Action::SetFull(on) => self.set_full(on),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
+            Action::Settings => self.want_settings = true,
+            Action::DontAsk(kind) => { kind.set_asked(&mut self.prefs, false); save_prefs(&self.prefs); }
+            Action::QuitNow => self.quit = true,
+            Action::SetExhibitMaster(on) => { self.set_exhibit_master(on); self.exhibit_taken_over = false; }
+            Action::SetOpenAtLogin(on) => self.set_login(on),
+            Action::SetHideControl(on) => { self.prefs.hide_control = on; save_prefs(&self.prefs); }
+            Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),

@@ -89,6 +89,12 @@ impl Control {
 
     pub fn focused(&self) -> bool { self.window.has_focus() }
 
+    pub fn ask(&mut self, q: crate::settings::Question) {
+        self.edit.question = Some(q);
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
     /// `on_top`: keep it over a full-screen output, as S does on the Mac.
     pub fn set_visible(&mut self, v: bool, on_top: bool) {
         self.visible = v;

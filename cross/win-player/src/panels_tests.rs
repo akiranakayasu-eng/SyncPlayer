@@ -25,6 +25,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true,
     }
 }
 
@@ -33,7 +34,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -229,10 +230,8 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.time_passes();
     let minus = screens_bar(&u, I_MINUS);
     u.click(minus);
-    assert!(edits(&u.take()).is_empty(), "the first press only asks");
-    u.time_passes();
-    u.click(minus + egui::vec2(1.0, 0.0));
-    assert_eq!(edits(&u.take()), vec![Change::RemoveScreen { screen: "o1".into() }]);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
     let full = in_list(&u, "Full Screen (F)");
     u.click(full);
@@ -346,6 +345,56 @@ fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
     u.frame(vec![]);
     assert!(!u.find_all("80 %").is_empty(), "the size is shown");
 }
+/// Presses the question's button (in the middle of the window) and gives the changes asked for.
+fn answer(u: &mut Ui2, button: &str) -> Vec<Change> {
+    u.time_passes();
+    let at = u.find_all(button).into_iter().find(|p| p.x > 300.0 && p.x < 960.0).unwrap_or_else(|| panic!("no '{button}' in a question"));
+    u.click(at);
+    edits(&u.take())
+}
+
+#[test]
+fn a_question_can_be_cancelled_or_turned_off() {
+    let mut u = Ui2::new();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.take();
+    assert!(answer(&mut u, "Cancel").is_empty());
+    assert!(u.edit.question.is_none());
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.time_passes();
+    let never = u.find("Don't ask again");
+    u.click(never);
+    u.time_passes();
+    let ok = u.find_all("Delete").into_iter().find(|p| p.x > 300.0 && p.x < 960.0).unwrap();
+    u.click(ok);
+    let asked = u.take();
+    assert!(asked.contains(&Action::DontAsk(ConfirmKind::Layer)), "{asked:?}");
+    assert_eq!(edits(&asked).len(), 1);
+    // turned off: no question
+    ConfirmKind::Layer.set_asked(&mut u.prefs, false);
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    assert_eq!(edits(&u.take()).len(), 1);
+}
+
+#[test]
+fn setup_has_the_exhibition_switches() {
+    let mut u = Ui2::new();
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    for (words, want) in [("Open SyncPlayer at Login", Action::SetOpenAtLogin(true)), ("Start Without the Control Window", Action::SetHideControl(true)),
+        ("Make This PC the Exhibition Master", Action::SetExhibitMaster(true))] {
+        u.time_passes();
+        let at = u.find(words);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+}
+
 fn edits(a: &[Action]) -> Vec<Change> { a.iter().filter_map(|a| if let Action::Edit(c) = a { Some(c.clone()) } else { None }).collect() }
 
 #[test]
@@ -367,7 +416,9 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
     assert_eq!(edits(&u.take()), vec![Change::MoveLayer { layer: "l1".into(), by: -1 }]);
     let minus = layers_bar(&u, I_MINUS);
     u.click(minus);
-    assert_eq!(edits(&u.take()), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    u.time_passes();
     let plus = layers_bar(&u, I_PLUS);
     u.click(plus);
     match edits(&u.take()).as_slice() {
@@ -391,7 +442,7 @@ fn dragging_a_property_changes_the_chosen_layer() {
 }
 
 #[test]
-fn removing_a_clip_takes_two_presses() {
+fn removing_a_clip_is_asked_first() {
     let mut u = Ui2::new();
     u.prefs.left_tab = 1;
     u.frame(vec![]);
@@ -402,11 +453,9 @@ fn removing_a_clip_takes_two_presses() {
     u.frame(vec![]);
     let minus = u.find(I_MINUS);
     u.click(minus);
-    let first = u.take();
-    assert!(edits(&first).is_empty() && first.iter().any(|a| matches!(a, Action::Notice(_))), "{first:?}");
-    let minus = u.find(I_MINUS);
-    u.click(minus + egui::vec2(1.0, 0.0));
-    assert_eq!(edits(&u.take()), vec![Change::RemoveClip { clip: "c3".into() }]);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Remove"), vec![Change::RemoveClip { clip: "c3".into() }]);
+    u.time_passes();
     let plus = u.find(I_PLUS);
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);

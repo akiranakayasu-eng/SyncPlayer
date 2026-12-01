@@ -69,9 +69,10 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
   preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
+- Asking first: deleting a layer or Screen, removing footage and quitting ask, each with
+  "Don't ask again" (back on in Settings), as the Mac's.
 - Not yet: Guide, tiling, picking
-  several rows, seats (add, delete, rename), asking before
-  a layer is deleted (undo instead).
+  several rows, seats (add, delete, rename).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
   it was has gone to `%APPDATA%\SyncPlayer\backups`; what this player does not know stays in the
   file. Ctrl+S saves under another name, Ctrl+Z / Ctrl+Shift+Z undo / redo. `--no-save`: never write.
@@ -100,6 +101,20 @@ The preview, Layers and Properties are the chosen Screen's.
   for each other (Mailbox).
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
+
+## Setup, Settings and exhibitions on this PC
+- Setup tab: This PC (name, version, role, switches, show); **Exhibition Setup**: Open at Login,
+  Start Without the Control Window, Make This PC the Exhibition Master; checks (info text, restart
+  all from the top). Opening the last show needs no switch: started without a show, it opens that.
+- Exhibition master (`AppModel.swift` :320-340, :1637-1651): starts as master and plays 3 s after
+  opening (checked on NAKA-MOUSE: playing from 3.07 s). `--master` / `--follower` give the role for
+  one start and nothing plays by itself. If another master takes over, the status says so.
+- Open at Login writes `SyncPlayer win-player` in the user's registry Run key (also in Task
+  Manager's startup apps), with this exe's path: turn it on again after moving the exe. **The
+  switch itself has not been tried on a real sign-in** (the registry calls are tested on a key of
+  the test's own).
+- Settings (Ctrl+,): colours, language, when the window rests while playing, and the questions.
+- Q, Ctrl+Q and a Screen window's close button quit, asking first (`--no-ask`: tests).
 
 ## Collect Files (素材をまとめる)
 The box button or Ctrl+Shift+E, as the Mac's (`Show.swift` `Collect`, `SeatsView.swift` `CollectView`):
