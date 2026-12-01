@@ -36,7 +36,7 @@ struct FollowerCore {
         guard let s = m.s else { return false }
         let mid = m.mid ?? host, since = m.since ?? 0
         if mid != masterID {
-            let newer = since > masterSince, silent = now - lastBeacon > 1.0
+            let newer = since > masterSince, silent = now - lastBeacon > 5.0   // like the Mac Follower.switchSilence (2026-12-01)
             guard masterID == nil || newer || silent else { return false }
             adopted = false; masterID = mid; masterSince = since
             clock.reset(); generationStart = pingID
