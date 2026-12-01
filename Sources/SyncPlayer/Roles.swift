@@ -27,6 +27,9 @@ final class Master {
     private let forgetAfter = 300.0
     private var inherited: (dur: Double, until: Double)?
     private let lock = NSLock()
+    /// Show sharing: the TCP service (nil when the port is taken) and what the beacon says about it.
+    private var showServer: ShowServer?
+    private var sharedRef: ShowRef?
     /// Ask every Mac to show its name and screen numbers (read when announcing).
     var ident: () -> Bool = { false }
     /// This Mac's name and app version, sent in the beacon.
@@ -71,6 +74,7 @@ final class Master {
         }
         transport.clockOffset = { 0 }
         transport.schedule = schedule
+        showServer = try? ShowServer()   // without it the master still runs, it just announces no show
 
         sock.onReceive = { [weak self] data, from in
             let t2 = hostNow()
@@ -121,6 +125,14 @@ final class Master {
     func stop() {
         timer?.invalidate(); timer = nil
         sock.close(); listen.close()
+        showServer?.close(); showServer = nil
+    }
+
+    /// The show to hand out (nil = none). Main thread.
+    func setSharedShow(_ p: ShowShare.Payload?) {
+        guard let server = showServer else { sharedRef = nil; return }
+        server.setPayload(p)
+        sharedRef = p?.ref
     }
 
     private let sendQueue = DispatchQueue(label: "master.send", qos: .userInteractive)
@@ -130,6 +142,7 @@ final class Master {
         var m = Message(k: "b", s: schedule)
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
+        if let r = sharedRef { m.sh = r }
         if !name.isEmpty { m.name = name }
         if !ver.isEmpty { m.ver = ver }
         let data = m.encoded()
@@ -242,6 +255,12 @@ final class Follower {
     /// What this Mac tells the master in each ping (main thread): name, version, offset, problem, movies.
     var report: () -> (name: String, ver: String, err: Double?, warn: String?, file: String, seat: String?) = { ("", "", nil, nil, "", nil) }
     private var lastBeacon: Double = 0
+    /// Show sharing: called on the main thread with the show fetched from the master.
+    var onShow: ((Data, ShowRef) -> Void)?
+    private var appliedRev: String?
+    private var fetching = false
+    private var nextFetchAt = 0.0
+    private let fetchQueue = DispatchQueue(label: "follower.showfetch", qos: .utility)
     private var pingID = 0              // guarded by lock
     /// Pongs with an id at or below this belong to an earlier master (guarded by lock).
     private var generationStart = 0
@@ -298,6 +317,7 @@ final class Follower {
                 self.masterName = m.name
                 self.masterVer = m.ver
                 self.masterAddr = UDPSocket.withPort(from, Ports.clock)
+                if let sh = m.sh { self.fetchShow(sh, host: host) }
                 if !self.adopted {
                     self.lock.lock(); let ready = self.clock.ready; self.lock.unlock()
                     if ready { self.adopted = true; self.provisional = nil }
@@ -322,6 +342,26 @@ final class Follower {
             self?.pingIfDue()
         }
         if let t = timer { RunLoop.main.add(t, forMode: .common) }
+    }
+
+    /// Fetch the master's show when its rev is new (at most once a second, 2 s later after a failure).
+    private func fetchShow(_ ref: ShowRef, host: String) {
+        guard onShow != nil, ref.rev != appliedRev, !fetching, hostNow() >= nextFetchAt else { return }
+        fetching = true
+        nextFetchAt = hostNow() + 1
+        fetchQueue.async { [weak self] in
+            let data = ShowFetch.fetch(host: host, ref: ref)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.fetching = false
+                if let data {
+                    self.appliedRev = ref.rev
+                    self.onShow?(data, ref)
+                } else {
+                    self.nextFetchAt = hostNow() + 2
+                }
+            }
+        }
     }
 
     func stop() {
