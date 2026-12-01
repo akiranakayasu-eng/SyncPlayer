@@ -71,14 +71,30 @@ struct LayerGpu {
     mask: Option<Tex>,
 }
 
-pub struct Gpu {
+/// One Screen's window on the GPU: its surface and what is drawn into it. The movies' pictures are
+/// shared by all of them.
+struct Target {
+    id: String,
+    window: Arc<Window>,
     surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    layers: Vec<LayerGpu>,
+    overlay: Option<(Tex, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
+    /// Coloured triangles over the Screen (the editing points): vertices, how many.
+    mark_buf: Option<(wgpu::Buffer, u32)>,
+}
+
+pub struct Gpu {
+    targets: Vec<Target>,
+    format: wgpu::TextureFormat,
+    alpha_mode: wgpu::CompositeAlphaMode,
+    /// Mailbox where it can be (several Screens must not wait for each other's refresh).
+    mailbox: bool,
     /// Shared with the control window (ui.rs).
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
-    config: wgpu::SurfaceConfiguration,
     pipeline: wgpu::RenderPipeline,
     bgl: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
@@ -87,14 +103,10 @@ pub struct Gpu {
     blank: Tex,
     clips: Vec<Option<(Tex, u64)>>, // texture and its generation
     tex_gen: u64,
-    layers: Vec<LayerGpu>,
-    overlay: Option<(Tex, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
     /// The Screen drawn again, small, for the control window: (texture, its view, size, generation).
     preview: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
     preview_gen: u64,
-    /// Coloured triangles over the Screen (the editing points): pipeline, vertices, how many.
     marks: wgpu::RenderPipeline,
-    mark_buf: Option<(wgpu::Buffer, u32)>,
     pub adapter_name: String,
 }
 
@@ -128,7 +140,7 @@ fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32) 
 }
 
 impl Gpu {
-    pub fn new(window: Arc<Window>, clips: usize, layers: Vec<LayerSpec>) -> Result<Gpu, String> {
+    pub fn new(id: &str, window: Arc<Window>, clips: usize) -> Result<Gpu, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         let surface = instance.create_surface(window.clone()).map_err(|e| format!("surface: {e}"))?;
         let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
@@ -160,6 +172,8 @@ impl Gpu {
             view_formats: vec![],
         };
         surface.configure(&device, &config);
+        let (alpha_mode, mailbox) = (config.alpha_mode, caps.present_modes.contains(&wgpu::PresentMode::Mailbox));
+        let first = Target { id: id.to_string(), window, surface, config, layers: vec![], overlay: None, mark_buf: None };
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("layers"), source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -229,22 +243,60 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
             label: Some("grid"), contents: bytemuck::cast_slice(&idx), usage: wgpu::BufferUsages::INDEX });
         let blank = make_tex(&device, 1, 1, "blank");
         upload(&queue, &blank, &[0, 0, 0, 255]);
-        let mut g = Gpu { surface, instance, adapter, device, queue, config, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
-            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, preview: None, preview_gen: 0, marks, mark_buf: None, adapter_name };
-        g.set_show(clips, layers);
+        let mut g = Gpu { targets: vec![first], format, alpha_mode, mailbox, instance, adapter, device, queue, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
+            clips: vec![], tex_gen: 0, preview: None, preview_gen: 0, marks, adapter_name };
+        g.set_clips(clips);
         Ok(g)
     }
 
-    /// The movies and layers to draw (at start, and when another show or seat is opened).
-    pub fn set_show(&mut self, clips: usize, layers: Vec<LayerSpec>) {
-        self.set_layers(layers);
+    fn target(&mut self, id: &str) -> Option<&mut Target> { self.targets.iter_mut().find(|t| t.id == id) }
+
+    /// One target for each (Screen id, window), in this order.
+    pub fn sync_targets(&mut self, want: &[(String, Arc<Window>)]) -> Result<(), String> {
+        let mut old: Vec<Option<Target>> = std::mem::take(&mut self.targets).into_iter().map(Some).collect();
+        let mut problem = None;
+        for (id, window) in want {
+            let kept = old.iter_mut().find(|o| o.as_ref().map(|t| &t.id == id && t.window.id() == window.id()).unwrap_or(false)).and_then(Option::take);
+            if let Some(t) = kept { self.targets.push(t); continue; }
+            match self.instance.create_surface(window.clone()) {
+                Ok(surface) => {
+                    let size = window.inner_size();
+                    let config = wgpu::SurfaceConfiguration {
+                        usage: wgpu::TextureUsages::RENDER_ATTACHMENT, format: self.format,
+                        width: size.width.max(1), height: size.height.max(1),
+                        present_mode: wgpu::PresentMode::Fifo, color_space: wgpu::SurfaceColorSpace::Auto,
+                        desired_maximum_frame_latency: 1, alpha_mode: self.alpha_mode, view_formats: vec![],
+                    };
+                    surface.configure(&self.device, &config);
+                    self.targets.push(Target { id: id.clone(), window: window.clone(), surface, config, layers: vec![], overlay: None, mark_buf: None });
+                }
+                Err(e) => problem = Some(format!("surface: {e}")),
+            }
+        }
+        drop(old);
+        // One Screen waits for its display's refresh (as before); several must not wait in turn.
+        let mode = if self.targets.len() > 1 && self.mailbox { wgpu::PresentMode::Mailbox } else { wgpu::PresentMode::Fifo };
+        for t in &mut self.targets {
+            if t.config.present_mode != mode { t.config.present_mode = mode; t.surface.configure(&self.device, &t.config); }
+        }
+        match problem { Some(p) => Err(p), None => Ok(()) }
+    }
+
+    pub fn has_target(&self, id: &str) -> bool { self.targets.iter().any(|t| t.id == id) }
+
+    /// Another number of movies: their pictures start again, and every Screen's layers are set anew.
+    pub fn set_clips(&mut self, clips: usize) {
+        for t in &mut self.targets { t.layers.clear(); }
         self.clips = (0..clips).map(|_| None).collect();
     }
 
+    pub fn clear_layers(&mut self) { for t in &mut self.targets { t.layers.clear(); } }
+
+
     /// New layers over the same movies (a change to the show): their pictures stay on the GPU.
-    pub fn set_layers(&mut self, layers: Vec<LayerSpec>) {
+    pub fn set_layers(&mut self, id: &str, layers: Vec<LayerSpec>) {
         let (device, queue) = (&self.device, &self.queue);
-        self.layers = layers.into_iter().map(|spec| {
+        let made: Vec<LayerGpu> = layers.into_iter().map(|spec| {
             let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
             LayerGpu {
                 ubuf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: 64,
@@ -252,18 +304,22 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                 spec, vbuf: None, bind: None, mask,
             }
         }).collect();
+        if let Some(t) = self.target(id) { t.layers = made; }
     }
 
-    pub fn resize(&mut self, w: u32, h: u32) {
+    pub fn resize(&mut self, id: &str, w: u32, h: u32) {
         if w == 0 || h == 0 { return; }
-        self.config.width = w; self.config.height = h;
-        self.surface.configure(&self.device, &self.config);
+        let Some(k) = self.targets.iter().position(|t| t.id == id) else { return };
+        let t = &mut self.targets[k];
+        t.config.width = w; t.config.height = h;
+        t.surface.configure(&self.device, &t.config);
     }
 
     /// The editing marks over the Screen ([x, y, r, g, b, a], x and y as fractions); empty: none.
-    pub fn set_marks(&mut self, v: &[[f32; 6]]) {
-        self.mark_buf = (!v.is_empty()).then(|| (self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+    pub fn set_marks(&mut self, id: &str, v: &[[f32; 6]]) {
+        let buf = (!v.is_empty()).then(|| (self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("marks"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX }), v.len() as u32));
+        if let Some(t) = self.target(id) { t.mark_buf = buf; }
     }
 
     /// New frame of a clip (w×h RGBA).
@@ -286,8 +342,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
     }
 
     /// Status text (w×h RGBA, opaque) at the top left, `None` to hide it.
-    pub fn set_overlay(&mut self, img: Option<(u32, u32, Vec<u8>)>) {
-        let Some((w, h, px)) = img else { self.overlay = None; return };
+    pub fn set_overlay(&mut self, id: &str, img: Option<(u32, u32, Vec<u8>)>) {
+        let Some((w, h, px)) = img else { if let Some(t) = self.target(id) { t.overlay = None; } return };
         let t = make_tex(&self.device, w, h, "overlay");
         upload(&self.queue, &t, &px);
         let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("u"),
@@ -296,21 +352,23 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let bind = self.bind_group(&t.view, &self.blank.view, &ubuf);
         let vbuf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("overlay"),
             size: ((warp::N + 1) * (warp::N + 1) * 16) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
-        self.overlay = Some((t, ubuf, vbuf, bind));
+        if let Some(target) = self.target(id) { target.overlay = Some((t, ubuf, vbuf, bind)); }
     }
 
-    pub fn render(&mut self, blend: &Blend) {
-        let frame = match self.surface.get_current_texture() {
+    pub fn render(&mut self, id: &str, blend: &Blend) {
+        let Some(k) = self.targets.iter().position(|t| t.id == id) else { return };
+        let frame = match self.targets[k].surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                self.surface.configure(&self.device, &self.config); return;
+                let t = &self.targets[k];
+                t.surface.configure(&self.device, &t.config); return;
             }
             _ => return,
         };
-        let (vw, vh) = (self.config.width, self.config.height);
+        let (vw, vh) = (self.targets[k].config.width, self.targets[k].config.height);
         let view_aspect = vw as f64 / vh as f64;
-        self.prepare(blend);
-        if let Some((t, _, vbuf, _)) = &self.overlay {
+        self.prepare(k, blend);
+        if let Some((t, _, vbuf, _)) = &self.targets[k].overlay {
             // Pixel-exact rectangle 8 px from the top left (Screen coordinates, y up).
             let (x0, x1) = (8.0 / vw as f64, (8 + t.w) as f64 / vw as f64);
             let (y1, y0) = (1.0 - 8.0 / vh as f64, 1.0 - (8 + t.h) as f64 / vh as f64);
@@ -320,41 +378,43 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         }
         let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
-        self.draw(&mut enc, &target, true);
+        self.draw(k, &mut enc, &target, true);
         self.queue.submit([enc.finish()]);
         self.queue.present(frame);
     }
 
+
     /// Per layer: vertices for this Screen and movie size, uniforms, bind group.
-    fn prepare(&mut self, blend: &Blend) {
-        let (vw, vh) = (self.config.width, self.config.height);
+    fn prepare(&mut self, n: usize, blend: &Blend) {
+        let (vw, vh) = (self.targets[n].config.width, self.targets[n].config.height);
         let view_aspect = vw as f64 / vh as f64;
-        for k in 0..self.layers.len() {
-            let ci = self.layers[k].spec.clip;
-            let (tw, th, tgen) = match &self.clips[ci] { Some((t, g)) => (t.w, t.h, *g), None => (0, 0, 0) };
+        for k in 0..self.targets[n].layers.len() {
+            let ci = self.targets[n].layers[k].spec.clip;
+            let (tw, th, tgen) = match self.clips.get(ci) { Some(Some((t, g))) => (t.w, t.h, *g), _ => (0, 0, 0) };
             let key = (vw, vh, tw, th);
-            if self.layers[k].vbuf.as_ref().map(|v| v.1) != Some(key) {
+            if self.targets[n].layers[k].vbuf.as_ref().map(|v| v.1) != Some(key) {
                 let video = if th > 0 { tw as f64 / th as f64 } else { 0.0 };
-                let verts = warp::vertices(&self.layers[k].spec.look, view_aspect, video);
+                let verts = warp::vertices(&self.targets[n].layers[k].spec.look, view_aspect, video);
                 let b = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("grid"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
-                self.layers[k].vbuf = Some((b, key));
+                self.targets[n].layers[k].vbuf = Some((b, key));
             }
-            let l = &self.layers[k];
+            let l = &self.targets[n].layers[k];
             let mask_mode = if l.mask.is_some() { if l.spec.mask_invert { 2.0 } else { 1.0 } } else { 0.0 };
             let u = uniforms(&l.spec.look, blend, tw > 0, l.spec.opacity, mask_mode);
             self.queue.write_buffer(&l.ubuf, 0, bytemuck::cast_slice(&u));
             if l.bind.as_ref().map(|b| b.1) != Some(tgen) {
-                let tv = self.clips[ci].as_ref().map(|c| &c.0.view).unwrap_or(&self.blank.view);
+                let tv = self.clips.get(ci).and_then(|c| c.as_ref()).map(|c| &c.0.view).unwrap_or(&self.blank.view);
                 let mv = l.mask.as_ref().map(|m| &m.view).unwrap_or(&self.blank.view);
                 let bg = self.bind_group(tv, mv, &l.ubuf);
-                self.layers[k].bind = Some((bg, tgen));
+                self.targets[n].layers[k].bind = Some((bg, tgen));
             }
         }
     }
 
+
     /// Draws the layers (and, on the Screen, the status text) into `target`.
-    fn draw(&self, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, with_overlay: bool) {
+    fn draw(&self, n: usize, enc: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, with_overlay: bool) {
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("layers"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -366,19 +426,19 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_index_buffer(self.ibuf.slice(..), wgpu::IndexFormat::Uint32);
-        for l in &self.layers {
+        for l in &self.targets[n].layers {
             if l.spec.opacity <= 0.0 { continue; }
             let (Some((vb, _)), Some((bg, _))) = (&l.vbuf, &l.bind) else { continue };
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_bind_group(0, bg, &[]);
             pass.draw_indexed(0..self.icount, 0, 0..1);
         }
-        if let (true, Some((_, _, vb, bg))) = (with_overlay, &self.overlay) {
+        if let (true, Some((_, _, vb, bg))) = (with_overlay, &self.targets[n].overlay) {
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_bind_group(0, bg, &[]);
             pass.draw_indexed(0..self.icount, 0, 0..1);
         }
-        if let (true, Some((vb, n))) = (with_overlay, &self.mark_buf) {
+        if let (true, Some((vb, n))) = (with_overlay, &self.targets[n].mark_buf) {
             pass.set_pipeline(&self.marks);
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.draw(0..*n, 0..1);
@@ -387,27 +447,28 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
 
     /// The Screen's picture (without the status text) in a small texture of the same shape, at most
     /// `max_w` wide. Returns its view, size and a number that changes when the texture is new.
-    pub fn render_preview(&mut self, blend: &Blend, max_w: u32) -> (wgpu::TextureView, (u32, u32), u64) {
-        let (vw, vh) = (self.config.width.max(1), self.config.height.max(1));
+    pub fn render_preview(&mut self, id: &str, blend: &Blend, max_w: u32) -> Option<(wgpu::TextureView, (u32, u32), u64)> {
+        let n = self.targets.iter().position(|t| t.id == id)?;
+        let (vw, vh) = (self.targets[n].config.width.max(1), self.targets[n].config.height.max(1));
         let w = max_w.min(vw).max(16);
         let h = ((w as u64 * vh as u64) / vw as u64).max(1) as u32;
         if self.preview.as_ref().map(|p| p.2) != Some((w, h)) {
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("preview"), size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: self.config.format,
+                mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2, format: self.format,
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING, view_formats: &[],
             });
             let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
             self.preview_gen += 1;
             self.preview = Some((tex, view, (w, h), self.preview_gen));
         }
-        self.prepare(blend);
+        self.prepare(n, blend);
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("preview") });
         let (_, view, size, generation) = self.preview.as_ref().unwrap();
-        self.draw(&mut enc, view, false);
+        self.draw(n, &mut enc, view, false);
         let out = (view.clone(), *size, *generation);
         self.queue.submit([enc.finish()]);
-        out
+        Some(out)
     }
 }
 /// `load_mask`, remembered while the file stays the same (a change to the show builds the layers

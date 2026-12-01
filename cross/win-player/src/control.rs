@@ -201,6 +201,8 @@ impl App {
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
+            screen: self.screen_index(),
+            displays: self.displays.iter().enumerate().map(|(i, d)| crate::screens::label(i, Some(d), self.prefs.japanese)).collect(),
         }
     }
 
@@ -263,6 +265,8 @@ impl App {
             Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
             Action::OpenShow => self.open_in_background(None, None),
             Action::SetAudio(on) => self.set_audio(on),
+            Action::SelectScreen(id) => self.select_screen(id),
+            Action::SetFull(on) => self.set_full(on),
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
@@ -275,6 +279,7 @@ impl App {
             Action::Chosen => { self.handle = 0; self.dirty = true; }
             Action::Edit(c) => {
                 let told = match &c {
+                    Change::RemoveScreen { .. } => Some(self.tr("Screen を消しました（Ctrl+Z で戻せる）", "Screen deleted (Ctrl+Z brings it back)")),
                     Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
                     Change::RemoveClip { .. } => Some(self.tr("映像を外しました（Ctrl+Z で戻せる）。ファイルは消していません", "Clip removed (Ctrl+Z brings it back). The movie file is kept")),
                     _ => None,

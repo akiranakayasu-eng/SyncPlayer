@@ -148,7 +148,10 @@ impl App {
             let n = paths.len();
             match replace {
                 Some(clip) => self.change(Change::ReplaceClip { clip, path: paths[0].clone() }),
-                None => self.change(Change::AddClips { seat: self.seat_name.clone(), paths }),
+                None => {
+                    let screen = self.screens.get(self.screen_index()).map(|s| s.id.clone()).unwrap_or_default();
+                    self.change(Change::AddClips { screen, paths })
+                }
             }
             let t = if self.prefs.japanese { format!("映像を {n} つ入れました（Ctrl+Z で戻せる）") } else { format!("Added {n} clip(s) (Ctrl+Z to undo)") };
             self.notify(t);

@@ -58,16 +58,17 @@ impl App {
     /// The chosen layer: the one chosen in the control window, else the front one.
     pub fn chosen_layer(&self) -> Option<(String, Look, f64)> {
         let wanted = self.control.as_ref().and_then(|c| c.chosen_layer_id());
-        let (id, clip, look) = wanted.and_then(|w| self.looks.iter().find(|l| l.0 == w))
+        let looks = &self.screens.get(self.screen_index())?.looks;
+        let (id, clip, look) = wanted.and_then(|w| looks.iter().find(|l| l.0 == w))
             // back first in the file: the front layer is the last
-            .or_else(|| self.looks.last())?;
+            .or_else(|| looks.last())?;
         let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(0.0);
         Some((id.clone(), look.clone(), video))
     }
 
     /// The Screen's width over height.
     fn view_aspect(&self) -> f64 {
-        self.window.as_ref().map(|w| { let s = w.inner_size(); s.width.max(1) as f64 / s.height.max(1) as f64 }).unwrap_or(16.0 / 9.0)
+        self.screen_window().map(|w| { let s = w.inner_size(); s.width.max(1) as f64 / s.height.max(1) as f64 }).unwrap_or(16.0 / 9.0)
     }
 
     pub fn edit_drawing(&self) -> Option<Drawing> {
@@ -92,6 +93,7 @@ impl App {
         }
         self.dirty = true;
         self.overlay_dirty = true;
+        self.windows_dirty = true; // the pointer shows on a full screen while points are edited
     }
 
     /// Point `k` moved by `d`, a fraction of the Screen (y up).
@@ -107,7 +109,7 @@ impl App {
 
     /// An arrow while editing: the chosen point by 1 pixel of the Screen (10 with shift).
     pub fn nudge(&mut self, dx: f64, dy: f64) {
-        let Some(w) = &self.window else { return };
+        let Some(w) = self.screen_window() else { return };
         let size = w.inner_size().to_logical::<f64>(w.scale_factor());
         let px = if self.shift { 10.0 } else { 1.0 };
         self.move_point(self.handle, (dx * px / size.width.max(1.0), dy * px / size.height.max(1.0)));
@@ -142,7 +144,7 @@ impl App {
     /// A press on the Screen window at `at` (pixels): true when it took a point.
     pub fn grab_point(&mut self, at: (f64, f64)) -> bool {
         if self.edit_mode == Mode::None { return false; }
-        let (Some(w), Some((_, look, video))) = (&self.window, self.chosen_layer()) else { return false };
+        let (Some(w), Some((_, look, video))) = (self.screen_window(), self.chosen_layer()) else { return false };
         let s = w.inner_size();
         let g = Geometry { look: &look, view: self.view_aspect(), video };
         match g.hit(self.edit_mode, at, (s.width as f64, s.height as f64), 18.0 * w.scale_factor()) {
@@ -153,7 +155,7 @@ impl App {
 
     /// The pointer moved on the Screen window while a point is held.
     pub fn drag_point(&mut self, at: (f64, f64)) {
-        let (Some(from), Some(w)) = (self.handle_drag, &self.window) else { return };
+        let (Some(from), Some(w)) = (self.handle_drag, self.screen_window()) else { return };
         let s = w.inner_size();
         self.handle_drag = Some(at);
         self.move_point(self.handle, ((at.0 - from.0) / s.width.max(1) as f64, -(at.1 - from.1) / s.height.max(1) as f64));

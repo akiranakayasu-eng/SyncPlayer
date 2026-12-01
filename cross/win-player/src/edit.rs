@@ -50,11 +50,25 @@ fn seat_mut<'a>(doc: &'a mut Value, name: &str) -> Option<&'a mut Value> {
     list_mut(doc, "seats").iter_mut().find(|s| text(s, "name") == name)
 }
 
-/// The Screen's layers (back first, as in the file).
-fn layers_mut<'a>(doc: &'a mut Value, seat: &str, screen: usize) -> Option<&'a mut Vec<Value>> {
-    let s = list_mut(doc, "seats").iter_mut().find(|s| text(s, "name") == seat)?;
-    let o = list_mut(s, "outputs").get_mut(screen)?;
-    Some(list_mut(o, "layers"))
+fn screen_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    for s in list_mut(doc, "seats") {
+        if let Some(o) = list_mut(s, "outputs").iter_mut().find(|o| text(o, "id") == id) { return Some(o); }
+    }
+    None
+}
+
+/// One full screen to a display (AppModel.swift resolveFullClash): when `id` is full screen, the
+/// other Screens of its seat on that display go back to windows.
+fn one_full_to_a_display(doc: &mut Value, id: &str) {
+    for s in list_mut(doc, "seats") {
+        let outputs = list_mut(s, "outputs");
+        let Some(me) = outputs.iter().find(|o| text(o, "id") == id) else { continue };
+        if me["fullscreen"] != json!(true) { return; }
+        let display = me["screen"].as_u64().unwrap_or(0);
+        for o in outputs.iter_mut() {
+            if text(o, "id") != id && o["fullscreen"] == json!(true) && o["screen"].as_u64().unwrap_or(0) == display { o["fullscreen"] = json!(false); }
+        }
+    }
 }
 
 fn layer_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
@@ -87,8 +101,13 @@ pub enum Change {
     Visible { layer: String, on: bool },
     Number { layer: String, field: Field, value: f64 },
     LayerClip { layer: String, clip: String },
-    /// A new layer in front, showing `clip`.
-    AddLayer { seat: String, clip: String, id: String },
+    /// A new layer in front of `screen`, showing `clip`.
+    AddLayer { screen: String, clip: String, id: String },
+    /// A new Screen for the seat, with a layer showing the show's first movie (AppModel.swift :1126).
+    AddScreen { seat: String, id: String, name: String, display: u64 },
+    RemoveScreen { screen: String },
+    ScreenDisplay { screen: String, display: u64 },
+    ScreenFull { screen: String, on: bool },
     DuplicateLayer { layer: String, id: String },
     RemoveLayer { layer: String },
     /// Toward the front (+1) or the back (-1).
@@ -112,8 +131,8 @@ pub enum Change {
     /// This seat plays sound, and whose (Show.swift audioOn, audioClip).
     AudioOn { seat: String, on: bool },
     AudioClip { seat: String, clip: String },
-    /// New movies (paths as they go into the file); each also gets a layer on the seat's first Screen.
-    AddClips { seat: String, paths: Vec<String> },
+    /// New movies (paths as they go into the file); each also gets a layer on `screen`.
+    AddClips { screen: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
     RemoveClip { clip: String },
 }
@@ -217,9 +236,36 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             if !has_clip(doc, clip) { return Err(gone()); }
             layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(clip);
         }
-        Change::AddLayer { seat, clip, id } => {
+        Change::AddScreen { seat, id, name, display } => {
+            let first = doc["clips"].as_array().and_then(|a| a.first()).map(|c| text(c, "id").to_string());
+            let layers: Vec<Value> = first.map(|c| new_layer(&new_id(), &c)).into_iter().collect();
+            let s = seat_mut(doc, seat).ok_or_else(gone)?;
+            list_mut(s, "outputs").push(json!({ "id": id, "name": name, "screen": display, "fullscreen": false, "layers": layers,
+                "blend": { "l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0, "gamma": 2.2 } }));
+        }
+        Change::RemoveScreen { screen } => {
+            for s in list_mut(doc, "seats") {
+                let outputs = list_mut(s, "outputs");
+                if !outputs.iter().any(|o| text(o, "id") == screen) { continue; }
+                if outputs.len() < 2 { return Err("a seat needs at least one Screen".into()); }
+                outputs.retain(|o| text(o, "id") != screen);
+                return Ok(());
+            }
+            return Err(gone());
+        }
+        Change::ScreenDisplay { screen, display } => {
+            screen_mut(doc, screen).ok_or_else(gone)?["screen"] = json!(display);
+            one_full_to_a_display(doc, screen);
+        }
+        Change::ScreenFull { screen, on } => {
+            let o = screen_mut(doc, screen).ok_or_else(gone)?;
+            // a Screen never made full screen is left without the word
+            if *on || o.get("fullscreen").is_some() { o["fullscreen"] = json!(on); }
+            one_full_to_a_display(doc, screen);
+        }
+        Change::AddLayer { screen, clip, id } => {
             if !has_clip(doc, clip) { return Err(gone()); }
-            layers_mut(doc, seat, 0).ok_or("this seat has no Screen")?.push(new_layer(id, clip));
+            list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers").push(new_layer(id, clip));
         }
         Change::DuplicateLayer { layer, id } | Change::RemoveLayer { layer: layer @ id } => {
             let duplicate = matches!(c, Change::DuplicateLayer { .. });
@@ -284,11 +330,11 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             if !has_clip(doc, clip) { return Err(gone()); }
             seat_mut(doc, seat).ok_or_else(gone)?["audioClip"] = json!(clip);
         }
-        Change::AddClips { seat, paths } => {
+        Change::AddClips { screen, paths } => {
             for p in paths {
                 let id = new_clip_id(list_mut(doc, "clips"));
                 list_mut(doc, "clips").push(json!({ "id": id, "path": p }));
-                if let Some(layers) = layers_mut(doc, seat, 0) { layers.push(new_layer(&new_id(), &id)); }
+                if let Some(o) = screen_mut(doc, screen) { list_mut(o, "layers").push(new_layer(&new_id(), &id)); }
             }
         }
         Change::ReplaceClip { clip, path } => {
@@ -483,6 +529,26 @@ mod tests {
         assert!(for_file(&d, "A").get("audioClip").is_none());
         assert_eq!(f["clips"][1]["path"], "/Users/someone/b.mp4");
     }
+    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
+    #[test]
+    fn screens_are_added_moved_and_removed_with_one_full_to_a_display() {
+        let mut d = sample();
+        let a = first_screen(&d, 1);
+        assert!(apply(&mut d, &Change::RemoveScreen { screen: a.clone() }).is_err(), "one Screen stays");
+        apply(&mut d, &Change::AddScreen { seat: "B".into(), id: "two".into(), name: "Screen 2".into(), display: 1 }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][1]["layers"][0]["clipID"], "c1");
+        let full = |d: &Value, k: usize| d["seats"][1]["outputs"][k]["fullscreen"] == json!(true);
+        apply(&mut d, &Change::ScreenFull { screen: a.clone(), on: true }).unwrap();
+        apply(&mut d, &Change::ScreenFull { screen: "two".into(), on: true }).unwrap();
+        assert!(full(&d, 0) && full(&d, 1), "different displays");
+        // moved onto the first one's display: the one just moved stays full
+        apply(&mut d, &Change::ScreenDisplay { screen: "two".into(), display: 0 }).unwrap();
+        assert!(!full(&d, 0) && full(&d, 1));
+        apply(&mut d, &Change::RemoveScreen { screen: a }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"].as_array().unwrap().len(), 1);
+        // the other seat's Screen is as it was
+        assert!(d["seats"][0]["outputs"][0].get("fullscreen").is_none());
+    }
     #[test]
     fn a_show_from_before_seats_gets_one() {
         let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "outputs": [ { "name": "o", "layers": [ { "clipID": "c1" } ] } ] });
@@ -496,7 +562,8 @@ mod tests {
     #[test]
     fn layers_are_added_moved_copied_and_removed() {
         let mut d = sample();
-        apply(&mut d, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "n".into() }).unwrap();
+        let screen = first_screen(&d, 1);
+        apply(&mut d, &Change::AddLayer { screen, clip: "c1".into(), id: "n".into() }).unwrap();
         assert_eq!(ids(&d, 1), ["c1", "c2", "c1"]);
         apply(&mut d, &Change::MoveLayer { layer: "n".into(), by: -1 }).unwrap();
         assert_eq!(ids(&d, 1), ["c1", "c1", "c2"]);
@@ -512,7 +579,8 @@ mod tests {
     #[test]
     fn a_layer_is_dragged_to_a_place_and_names_are_set() {
         let mut d = sample();
-        apply(&mut d, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "n".into() }).unwrap();
+        let screen = first_screen(&d, 1);
+        apply(&mut d, &Change::AddLayer { screen, clip: "c1".into(), id: "n".into() }).unwrap();
         // back first in the file: c1, c2, n(c1). n is number 1; send it to the back (3)
         apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 3 }).unwrap();
         assert_eq!(id(&d, 1, 0), "n");
@@ -565,7 +633,8 @@ mod tests {
     #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {
         let mut d = sample();
-        apply(&mut d, &Change::AddClips { seat: "B".into(), paths: vec!["movies/c.mp4".into()] }).unwrap();
+        let screen = first_screen(&d, 1);
+        apply(&mut d, &Change::AddClips { screen, paths: vec!["movies/c.mp4".into()] }).unwrap();
         assert_eq!(d["clips"][2]["id"], "c3");
         assert_eq!(ids(&d, 1), ["c1", "c2", "c3"]);
         apply(&mut d, &Change::RemoveClip { clip: "c2".into() }).unwrap();
@@ -611,9 +680,9 @@ mod tests {
     fn others_seats_from_the_file_are_kept() {
         let base = sample();
         let mut mine = base.clone();
-        apply(&mut mine, &Change::AddLayer { seat: "B".into(), clip: "c1".into(), id: "mine".into() }).unwrap();
+        apply(&mut mine, &Change::AddLayer { screen: first_screen(&base, 1), clip: "c1".into(), id: "mine".into() }).unwrap();
         let mut disk = base.clone();
-        apply(&mut disk, &Change::AddLayer { seat: "A".into(), clip: "c2".into(), id: "theirs".into() }).unwrap();
+        apply(&mut disk, &Change::AddLayer { screen: first_screen(&base, 0), clip: "c2".into(), id: "theirs".into() }).unwrap();
         list_mut(&mut disk, "clips").push(json!({ "id": "c9", "path": "z.mp4" }));
         let m = merge_from_disk(&base, &mine, &disk, "B");
         assert_eq!(ids(&m, 0), ["c1", "c2"]);

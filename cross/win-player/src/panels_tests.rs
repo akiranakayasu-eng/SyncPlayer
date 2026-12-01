@@ -22,7 +22,7 @@ pub fn sample_view() -> View {
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
+        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
     }
@@ -205,6 +205,49 @@ fn loop_together_and_the_loop_menu() {
 }
 
 #[test]
+fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
+    let mut u = Ui2::new();
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, true);
+    two.layers.truncate(1);
+    u.view.outputs.push(two);
+    u.view.displays.truncate(2);
+    u.time_passes();
+    let wall = in_list(&u, "2  Wall");
+    u.click(wall);
+    assert!(u.take().contains(&Action::SelectScreen("o2".into())));
+    // + under the Screens: both displays are taken, so the main one
+    u.time_passes();
+    let plus = screens_bar(&u, I_PLUS);
+    u.click(plus);
+    match u.take().as_slice() {
+        [Action::Edit(Change::AddScreen { seat, id, name, display }), Action::SelectScreen(chosen)] => {
+            assert_eq!((seat.as_str(), name.as_str(), *display, chosen == id), ("B", "Screen 3", 0, true));
+        }
+        other => panic!("{other:?}"),
+    }
+    u.time_passes();
+    let minus = screens_bar(&u, I_MINUS);
+    u.click(minus);
+    assert!(edits(&u.take()).is_empty(), "the first press only asks");
+    u.time_passes();
+    u.click(minus + egui::vec2(1.0, 0.0));
+    assert_eq!(edits(&u.take()), vec![Change::RemoveScreen { screen: "o1".into() }]);
+    u.time_passes();
+    let full = in_list(&u, "Full Screen (F)");
+    u.click(full);
+    assert_eq!(u.take(), vec![Action::SetFull(true)]);
+    u.view.screen = 1;
+    u.time_passes();
+    let chooser = in_list(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    u.click(chooser);
+    u.frame(vec![]);
+    let first = u.find("Display 1 (1920×1080)");
+    u.click(first);
+    assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
+}
+
+#[test]
 fn the_speaker_and_the_sound_source() {
     let mut u = Ui2::new();
     // the source can be chosen only while sound is on
@@ -304,13 +347,13 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
     let down = u.find(I_DOWN);
     u.click(down);
     assert_eq!(edits(&u.take()), vec![Change::MoveLayer { layer: "l1".into(), by: -1 }]);
-    let minus = u.find(I_MINUS);
+    let minus = layers_bar(&u, I_MINUS);
     u.click(minus);
     assert_eq!(edits(&u.take()), vec![Change::RemoveLayer { layer: "l1".into() }]);
-    let plus = u.find(I_PLUS);
+    let plus = layers_bar(&u, I_PLUS);
     u.click(plus);
     match edits(&u.take()).as_slice() {
-        [Change::AddLayer { seat, clip, id }] => assert_eq!((seat.as_str(), clip.as_str(), id.is_empty()), ("B", "c1", false)),
+        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c1", false)),
         other => panic!("{other:?}"),
     }
 }
@@ -350,6 +393,10 @@ fn removing_a_clip_takes_two_presses() {
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);
 }
+/// The list bars: the first is the Screens', the second the Layers'.
+fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 0) }
+fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 1) }
+fn bar(u: &Ui2, glyph: &str, k: usize) -> Pos2 { u.find_all(glyph).into_iter().filter(|p| p.x < 250.0).nth(k).unwrap_or_else(|| panic!("no list bar {k}")) }
 fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
 
 #[test]

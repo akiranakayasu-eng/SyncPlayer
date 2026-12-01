@@ -24,6 +24,8 @@ pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, p
     pub mesh_points: u64, pub pinned: bool, pub curved: bool }
 #[derive(Clone)]
 pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
+    /// The display it is on (0 = main) and whether it is full screen there.
+    pub display: usize, pub full: bool,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
     pub blend: [f64; 5] }
 #[derive(Clone)]
@@ -65,6 +67,14 @@ pub struct View {
     /// This PC plays sound, and the clip (id) it plays.
     pub audio_on: bool,
     pub audio_clip: String,
+    /// The chosen Screen (place in `outputs`) and the connected displays' names.
+    pub screen: usize,
+    pub displays: Vec<String>,
+}
+
+impl View {
+    /// The chosen Screen: the preview, the layers and Properties are its.
+    pub fn shown(&self) -> Option<&OutputView> { self.outputs.get(self.screen).or_else(|| self.outputs.first()) }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +93,9 @@ pub enum Action {
     /// Sound on this PC, and which clip's.
     SetAudio(bool),
     SetAudioClip(String),
+    /// Choose a Screen; the chosen one full screen or not (F).
+    SelectScreen(String),
+    SetFull(bool),
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -153,7 +166,7 @@ impl Edit {
 
     /// The chosen layer of the shown Screen, else the front one.
     pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
-        let layers = &v.outputs.first()?.layers;
+        let layers = &v.shown()?.layers;
         layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
     }
 
@@ -251,7 +264,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
 }
 
 fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    let name = v.outputs.first().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
+    let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     header_bar(ui, t, None, &format!("Preview: {name}"));
     let rect = ui.available_rect_before_wrap();
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
@@ -693,6 +706,83 @@ fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
     if cancelled { None } else { done }
 }
 
+/// The seat's Screens (ControlView.swift :668): choose, rename (double click), add, delete, and
+/// where the chosen one goes.
+fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let chosen = v.shown().map(|o| o.id.clone());
+    for (k, o) in v.outputs.iter().enumerate() {
+        let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
+        let here = chosen.as_ref() == Some(&o.id);
+        let mut typed = None;
+        let r = row(ui, t, here, |ui| {
+            ui.label(icon(I_MONITOR, 14.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let full = if o.full { l(p, "・全画面", " · full") } else { "" };
+                ui.add(egui::Label::new(RichText::new(format!("Display {}{full}", o.display + 1)).small()).selectable(false));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if renaming { typed = name_field(ui, e, &o.name); }
+                    else { ui.add(egui::Label::new(format!("{}  {}", k + 1, o.name)).truncate().selectable(false)); }
+                });
+            });
+        });
+        if let Some(name) = typed {
+            if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
+        }
+        if (r.clicked() || r.secondary_clicked()) && !here {
+            (e.layer, e.removing) = (None, None);
+            out.push(Action::SelectScreen(o.id.clone()));
+        }
+        if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
+        r.context_menu(|ui| {
+            if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
+            if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
+        });
+    }
+    let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    ui.horizontal(|ui| {
+        if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
+            // the first display no Screen is on
+            let display = (0..v.displays.len()).find(|d| !v.outputs.iter().any(|o| o.display == *d)).unwrap_or(0);
+            let id = edit::new_id();
+            e.layer = None;
+            out.push(Action::Edit(Change::AddScreen { seat, id: id.clone(), name: format!("Screen {}", v.outputs.len() + 1), display: display as u64 }));
+            out.push(Action::SelectScreen(id));
+        }
+        if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す（2 回押す）", "Delete the chosen screen (press twice)")) {
+            if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
+        }
+    });
+    let Some(o) = v.shown() else { return };
+    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
+    ui.menu_button(format!("{}  {I_CARET_DOWN}", name(o.display)), |ui| {
+        // the connected ones, and the one set even when it is not there
+        for i in 0..v.displays.len().max(o.display + 1) {
+            if ui.selectable_label(i == o.display, name(i)).clicked() && i != o.display {
+                out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 }));
+                ui.close();
+            }
+        }
+    }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
+    let mut full = o.full;
+    if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
+        .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+}
+
+/// Deleting a Screen takes its layers and their adjustments: it takes two presses.
+fn remove_screen(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    if v.outputs.len() < 2 {
+        out.push(Action::Notice(l(p, "Screen は 1 つ以上要ります", "At least one screen is needed").into()));
+    } else if e.removing.as_deref() == Some(id) {
+        out.push(Action::Edit(Change::RemoveScreen { screen: id.into() }));
+        (e.removing, e.layer) = (None, None);
+    } else {
+        e.removing = Some(id.into());
+        let name = v.outputs.iter().find(|o| o.id == id).map(|o| o.name.clone()).unwrap_or_default();
+        out.push(Action::Notice(if p.japanese { format!("もう一度押すと Screen「{name}」を消します（レイヤーと調整も消えます。Ctrl+Z で戻せる）") }
+            else { format!("Press again to delete screen \"{name}\" with its layers (Ctrl+Z brings it back)") }));
+    }
+}
+
 /// A small button under a list.
 fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
     ui.add_enabled(enabled, egui::Button::new(icon(glyph, 13.0)).min_size(egui::vec2(24.0, 20.0))).on_hover_text(tip).clicked()
@@ -700,16 +790,15 @@ fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
 
 /// The buttons under Layers (the Mac's ListBar: add, delete, forward, backward) and duplicate.
 fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    let Some(o) = v.outputs.first() else { return };
+    let Some(o) = v.shown() else { return };
     let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
-    let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         // A new layer shows the chosen layer's movie, else the first (as the Mac's + takes the first).
         let clip = chosen.as_ref().map(|c| c.2.clone()).or_else(|| v.clips.first().map(|c| c.id.clone()));
         if tool(ui, I_PLUS, clip.is_some(), l(p, "レイヤーを足す（選んでいるレイヤーの映像で、いちばん手前に）", "Add a layer (in front, with the chosen layer's clip)")) {
             let id = edit::new_id();
             e.layer = Some(id.clone());
-            out.push(Action::Edit(Change::AddLayer { seat, clip: clip.unwrap_or_default(), id }));
+            out.push(Action::Edit(Change::AddLayer { screen: o.id.clone(), clip: clip.unwrap_or_default(), id }));
         }
         if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだレイヤーを消す（Ctrl+Z で戻せる）", "Delete the chosen layer (Ctrl+Z brings it back)")) {
             if let Some(c) = &chosen { out.push(Action::Edit(Change::RemoveLayer { layer: c.0.clone() })); e.layer = None; }
@@ -775,25 +864,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
     tabs(ui, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
-            section(ui, t, e, "screens", "Screens", |ui, e| {
-                for (k, o) in v.outputs.iter().enumerate() {
-                    let note = if k == 0 { "" } else { l(p, "（この版では映らない）", " (not shown by this version)") };
-                    let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
-                    let r = row(ui, t, k == 0, |ui| {
-                        ui.label(icon(I_MONITOR, 14.0));
-                        if renaming {
-                            if let Some(name) = name_field(ui, e, &o.name) {
-                                if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
-                            }
-                        } else {
-                            ui.add(egui::Label::new(format!("{}  {}{note}", k + 1, o.name)).truncate().selectable(false));
-                        }
-                    });
-                    if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
-                }
-            });
+            section(ui, t, e, "screens", "Screens", |ui, e| screen_list(ui, v, p, t, e, out));
             section(ui, t, e, "layers", "Layers", |ui, e| {
-                let Some(o) = v.outputs.first() else { return };
+                let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
                 column_header(ui, p, t, &mut e.layer_sort, true);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
@@ -968,7 +1041,7 @@ fn number(ui: &mut Ui, t: &Theme, out: &mut Vec<Action>, layer: &str, field: Fie
 
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    let Some(o) = v.outputs.first() else { return };
+    let Some(o) = v.shown() else { return };
     if let Some(layer) = e.chosen_layer(v) {
         ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
         ui.horizontal(|ui| {

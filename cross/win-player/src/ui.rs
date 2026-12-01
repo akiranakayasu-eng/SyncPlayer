@@ -78,6 +78,8 @@ impl Control {
 
     pub fn visible(&self) -> bool { self.visible }
 
+    pub fn focused(&self) -> bool { self.window.has_focus() }
+
     /// `on_top`: keep it over a full-screen output, as S does on the Mac.
     pub fn set_visible(&mut self, v: bool, on_top: bool) {
         self.visible = v;

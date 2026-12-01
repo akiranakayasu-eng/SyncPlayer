@@ -1,6 +1,6 @@
 # win-player (SyncPlayer for Windows)
 
-Opens a `.syncshow`, shows one seat's first output (its Screen) in one window, and follows a Mac
+Opens a `.syncshow`, shows one seat's outputs (its Screens), a window each, and follows a Mac
 SyncPlayer master (protocol 1, `docs/protocol.md`). Drawn like the Mac (`src/warp.rs` and the shader in
 `src/gpu.rs` port `Warp.swift` and `Renderer.swift`): layers back to front with opacity, position /
 scale / rotation, corner pin, curved-surface mesh, crop, feather, mask image, and the Screen's edge
@@ -16,11 +16,11 @@ blend; wgpu (Direct3D 12 / Vulkan), presented with vsync. Sound: one clip, in ti
 win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
 ```
 - `--seat`: seat name (default: the first seat). Shows without seats (version 1–2) are seat `A`.
-- `--size`: the largest size movies are decoded at, aspect kept (default 1920x1080). The window is the
+- `--size`: the largest size movies are decoded at, aspect kept (default 1920x1080). Each window is a
   Screen: layers are placed in it as on the Mac's output window.
 - `--local`: no master, play from 0 on this PC's clock (to check the picture).
 - On the Mac master, add this PC's address with `--to` (unicast), or rely on broadcast.
-- Double-click: full screen. Esc: back to a window. I: hide/show the status.
+- Double-click or F: full screen. Esc: back to a window. I: hide/show the status.
 - Log: `follow-log.csv` in the folder it was started from, one line per second
   (`wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips`, as iOS,
   then `audio_err_ms,audio_delay_ms,audio_jumps`, empty while nothing is heard).
@@ -69,7 +69,7 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
   preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
   (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
-- Not yet: collect files, Guide, more than one Screen, tiling, picking
+- Not yet: collect files, Guide, tiling, picking
   several rows, seats (add, delete, rename), asking before
   a layer is deleted (undo instead).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
@@ -82,6 +82,24 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Look (`src/theme.rs`): after Blender (chosen 2026-12-01), dark and light (Setup). Pictures:
   `docs/ui-mock/win/B-blender-*.png` (`A-ae-dark.png` is the proposal not taken).
   For one start: `--dark --control-size 1920x1080`.
+
+## Screens (more than one)
+As the Mac: every Screen of the seat has its own window. Screens (left column): choose, double-click
+to rename, + adds one (on the first display no Screen is on), − deletes it (two presses); below them
+the display it goes to and Full Screen. Keys, on the chosen Screen (a click or a key in its window
+chooses it): F full screen, D to the next display, O choose the next Screen; E / W edit its layers.
+The preview, Layers and Properties are the chosen Screen's.
+- Display 1 is Windows' main display, then the others left to right. A windowed Screen has its
+  display's shape, at the top right; dragged to another display, it takes that display. Where each
+  goes and whether it is full screen are kept in the show (`screen`, `fullscreen`, as the Mac).
+- One full screen to a display: the one made full or moved there stays, the other becomes a window.
+  A Screen whose display is not connected shows on the main one and keeps its setting. Displays
+  plugged or unplugged are noticed within a second and the windows are placed again.
+- `--fullscreen` / `--exhibit`: every Screen full screen (one to a display) until one is changed by
+  hand. Closing any Screen window quits. With several Screens the windows present without waiting
+  for each other (Mailbox).
+- Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
+  screen and back). **Not tried with two displays.**
 
 ## Sound
 As the Mac: this PC plays the sound of one clip. A (or the speaker button) turns it on and off;
