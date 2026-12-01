@@ -510,6 +510,7 @@ final class AppModel: ObservableObject {
         fixSelection()
         redrawOverlays()
         scheduleSave()
+        scheduleShare()
     }
 
     private func scheduleSave() {
@@ -521,6 +522,8 @@ final class AppModel: ObservableObject {
 
     func saveNow() {
         saveWork?.cancel()
+        // A show received from the master is kept in received/, and this Mac's own show files stay as they are.
+        if let r = receivedURL { _ = ShowStore.write(show, to: r); return }
         _ = ShowStore.write(show, to: ShowStore.currentURL)
         if let f = showFile, show.fileContent != fileShow?.fileContent {
             backUpOnce(f)
@@ -877,6 +880,7 @@ final class AppModel: ObservableObject {
         notify(L("練習用の映像を用意しています…", "Preparing practice clips…"))
         guard let s = Practice.makeShow() else { notify(L("練習用の映像を作れませんでした", "Couldn't make the practice clips")); return }
         saveNow()
+        receivedURL = nil
         if showFile != nil { detachShowFile(forget: false) }
         applyShow(s)
         notify(L("練習用のショーを開きました（4 本の映像、4 本目に丸いマスク）", "Opened the practice show (4 clips, a round mask on the 4th)"))
@@ -1539,6 +1543,7 @@ final class AppModel: ObservableObject {
     func openShow(at u: URL) {
         guard let s = ShowStore.read(u) else { notify(L("開けませんでした: \(u.lastPathComponent)", "Couldn't open: \(u.lastPathComponent)")); return }
         saveNow()   // finish writing the previous file first
+        receivedURL = nil   // a show opened by hand drops the received one
         showFile = u.path
         fileShow = s
         applyShow(chooseSeat(s, asking: true))
@@ -1563,6 +1568,78 @@ final class AppModel: ObservableObject {
         undoStack.removeAll(); redoStack.removeAll()
         layerViewSort = nil; clipViewSort = nil   // another show: its own order (check 75 N2)
         fixSelection()
+    }
+
+    // MARK: show sharing (docs/protocol.md "Show sharing")
+
+    /// Where the show received from the master is kept (nil = this Mac uses its own show). While set,
+    /// changes are written there and never to this Mac's own show file or current.syncshow.
+    private(set) var receivedURL: URL?
+    private var shareWork: DispatchWorkItem?
+
+    /// Master: hand out the open show (a moment after the last change, so dragging does not re-hash it every frame).
+    private func scheduleShare() {
+        guard master != nil else { return }
+        shareWork?.cancel()
+        let w = DispatchWorkItem { [weak self] in self?.updateShare() }
+        shareWork = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: w)
+    }
+
+    private func updateShare() {
+        shareWork?.cancel()
+        master?.setSharedShow(ShowShare.payload(for: show))
+    }
+
+    /// Follower: use the show the master handed out. The footage is looked up by file name where this
+    /// Mac's own show keeps it; a movie that is not there shows up as "素材がない" in the ping.
+    func receiveShow(_ data: Data, ref: ShowRef) {
+        guard master == nil, var t = try? JSONDecoder().decode(Show.self, from: data), !t.clips.isEmpty else { return }
+        // This Mac's seat: the one chosen for this show before, else the same one as now (same show or same name).
+        let remembered = ShowStore.rememberedSeat(t)
+        t = chooseSeat(t, asking: false)
+        if opts.seat == nil, remembered == nil {
+            if show.id == t.id, t.seats.contains(where: { $0.id == show.seatID }) { t.seatID = show.seatID }
+            else if let st = t.seats.first(where: { $0.name == show.seat.name }) { t.seatID = st.id }
+        }
+        var folders: [URL] = []
+        func add(_ u: URL) { let d = u.standardizedFileURL; if !folders.contains(d) { folders.append(d) } }
+        for c in show.clips { add(URL(fileURLWithPath: c.path).deletingLastPathComponent()) }
+        if let f = showFile {
+            let d = URL(fileURLWithPath: f).deletingLastPathComponent()
+            add(d); add(d.appendingPathComponent("movies")); add(d.appendingPathComponent("masks"))
+        }
+        let fm = FileManager.default
+        func find(_ p: String) -> String {
+            let name = (p as NSString).lastPathComponent
+            for d in folders {
+                let c = d.appendingPathComponent(name).path
+                if fm.fileExists(atPath: c) { return c }
+            }
+            return (folders.first ?? ShowStore.base).appendingPathComponent(name).path
+        }
+        for i in t.clips.indices { t.clips[i].path = find(t.clips[i].path) }
+        for k in t.seats.indices {
+            for o in t.seats[k].outputs.indices {
+                for l in t.seats[k].outputs[o].layers.indices {
+                    if let m = t.seats[k].outputs[o].layers[l].mask { t.seats[k].outputs[o].layers[l].mask = find(m) }
+                }
+            }
+        }
+        let dir = ShowStore.base.appendingPathComponent("received", isDirectory: true)
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        let safeID = String(t.id.filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }.prefix(64))
+        let url = dir.appendingPathComponent((safeID.isEmpty ? "show" : safeID) + ".syncshow")
+        let isNew = receivedURL == nil || show.id != t.id || show.seats.count != t.seats.count
+        guard ShowStore.write(t, to: url) else { return }
+        receivedURL = url
+        if showFile != nil { detachShowFile(forget: false) }
+        applyShow(t)
+        selectedOutput = show.outputs.first?.id
+        if isNew {
+            notify(L("マスターのショーを受け取りました（Seat \(t.seats.count) つ、いまは「\(t.seat.name)」）",
+                     "Received the master's show (\(t.seats.count) seats, this Mac is “\(t.seat.name)”)"))
+        }
     }
 
     // MARK: role & audio
@@ -1592,6 +1669,8 @@ final class AppModel: ObservableObject {
                         self?.setRole(master: false)
                     }
                     master = m
+                    receivedURL = nil
+                    updateShare()
                     notify(L("マスターになりました", "This Mac is now the master"))
                 } catch {
                     notify(L("マスターになれません（この Mac で別のマスターが動いていませんか）", "Can't become master (is another master running on this Mac?)"))
@@ -1612,6 +1691,7 @@ final class AppModel: ObservableObject {
                         return (self.opts.name, AppModel.version, err, self.problemNow(), String(self.show.fileLabel.prefix(200)),
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
+                    f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     follower = f
                 }
                 catch { notify(L("ネットワークのエラー: \(error)", "Network error: \(error)")) }
@@ -2547,6 +2627,9 @@ final class AppModel: ObservableObject {
     /// The first problem of this Mac itself (movies, masks, loading, offset, network), without what
     /// it hears from the others. The Seat Map shows it on the master's own card (check 2 N2).
     func ownProblem() -> String? {
+        for (id, n) in transport.orderedNodes where missingFiles().contains(n.url.path) {
+            return L("素材がない: \(String(clipName(id).prefix(30)))", "Clip missing: \(String(clipName(id).prefix(30)))")
+        }
         for (id, n) in transport.orderedNodes {
             if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
                 return L("映像が開けない: \(String(clipName(id).prefix(20)))", "Can't open clip: \(String(clipName(id).prefix(20)))")

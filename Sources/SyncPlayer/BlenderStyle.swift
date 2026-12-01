@@ -23,6 +23,7 @@ private struct BlenderButtonBody: View {
             .padding(.horizontal, 3).padding(.vertical, 2)
             .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : Color.primary)
             .background(RoundedRectangle(cornerRadius: 5).fill(fill))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: UIColors.line), lineWidth: 1))
             .overlay(RoundedRectangle(cornerRadius: 5)
                 .fill(Color.white.opacity(configuration.isPressed ? 0.18 : hover && enabled ? 0.09 : 0)))
             .contentShape(RoundedRectangle(cornerRadius: 5))

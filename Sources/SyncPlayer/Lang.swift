@@ -33,26 +33,28 @@ enum UIColors {
         NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
     }
     /// The panels' surface (the left and right columns, the top bar).
-    static let base = dynamic(dark: 0x303030, light: 0xb4b4b4)
+    static let base = dynamic(dark: 0x303030, light: 0xd6d6d6)
     /// What shows between the panels.
-    static let gap = dynamic(dark: 0x161616, light: 0x6e6e6e)
+    static let gap = dynamic(dark: 0x161616, light: 0x9a9a9a)
     /// Behind lists and the status.
-    static let panel = dynamic(dark: 0x262626, light: 0xa6a6a6)
+    static let panel = dynamic(dark: 0x262626, light: 0xbdbdbd)
+    /// Thin outlines (the light buttons have one).
+    static let line = dynamic(dark: 0x424242, light: 0xb0b0b0)
     /// A section's title bar.
-    static let header = dynamic(dark: 0x3d3d3d, light: 0xc2c2c2)
+    static let header = dynamic(dark: 0x3d3d3d, light: 0xc6c6c6)
     /// Buttons and number boxes.
-    static let button = dynamic(dark: 0x545454, light: 0xd9d9d9)
+    static let button = dynamic(dark: 0x545454, light: 0xf2f2f2)
     /// The chosen row, tab or switch: orange, with dark text on it.
-    static let select = dynamic(dark: 0xe87d0d, light: 0xf0912a)
-    static let selectText = dynamic(dark: 0x151515, light: 0x111111)
+    static let select = dynamic(dark: 0xe87d0d, light: 0xf5a040)
+    static let selectText = dynamic(dark: 0x151515, light: 0x151515)
     /// Numbers that can be clicked and typed: plain bright text in a rounded box (no longer blue).
-    static let editable = dynamic(dark: 0xf2f2f2, light: 0x000000)
+    static let editable = dynamic(dark: 0xffffff, light: 0x0b0b0b)
     /// State colours for words on the panels: in light the system orange, green and red are too pale on
     /// the grey (Akira 2026-12-01: the orange could not be read), so they are darker there.
-    static let warn = dynamic(dark: 0xff9f0a, light: 0x8a3f00)
-    static let ok = dynamic(dark: 0x32d74b, light: 0x14631f)
-    static let bad = dynamic(dark: 0xff5a52, light: 0x9a1212)
+    static let warn = dynamic(dark: 0xffa022, light: 0x8a4b00)
+    static let ok = dynamic(dark: 0x4cd964, light: 0x146c2e)
+    static let bad = dynamic(dark: 0xff5a4f, light: 0xb3140c)
     /// The master's amber: the switch and, in dark, the word. In light the word is a darker amber
     /// so it reads on the light window.
-    static let masterText = dynamic(dark: 0xf5b300, light: 0x8c5c00)
+    static let masterText = dynamic(dark: 0xf5b200, light: 0x6e4800)
 }
