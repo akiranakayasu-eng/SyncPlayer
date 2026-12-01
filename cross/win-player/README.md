@@ -101,6 +101,16 @@ The preview, Layers and Properties are the chosen Screen's.
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
 
+## Seat Map
+Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as the Mac's
+(`SeatMapView.swift`), read only. Every seat with its Screens and the machine in it (kind, offset,
+version, first problem), cards or a list, and at the top Seats / Online / Max error / how many need
+a look (over 1 ms, a problem, two in one seat, another Windows version, no such seat). The master
+shows every follower heard; a follower shows itself only. It never covers a full screen: it goes to
+a display without one, with none it does not open, and it closes when its display gets one.
+This player's pings now carry its first problem (`warn`, as the Mac's). Checked with made-up pings
+sent to this PC only; **not yet with a real Mac or iPad following.**
+
 ## Sound
 As the Mac: this PC plays the sound of one clip. A (or the speaker button) turns it on and off;
 "音声 / Audio" next to it chooses the clip (also: right-click a movie in Footage). Both are kept for

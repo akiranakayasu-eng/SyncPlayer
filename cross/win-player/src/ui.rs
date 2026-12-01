@@ -42,11 +42,18 @@ pub struct Control {
 
 impl Control {
     pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
-        let attrs = Window::default_attributes().with_title("SyncPlayer — Control")
-            .with_inner_size(LogicalSize::new(1100.0, 680.0)).with_min_inner_size(LogicalSize::new(900.0, 600.0)).with_visible(false);
-        let window = Arc::new(el.create_window(attrs).map_err(|e| format!("control window: {e}"))?);
+        let mut c = Self::new_window(el, gpu, "SyncPlayer — Control", (1100.0, 680.0), (900.0, 600.0))?;
         // --control-size: an exact size in pixels (for screenshots).
-        if let Some((w, h)) = size { let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
+        if let Some((w, h)) = size { let _ = c.window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
+        c.set_visible(true, on_top);
+        Ok(c)
+    }
+
+    /// An egui window on the player's GPU device, not yet shown (also the Seat Map's).
+    pub fn new_window(el: &ActiveEventLoop, gpu: &Gpu, title: &str, size: (f64, f64), least: (f64, f64)) -> Result<Control, String> {
+        let attrs = Window::default_attributes().with_title(title)
+            .with_inner_size(LogicalSize::new(size.0, size.1)).with_min_inner_size(LogicalSize::new(least.0, least.1)).with_visible(false);
+        let window = Arc::new(el.create_window(attrs).map_err(|e| format!("control window: {e}"))?);
         let surface = gpu.instance.create_surface(window.clone()).map_err(|e| format!("control surface: {e}"))?;
         let caps = surface.get_capabilities(&gpu.adapter);
         // egui draws in gamma space: a plain (not sRGB) format.
@@ -69,10 +76,12 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        let mut c = Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now };
-        c.set_visible(true, on_top);
-        Ok(c)
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now })
     }
+
+    pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
+
+    pub fn move_to(&self, x: i32, y: i32) { self.window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); }
 
     pub fn id(&self) -> WindowId { self.window.id() }
 
@@ -139,18 +148,27 @@ impl Control {
     pub fn paint(&mut self, gpu: &Gpu, view: &mut View, prefs: &mut Prefs) -> Vec<Action> {
         let mut actions = vec![];
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
-        self.last_paint = Instant::now();
-        self.ctx.set_theme(match prefs.theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
-        let raw = self.input.take_egui_input(&self.window);
         // The still of the movie whose details are open.
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
         let view = &*view;
-        let edit = &mut self.edit;
-        let full = self.ctx.run_ui(raw, |ui| { actions.clear(); panels::draw(ui, view, prefs, edit, &mut actions) });
+        let mut edit = std::mem::take(&mut self.edit);
+        let theme = prefs.theme;
+        self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
+        self.edit = edit;
+        actions
+    }
+
+    pub fn paint_ui(&mut self, gpu: &Gpu, theme: u8, mut draw: impl FnMut(&mut egui::Ui)) {
+        if !self.visible || self.window.is_minimized() == Some(true) { return; }
+        self.last_paint = Instant::now();
+        self.ctx.set_theme(match theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
+        let raw = self.input.take_egui_input(&self.window);
+        let full = self.ctx.run_ui(raw, |ui| draw(ui));
         // Only text fields keep the keyboard: a clicked button must not take space away from play / stop.
         if !self.ctx.text_edit_focused() {
             self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
         }
+
         self.input.handle_platform_output(&self.window, full.platform_output);
         let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(self.pace);
         self.next_paint = self.last_paint + delay.min(self.pace).max(FASTEST);
@@ -188,6 +206,5 @@ impl Control {
             gpu.queue.present(frame);
         }
         for id in &full.textures_delta.free { self.renderer.free_texture(id); }
-        actions
     }
 }

@@ -96,6 +96,7 @@ pub enum Action {
     /// Choose a Screen; the chosen one full screen or not (F).
     SelectScreen(String),
     SetFull(bool),
+    SeatMap,
     OpenShow,
     /// Save the show under a name (the file dialog).
     SaveAs,
@@ -131,6 +132,8 @@ pub struct Prefs {
     pub right_tab: u8,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
+    /// The Seat Map as a list, not cards.
+    pub seat_list: bool,
 }
 
 /// Fields being typed or dragged, and folded sections.
@@ -1139,6 +1142,9 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
                     if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
                     if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
                 });
+            });
+            section(ui, t, e, "machines", "Connected Machines", |ui, _| {
+                if ui.button("Seat Map").on_hover_text(l(p, "全部の Seat と機器を図で見る（Ctrl+Shift+M）", "See every seat and machine as a map (Ctrl+Shift+M)")).clicked() { out.push(Action::SeatMap); }
             });
             ui.add_space(8.0);
             ui.label(RichText::new(l(p, "展示の設定と点検は、これから足します", "Exhibition settings and checks come later")).color(weak(ui)));

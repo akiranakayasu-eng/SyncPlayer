@@ -17,7 +17,9 @@ const FORGET_AFTER: f64 = 300.0;
 
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub struct Peer { pub name: String, pub ver: String, pub err: Option<f64>, pub seat: Option<String>, pub at: f64 }
+pub struct Peer { pub name: String, pub ver: String, pub err: Option<f64>, pub seat: Option<String>, pub at: f64,
+    /// The kind of machine ("mac", "win", "ios", "linux") and its first problem, as its pings say.
+    pub os: Option<String>, pub warn: Option<String> }
 
 #[derive(Default)]
 struct Heard {
@@ -93,7 +95,9 @@ impl Master {
                 if let Ok(mut h) = h2.lock() {
                     if let Some(d) = m.dur.filter(|d| d.is_finite() && *d > 0.0 && *d < 86_400.0) { h.reported.insert(key.clone(), (d, t2)); }
                     let name: String = m.name.clone().unwrap_or(from.ip().to_string()).chars().take(40).collect();
-                    h.peers.insert(key, Peer { name, ver: m.ver.clone().unwrap_or("?".into()).chars().take(30).collect(),
+                    let ver: String = m.ver.clone().unwrap_or("?".into()).chars().take(30).collect();
+                    let os = m.os.clone().or_else(|| ver.ends_with("-ios").then(|| "ios".to_string())).map(|o| o.chars().take(8).collect());
+                    h.peers.insert(key, Peer { os, warn: m.warn.as_ref().map(|w| w.chars().take(60).collect()), name, ver,
                         err: m.err.filter(|e| e.is_finite()), seat: m.seat.clone(), at: t2 });
                 }
             }

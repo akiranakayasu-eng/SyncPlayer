@@ -29,12 +29,13 @@ pub fn load_prefs() -> Prefs {
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), theme: n("theme"), hide_left: b("hideLeft", false),
         hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"),
-        preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5) }
+        preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
+        seat_list: b("seatList", false) }
 }
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size }));
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list }));
 }
 
 /// As Lang.swift: with nothing saved, follow the system's language.
@@ -267,6 +268,7 @@ impl App {
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
+            Action::SeatMap => self.want_seat_map = true,
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),

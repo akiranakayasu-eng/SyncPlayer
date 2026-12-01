@@ -33,7 +33,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5 };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -245,6 +245,16 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     let first = u.find("Display 1 (1920×1080)");
     u.click(first);
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
+}
+
+#[test]
+fn the_seat_map_is_asked_for_in_setup() {
+    let mut u = Ui2::new();
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    let at = u.find("Seat Map");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SeatMap]);
 }
 
 #[test]
