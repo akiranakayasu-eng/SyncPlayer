@@ -101,6 +101,15 @@ The preview, Layers and Properties are the chosen Screen's.
 - Tried on NAKA-MOUSE with one display (two and three Screens, add and delete while playing, full
   screen and back). **Not tried with two displays.**
 
+## Preview: zoom, picking, the bar
+As the Mac's (`OutputWindow.swift` `AspectBox` :16, `ControlView.swift` `PreviewBar` :1268,
+`AppModel.swift` `pickLayer` :1805): the wheel zooms about the pointer (a touchpad's two-finger
+scroll moves, a pinch zooms), a drag or a middle drag moves the picture; the menu has Fit,
+25-400 % (100 % = the pixels of the Screen's display) and Fit Selected Layer (Shift+Z). A press on
+the picture, or on a Screen window, chooses the frontmost layer shown there. Under the preview:
+fit, fit layer, grid, outline, names, numbers, info text, corners, mesh, full screen. A zoomed
+preview is drawn up to 4096 pixels wide.
+
 ## Picking several rows
 As the Mac's (`AppModel.swift` `click` :1212, `ControlView.swift` `layerMenu` :749, `clipMenu`
 :777): in Layers and Footage, Ctrl-click adds or takes away a row, Shift-click picks a range;
@@ -135,7 +144,7 @@ Every key: Ctrl+/ (a window) or H (on the Screens); the list is `src/keys.rs`, a
 Screen name large on every Screen (on the master, on every machine: `ident` in the beacon, as the
 Mac's); T the layers' names (also on the preview); B the chosen layer's outline on the preview;
 G the check grid (kept in the show); L the next layer; Delete the rows picked in the left
-lists (asked). Not here yet: ⇧Z (the preview has no zoom).
+lists (asked).
 
 ## Setup, Settings and exhibitions on this PC
 - Setup tab: This PC (name, version, role, switches, show); **Exhibition Setup**: Open at Login,
@@ -222,7 +231,6 @@ The window lists the followers heard (name, seat, error). Shows are still edited
 
 **ないもの**
 - 映像を一覧からレイヤーの行へドラッグすること（Footage と Layers は別のタブです。右クリックの「選んだレイヤーに出す」か、レイヤーの「映像を替える」で替えます）。
-- プレビューの拡大・移動と ⇧Z、プレビューをクリックしてレイヤーを選ぶこと、プレビューの下のボタン列（G・B・T・N・F）。
 - ほかのソフト（Claude・Max・TouchDesigner）からの命令の受け口（Settings の Control）。API とプラグインは卒制の後の予定。
 - 各見出しの「?」（使い方の該当ページ）。Guide の「使い方のページ」だけあります。
 - Setup の接続中の機器の表（Windows は Seat Map の窓で見ます）。

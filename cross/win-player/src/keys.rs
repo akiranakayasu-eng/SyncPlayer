@@ -27,6 +27,7 @@ pub const GROUPS: &[Group] = &[
         ("N", "PC 名とディスプレイの番号", "PC names and display numbers"),
         ("T", "レイヤー名とファイル名", "Layer and file names"),
         ("B", "選んだレイヤーの枠（プレビュー）", "Selected layer outline (preview)"),
+        ("Shift + Z", "プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer"),
         ("H  ?", "キー一覧（Screen に）", "Key list (on the screens)"),
         ("F", "全画面", "Full screen"),
         ("D", "次のディスプレイへ", "Next display"),

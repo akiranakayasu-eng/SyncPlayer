@@ -102,6 +102,36 @@ impl App {
             .map(|r| r.into_iter().map(|p| (p.0 as f32, p.1 as f32)).collect()).collect()
     }
 
+    /// A press on the picture at `at` (fractions of the Screen, y up): the frontmost visible layer
+    /// there becomes the chosen one; an empty spot keeps the choice.
+    pub fn pick_layer(&mut self, at: (f64, f64)) {
+        let aspect = self.view_aspect();
+        let Some(output) = self.outputs.get(self.screen_index()) else { return };
+        let Some(screen) = self.screens.get(self.screen_index()) else { return };
+        // `outputs` lists front first
+        let hit = output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
+            screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look)| {
+                let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(16.0 / 9.0);
+                crate::zoom::on_layer(look, aspect, video, at)
+            }).unwrap_or(false)
+        }).map(|l| (l.id.clone(), l.name.clone()));
+        let Some((id, name)) = hit else { return };
+        if self.chosen_layer().map(|c| c.0 == id).unwrap_or(false) { return; }
+        let Some(c) = &mut self.control else { return };
+        c.choose_layer(id);
+        self.handle = 0;
+        self.dirty = true;
+        let t = format!("{}: {name}", self.tr("レイヤー", "Layer"));
+        self.notify(t);
+    }
+
+    /// The chosen layer's box on the Screen, and whether its grid is on.
+    pub fn chosen_box(&self) -> (Option<[f32; 4]>, bool) {
+        let Some((_, look, video)) = self.chosen_layer() else { return (None, false) };
+        let points = Geometry { look: &look, view: self.view_aspect(), video }.handles(Mode::Mesh);
+        (crate::marks::box_of(&points), look.show_grid)
+    }
+
     /// G: the check grid on the chosen layer (kept in the show, as the Mac's).
     pub fn toggle_grid(&mut self) {
         let Some((layer, look, _)) = self.chosen_layer() else { let t = self.tr("レイヤーを選んでください", "Select a layer"); return self.notify(t) };

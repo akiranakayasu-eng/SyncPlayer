@@ -220,7 +220,8 @@ impl App {
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.show_status,
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
-            show_ident: self.show_ident, outline: self.chosen_outline(),
+            show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
+            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), outline: self.chosen_outline(),
             labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
@@ -317,6 +318,9 @@ impl App {
             }
             Action::Reveal(clip) => self.reveal(&clip),
             Action::LayerFromFile(layer) => self.layer_file_dialog(layer),
+            Action::ShowLabels(on) => { self.show_labels = on; self.redraw_all(); }
+            Action::ToggleGrid => self.toggle_grid(),
+            Action::PickLayer(x, y) => self.pick_layer((x, y)),
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),

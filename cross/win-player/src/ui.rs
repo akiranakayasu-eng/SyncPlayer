@@ -91,6 +91,16 @@ impl Control {
 
     pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
 
+    /// How wide the zoomed preview is shown, in pixels (0 = fitted).
+    pub fn preview_px(&self) -> u32 { self.edit.preview_px }
+
+    /// Shift+Z: the preview moves to the chosen layer.
+    pub fn fit_layer(&mut self) {
+        self.edit.fit_layer = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
     /// ↑ ↓ typed in this window: true when a list takes them (a layer or footage row was pressed
     /// last), as the Mac's arrowTarget.
     pub fn list_arrow(&mut self, by: i32) -> bool {

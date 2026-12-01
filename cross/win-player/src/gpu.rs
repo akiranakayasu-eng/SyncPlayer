@@ -470,7 +470,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
     pub fn render_preview(&mut self, id: &str, blend: &Blend, max_w: u32) -> Option<(wgpu::TextureView, (u32, u32), u64)> {
         let n = self.targets.iter().position(|t| t.id == id)?;
         let (vw, vh) = (self.targets[n].config.width.max(1), self.targets[n].config.height.max(1));
-        let w = max_w.min(vw).max(16);
+        // at most 960 as the window is, wider only when asked (a zoomed preview)
+        let w = if max_w <= 960 { max_w.min(vw) } else { max_w.min(4096) }.max(16);
         let h = ((w as u64 * vh as u64) / vw as u64).max(1) as u32;
         if self.preview.as_ref().map(|p| p.2) != Some((w, h)) {
             let tex = self.device.create_texture(&wgpu::TextureDescriptor {

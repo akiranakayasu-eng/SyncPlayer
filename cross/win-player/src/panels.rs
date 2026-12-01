@@ -82,6 +82,12 @@ pub struct View {
     pub checks: Option<Vec<crate::guide::Item>>,
     /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
     pub outline: Vec<Vec<(f32, f32)>>,
+    /// The chosen layer's box ([left, bottom, right, top]) and grid, T, and the Screen's display
+    /// width in pixels (for 100 %).
+    pub chosen_box: Option<[f32; 4]>,
+    pub grid: bool,
+    pub show_labels: bool,
+    pub screen_px: f32,
     pub labels: Vec<crate::marks::Label>,
     /// The chosen Screen (place in `outputs`) and the connected displays' names.
     pub screen: usize,
@@ -122,6 +128,10 @@ pub enum Action {
     SetHideControl(bool),
     ShowInfo(bool),
     ShowIdent(bool),
+    ShowLabels(bool),
+    ToggleGrid,
+    /// A press on the preview's picture, at these fractions of the Screen (y up).
+    PickLayer(f64, f64),
     Check,
     ClearCheck,
     OpenPractice,
@@ -212,6 +222,11 @@ pub struct Edit {
     layer_picks: Picked,
     clip_picks: Picked,
     pub arrow_step: i32,
+    /// The preview's zoom, a fit of the chosen layer not yet done, and how wide a zoomed picture
+    /// is shown (pixels; 0 = fitted).
+    pub zoom: Zoom,
+    pub fit_layer: bool,
+    pub preview_px: u32,
     /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
     last_list: Option<List>,
     left_rect: Option<egui::Rect>,
@@ -260,6 +275,7 @@ const FOLD: bool = true;
 use crate::fonts::ICONS;
 use crate::settings::ConfirmKind;
 use crate::picks::{self, Picked};
+use crate::zoom::{Frame, Zoom};
 const I_SKIP_BACK: &str = "\u{e5a4}";
 const I_BACK: &str = "\u{e038}";
 const I_FORWARD: &str = "\u{e036}";
@@ -310,7 +326,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
         (e.layer_sort, e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None, None);
-        (e.layer_picks, e.clip_picks) = Default::default();
+        (e.layer_picks, e.clip_picks, e.zoom) = Default::default();
         (e.renaming, e.dragging) = (None, None);
     }
     // What shows between panels.
@@ -348,39 +364,119 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     crate::settings::question(ui, p, e, out);
 }
 
-fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     header_bar(ui, t, None, &format!("Preview: {name}"));
-    let rect = ui.available_rect_before_wrap();
+    let mut rect = ui.available_rect_before_wrap();
+    rect.max.y -= BAR_HEIGHT;
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
-    let words = |s: &str| ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, s, egui::FontId::proportional(12.0), t.text);
+    let mut frame = None;
     match v.preview {
-        _ if v.resting => { words(l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)")); }
+        _ if v.resting => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)"), egui::FontId::proportional(12.0), t.text); }
         Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
-            // The whole Screen, fitted ("Fit" on the Mac).
-            let room = rect.shrink(8.0);
-            let k = (room.width() / w).min(room.height() / h);
-            let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
-            ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
-            ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            let f = Frame { room: rect, aspect: w / h, screen_px: v.screen_px, ppp: ui.ctx().pixels_per_point() };
+            frame = Some(f);
+            let r = ui.interact(rect, ui.scope_id().with("preview"), egui::Sense::click_and_drag());
+            wheel(ui, &r, &f, e);
+            if std::mem::take(&mut e.fit_layer) {
+                match v.chosen_box { Some(b) => e.zoom.focus(b, 0.9, &f), None => out.push(Action::Notice(l(p, "レイヤーを選んでください", "Select a layer").into())) }
+            }
+            let at = e.zoom.picture(&f);
             let painter = ui.painter().with_clip_rect(rect);
+            painter.image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            // how wide the picture is in pixels, so a zoomed one is drawn sharp
+            e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
             for run in &v.outline {
                 let line: Vec<egui::Pos2> = run.iter().map(|q| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height())).collect();
                 painter.add(egui::Shape::line(line, egui::Stroke::new(1.0, t.select)));
             }
             crate::marks::labels(&painter, at, &v.labels);
-            if let Some(d) = &v.editing { points(ui, d, at, rect, e, out); }
+            let held = e.point.is_some();
+            if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
+            // Not a point: a drag moves the picture, a press picks the layer under it.
+            if !held && e.point.is_none() {
+                if r.dragged_by(egui::PointerButton::Primary) || r.dragged_by(egui::PointerButton::Middle) {
+                    if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
+                } else if r.clicked() {
+                    if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
+                        let q = crate::zoom::fraction(at, pressed);
+                        out.push(Action::PickLayer(q.0, q.1));
+                    }
+                }
+            }
         }
-        _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
+        _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
+    }
+    ui.advance_cursor_after_rect(rect);
+    preview_bar(ui, v, p, t, e, frame, out);
+}
+
+const BAR_HEIGHT: f32 = 26.0;
+
+/// The wheel zooms about the pointer; a touchpad's two-finger scroll moves, a pinch zooms.
+fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
+    let Some(at) = r.hover_pos() else { return };
+    let pinch = ui.input(|i| i.zoom_delta());
+    if pinch != 1.0 { let z = e.zoom.current(f) * pinch; e.zoom.set(Some(z), Some(at), f); return; }
+    let events = ui.input(|i| i.events.clone());
+    for ev in events {
+        let egui::Event::MouseWheel { unit, delta, .. } = ev else { continue };
+        if unit == egui::MouseWheelUnit::Point { e.zoom.pan_by(delta, f); }
+        else if delta.y != 0.0 { let z = e.zoom.current(f) * 1.1f32.powf(delta.y.signum()); e.zoom.set(Some(z), Some(at), f); }
     }
 }
 
+/// Under the preview (ControlView.swift `PreviewBar` :1268): the zoom and the view switches.
+fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f: Option<Frame>, out: &mut Vec<Action>) {
+    let layer = e.chosen_layer(v).is_some();
+    ui.horizontal(|ui| {
+        // all of them fit under the preview of the narrowest window (900 wide, both columns)
+        ui.spacing_mut().item_spacing.x = 1.0;
+        ui.spacing_mut().button_padding = egui::vec2(3.0, 2.0);
+        let mut set: Option<Option<f32>> = None;
+        ui.add_enabled_ui(f.is_some(), |ui| {
+            ui.menu_button(format!("{}  {I_CARET_DOWN}", e.zoom.words(p.japanese)), |ui| {
+                if ui.button(l(p, "全体（画面に合わせる）", "Fit")).clicked() { set = Some(None); ui.close(); }
+                if ui.add_enabled(layer, egui::Button::new(l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit Selected Layer (Shift+Z)"))).clicked() { e.fit_layer = true; ui.close(); }
+                ui.separator();
+                for z in [0.25f32, 0.5, 1.0, 2.0, 4.0] {
+                    let can = f.map(|f| z <= f.max_level() + 0.001).unwrap_or(false);
+                    if ui.add_enabled(can, egui::Button::new(format!("{:.0} %", z * 100.0))).clicked() { set = Some(Some(z)); ui.close(); }
+                }
+            }).response.on_hover_text(l(p, "拡大率。ホイールで拡大・縮小、ドラッグで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms, a drag moves. 100 % is the screen's own pixels"));
+        });
+        if let (Some(level), Some(f)) = (set, f) { e.zoom.set(level, None, &f); }
+        if bar_icon(ui, t, "\u{e0a2}", e.zoom.level.is_none(), true, l(p, "全体を表示", "Fit")) { e.zoom = Default::default(); }
+        if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
+        ui.add_space(4.0);
+        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e69a}", p.show_selection, true, l(p, "選んだレイヤーの枠（B）。プレビューだけに出る", "Selected layer outline (B). Preview only")) { p.show_selection = !p.show_selection; }
+        if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
+        if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
+        if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
+        ui.add_space(4.0);
+        let editing = v.editing.as_ref().map(|d| d.mode);
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "四隅を動かす（E）", "Corner pin (E)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ec8c}", editing == Some(Mode::Mesh), layer, l(p, "曲面メッシュ（W）", "Mesh (W)")) { out.push(Action::EditMode(Mode::Mesh)); p.right_tab = 0; }
+        ui.add_space(4.0);
+        let full = v.shown().map(|o| o.full).unwrap_or(false);
+        if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
+    });
+}
+
+/// A small switch under the preview, lit while on.
+fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &str) -> bool {
+    let text = if on { icon(glyph, 14.0).color(t.select) } else { icon(glyph, 14.0) };
+    ui.add_enabled(enabled, egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked()
+}
+
+
 /// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
 /// one red (EditOverlay.swift). A press takes the nearest point, a drag moves it.
-fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, e: &mut Edit, out: &mut Vec<Action>) {
+fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::Response, e: &mut Edit, out: &mut Vec<Action>) {
     let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
     // points may lie outside the picture: the whole preview area takes the presses
-    let r = ui.interact(room, ui.scope_id().with("points"), egui::Sense::click_and_drag());
     let painter = ui.painter().with_clip_rect(room);
     let yellow = Color32::from_rgb(255, 214, 10);
     for run in &d.lines {

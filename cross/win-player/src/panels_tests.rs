@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -499,6 +499,41 @@ fn arrows_walk_the_list_pressed_last_until_a_press_elsewhere() {
     u.time_passes();
     u.click(pos2(640.0, 300.0));
     assert!(!u.edit.list_takes_arrows(), "a press on the preview takes them back");
+}
+
+#[test]
+fn the_preview_zooms_pans_picks_and_has_its_bar() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    assert!(!u.find_all(&format!("Fit  {I_CARET_DOWN}")).is_empty());
+    // a press on the picture picks (the middle of the preview area)
+    let middle = pos2(640.0, 300.0);
+    u.click(middle);
+    match u.take().as_slice() { [Action::PickLayer(x, y)] => assert!((*x - 0.5).abs() < 0.1 && (*y - 0.5).abs() < 0.25, "{x} {y}"), other => panic!("{other:?}") }
+    // the wheel zooms, a drag moves and picks nothing
+    u.time_passes();
+    u.frame(vec![Event::PointerMoved(middle)]);
+    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+    u.frame(vec![]);
+    let zoomed = u.edit.zoom.level.expect("zoomed in");
+    assert!(zoomed > 0.2, "{zoomed}");
+    u.drag(middle, middle + egui::vec2(60.0, 20.0));
+    assert!(u.take().is_empty());
+    assert!(u.edit.zoom.pan.x > 40.0, "{:?}", u.edit.zoom.pan);
+    // Shift+Z fits the chosen layer; the fit button goes back
+    u.edit.fit_layer = true;
+    u.frame(vec![]);
+    assert!(u.edit.zoom.level.unwrap() > zoomed);
+    let fit = u.find("\u{e0a2}");
+    u.click(fit);
+    assert_eq!(u.edit.zoom, Zoom::default());
+    for (glyph, want) in [("\u{e296}", Action::ToggleGrid), ("\u{e478}", Action::ShowLabels(true)), ("\u{e1d0}", Action::SetFull(true))] {
+        u.time_passes();
+        let at = u.find(glyph);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
 }
 
 #[test]

@@ -59,6 +59,7 @@ mod thumbs;
 mod timefmt;
 mod ui;
 mod warp;
+mod zoom;
 
 use clip::ClipPlayer;
 use std::io::Write;
@@ -832,6 +833,10 @@ impl ApplicationHandler for App {
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 self.select_screen(screen);
                 if self.grab_point(self.pointer) { return; }
+                // a press on a layer chooses it (AppModel.swift pickLayer)
+                if let Some(s) = self.screen_window().map(|w| w.inner_size()) {
+                    self.pick_layer((self.pointer.0 / s.width.max(1) as f64, 1.0 - self.pointer.1 / s.height.max(1) as f64));
+                }
                 let now = Instant::now();
                 if self.last_click.map(|t| now - t < Duration::from_millis(400)).unwrap_or(false) {
                     let full = self.screen_is_full();
@@ -926,6 +931,7 @@ impl App {
             Key::Character(c) if (c.eq_ignore_ascii_case("h") || c.as_str() == "?") && !repeat => { self.show_help = !self.show_help; self.redraw_all(); }
             Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => { self.prefs.show_selection = !self.prefs.show_selection; control::save_prefs(&self.prefs); }
             Key::Character(c) if c.eq_ignore_ascii_case("g") && !repeat => self.toggle_grid(),
+            Key::Character(c) if c.eq_ignore_ascii_case("z") && self.shift && !repeat => if let Some(c) = &mut self.control { c.fit_layer(); },
             Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
             Key::Named(NamedKey::Delete) if !repeat => if let Some(c) = &mut self.control { c.delete_row(); },
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
@@ -980,7 +986,9 @@ impl App {
                 view.resting = after > 0 && view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(after);
                 if !view.resting && c.visible() {
                     upload_frames(g, &self.clips, &mut self.uploaded);
-                    if let Some((texture, (w, h), generation)) = shown.and_then(|(id, blend)| g.render_preview(&id, &blend, 960)) {
+                    // a zoomed picture is drawn as wide as it is shown, up to 4096
+                    let wide = match c.preview_px() { 0 => 960, px => px.clamp(960, 4096) };
+                    if let Some((texture, (w, h), generation)) = shown.and_then(|(id, blend)| g.render_preview(&id, &blend, wide)) {
                         view.preview = Some((c.preview_id(g, &texture, generation), [w as f32, h as f32]));
                     }
                 }
