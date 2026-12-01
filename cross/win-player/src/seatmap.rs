@@ -1,6 +1,7 @@
 //! The Seat Map (SeatMapView.swift): every seat of the show at a glance, with the machine in it,
 //! its offset, version, role and kind. Its own window, read only. On the master it shows every
-//! follower; on a follower only this PC (the master alone hears all of them).
+//! follower; on a follower only this PC (the master alone hears all of them). A second tab, Debug,
+//! has the control window's status per clip (as the Mac).
 use crate::fonts::ICONS;
 use crate::theme::Theme;
 use crate::{theme, ui, App};
@@ -102,7 +103,7 @@ pub fn peer_rows(peers: &[crate::master::Peer], own_seat: &str, several: bool, o
     }).collect()
 }
 
-pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool, pub japanese: bool }
+pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
 
 fn glyph(g: &str, size: f32) -> RichText { RichText::new(g).family(egui::FontFamily::Name(ICONS.into())).size(size) }
 
@@ -126,22 +127,32 @@ fn err_text(m: &Machine, japanese: bool) -> String {
     m.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())
 }
 
-pub fn draw(root: &mut Ui, v: &MapView, list: &mut bool) {
+pub fn draw(root: &mut Ui, v: &MapView, list: &mut bool, tab: &mut u8) {
     let t = theme::theme(root.visuals().dark_mode);
     let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
     root.painter().rect_filled(root.max_rect(), 0.0, t.gap);
     let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10)).outer_margin(egui::Margin::same(3)).corner_radius(CornerRadius::same(t.radius));
     egui::Panel::top("map top").show_separator_line(false).frame(frame).show(root, |ui| header(ui, v, &t, list));
     egui::CentralPanel::default().frame(frame).show(root, |ui| {
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-            if !v.is_master {
-                ui.label(RichText::new(l("この PC だけを出しています。全部の Seat はマスターの Seat Map で見る。",
-                    "Showing this PC only. Open the Seat Map on the master to see every seat.")).small().color(t.weak));
-                ui.add_space(6.0);
+        if !v.is_master {
+            ui.label(RichText::new(l("この PC だけを出しています。全部の Seat はマスターの Seat Map で見る。",
+                "Showing this PC only. Open the Seat Map on the master to see every seat.")).small().color(t.weak));
+            ui.add_space(6.0);
+        }
+        ui.horizontal(|ui| {
+            for (k, name) in ["Seat Map", "Debug"].iter().enumerate() {
+                if ui.selectable_label(*tab == k as u8, *name).clicked() { *tab = k as u8; }
             }
-            if *list { rows(ui, v, &t) } else { cards(ui, v, &t) }
-            loose(ui, v, &t);
         });
+        ui.add_space(6.0);
+        if *tab == 1 {
+            crate::panels::status_list(ui, &v.status, &t);
+        } else {
+            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+                if *list { rows(ui, v, &t) } else { cards(ui, v, &t) }
+                loose(ui, v, &t);
+            });
+        }
     });
 }
 
@@ -317,7 +328,9 @@ impl App {
                 ver: p.ver, warn: p.warn, seat: p.seat, issue: None }));
         }
         let japanese = self.prefs.japanese;
-        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, japanese }
+        let now = self.host();
+        let peers = self.master.as_ref().map(|m| m.peers(now)).unwrap_or_default();
+        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, japanese, status: self.status_lines(now, &peers) }
     }
 
     /// True when a full-screen Screen is on that display (by the monitor the window is on).
@@ -364,11 +377,15 @@ impl App {
             WindowEvent::RedrawRequested => {
                 let view = self.map_view();
                 let mut list = self.prefs.seat_list;
+                let mut tab = self.prefs.seat_tab;
                 if let (Some(c), Some(g)) = (&mut self.seat_map, &self.gpu) {
                     c.set_pace(false, true); // words once a second, so the Screens keep their time
-                    c.paint_ui(g, self.prefs.theme, |ui| draw(ui, &view, &mut list));
+                    c.paint_ui(g, self.prefs.theme, |ui| draw(ui, &view, &mut list, &mut tab));
                 }
-                if list != self.prefs.seat_list { self.prefs.seat_list = list; crate::control::save_prefs(&self.prefs); }
+                if (list, tab) != (self.prefs.seat_list, self.prefs.seat_tab) {
+                    (self.prefs.seat_list, self.prefs.seat_tab) = (list, tab);
+                    crate::control::save_prefs(&self.prefs);
+                }
             }
             WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.key(el, &event.logical_key, event.repeat),
@@ -417,27 +434,45 @@ mod tests {
         assert_eq!(judge(one, vec![machine("m", "mac", None, Some(0.1), "1")], "1.0", false)[0].seat.as_deref(), Some("A"));
     }
 
+    /// The words the window shows with this tab.
+    fn shown(list: bool, tab: u8) -> Vec<String> {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
+        let status = vec![crate::panels::StatusLine { text: "movie.mp4: 60.0 s  error +0.00 ms".into(), level: 1, fix: None }];
+        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, japanese: false, status };
+        let (mut as_list, mut at) = (list, tab);
+        let mut out = None;
+        for _ in 0..3 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(760.0, 500.0))), ..Default::default() };
+            out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &mut as_list, &mut at)));
+        }
+        assert_eq!((as_list, at), (list, tab), "nothing was pressed");
+        let mut words = vec![];
+        fn walk(s: &Shape, out: &mut Vec<String>) {
+            match s { Shape::Text(t) => out.push(t.galley.text().to_string()), Shape::Vec(v) => for s in v { walk(s, out) }, _ => {} }
+        }
+        for c in &out.unwrap().shapes { walk(&c.shape, &mut words); }
+        words
+    }
+
     #[test]
     fn the_map_shows_every_seat_and_the_machines_without_one() {
         for list in [false, true] {
-            let ctx = egui::Context::default();
-            ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
-            crate::theme::apply(&ctx);
-            let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, japanese: false };
-            let mut as_list = list;
-            let mut out = None;
-            for _ in 0..3 {
-                let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(760.0, 500.0))), ..Default::default() };
-                out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &mut as_list)));
-            }
-            let mut words = vec![];
-            fn walk(s: &Shape, out: &mut Vec<String>) {
-                match s { Shape::Text(t) => out.push(t.galley.text().to_string()), Shape::Vec(v) => for s in v { walk(s, out) }, _ => {} }
-            }
-            for c in &out.unwrap().shapes { walk(&c.shape, &mut words); }
-            for want in ["2/3", "3.0 ms", "C", "Machines without a seat", "quiet", "seat \"Z\" is not in this show"] {
+            let words = shown(list, 0);
+            for want in ["Seat Map", "Debug", "2/3", "3.0 ms", "C", "Machines without a seat", "quiet", "seat \"Z\" is not in this show"] {
                 assert!(words.iter().any(|w| w == want), "list {list}: '{want}' is not shown in {words:?}");
             }
+            assert!(!words.iter().any(|w| w.starts_with("movie.mp4")), "the status belongs to the Debug tab");
         }
+    }
+
+    #[test]
+    fn the_debug_tab_has_the_status_instead_of_the_map() {
+        let words = shown(false, 1);
+        for want in ["Seat Map", "Debug", "2/3", "movie.mp4: 60.0 s  error +0.00 ms"] {
+            assert!(words.iter().any(|w| w == want), "'{want}' is not shown in {words:?}");
+        }
+        assert!(!words.iter().any(|w| w == "Machines without a seat"), "{words:?}");
     }
 }

@@ -187,10 +187,12 @@ Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as t
 (`SeatMapView.swift`), read only. Every seat with its Screens and the machine in it (kind, offset,
 version, first problem), cards or a list, and at the top Seats / Online / Max error / how many need
 a look (over 1 ms, a problem, two in one seat, another Windows version, no such seat). The master
-shows every follower heard; a follower shows itself only. It never covers a full screen: it goes to
+shows every follower heard; a follower shows itself only. Under the numbers are two tabs, **Seat Map**
+and **Debug** (the control window's status per clip), as the Mac's; the tab is kept for this PC.
+It never covers a full screen: it goes to
 a display without one, with none it does not open, and it closes when its display gets one.
-This player's pings now carry its first problem (`warn`, as the Mac's). Checked with made-up pings
-sent to this PC only; **not yet with a real Mac or iPad following.**
+This player's pings now carry its first problem (`warn`, as the Mac's). Checked with a real MacBook
+Pro (0.3.7, 0.3.8) and iPad following (2026-12-01, test show, a few minutes; before the Debug tab).
 
 ## Sound
 As the Mac: this PC plays the sound of one clip. A (or the speaker button) turns it on and off;
@@ -274,5 +276,7 @@ The followers heard are listed in Status, Setup and the Seat Map.
 
 
 **まだ実機で確かめていないもの**
-- 実際のマウスでの操作、音を出しての確認と画面と音のずれ、ディスプレイ 2 枚、本物の Mac・iPad との接続（この版）、
-  Windows で直した・まとめたショーを Mac で開くこと、ログインで開く（サインインし直して）。
+- 実際のマウスでの操作、音を出しての確認と画面と音のずれ、ディスプレイ 2 枚、
+  Windows で直した・まとめたショーを Mac で開くこと、ログインで開く（サインインし直して）、本番の長さの連続再生。
+- 確かめたもの（2026-12-01、テスト用のショー、数分ずつ）: Mac（Pro 0.3.7・0.3.8）と iPad が Windows のマスターに追従し、
+  Windows が Mac（Pro 0.3.8）のマスターに追従する。

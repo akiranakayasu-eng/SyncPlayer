@@ -184,6 +184,8 @@ pub struct Prefs {
     pub preview_size: f32,
     /// The Seat Map as a list, not cards.
     pub seat_list: bool,
+    /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
+    pub seat_tab: u8,
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
     pub rest_after: u16,
@@ -1327,8 +1329,13 @@ fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
             });
         });
     });
+    status_list(ui, &v.status, t);
+}
+
+/// The lines of the status, scrolled both ways (also the Seat Map's Debug tab).
+pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
     egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
-        for s in &v.status {
+        for s in lines {
             let color = match s.level { 1 => t.good, 2 => t.warn, 3 => t.bad, _ => weak(ui) };
             ui.horizontal(|ui| {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());

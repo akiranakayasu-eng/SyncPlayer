@@ -36,7 +36,7 @@ pub fn load_prefs() -> Prefs {
     Prefs { japanese: b("japanese", windows_is_japanese()), theme: n("theme"), hide_left: b("hideLeft", false),
         hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"),
         preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
-        seat_list: b("seatList", false),
+        seat_list: b("seatList", false), seat_tab: n("seatTab").min(1),
         rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
         skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
         exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false),
@@ -50,7 +50,7 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab,"restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
@@ -146,7 +146,7 @@ impl App {
         (line, tone)
     }
 
-    fn status_lines(&self, now: f64, peers: &[crate::master::Peer]) -> Vec<StatusLine> {
+    pub(crate) fn status_lines(&self, now: f64, peers: &[crate::master::Peer]) -> Vec<StatusLine> {
         let mut out = vec![];
         let mut add = |text: String, level: u8, fix: Option<String>| out.push(StatusLine { text, level, fix });
         let is_master = self.master.is_some();
