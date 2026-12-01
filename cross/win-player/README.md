@@ -20,8 +20,11 @@ win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
   Screen: layers are placed in it as on the Mac's output window.
 - `--local`: no master, play from 0 on this PC's clock (to check the picture).
 - On the Mac master, add this PC's address with `--to` (unicast), or rely on broadcast.
-- Double-click or F: full screen. Esc: back to a window. I: hide/show the status.
-- Log: `follow-log.csv` in the folder it was started from, one line per second
+- Double-click or F: full screen. Esc: back to a window. I: hide/show the status on every Screen.
+  As the Mac: windows show it, full screens do not until asked (I, H or Setup); what was chosen is
+  kept for this PC.
+- Log: `follow-log.csv` in the folder it was started from (started at login, when that is inside
+  the Windows folder: in `%APPDATA%\SyncPlayer`), one line per second
   (`wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips`, as iOS,
   then `audio_err_ms,audio_delay_ms,audio_jumps`, empty while nothing is heard).
 - Only one follower per PC can listen on UDP 47800: close `follow.exe` first.
@@ -29,7 +32,9 @@ win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
   cancelled, the Block rule is tied to the exe's path; copying the exe to another folder (e.g.
   `dist\`, ignored by git) asks again.
 - `SYNCPLAYER_DEBUG=1` (environment) writes why each clip re-started to `win-player-debug.txt`.
-- Without beacons the last schedule is followed for 5 s (beacons can pause over a VPN), then it waits.
+- When the master is not seen, the last schedule goes on (as the Mac: "playing, continuing alone")
+  until another master is heard. M then takes it over without a jump. Another master is taken when
+  it is newer, or after the followed one has been silent for 5 s.
 
 ## How it follows
 - Each clip has its own ffmpeg child process (`-ss` to the wanted frame, raw RGBA on stdout, no `-re`).
@@ -219,7 +224,9 @@ There is no setting to shift the sound yet (the Mac has none).
 win-player <show.syncshow> --master [--to 192.168.1.20,100.64.0.5]
 ```
 or press M in the window (M again steps down). As on the Mac (`Roles.swift` Master): beacon every
-0.2 s to the subnet (255.255.255.255), this PC and each `--to`; clock pings answered on their own
+0.2 s to each wired / wireless adapter's subnet broadcast address (VPN and virtual adapters left
+out; looked up again every 5 s; `--broadcast ADDR` sends to that address instead, as the Mac's),
+this PC and each `--to`; clock pings answered on their own
 thread; the newest master wins (a newer one makes this PC step down and follow it, without stopping
 the picture); the common loop is the show's `loopLength`, else the longest clip any follower reports
 (when `loopTogether`). Keys: space play/stop, ← → one frame (shift: 1 s), ↑ or R to the start.
@@ -231,8 +238,12 @@ The followers heard are listed in Status, Setup and the Seat Map.
   that show (kept in `%APPDATA%\SyncPlayer\win-player.json`). It follows a master as usual.
 - `--exhibit`: full screen, no status, no mouse pointer (I shows the status). `--fullscreen` alone
   only starts full screen.
-- To start it when Windows starts, put a shortcut in the Startup folder (`shell:startup`) whose
-  target is `win-player.exe --exhibit` (ffmpeg on PATH or next to the exe).
+- To start it when Windows starts, use Setup → "Open SyncPlayer at Login" (the exhibition
+  switches). It opens the last show as it was saved: Screens set full screen come up full screen,
+  with no status text on them. Another way, to force every Screen full screen with no mouse
+  pointer: a shortcut in the Startup folder (`shell:startup`) to `win-player.exe --exhibit`. Use
+  one of the two, not both (two players would start). ffmpeg must be on PATH or beside the exe.
+
 
 ## Mac との差
 2026-12-01 の時点。Mac 版 v0.3.8 の画面と機能に対して。

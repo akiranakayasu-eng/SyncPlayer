@@ -7,6 +7,8 @@
 //!   --follower   start as a follower even on the exhibition master (as --master gives the role)
 //!   --no-ask     quit without asking (tests)
 //!   --audio / --mute  sound on / off for this start (else as saved for the seat; else only a master)
+//!   --broadcast ADDR  as master, send the beacon to this broadcast address (as the Mac's)
+//!                     instead of each adapter's subnet
 //!   --no-control  start without the control window (S shows it)
 //!   --no-save     never write the show file (tests, pictures)
 //!   --dark, --control-size WxH: the control window's colours and size for this start (for pictures)
@@ -26,7 +28,8 @@
 //!   F = the chosen Screen full screen, D = to the next display, O = next Screen, A = sound on / off, M = become the master / step down. As master: space = play/stop, ← → = one frame (shift: 1 s),
 //!   ↑ or R = to the start, ↓ = 3 s before the loop point (as on the Mac).
 //!   Every key: keys.rs (Ctrl+/ shows the list, H shows it on the Screens).
-//! Log: follow-log.csv in the folder it was started from, one line per second.
+//! Log: follow-log.csv, one line per second, in the folder it was started from (started by Windows
+//! at login, from inside the Windows folder: in %APPDATA%\SyncPlayer).
 #![windows_subsystem = "windows"]
 
 mod audio;
@@ -46,6 +49,7 @@ mod lists;
 mod marks;
 mod master;
 mod memory;
+mod net;
 mod panels;
 mod picks;
 mod screens;
@@ -76,13 +80,13 @@ use winit::window::{Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool }
+    master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false };
+        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -92,6 +96,7 @@ fn parse_args() -> Result<Args, String> {
             "--fullscreen" => out.fullscreen = true,
             "--exhibit" => { out.exhibit = true; out.fullscreen = true; }
             "--no-broadcast" => out.no_broadcast = true,
+            "--broadcast" => out.broadcast = Some(a.next().and_then(|s| s.parse().ok()).ok_or("--broadcast wants an IPv4 address, e.g. 192.168.1.255")?),
             "--no-control" => out.no_control = true,
             "--no-save" => out.no_save = true,
             "--audio" => out.audio = Some(true),
@@ -127,6 +132,87 @@ fn parse_args() -> Result<Args, String> {
 
 /// Master at start: as --master / --follower say, else the exhibition master (AppModel.swift :321).
 fn start_role(a: &Args, p: &panels::Prefs) -> bool { if a.master || a.follower { a.master } else { p.exhibit_master && !a.local } }
+
+/// Whether a Screen (full screen or a window) shows the status text, as this PC was left.
+fn info_visible(full: bool, p: &panels::Prefs) -> bool { if full { p.info_on_full } else { !p.info_hidden } }
+
+/// What a PC that becomes master goes on with, in its own clock: its own schedule just after
+/// stepping down, else the one it follows (its master seen or not).
+fn taken_over(hold: Option<&Schedule>, followed: Option<&Schedule>, offset: Option<f64>) -> Option<Schedule> {
+    if let Some(h) = hold { return Some(h.clone()); }
+    let mut s = followed?.clone();
+    s.anchor_host -= offset?;
+    Some(s)
+}
+
+/// Text in composed form (NFC).
+pub(crate) fn composed(s: &str) -> String { unicode_normalization::UnicodeNormalization::nfc(s).collect() }
+
+/// Where the log files go: the folder the player was started from, unless that is inside Windows'
+/// own folder (a start at login), then %APPDATA%\SyncPlayer.
+pub(crate) fn log_folder() -> std::path::PathBuf {
+    let here = std::env::current_dir().unwrap_or_default();
+    let windows = std::env::var("WINDIR").unwrap_or("C:\\Windows".into());
+    let appdata = std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("SyncPlayer"));
+    let folder = pick_log_folder(&here, &windows, appdata);
+    let _ = std::fs::create_dir_all(&folder);
+    folder
+}
+
+fn pick_log_folder(here: &std::path::Path, windows: &str, appdata: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    let inside = here.as_os_str().is_empty() || here.to_string_lossy().to_lowercase().starts_with(&windows.to_lowercase());
+    match appdata { Some(a) if inside => a, _ => here.to_path_buf() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 回帰項目 19: a full screen opened by itself (login) has no words on it.
+    #[test]
+    fn a_full_screen_has_no_words_until_asked_for() {
+        let mut p = panels::tests::Ui2::new().prefs;
+        assert!((p.info_hidden, p.info_on_full) == (false, false), "as first started");
+        assert!(!info_visible(true, &p) && info_visible(false, &p));
+        (p.info_on_full, p.info_hidden) = (true, false);
+        assert!(info_visible(true, &p) && info_visible(false, &p));
+        (p.info_on_full, p.info_hidden) = (false, true);
+        assert!(!info_visible(true, &p) && !info_visible(false, &p));
+    }
+
+    /// 回帰項目 20: with the master gone, what is followed goes on, and M takes it over playing.
+    #[test]
+    fn a_followed_schedule_goes_on_without_its_master() {
+        let mut f = Follower::new();
+        let s = Schedule { epoch: 5, playing: true, anchor_host: 1000.0, anchor_media: 3.0, cycle: Some(10.0) };
+        let mut b = Message::new("b");
+        (b.s, b.mid, b.since) = (Some(s.clone()), Some("m".into()), Some(1.0));
+        f.on_beacon(&b, "10.0.0.1", 0.0);
+        for id in 1..=8 {
+            let _ = f.ping_due(id as f64 * 0.1, "pc", "v", None, 0.0);
+            let mut q = Message::new("q");
+            (q.id, q.t1, q.t2, q.t3) = (Some(id), Some(0.1), Some(900.101), Some(900.101));
+            f.on_pong(&q, 0.102);
+        }
+        // an hour without a beacon: still the same schedule and offset
+        assert!(!f.master_alive(3600.0));
+        let off = f.offset().expect("the clock stays learned");
+        assert!((off - 900.0).abs() < 0.01, "{off}");
+        let mine = taken_over(None, f.schedule.as_ref(), f.offset()).expect("taken over");
+        assert!(mine.playing && mine.epoch == 5);
+        assert!((mine.timeline(3600.0, 0.0) - s.timeline(3600.0, off)).abs() < 1e-9, "no jump on taking over");
+        assert_eq!(taken_over(None, None, Some(1.0)), None);
+    }
+
+    #[test]
+    fn logs_leave_the_windows_folder_and_names_are_composed() {
+        let data = Some(std::path::PathBuf::from(r"C:\Users\a\AppData\Roaming\SyncPlayer"));
+        assert_eq!(pick_log_folder(std::path::Path::new(r"C:\WINDOWS\system32"), r"C:\Windows", data.clone()), data.clone().unwrap());
+        assert_eq!(pick_log_folder(std::path::Path::new(r"D:\show"), r"C:\Windows", data), std::path::PathBuf::from(r"D:\show"));
+        // か + combining voiced mark (as a Mac names files) reads as が
+        assert_eq!(composed("\u{304b}\u{3099}.mp4"), "\u{304c}.mp4");
+    }
+}
 
 /// Shown as a message box, since the app has no console.
 fn fail(msg: &str) -> ! {
@@ -252,7 +338,8 @@ struct App {
     dirty: bool,
     status: Vec<String>,
     next_status: f64,
-    show_status: bool,
+    /// --exhibit: no status text on any Screen until it is asked for.
+    info_off_for_start: bool,
     last_click: Option<Instant>,
     shift: bool,
 }
@@ -368,7 +455,8 @@ impl Loaded {
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
                     pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation,
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
-                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, mesh_points: l.look.mesh_cols as u64,
+                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert,
+                    mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
@@ -379,6 +467,8 @@ impl Loaded {
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
         let mut names: Vec<String> = sh.clips.iter().map(|c| base(&c.path)).collect();
+        // composed (NFC) before comparing: a Mac's file names come decomposed (Show.swift fileLabel)
+        names = names.iter().map(|n| composed(n)).collect();
         names.sort();
         let full = names.join(" + ");
         let file_label = if full.len() <= 400 { full } else {
@@ -434,7 +524,7 @@ impl App {
                 }
             }
         });
-        let log = std::fs::File::create("follow-log.csv").ok().map(|mut f| {
+        let log = std::fs::File::create(log_folder().join("follow-log.csv")).ok().map(|mut f| {
             let _ = f.write_all(b"wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips,audio_err_ms,audio_delay_ms,audio_jumps\n");
             f
         });
@@ -448,7 +538,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, pointer: (0.0, 0.0),
         };
         app.follow_loop_clip();
         app
@@ -511,9 +601,22 @@ impl App {
     }
 
 
-    /// The master counts as there for 5 s after its last beacon (master_alive is 1 s): over a VPN
-    /// (Tailscale) beacons can pause for a second or two, and stopping would restart every clip.
-    fn heard(&self, now: f64) -> bool { self.f.master_alive(now - 4.0) }
+    /// Whether a Screen shows the status text: a full-screen one only when asked for (I, H, the
+    /// switch), so an exhibition shows only the picture (AppModel.swift infoHidden / infoOnFull).
+    fn info_on(&self, full: bool) -> bool { !self.info_off_for_start && info_visible(full, &self.prefs) }
+
+    /// As the one switch for every Screen reads: the full screens' when there are any.
+    fn info_shown_now(&self) -> bool { self.info_on(self.any_full()) }
+
+    fn info_somewhere(&self) -> bool { self.wins.iter().any(|w| self.info_on(w.window.fullscreen().is_some())) }
+
+    /// One switch for every Screen, kept for this PC (AppModel.swift setInfoShown :1077).
+    fn set_info(&mut self, on: bool) {
+        self.info_off_for_start = false;
+        (self.prefs.info_on_full, self.prefs.info_hidden) = (on, !on);
+        if !self.args.no_save { control::save_prefs(&self.prefs); }
+        self.redraw_all();
+    }
 
     /// Hands the waiting layers to the Screens whose windows are there.
     fn flush_layers(&mut self) {
@@ -523,7 +626,13 @@ impl App {
         }
     }
 
-    fn longest(&self) -> f64 { self.clips.iter().map(|c| c.media.len).fold(0.0, f64::max) }
+    /// The longest movie of this seat: the ones shown and the one heard; with no layer at all the
+    /// heard one is the show's first (Show.swift seatClips).
+    fn master_has_other_movies(&self) -> bool {
+        self.f.master_file.as_ref().map(|m| composed(m) != self.file_label).unwrap_or(false)
+    }
+
+    fn longest(&self) -> f64 { self.clips.iter().map(|c| c.media.len).fold(self.audio.len, f64::max) }
 
     /// Become the master (M or --master). Continues what is playing (the followed schedule, moved
     /// to this PC's clock), so taking over is seamless, as on the Mac. Newest wins: `since` is the
@@ -533,12 +642,16 @@ impl App {
         let now = self.host();
         let wall = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
         let since = wall.max(self.f.highest_since + 0.001);
-        let initial = match (&self.hold, self.f.schedule.clone(), self.f.offset()) {
-            (Some(h), _, _) => Some(h.clone()),
-            (None, Some(mut s), Some(off)) if self.heard(now) => { s.anchor_host -= off; Some(s) }
-            _ => None,
+        // What plays here goes on, also when its master is gone (AppModel.swift setRole :1571);
+        // with no schedule, stopped at the position shown.
+        let initial = taken_over(self.hold.as_ref(), self.f.schedule.as_ref(), self.f.offset());
+        let broadcast = match (self.args.no_broadcast, self.args.broadcast) {
+            (true, _) => net::Broadcast::Off,
+            (_, Some(a)) => net::Broadcast::To(a),
+            _ => net::Broadcast::Adapters,
         };
-        let m = master::Master::new(self.start, initial, since, 0.0, &self.args.to, !self.args.no_broadcast, [0, 0, 0, 0], self.args.name.clone(),
+        let position = self.position(now);
+        let m = master::Master::new(self.start, initial, since, position, &self.args.to, broadcast, [0, 0, 0, 0], self.args.name.clone(),
             VERSION.into(), self.file_label.clone())?;
         self.master = Some(m);
         self.hold = None;
@@ -582,11 +695,22 @@ impl App {
                 if ms.outranked_by(&m) {
                     self.step_down(now);
                     if self.prefs.exhibit_master { self.exhibit_taken_over = true; }
+                    let words = if self.prefs.exhibit_master {
+                        self.tr("ほかの機器がマスターになりました（この PC は「展示のマスター」のままで、次に開くとマスターで始まります）", "Another machine became master (this PC stays Exhibition Master and starts as master next time)")
+                    } else { self.tr("ほかの機器がマスターになったので、フォロワーに戻りました", "Another machine became master, so this PC is a follower again") };
+                    self.notify(words);
                 }
             }
             let before = self.f.master_id.clone();
             self.f.on_beacon(&m, &ip.to_string(), now);
-            if self.f.master_id != before || self.master_ip.is_none() { self.master_ip = Some(ip); }
+            // The followed master's address as its latest beacon came (it may change: Roles.swift :300).
+            let mine = m.mid.clone().unwrap_or_else(|| ip.to_string());
+            if self.f.master_id.as_deref() == Some(mine.as_str()) { self.master_ip = Some(ip); }
+            if before.is_some() && self.f.master_id != before {
+                let name = m.name.clone().unwrap_or_else(|| ip.to_string());
+                let words = if self.prefs.japanese { format!("ほかのマスター（{name}）に替わりました") } else { format!("Now following another master ({name})") };
+                self.notify(words);
+            }
         }
         while let Ok((d, t4)) = self.pongs.try_recv() {
             if let Some(m) = Message::decode(&d) { self.f.on_pong(&m, t4); }
@@ -616,9 +740,9 @@ impl App {
         } else if let Some(h) = &self.hold {
             // Just stepped down: our own last schedule goes on until the new master's clock is known.
             (Some(h.clone()), 0.0)
-        } else if let (true, Some(off)) = (self.heard(now), self.f.offset()) {
-            // Also while a new master's clock is learned: the previous schedule and offset go on
-            // (no stop, no re-start of the movies).
+        } else if let Some(off) = self.f.offset() {
+            // Also with the master gone, which goes on until another is heard, and while a new
+            // one's clock is learned: the previous schedule and offset (no stop, no re-start).
             (self.f.schedule.clone(), off)
         } else { (None, 0.0) };
 
@@ -706,7 +830,7 @@ impl App {
             st.push("space play/stop  <- -> frame (shift 1 s)  up/R start  M step down".into());
         } else if self.hold.is_some() {
             st.push(format!("Stepped down: waiting for the next master (the last schedule goes on)  seat {}", self.seat_name));
-        } else if !self.heard(now) {
+        } else if s.is_none() && !self.f.master_alive(now) {
             st.push(format!("Waiting for a master...  seat {}  (Mac: --to <this PC's IP>)", self.seat_name));
         } else if s.is_none() {
             st.push(format!("Learning the clock from {mname}... samples {}  seat {}", self.f.clock.count(), self.seat_name));
@@ -716,8 +840,8 @@ impl App {
             st.push(format!("err {:+.1} ms  rtt {:.1} ms  resyncs {}  loops {}  epoch {}",
                 self.tick_err * 1000.0, self.f.clock.rtt * 1000.0, self.resyncs(), self.loops, s.epoch));
             if !self.f.adopted { st.push(format!("learning the new master's clock (samples {}); the last schedule goes on", self.f.clock.count())); }
-            if !self.f.master_alive(now) { st.push("! no beacon for over 1 s (keeps following the last schedule up to 5 s)".into()); }
-            if let Some(mf) = &self.f.master_file { if mf != &self.file_label { st.push("! the master has other movies".into()); } }
+            if !self.f.master_alive(now) { st.push("! master not seen (this PC goes on alone with the last schedule)".into()); }
+            if self.master_has_other_movies() { st.push("! the master has other movies".into()); }
         }
         if self.sound.on {
             if let Some(p) = &self.sound.problem { st.push(format!("! {}", self.problem_words(p))); }
@@ -730,7 +854,7 @@ impl App {
                 w.window.set_title(&format!("SyncPlayer — {name}{}", st[0]));
             }
             self.status = st;
-            if self.show_status || self.show_help { self.dirty = true; self.overlay_dirty = true; }
+            if self.info_somewhere() || self.show_help { self.dirty = true; self.overlay_dirty = true; }
         }
     }
 
@@ -746,7 +870,7 @@ impl App {
         if self.overlay_dirty {
             self.overlay_dirty = false;
             for w in &self.wins {
-                let img = (self.show_status && !self.show_help).then(|| {
+                let img = (!self.show_help && !self.info_off_for_start && info_visible(w.window.fullscreen().is_some(), &self.prefs)).then(|| {
                     let mut lines = self.status.clone();
                     if self.status.iter().filter(|l| !l.starts_with("sound ")).count() <= 2 {
                         lines.extend(self.screens.iter().find(|s| s.id == w.id).map(|s| s.layer_info.clone()).unwrap_or_default());
@@ -923,7 +1047,7 @@ impl App {
             Key::Character(c) if c.as_str() == "[" => self.bump(edit::Field::Rotation, true),
             Key::Character(c) if c.as_str() == "]" => self.bump(edit::Field::Rotation, false),
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
-            Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
+            Key::Character(c) if c.eq_ignore_ascii_case("i") && !repeat => { let on = !self.info_shown_now(); self.set_info(on) }
             Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound.on),
             Key::Character(c) if c.eq_ignore_ascii_case("q") && !repeat => self.request_quit(el),
             Key::Character(c) if c.eq_ignore_ascii_case("n") && !repeat => { self.show_ident = !self.show_ident; self.redraw_all(); }
@@ -933,7 +1057,6 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("g") && !repeat => self.toggle_grid(),
             Key::Character(c) if c.eq_ignore_ascii_case("z") && self.shift && !repeat => if let Some(c) = &mut self.control { c.fit_layer(); },
             Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
-            Key::Named(NamedKey::Delete) if !repeat => if let Some(c) = &mut self.control { c.delete_row(); },
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
                 if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
@@ -999,6 +1122,11 @@ impl App {
             }
             WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => {
+                // Delete and Backspace take the row pressed last, only typed in this window.
+                if matches!(event.logical_key, Key::Named(NamedKey::Delete) | Key::Named(NamedKey::Backspace)) && !self.ctrl {
+                    if !event.repeat { if let Some(c) = &mut self.control { c.delete_row(); } }
+                    return;
+                }
                 // After a layer or footage row was pressed, ↑ ↓ move through that list.
                 let by = match &event.logical_key { Key::Named(NamedKey::ArrowUp) => -1, Key::Named(NamedKey::ArrowDown) => 1, _ => 0 };
                 if by != 0 && !self.ctrl && self.control.as_mut().map(|c| c.list_arrow(by)).unwrap_or(false) { return; }

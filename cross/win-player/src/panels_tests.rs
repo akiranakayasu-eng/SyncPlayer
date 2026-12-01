@@ -21,7 +21,7 @@ pub struct Ui2 {
 
 pub fn sample_view() -> View {
     let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, id: format!("l{number}"), clip_id: format!("c{number}") };
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
@@ -39,7 +39,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -583,6 +583,56 @@ fn kept_sizes_do_not_creep() {
         for _ in 0..8 { u.frame(vec![]); }
         assert_eq!((u.prefs.left_width, u.prefs.status_height), (wide, high));
     }
+}
+
+/// The places of a property row's ↺ marks in the right column, top to bottom.
+fn resets(u: &Ui2) -> Vec<Pos2> { u.find_all(I_RESET).into_iter().filter(|p| p.x > 900.0).collect() }
+
+#[test]
+fn a_property_goes_back_by_its_mark_or_a_double_click_on_its_name() {
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    {
+        let l = &mut u.view.outputs[0].layers[0];
+        (l.scale, l.rotation, l.opacity) = (1.5, 30.0, 0.4);
+    }
+    u.time_passes();
+    // marks of rows at their first value do nothing; scale's goes back to 100 %
+    let marks = resets(&u);
+    u.click(marks[2]);
+    assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Scale, value: 1.0 }]);
+    u.time_passes();
+    u.click(marks[0]);
+    assert!(edits(&u.take()).is_empty(), "already at its first value");
+    u.time_passes();
+    let name = *u.find_all("Rotation").iter().find(|p| p.x > 900.0).expect("the rotation's name");
+    double(&mut u, name);
+    assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Rotation, value: 0.0 }]);
+    u.time_passes();
+    let all = u.find("Reset Transform (0)");
+    u.click(all);
+    assert_eq!(edits(&u.take()), vec![Change::ResetTransform { layer: "l1".into() }]);
+    u.time_passes();
+    let grid = u.find("Grid (G)");
+    u.click(grid);
+    assert_eq!(u.take(), vec![Action::ToggleGrid]);
+}
+
+#[test]
+fn a_value_beyond_a_slider_is_left_alone_and_a_broken_mask_is_said() {
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    {
+        let l = &mut u.view.outputs[0].layers[0];
+        (l.scale, l.rotation, l.mask, l.mask_ok) = (9.0, 400.0, Some("gone.png".into()), false);
+    }
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(edits(&u.take()).is_empty(), "showing it changes nothing");
+    assert!(!u.find_all("gone.png (missing or unreadable)").is_empty());
+    assert!(!u.find_all("Mask ⚠").is_empty());
+    u.view.outputs[0].layers.clear();
+    u.time_passes();
+    assert!(!u.find_all("Select a layer at the left to adjust its transform, crop, mask and corner pin here").is_empty());
 }
 
 #[test]

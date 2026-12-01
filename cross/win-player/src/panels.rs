@@ -21,7 +21,9 @@ pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, p
     pub crop: [f64; 4], pub feather: f64,
     pub mask: Option<String>, pub mask_invert: bool,
     /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
-    pub mesh_points: u64, pub pinned: bool, pub curved: bool }
+    pub mesh_points: u64, pub pinned: bool, pub curved: bool,
+    /// The mask image is there and reads (true with no mask).
+    pub mask_ok: bool }
 #[derive(Clone)]
 pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// The display it is on (0 = main) and whether it is full screen there.
@@ -191,6 +193,10 @@ pub struct Prefs {
     pub hide_control: bool,
     /// The chosen layer's outline on the preview (B).
     pub show_selection: bool,
+    /// The status text on the Screens: hidden on windows, shown on full screens (I; the Mac's
+    /// infoHidden / infoOnFull). Full screens start without it.
+    pub info_hidden: bool,
+    pub info_on_full: bool,
     /// The folded sections, the left column's width and the status' height (points).
     pub folded: Vec<String>,
     pub left_width: u16,
@@ -1346,31 +1352,50 @@ fn property(ui: &mut Ui, t: &Theme, name: &str, value: String) {
     });
 }
 
-/// "name [number]" that can be dragged left / right or clicked and typed. `shown` and the range are
-/// as written on screen; the value given back is that divided by `per`.
+/// A slider with its number, which can be dragged or clicked and typed; ↺ (or a double click on
+/// the name) puts the first value back (ControlView.swift `SliderRow` :1464). `shown`, the range and
+/// `default` are as written on screen; the value given back is that divided by `per`. A value
+/// outside the range (set by the keys or the Mac) is shown as it is until it is changed here.
 #[allow(clippy::too_many_arguments)]
-fn value(ui: &mut Ui, t: &Theme, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>, speed: f64, digits: usize, suffix: &str, per: f64) -> Option<f64> {
+fn slider_row(ui: &mut Ui, t: &Theme, p: &Prefs, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>, default: f64, speed: f64, digits: usize,
+    suffix: &str, per: f64) -> Option<f64> {
     ui.horizontal(|ui| {
-        ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(name).color(weak(ui))));
+        let high = t.body + 7.0;
+        ui.spacing_mut().interact_size.y = high;
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let label = ui.add_sized([62.0, high], egui::Label::new(RichText::new(name).color(weak(ui))).truncate().selectable(false).sense(egui::Sense::click()));
+        let different = (shown - default).abs() > 1e-9;
         let mut x = shown;
-        let w = egui::DragValue::new(&mut x).range(range).speed(speed).fixed_decimals(digits).suffix(suffix.to_string()).update_while_editing(false);
-        ui.spacing_mut().interact_size.y = t.body + 7.0;
-        (ui.add_sized([(ui.available_width() - 4.0).max(60.0), t.body + 7.0], w).changed() && (x - shown).abs() > 1e-9).then(|| x / per)
+        let number_wide = 60.0;
+        ui.spacing_mut().slider_width = (ui.available_width() - number_wide - 30.0).max(40.0);
+        let slid = ui.add(egui::Slider::new(&mut x, range.clone()).show_value(false).clamping(egui::SliderClamping::Edits)).changed();
+        let w = egui::DragValue::new(&mut x).range(range).clamp_existing_to_range(false).speed(speed).fixed_decimals(digits)
+            .suffix(suffix.to_string()).update_while_editing(false);
+        let typed = ui.add_sized([number_wide, high], w).changed();
+        let tip = if p.japanese { format!("最初の値（{default:.digits$}{suffix}）に戻す。名前のダブルクリックでも戻る") }
+            else { format!("Reset to the default ({default:.digits$}{suffix}). Double-clicking the name also resets") };
+        let back = ui.add_enabled(different, egui::Button::new(icon(I_RESET, 12.0)).frame(false).min_size(egui::vec2(18.0, high))).on_hover_text(tip);
+        if different && (back.clicked() || label.double_clicked()) { return Some(default / per); }
+        ((slid || typed) && (x - shown).abs() > 1e-9).then(|| x / per)
     }).inner
 }
 
 /// A number of the chosen layer.
 #[allow(clippy::too_many_arguments)]
-fn number(ui: &mut Ui, t: &Theme, out: &mut Vec<Action>, layer: &str, field: Field, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>,
-    speed: f64, digits: usize, suffix: &str, per: f64) {
-    if let Some(v) = value(ui, t, name, shown, range, speed, digits, suffix, per) {
+fn number(ui: &mut Ui, t: &Theme, p: &Prefs, out: &mut Vec<Action>, layer: &str, field: Field, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>,
+    default: f64, speed: f64, digits: usize, suffix: &str, per: f64) {
+    if let Some(v) = slider_row(ui, t, p, name, shown, range, default, speed, digits, suffix, per) {
         out.push(Action::Edit(Change::Number { layer: layer.to_string(), field, value: v }));
     }
 }
 
 
+
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
+    if e.chosen_layer(v).is_none() {
+        ui.add(egui::Label::new(RichText::new(l(p, "左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できます", "Select a layer at the left to adjust its transform, crop, mask and corner pin here")).color(weak(ui))).wrap());
+    }
     if let Some(layer) = e.chosen_layer(v) {
         ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
         ui.horizontal(|ui| {
@@ -1380,23 +1405,28 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             });
         });
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
-            number(ui, t, out, &layer.id, Field::PosX, "X", layer.pos[0] * 100.0, -400.0..=400.0, 0.2, 1, " %", 100.0);
-            number(ui, t, out, &layer.id, Field::PosY, "Y", layer.pos[1] * 100.0, -400.0..=400.0, 0.2, 1, " %", 100.0);
-            number(ui, t, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 1.0..=2000.0, 0.5, 0, " %", 100.0);
-            number(ui, t, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -3600.0..=3600.0, 0.5, 1, "°", 1.0);
+            number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
+            if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
         });
         section(ui, t, e, "look", l(p, "不透明度", "Opacity"), |ui, _| {
-            number(ui, t, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 0.5, 0, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
         });
         section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
             let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
             for (k, (field, name)) in sides.into_iter().enumerate() {
-                number(ui, t, out, &layer.id, field, name, layer.crop[k] * 100.0, 0.0..=100.0, 0.2, 1, " %", 100.0);
+                number(ui, t, p, out, &layer.id, field, name, layer.crop[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0);
             }
-            number(ui, t, out, &layer.id, Field::Feather, l(p, "ぼかし", "Feather"), layer.feather * 100.0, 0.0..=50.0, 0.2, 1, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Feather, l(p, "ぼかし", "Feather"), layer.feather * 100.0, 0.0..=25.0, 0.0, 0.2, 1, " %", 100.0);
         });
-        section(ui, t, e, "mask", l(p, "マスク", "Mask"), |ui, _| {
-            ui.add(egui::Label::new(layer.mask.clone().unwrap_or_else(|| l(p, "なし", "none").into())).truncate());
+        let broken = layer.mask.is_some() && !layer.mask_ok;
+        let title = format!("{}{}", l(p, "マスク", "Mask"), if broken { " ⚠" } else { "" });
+        section(ui, t, e, "mask", &title, |ui, _| {
+            let words = layer.mask.clone().unwrap_or_else(|| l(p, "なし", "none").into());
+            if broken { ui.add(egui::Label::new(RichText::new(format!("{words}{}", l(p, "（見つからない・読めない）", " (missing or unreadable)"))).color(t.bad)).wrap()); }
+            else { ui.add(egui::Label::new(words).truncate()); }
             ui.horizontal(|ui| {
                 if ui.button(l(p, "画像を選ぶ…", "Choose Image…")).clicked() { out.push(Action::ChooseMask(layer.id.clone())); }
                 if ui.add_enabled(layer.mask.is_some(), egui::Button::new(l(p, "外す", "Remove"))).clicked() { out.push(Action::Edit(Change::Mask { layer: layer.id.clone(), path: None })); }
@@ -1408,6 +1438,8 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         });
         section(ui, t, e, "warp", l(p, "四隅・曲面", "Corner Pin and Mesh"), |ui, _| {
             let editing = v.editing.as_ref().map(|d| d.mode);
+            let mut grid = v.grid;
+            if ui.checkbox(&mut grid, l(p, "確認用の格子（G）", "Grid (G)")).changed() { out.push(Action::ToggleGrid); }
             ui.horizontal(|ui| {
                 if ui.selectable_label(editing == Some(Mode::Corners), l(p, "四隅を編集 (E)", "Edit Corners (E)")).clicked() { out.push(Action::EditMode(Mode::Corners)); }
                 if ui.add_enabled(layer.pinned, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Corners { layer: layer.id.clone(), corners: None })); }
@@ -1433,11 +1465,11 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
     section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
         let sides = [(Edge::Left, l(p, "左", "Left")), (Edge::Right, l(p, "右", "Right")), (Edge::Top, l(p, "上", "Top")), (Edge::Bottom, l(p, "下", "Bottom"))];
         for (k, (edge, name)) in sides.into_iter().enumerate() {
-            if let Some(x) = value(ui, t, name, o.blend[k] * 100.0, 0.0..=100.0, 0.2, 1, " %", 100.0) {
+            if let Some(x) = slider_row(ui, t, p, name, o.blend[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0) {
                 out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge, value: x }));
             }
         }
-        if let Some(x) = value(ui, t, "Gamma", o.blend[4], 0.5..=4.0, 0.01, 2, "", 1.0) {
+        if let Some(x) = slider_row(ui, t, p, l(p, "ガンマ", "Gamma"), o.blend[4], 0.5..=4.0, 2.2, 0.01, 2, "", 1.0) {
             out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge: Edge::Gamma, value: x }));
         }
     });

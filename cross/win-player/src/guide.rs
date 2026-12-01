@@ -324,8 +324,8 @@ impl App {
             master_seen: self.f.master_alive(now),
             same_version: self.f.master_ver.as_ref().filter(|v| v.ends_with("-win") && self.f.master_alive(now)).map(|v| v == crate::VERSION),
             // tests and --local send nothing to the network
-            network: (!self.args.local && !self.args.no_broadcast).then(network_reaches),
-            words_off: !self.show_status && !self.show_ident && !self.show_labels && !self.show_help,
+            network: (!self.args.local && !self.args.no_broadcast).then(|| network_reaches(self.args.broadcast)),
+            words_off: !self.info_shown_now() && !self.show_ident && !self.show_labels && !self.show_help,
             auto_login: auto_login(),
         };
         self.checks = Some(check(&facts, self.prefs.japanese));
@@ -343,10 +343,12 @@ impl App {
 }
 
 /// A small packet to the LAN's broadcast address goes out without an error (as the Mac probes).
-fn network_reaches() -> bool {
+fn network_reaches(to: Option<std::net::Ipv4Addr>) -> bool {
+    let targets = to.map(crate::net::Broadcast::To).unwrap_or(crate::net::Broadcast::Adapters).targets();
     std::net::UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| {
         s.set_broadcast(true)?;
-        s.send_to(br#"{"k":"x"}"#, ("255.255.255.255", syncplayer_proto::BEACON_PORT))
+        for a in &targets { s.send_to(br#"{"k":"x"}"#, (*a, syncplayer_proto::BEACON_PORT))?; }
+        Ok(())
     }).is_ok()
 }
 

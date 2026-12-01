@@ -38,6 +38,11 @@ pub fn normalize(doc: &mut Value) -> Result<(), String> {
         if text(seat, "id").is_empty() { seat["id"] = json!(format!("win-seat-{s}")); }
         for (o, out) in list_mut(seat, "outputs").iter_mut().enumerate() {
             if text(out, "id").is_empty() { out["id"] = json!(format!("win-screen-{s}-{o}")); }
+            // names given by itself up to 0.3.4 read as Screen, only in files of those versions
+            // (no "blend" on the Screen yet), as Show.swift OutputConfig
+            if out.get("blend").is_none() {
+                if let Some(new) = out.get("name").and_then(|n| n.as_str()).and_then(old_screen_name) { out["name"] = json!(new); }
+            }
             for (l, layer) in list_mut(out, "layers").iter_mut().enumerate() {
                 if text(layer, "id").is_empty() { layer["id"] = json!(format!("win-layer-{s}-{o}-{l}")); }
             }
@@ -153,6 +158,13 @@ pub enum Change {
     LayerNewClip { layer: String, path: String },
 }
 
+fn old_screen_name(name: &str) -> Option<String> {
+    for old in ["出力 ", "Output "] {
+        if let Some(n) = name.strip_prefix(old) { if n.parse::<u32>().is_ok() { return Some(format!("Screen {n}")); } }
+    }
+    match name { "出力" | "Output" => Some("Screen".into()), "練習の出力" => Some("練習の Screen".into()), _ => None }
+}
+
 /// The first letter no seat has, else a number (Show.swift newSeatName).
 fn new_seat_name(doc: &Value) -> String {
     let taken = |n: &str| doc["seats"].as_array().map(|a| a.iter().any(|s| text(s, "name") == n)).unwrap_or(false);
@@ -208,11 +220,11 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                 Field::PosY => ("posY", value.clamp(-4.0, 4.0)),
                 Field::Scale => ("scale", value.clamp(0.01, 20.0)),
                 Field::Rotation => ("rotation", value.clamp(-3600.0, 3600.0)),
-                Field::CropL => ("cropL", value.clamp(0.0, 1.0)),
-                Field::CropR => ("cropR", value.clamp(0.0, 1.0)),
-                Field::CropT => ("cropT", value.clamp(0.0, 1.0)),
-                Field::CropB => ("cropB", value.clamp(0.0, 1.0)),
-                Field::Feather => ("feather", value.clamp(0.0, 0.5)),
+                Field::CropL => ("cropL", value.clamp(0.0, 0.5)),
+                Field::CropR => ("cropR", value.clamp(0.0, 0.5)),
+                Field::CropT => ("cropT", value.clamp(0.0, 0.5)),
+                Field::CropB => ("cropB", value.clamp(0.0, 0.5)),
+                Field::Feather => ("feather", value.clamp(0.0, 0.25)),
                 Field::Opacity => unreachable!(),
             };
             l["look"][key] = json!(v);
@@ -297,10 +309,10 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                     o["blend"] = json!({ "l": widest("blendL"), "r": widest("blendR"), "t": widest("blendT"), "b": widest("blendB"), "gamma": gamma });
                 }
                 let (key, v) = match edge {
-                    Edge::Left => ("l", value.clamp(0.0, 1.0)),
-                    Edge::Right => ("r", value.clamp(0.0, 1.0)),
-                    Edge::Top => ("t", value.clamp(0.0, 1.0)),
-                    Edge::Bottom => ("b", value.clamp(0.0, 1.0)),
+                    Edge::Left => ("l", value.clamp(0.0, 0.5)),
+                    Edge::Right => ("r", value.clamp(0.0, 0.5)),
+                    Edge::Top => ("t", value.clamp(0.0, 0.5)),
+                    Edge::Bottom => ("b", value.clamp(0.0, 0.5)),
                     Edge::Gamma => ("gamma", value.clamp(0.5, 4.0)),
                 };
                 o["blend"][key] = json!(v);
@@ -652,6 +664,14 @@ mod tests {
         assert!(d["seats"][0]["outputs"][0].get("fullscreen").is_none());
     }
     #[test]
+    fn the_old_screen_names_read_as_screen() {
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "seats": [ { "name": "A", "outputs": [
+            { "name": "出力 2" }, { "name": "Output" }, { "name": "練習の出力" }, { "name": "出力 左" }, { "name": "Output 3", "blend": {} } ] } ] });
+        normalize(&mut d).unwrap();
+        let names: Vec<&str> = d["seats"][0]["outputs"].as_array().unwrap().iter().map(|o| text(o, "name")).collect();
+        assert_eq!(names, ["Screen 2", "Screen", "練習の Screen", "出力 左", "Output 3"]);
+    }
+    #[test]
     fn a_show_from_before_seats_gets_one() {
         let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "outputs": [ { "name": "o", "layers": [ { "clipID": "c1" } ] } ] });
         normalize(&mut d).unwrap();
@@ -710,7 +730,7 @@ mod tests {
         apply(&mut d, &Change::Mask { layer: l.clone(), path: Some("masks/m.png".into()) }).unwrap();
         apply(&mut d, &Change::MaskInvert { layer: l.clone(), on: true }).unwrap();
         let layer = &d["seats"][1]["outputs"][0]["layers"][0];
-        assert_eq!((layer["look"]["meshCols"].as_u64(), layer["look"]["cropL"].as_f64(), layer["look"]["feather"].as_f64()), (Some(8), Some(1.0), Some(0.5)));
+        assert_eq!((layer["look"]["meshCols"].as_u64(), layer["look"]["cropL"].as_f64(), layer["look"]["feather"].as_f64()), (Some(8), Some(0.5), Some(0.25)));
         assert_eq!((layer["mask"].as_str(), layer["maskInvert"].as_bool()), (Some("masks/m.png"), Some(true)));
         apply(&mut d, &Change::Corners { layer: l.clone(), corners: None }).unwrap();
         apply(&mut d, &Change::Mask { layer: l.clone(), path: None }).unwrap();

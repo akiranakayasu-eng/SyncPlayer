@@ -33,7 +33,11 @@ pub struct Master {
     pub since: f64,
     pub schedule: Schedule,
     sock: UdpSocket,
+    /// This PC and each --to; the broadcast ones are looked up again as networks change.
     targets: Vec<SocketAddr>,
+    broadcast: crate::net::Broadcast,
+    subnets: Vec<SocketAddr>,
+    next_look: f64,
     heard: Arc<Mutex<Heard>>,
     /// Tells the clock thread to end (it holds a copy of the socket, so the port would stay taken).
     stop: Arc<AtomicBool>,
@@ -57,14 +61,13 @@ fn new_id() -> String {
 impl Master {
     /// `initial`: a schedule to continue (already in this PC's clock), so taking over is seamless.
     /// `to`: extra addresses to send the beacon to (unicast, as the Mac's --to).
-    pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: bool,
+    pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: crate::net::Broadcast,
                bind: [u8; 4],
                name: String, ver: String, file: String) -> Result<Master, String> {
         let host = move || start.elapsed().as_secs_f64();
         let sock = UdpSocket::bind((std::net::Ipv4Addr::from(bind), CLOCK_PORT)).map_err(|e| format!("cannot open UDP {CLOCK_PORT} for the clock ({e})"))?;
         sock.set_broadcast(true).map_err(|e| format!("broadcast: {e}"))?;
         let mut targets: Vec<SocketAddr> = vec![SocketAddr::from(([127, 0, 0, 1], BEACON_PORT))]; // followers on this PC
-        if broadcast { targets.push(SocketAddr::from(([255, 255, 255, 255], BEACON_PORT))); }
         for t in to {
             match format!("{t}:{BEACON_PORT}").parse::<SocketAddr>() {
                 Ok(a) => targets.push(a),
@@ -104,7 +107,7 @@ impl Master {
                 }
             }
         });
-        Ok(Master { id: new_id(), since, schedule, sock, targets, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false })
+        Ok(Master { id: new_id(), since, schedule, sock, targets, broadcast, subnets: vec![], next_look: 0.0, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false })
     }
 
     /// Another show was opened: announce its movie names from now on.
@@ -203,7 +206,16 @@ impl Master {
         self.schedule = s;
     }
 
-    fn announce(&mut self, _now: f64) {
+    /// Where the beacon goes now.
+    fn all_targets(&mut self, now: f64) -> Vec<SocketAddr> {
+        if now >= self.next_look {
+            self.next_look = now + 5.0;
+            self.subnets = self.broadcast.targets().into_iter().map(|a| SocketAddr::from((a, BEACON_PORT))).collect();
+        }
+        self.targets.iter().chain(&self.subnets).copied().collect()
+    }
+
+    fn announce(&mut self, now: f64) {
         let mut m = Message::new("b");
         m.s = Some(self.schedule.clone());
         m.mid = Some(self.id.clone());
@@ -212,7 +224,7 @@ impl Master {
         m.ident = Some(self.ident);
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
         let d = m.encode();
-        for t in &self.targets { let _ = self.sock.send_to(&d, t); }
+        for t in self.all_targets(now) { let _ = self.sock.send_to(&d, t); }
     }
 }
 
@@ -221,7 +233,7 @@ mod tests {
     use super::*;
 
     fn master(start: Instant) -> Master {
-        Master::new(start, None, 10.0, 0.0, &[], false, [127, 0, 0, 1], "t".into(), "0".into(), "".into()).unwrap()
+        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], "t".into(), "0".into(), "".into()).unwrap()
     }
 
     #[test]

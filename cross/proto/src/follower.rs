@@ -4,12 +4,12 @@
 //! first (8 samples) and then adopts the schedule.
 use crate::{clock::ClockSync, message::*};
 
-/// Device kind sent in every ping (`os`).
 /// How long the followed master may be silent before another (older) master is taken
 /// (Mac Follower.switchSilence; 1 s until 2026-12-01, when a relayed link flipped followers
 /// to a stopped master nearby).
 pub const SWITCH_SILENCE: f64 = 5.0;
 
+/// Device kind sent in every ping (`os`).
 pub const OS_KIND: &str = if cfg!(target_os = "windows") { "win" } else if cfg!(target_os = "macos") { "mac" } else { "linux" };
 
 pub struct Follower {

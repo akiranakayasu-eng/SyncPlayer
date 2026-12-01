@@ -124,7 +124,7 @@ fn debug(line: &str) {
     use std::sync::OnceLock;
     static ON: OnceLock<bool> = OnceLock::new();
     if !*ON.get_or_init(|| std::env::var("SYNCPLAYER_DEBUG").is_ok()) { return; }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("win-player-debug.txt") {
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(crate::log_folder().join("win-player-debug.txt")) {
         let _ = writeln!(f, "{line}");
     }
 }

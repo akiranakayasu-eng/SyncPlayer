@@ -44,13 +44,14 @@ pub fn load_prefs() -> Prefs {
         folded: v.get("folded").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
         left_width: v.get("leftWidth").and_then(|x| x.as_u64()).unwrap_or(250).clamp(200, 520) as u16,
         status_height: v.get("statusHeight").and_then(|x| x.as_u64()).unwrap_or(170).clamp(70, 2000) as u16,
+        info_hidden: b("infoHidden", false), info_on_full: b("infoOnFull", false),
         learned: v.get("learned").and_then(|x| x.as_u64()).unwrap_or(0) as u16 }
 }
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
         "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
-        "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
+        "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
 /// As Lang.swift: with nothing saved, follow the system's language.
@@ -83,7 +84,7 @@ impl App {
     }
 
     /// Where in the loop the picture is now.
-    fn position(&self, now: f64) -> f64 {
+    pub fn position(&self, now: f64) -> f64 {
         let Some((s, off)) = &self.shown else { return 0.0 };
         let tl = s.timeline(now, *off).max(0.0);
         let d = self.duration();
@@ -139,7 +140,7 @@ impl App {
             line.insert_str(at, &format!(" ・ {extra}"));
             tone = 2;
         }
-        if self.master.is_none() && self.f.master_file.as_ref().map(|m| m != &self.file_label).unwrap_or(false) {
+        if self.master.is_none() && self.master_has_other_movies() {
             line += &self.tr(" ・ 映像の名前がマスターとちがう（機器ごとに別の映像なら問題ない）", " ・ clip names differ from the master (fine if each machine plays its own clips)");
         }
         (line, tone)
@@ -221,7 +222,7 @@ impl App {
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
-            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.show_status,
+            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
@@ -266,6 +267,11 @@ impl App {
             Action::JumpTo(t) => if let Some(m) = &mut self.master {
                 let end = m.schedule.cycle.filter(|c| *c > 0.0).unwrap_or(longest);
                 m.jump_to(if t >= end - 0.001 && t <= end + 0.001 { last } else { t }, longest, now);
+                if end > 0.0 && t > end + 0.001 {
+                    let words = if self.prefs.japanese { format!("尺（{}）を超えたので、ループの中の位置へ折り返しました", time_string(end)) }
+                        else { format!("Past the length ({}), so wrapped into the loop", time_string(end)) };
+                    self.notify(words);
+                }
             },
             Action::SetLoop(x) => {
                 // A typed or dragged length no longer follows a clip.
@@ -327,7 +333,7 @@ impl App {
             Action::ToggleGrid => self.toggle_grid(),
             Action::PickLayer(x, y) => self.pick_layer((x, y)),
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
-            Action::ShowInfo(on) => { self.show_status = on; self.dirty = true; self.overlay_dirty = true; }
+            Action::ShowInfo(on) => self.set_info(on),
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),

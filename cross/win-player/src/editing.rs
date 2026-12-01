@@ -221,7 +221,7 @@ impl App {
 
     /// 0: while editing, the corners or the mesh as they were at first; else position, size, turn.
     pub fn reset_chosen(&mut self) {
-        let Some((layer, _, _)) = self.chosen_layer() else { return };
+        let Some((layer, _, _)) = self.chosen_layer() else { let t = self.tr("レイヤーを選んでください", "Select a layer"); return self.notify(t) };
         self.change(match self.edit_mode {
             Mode::Corners => Change::Corners { layer, corners: None },
             Mode::Mesh => Change::Mesh { layer, mesh: vec![] },
@@ -231,7 +231,7 @@ impl App {
 
     /// + − (size) and [ ] (turn); with shift in larger steps.
     pub fn bump(&mut self, field: Field, up: bool) {
-        let Some((layer, look, _)) = self.chosen_layer() else { return };
+        let Some((layer, look, _)) = self.chosen_layer() else { let t = self.tr("レイヤーを選んでください", "Select a layer"); return self.notify(t) };
         let value = match field {
             Field::Scale => { let f = if self.shift { 1.1 } else { 1.01 }; if up { look.scale * f } else { look.scale / f } }
             _ => { let s = if self.shift { 5.0 } else { 0.5 }; look.rotation + if up { s } else { -s } }
