@@ -103,7 +103,9 @@ pub fn peer_rows(peers: &[crate::master::Peer], own_seat: &str, several: bool, o
     }).collect()
 }
 
-pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
+pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool,
+    /// A follower with the master's list of every machine (devices.rs): it sees the whole picture too.
+    pub listed: bool, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
 
 fn glyph(g: &str, size: f32) -> RichText { RichText::new(g).family(egui::FontFamily::Name(ICONS.into())).size(size) }
 
@@ -134,9 +136,9 @@ pub fn draw(root: &mut Ui, v: &MapView, list: &mut bool, tab: &mut u8) {
     let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10)).outer_margin(egui::Margin::same(3)).corner_radius(CornerRadius::same(t.radius));
     egui::Panel::top("map top").show_separator_line(false).frame(frame).show(root, |ui| header(ui, v, &t, list));
     egui::CentralPanel::default().frame(frame).show(root, |ui| {
-        if !v.is_master {
-            ui.label(RichText::new(l("この PC だけを出しています。全部の Seat はマスターの Seat Map で見る。",
-                "Showing this PC only. Open the Seat Map on the master to see every seat.")).small().color(t.weak));
+        if !v.is_master && !v.listed {
+            ui.label(RichText::new(l("この PC だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Seat Map で見る。",
+                "Showing this PC only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat.")).small().color(t.weak));
             ui.add_space(6.0);
         }
         ui.horizontal(|ui| {
@@ -166,7 +168,8 @@ fn header(ui: &mut Ui, v: &MapView, t: &Theme, list: &mut bool) {
     ui.horizontal(|ui| {
         stat(ui, "Seats", v.seats.len().to_string(), false);
         // A follower hears only itself: the other seats are not "offline", they are unknown.
-        stat(ui, "Online", if v.is_master { format!("{filled}/{}", v.seats.len()) } else { "—".into() }, v.is_master && filled < v.seats.len());
+        let heard = v.is_master || v.listed;
+        stat(ui, "Online", if heard { format!("{filled}/{}", v.seats.len()) } else { "—".into() }, heard && filled < v.seats.len());
         stat(ui, "Max error", err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into()), err.unwrap_or(0.0) > ERR_LIMIT);
         if issues > 0 {
             ui.label(glyph(I_WARNING, 14.0).color(t.warn));
@@ -216,7 +219,7 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, index: usize, seat: &SeatInfo, widt
             if here.is_empty() {
                 ui.horizontal(|ui| {
                     dot(ui, t.weak);
-                    let words = match (v.is_master, v.japanese) { (true, true) => "機器なし", (true, false) => "No machine", (false, true) => "マスターで見る", (false, false) => "See it on the master" };
+                    let words = match (v.is_master || v.listed, v.japanese) { (true, true) => "機器なし", (true, false) => "No machine", (false, true) => "マスターで見る", (false, false) => "See it on the master" };
                     ui.label(RichText::new(words).small().color(t.weak));
                 });
             }
@@ -333,7 +336,7 @@ impl App {
         let japanese = self.prefs.japanese;
         let now = self.host();
         let peers = self.master.as_ref().map(|m| m.peers(now)).unwrap_or_default();
-        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, japanese, status: self.status_lines(now, &peers) }
+        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, listed: !is_master && self.has_list(), japanese, status: self.status_lines(now, &peers) }
     }
 
     /// True when a full-screen Screen is on that display (by the monitor the window is on).
@@ -443,7 +446,7 @@ mod tests {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let status = vec![crate::panels::StatusLine { text: "movie.mp4: 60.0 s  error +0.00 ms".into(), level: 1, fix: None }];
-        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, japanese: false, status };
+        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, listed: false, japanese: false, status };
         let (mut as_list, mut at) = (list, tab);
         let mut out = None;
         for _ in 0..3 {

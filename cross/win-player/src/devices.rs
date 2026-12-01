@@ -81,6 +81,8 @@ impl App {
         self.devlist.got.as_ref().map(|(l, _, _)| l)
     }
 
+    pub fn has_list(&self) -> bool { self.list().is_some() }
+
     /// The other machines of the master's list, as the Seat Map draws them (this PC's own row is
     /// left out: the map draws it from its own measurement).
     pub fn listed_machines(&self) -> Vec<Machine> {
