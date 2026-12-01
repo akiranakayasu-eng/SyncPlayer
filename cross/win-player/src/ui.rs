@@ -106,6 +106,9 @@ impl Control {
         r.consumed
     }
 
+    /// The layer chosen in the list.
+    pub fn chosen_layer_id(&self) -> Option<String> { self.edit.chosen_id().map(String::from) }
+
     pub fn wake(&mut self) { self.last_use = Instant::now(); }
 
     pub fn unused_for(&self) -> Duration { self.last_use.elapsed() }

@@ -28,9 +28,11 @@ mod clip;
 mod control;
 mod decoder;
 mod edit;
+mod editing;
 mod font;
 mod fonts;
 mod gpu;
+mod handles;
 mod lists;
 mod master;
 mod memory;
@@ -136,6 +138,14 @@ struct App {
     /// The schedule the picture follows now, and its clock offset.
     shown: Option<(Schedule, f64)>,
     ctrl: bool,
+    /// The shown Screen's layers, back first: (id, which clip, look), for editing their points.
+    looks: Vec<(String, Option<usize>, show::Look)>,
+    /// Corner or mesh editing (E / W), the chosen point, and where a held point was last.
+    edit_mode: handles::Mode,
+    handle: usize,
+    handle_drag: Option<(f64, f64)>,
+    /// The pointer on the Screen window (pixels).
+    pointer: (f64, f64),
     seat_name: String,
     file_label: String,
     clips: Vec<ClipPlayer>,
@@ -203,6 +213,7 @@ struct Loaded {
     /// A new number for every show or seat read (the lists forget their sorting and choice).
     serial: u64,
     doc: serde_json::Value,
+    looks: Vec<(String, Option<usize>, show::Look)>,
 }
 
 impl Loaded {
@@ -259,6 +270,7 @@ impl Loaded {
             };
             layers.push(gpu::LayerSpec { clip: i, look: l.look.clone(), opacity: l.opacity.min(1.0), mask, mask_invert: l.mask_invert });
         }
+        let looks = out.layers.iter().map(|l| (l.id.clone(), clips.iter().position(|c| c.id == l.clip_id), l.look.clone())).collect();
         // front first, as on the Mac
         let layer_info = out.layers.iter().enumerate().rev().map(|(i, l)| format!("{} {} {}%{}", i + 1, sh.clip_label(l),
             (l.opacity * 100.0).round(), if l.visible { "" } else { " (hidden)" })).collect();
@@ -268,7 +280,10 @@ impl Loaded {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());
                 panels::LayerView { id: l.id.clone(), clip_id: l.clip_id.clone(), number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
-                    pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation, masked: l.mask.is_some() }
+                    pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation,
+                    crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
+                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, mesh_points: l.look.mesh_cols as u64,
+                    pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
@@ -287,7 +302,7 @@ impl Loaded {
         };
         Ok(Loaded { path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, layers,
             blend: out.blend, layer_info, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
-            outputs, clip_views, serial, doc })
+            outputs, clip_views, serial, doc, looks })
     }
 }
 
@@ -297,7 +312,7 @@ impl App {
     fn new(args: Args) -> App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         if !args.local { memory::remember(&loaded.path, &loaded.seat_name); }
-        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc } = loaded;
+        let Loaded { path, seat_name, seats, file_label, clips, layers, blend, layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, looks } = loaded;
 
         let beacon = if args.local { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
@@ -334,7 +349,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             window: None, gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip, serial,
+            status: vec![], next_status: 0.0, show_status: !args.exhibit, last_click: None, shift: false, args, loop_clip, serial, looks, edit_mode: Default::default(), handle: 0, handle_drag: None, pointer: (0.0, 0.0),
         };
         app.follow_loop_clip();
         app
@@ -345,6 +360,8 @@ impl App {
         if !self.args.local { memory::remember(&l.path, &l.seat_name); }
         self.store.restart(l.doc.clone());
         self.serial = l.serial;
+        self.edit_mode = Default::default();
+        self.handle_drag = None;
         self.last_cycle = None;
         self.tick_err = 0.0;
         self.max_abs_err = 0.0;
@@ -354,7 +371,7 @@ impl App {
     /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
     /// on without a break, so a change to the show does not stop the picture.
     fn update_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, mut clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc } = l;
+        let Loaded { path, seat_name, seats, file_label, mut clips, layers, blend, mut layer_info, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, looks } = l;
         let same = clips.len() == self.clips.len() && clips.iter().zip(&self.clips).all(|(a, b)| a.id == b.id && a.media.path == b.media.path && (a.w, a.h) == (b.w, b.h));
         let mut old: Vec<Option<ClipPlayer>> = std::mem::take(&mut self.clips).into_iter().map(Some).collect();
         for c in clips.iter_mut() {
@@ -377,6 +394,7 @@ impl App {
         (self.outputs, self.clip_views) = (outputs, clip_views);
         self.loop_clip = loop_clip;
         self.doc = doc;
+        self.looks = looks;
         self.dirty = true;
         self.overlay_dirty = true;
         self.next_status = 0.0;
@@ -553,7 +571,11 @@ impl App {
     }
 
     fn redraw(&mut self) {
+        let drawing = if self.edit_mode == handles::Mode::None { None } else { self.edit_drawing() };
+        let scale = self.window.as_ref().map(|w| w.scale_factor() as f32).unwrap_or(1.0);
+        let size = self.window.as_ref().map(|w| { let s = w.inner_size(); (s.width as f32, s.height as f32) }).unwrap_or((1.0, 1.0));
         let Some(g) = self.gpu.as_mut() else { return };
+        g.set_marks(&drawing.map(|d| editing::triangles(&d, size, scale)).unwrap_or_default());
         upload_frames(g, &self.clips, &mut self.uploaded);
         if self.overlay_dirty {
             self.overlay_dirty = false;
@@ -630,7 +652,13 @@ impl ApplicationHandler for App {
                 if let Some(g) = &mut self.gpu { g.resize(s.width, s.height); }
                 self.dirty = true; self.overlay_dirty = true;
             }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = (position.x, position.y);
+                self.drag_point(self.pointer);
+            }
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.handle_drag = None,
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
+                if self.grab_point(self.pointer) { return; }
                 let now = Instant::now();
                 if self.last_click.map(|t| now - t < Duration::from_millis(400)).unwrap_or(false) {
                     let full = self.output_is_full();
@@ -667,7 +695,21 @@ impl App {
                 "z" => self.undo(self.shift),
                 _ => {}
             },
-            Key::Named(NamedKey::Escape) => self.toggle_full(false),
+            Key::Named(NamedKey::Escape) => if self.edit_mode != handles::Mode::None { self.set_edit_mode(self.edit_mode) } else { self.toggle_full(false) },
+            // The chosen layer's points (AppModel.swift `key`): E corners, W mesh; while editing, Tab
+            // and the arrows work on the points.
+            Key::Character(c) if c.eq_ignore_ascii_case("e") && !repeat => self.set_edit_mode(handles::Mode::Corners),
+            Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Mesh),
+            Key::Named(NamedKey::Tab) if self.edit_mode != handles::Mode::None => self.next_point(if self.shift { -1 } else { 1 }),
+            Key::Named(NamedKey::ArrowLeft) if self.edit_mode != handles::Mode::None => self.nudge(-1.0, 0.0),
+            Key::Named(NamedKey::ArrowRight) if self.edit_mode != handles::Mode::None => self.nudge(1.0, 0.0),
+            Key::Named(NamedKey::ArrowUp) if self.edit_mode != handles::Mode::None => self.nudge(0.0, 1.0),
+            Key::Named(NamedKey::ArrowDown) if self.edit_mode != handles::Mode::None => self.nudge(0.0, -1.0),
+            Key::Character(c) if c.as_str() == "0" => self.reset_chosen(),
+            Key::Character(c) if matches!(c.as_str(), "+" | "=" | ";") => self.bump(edit::Field::Scale, true),
+            Key::Character(c) if matches!(c.as_str(), "-" | "_") => self.bump(edit::Field::Scale, false),
+            Key::Character(c) if c.as_str() == "[" => self.bump(edit::Field::Rotation, true),
+            Key::Character(c) if c.as_str() == "]" => self.bump(edit::Field::Rotation, false),
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
             Key::Character(c) if c.eq_ignore_ascii_case("i") => { self.show_status = !self.show_status; self.dirty = true; self.overlay_dirty = true; }
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
@@ -717,7 +759,7 @@ impl App {
                 let (Some(c), Some(g)) = (&mut self.control, &mut self.gpu) else { return };
                 // While playing, a window nobody uses rests: no preview, words once a second, so the
                 // Screen keeps its time (AppModel.swift updateResting, :2277).
-                view.resting = view.playing && c.unused_for() > Duration::from_secs(10);
+                view.resting = view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(10);
                 if !view.resting && c.visible() {
                     upload_frames(g, &self.clips, &mut self.uploaded);
                     let (texture, (w, h), generation) = g.render_preview(&self.blend, 960);

@@ -17,14 +17,14 @@ pub struct Ui2 {
 
 pub fn sample_view() -> View {
     let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, masked: false, id: format!("l{number}"), clip_id: format!("c{number}") };
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2] }],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None,
+        status: vec![], busy: false, serial: 0, still: None, editing: None,
     }
 }
 
@@ -48,6 +48,20 @@ impl Ui2 {
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
         self.asked.extend(out);
         self.shapes = full.shapes;
+    }
+
+    /// The middles of the drawn circles with a radius in lo..=hi.
+    pub fn circles(&self, lo: f32, hi: f32) -> Vec<Pos2> {
+        fn walk(s: &Shape, lo: f32, hi: f32, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Circle(c) if c.radius >= lo && c.radius <= hi && c.stroke.color == egui::Color32::BLACK => out.push(c.center),
+                Shape::Vec(v) => for s in v { walk(s, lo, hi, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, lo, hi, &mut out); }
+        out
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
@@ -365,4 +379,22 @@ fn a_double_click_renames_a_layer_and_a_screen() {
     u.type_and_enter("Wall");
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::RenameScreen { screen: "o1".into(), name: "Wall".into() }]);
+}
+#[test]
+fn the_points_in_the_preview_are_taken_and_moved() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    u.view.editing = Some(crate::editing::Drawing { mode: crate::handles::Mode::Corners, lines: vec![],
+        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0 });
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // the picture's corners: find them from what is drawn (the circles, in order)
+    let corners = u.circles(4.0, 6.0);
+    assert_eq!(corners.len(), 4, "{corners:?}");
+    let top_right = *corners.iter().max_by(|a, b| (a.x - a.y).total_cmp(&(b.x - b.y))).unwrap();
+    u.drag(top_right, top_right + egui::vec2(-50.0, 30.0));
+    let asked = u.take();
+    assert!(asked.contains(&Action::ChoosePoint(2)), "{asked:?}");
+    let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
+    assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
 }

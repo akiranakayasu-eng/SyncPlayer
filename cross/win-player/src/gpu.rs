@@ -92,6 +92,9 @@ pub struct Gpu {
     /// The Screen drawn again, small, for the control window: (texture, its view, size, generation).
     preview: Option<(wgpu::Texture, wgpu::TextureView, (u32, u32), u64)>,
     preview_gen: u64,
+    /// Coloured triangles over the Screen (the editing points): pipeline, vertices, how many.
+    marks: wgpu::RenderPipeline,
+    mark_buf: Option<(wgpu::Buffer, u32)>,
     pub adapter_name: String,
 }
 
@@ -199,6 +202,25 @@ impl Gpu {
             multiview_mask: None,
             cache: None,
         });
+        let mark_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("marks"), source: wgpu::ShaderSource::Wgsl(r#"
+struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
+@vertex fn vmain(@location(0) p: vec2f, @location(1) c: vec4f) -> VOut { var o: VOut; o.pos = vec4f(p * 2.0 - 1.0, 0.0, 1.0); o.c = c; return o; }
+@fragment fn fmain(i: VOut) -> @location(0) vec4f { return vec4f(i.c.rgb * i.c.a, i.c.a); }
+"#.into()) });
+        let marks = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("marks"),
+            layout: None,
+            vertex: wgpu::VertexState { module: &mark_shader, entry_point: Some("vmain"), compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout { array_stride: 24, step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x4] })] },
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            fragment: Some(wgpu::FragmentState { module: &mark_shader, entry_point: Some("fmain"), compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(wgpu::BlendState { color: blend, alpha: blend }), write_mask: wgpu::ColorWrites::ALL })] }),
+            multiview_mask: None,
+            cache: None,
+        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Linear, min_filter: wgpu::FilterMode::Linear, ..Default::default()
         });
@@ -208,7 +230,7 @@ impl Gpu {
         let blank = make_tex(&device, 1, 1, "blank");
         upload(&queue, &blank, &[0, 0, 0, 255]);
         let mut g = Gpu { surface, instance, adapter, device, queue, config, pipeline, bgl, sampler, ibuf, icount: idx.len() as u32, blank,
-            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, preview: None, preview_gen: 0, adapter_name };
+            clips: vec![], tex_gen: 0, layers: vec![], overlay: None, preview: None, preview_gen: 0, marks, mark_buf: None, adapter_name };
         g.set_show(clips, layers);
         Ok(g)
     }
@@ -236,6 +258,12 @@ impl Gpu {
         if w == 0 || h == 0 { return; }
         self.config.width = w; self.config.height = h;
         self.surface.configure(&self.device, &self.config);
+    }
+
+    /// The editing marks over the Screen ([x, y, r, g, b, a], x and y as fractions); empty: none.
+    pub fn set_marks(&mut self, v: &[[f32; 6]]) {
+        self.mark_buf = (!v.is_empty()).then(|| (self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("marks"), contents: bytemuck::cast_slice(v), usage: wgpu::BufferUsages::VERTEX }), v.len() as u32));
     }
 
     /// New frame of a clip (w×h RGBA).
@@ -349,6 +377,11 @@ impl Gpu {
             pass.set_vertex_buffer(0, vb.slice(..));
             pass.set_bind_group(0, bg, &[]);
             pass.draw_indexed(0..self.icount, 0, 0..1);
+        }
+        if let (true, Some((vb, n))) = (with_overlay, &self.mark_buf) {
+            pass.set_pipeline(&self.marks);
+            pass.set_vertex_buffer(0, vb.slice(..));
+            pass.draw(0..*n, 0..1);
         }
     }
 

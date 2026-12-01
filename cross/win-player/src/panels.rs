@@ -3,7 +3,9 @@
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
-use crate::edit::{self, Change, Field};
+use crate::edit::{self, Change, Edge, Field};
+use crate::editing::Drawing;
+use crate::handles::Mode;
 use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
@@ -13,8 +15,13 @@ use std::collections::HashSet;
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
 pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
-    /// Position (fractions of the Screen), scale, rotation (degrees), and whether it has a mask.
-    pub pos: [f64; 2], pub scale: f64, pub rotation: f64, pub masked: bool }
+    /// Position (fractions of the Screen), scale, rotation (degrees).
+    pub pos: [f64; 2], pub scale: f64, pub rotation: f64,
+    /// Crop (left, right, top, bottom) and feather as fractions of the movie.
+    pub crop: [f64; 4], pub feather: f64,
+    pub mask: Option<String>, pub mask_invert: bool,
+    /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
+    pub mesh_points: u64, pub pinned: bool, pub curved: bool }
 #[derive(Clone)]
 pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
@@ -53,6 +60,8 @@ pub struct View {
     pub serial: u64,
     /// The still picture of the movie whose details are open: (clip id, texture, size).
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
+    /// The points being edited, drawn over the preview.
+    pub editing: Option<Drawing>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -76,6 +85,15 @@ pub enum Action {
     /// Movies to add / to put in place of a clip (the file dialog).
     AddClips,
     ReplaceClip(String),
+    /// Corner / mesh editing on or off.
+    EditMode(Mode),
+    ChoosePoint(usize),
+    /// A point moved by a fraction of the Screen (y up).
+    MovePoint(usize, (f64, f64)),
+    /// A mask image for this layer (the file dialog).
+    ChooseMask(String),
+    /// Another layer was chosen in the list.
+    Chosen,
     ClearCounts,
     /// A message for the status (e.g. a time that could not be read).
     Notice(String),
@@ -120,9 +138,13 @@ pub struct Edit {
     renaming: Option<(String, String, bool)>,
     /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
     dragging: Option<(String, usize)>,
+    /// The point held in the preview.
+    point: Option<usize>,
 }
 
 impl Edit {
+    pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
+
     /// The chosen layer of the shown Screen, else the front one.
     pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
         let layers = &v.outputs.first()?.layers;
@@ -217,11 +239,11 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
             egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(170.0).size_range(70.0..=max)
                 .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, out));
         }
-        egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t));
+        egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
 }
 
-fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let name = v.outputs.first().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     header_bar(ui, t, None, &format!("Preview: {name}"));
     let rect = ui.available_rect_before_wrap();
@@ -236,8 +258,37 @@ fn preview(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
             let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
             ui.painter().image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             ui.painter().rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            if let Some(d) = &v.editing { points(ui, d, at, rect, e, out); }
         }
         _ => { words(l(p, "プレビューを準備しています", "Preparing the preview")); }
+    }
+}
+
+/// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
+/// one red (EditOverlay.swift). A press takes the nearest point, a drag moves it.
+fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, e: &mut Edit, out: &mut Vec<Action>) {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    // points may lie outside the picture: the whole preview area takes the presses
+    let r = ui.interact(room, ui.scope_id().with("points"), egui::Sense::click_and_drag());
+    let painter = ui.painter().with_clip_rect(room);
+    let yellow = Color32::from_rgb(255, 214, 10);
+    for run in &d.lines {
+        painter.add(egui::Shape::line(run.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.0, yellow)));
+    }
+    for (k, q) in d.points.iter().enumerate() {
+        let chosen = k == d.chosen;
+        painter.circle(on(*q), if chosen { 6.0 } else { 4.0 }, if chosen { Color32::from_rgb(255, 69, 58) } else { yellow }, egui::Stroke::new(1.0, Color32::BLACK));
+    }
+    let nearest = |from: egui::Pos2| d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
+    let pressed = ui.input(|i| i.pointer.primary_pressed());
+    if pressed && r.hovered() {
+        if let Some(k) = ui.input(|i| i.pointer.interact_pos()).and_then(nearest) { e.point = Some(k); out.push(Action::ChoosePoint(k)); }
+    }
+    if let Some(k) = e.point {
+        let step = r.drag_delta();
+        if r.dragged() && step != egui::Vec2::ZERO { out.push(Action::MovePoint(k, ((step.x / at.width()) as f64, (-step.y / at.height()) as f64))); }
+        if !ui.input(|i| i.pointer.primary_down()) { e.point = None; }
     }
 }
 
@@ -754,7 +805,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
-                    else if r.clicked() || r.secondary_clicked() { e.layer = Some(layer.id.clone()); }
+                    else if r.clicked() || r.secondary_clicked() {
+                        if chosen.as_ref() != Some(&layer.id) { out.push(Action::Chosen); }
+                        e.layer = Some(layer.id.clone());
+                    }
                     if r.double_clicked() && !on_eye && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
                     }
@@ -861,24 +915,31 @@ fn property(ui: &mut Ui, t: &Theme, name: &str, value: String) {
     });
 }
 
-/// "name [number]" that can be dragged left / right or clicked and typed (a change to the layer).
+/// "name [number]" that can be dragged left / right or clicked and typed. `shown` and the range are
+/// as written on screen; the value given back is that divided by `per`.
 #[allow(clippy::too_many_arguments)]
-fn number(ui: &mut Ui, t: &Theme, out: &mut Vec<Action>, layer: &str, field: Field, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>,
-    speed: f64, digits: usize, suffix: &str, per: f64) {
+fn value(ui: &mut Ui, t: &Theme, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>, speed: f64, digits: usize, suffix: &str, per: f64) -> Option<f64> {
     ui.horizontal(|ui| {
         ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(name).color(weak(ui))));
         let mut x = shown;
         let w = egui::DragValue::new(&mut x).range(range).speed(speed).fixed_decimals(digits).suffix(suffix.to_string()).update_while_editing(false);
         ui.spacing_mut().interact_size.y = t.body + 7.0;
-        if ui.add_sized([(ui.available_width() - 4.0).max(60.0), t.body + 7.0], w).changed() && (x - shown).abs() > 1e-9 {
-            out.push(Action::Edit(Change::Number { layer: layer.to_string(), field, value: x / per }));
-        }
-    });
+        (ui.add_sized([(ui.available_width() - 4.0).max(60.0), t.body + 7.0], w).changed() && (x - shown).abs() > 1e-9).then(|| x / per)
+    }).inner
 }
+
+/// A number of the chosen layer.
+#[allow(clippy::too_many_arguments)]
+fn number(ui: &mut Ui, t: &Theme, out: &mut Vec<Action>, layer: &str, field: Field, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>,
+    speed: f64, digits: usize, suffix: &str, per: f64) {
+    if let Some(v) = value(ui, t, name, shown, range, speed, digits, suffix, per) {
+        out.push(Action::Edit(Change::Number { layer: layer.to_string(), field, value: v }));
+    }
+}
+
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.outputs.first() else { return };
-    let percent = |x: f64| format!("{:.0} %", x * 100.0);
     if let Some(layer) = e.chosen_layer(v) {
         ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
         ui.horizontal(|ui| {
@@ -893,20 +954,64 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             number(ui, t, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 1.0..=2000.0, 0.5, 0, " %", 100.0);
             number(ui, t, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -3600.0..=3600.0, 0.5, 1, "°", 1.0);
         });
-        section(ui, t, e, "look", l(p, "不透明度・マスク", "Opacity and Mask"), |ui, _| {
+        section(ui, t, e, "look", l(p, "不透明度", "Opacity"), |ui, _| {
             number(ui, t, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 0.5, 0, " %", 100.0);
-            property(ui, t, l(p, "マスク", "Mask"), if layer.masked { l(p, "あり", "yes").into() } else { l(p, "なし", "none").into() });
+        });
+        section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
+            let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
+            for (k, (field, name)) in sides.into_iter().enumerate() {
+                number(ui, t, out, &layer.id, field, name, layer.crop[k] * 100.0, 0.0..=100.0, 0.2, 1, " %", 100.0);
+            }
+            number(ui, t, out, &layer.id, Field::Feather, l(p, "ぼかし", "Feather"), layer.feather * 100.0, 0.0..=50.0, 0.2, 1, " %", 100.0);
+        });
+        section(ui, t, e, "mask", l(p, "マスク", "Mask"), |ui, _| {
+            ui.add(egui::Label::new(layer.mask.clone().unwrap_or_else(|| l(p, "なし", "none").into())).truncate());
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "画像を選ぶ…", "Choose Image…")).clicked() { out.push(Action::ChooseMask(layer.id.clone())); }
+                if ui.add_enabled(layer.mask.is_some(), egui::Button::new(l(p, "外す", "Remove"))).clicked() { out.push(Action::Edit(Change::Mask { layer: layer.id.clone(), path: None })); }
+            });
+            let mut invert = layer.mask_invert;
+            if ui.add_enabled(layer.mask.is_some(), egui::Checkbox::new(&mut invert, l(p, "白黒を入れ替える", "Invert"))).changed() {
+                out.push(Action::Edit(Change::MaskInvert { layer: layer.id.clone(), on: invert }));
+            }
+        });
+        section(ui, t, e, "warp", l(p, "四隅・曲面", "Corner Pin and Mesh"), |ui, _| {
+            let editing = v.editing.as_ref().map(|d| d.mode);
+            ui.horizontal(|ui| {
+                if ui.selectable_label(editing == Some(Mode::Corners), l(p, "四隅を編集 (E)", "Edit Corners (E)")).clicked() { out.push(Action::EditMode(Mode::Corners)); }
+                if ui.add_enabled(layer.pinned, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Corners { layer: layer.id.clone(), corners: None })); }
+            });
+            ui.horizontal(|ui| {
+                if ui.selectable_label(editing == Some(Mode::Mesh), l(p, "曲面を編集 (W)", "Edit Mesh (W)")).clicked() { out.push(Action::EditMode(Mode::Mesh)); }
+                if ui.add_enabled(layer.curved, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Mesh { layer: layer.id.clone(), mesh: vec![] })); }
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(l(p, "メッシュの分割", "Mesh Size")).color(weak(ui)));
+                let n = layer.mesh_points;
+                ui.menu_button(format!("{n} × {n}  {I_CARET_DOWN}"), |ui| {
+                    for k in 2..=8u64 {
+                        if ui.selectable_label(k == n, format!("{k} × {k}")).clicked() && k != n {
+                            out.push(Action::Edit(Change::MeshSize { layer: layer.id.clone(), points: k }));
+                            ui.close();
+                        }
+                    }
+                }).response.on_hover_text(l(p, "分割を変えると、曲げた形は平らに戻る", "A new size starts flat"));
+            });
         });
     }
     section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
-        for (k, name) in [l(p, "左", "Left"), l(p, "右", "Right"), l(p, "上", "Top"), l(p, "下", "Bottom")].into_iter().enumerate() {
-            property(ui, t, name, percent(o.blend[k]));
+        let sides = [(Edge::Left, l(p, "左", "Left")), (Edge::Right, l(p, "右", "Right")), (Edge::Top, l(p, "上", "Top")), (Edge::Bottom, l(p, "下", "Bottom"))];
+        for (k, (edge, name)) in sides.into_iter().enumerate() {
+            if let Some(x) = value(ui, t, name, o.blend[k] * 100.0, 0.0..=100.0, 0.2, 1, " %", 100.0) {
+                out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge, value: x }));
+            }
         }
-        property(ui, t, "Gamma", format!("{:.2}", o.blend[4]));
+        if let Some(x) = value(ui, t, "Gamma", o.blend[4], 0.5..=4.0, 0.01, 2, "", 1.0) {
+            out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge: Edge::Gamma, value: x }));
+        }
     });
     ui.add_space(6.0);
-    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ。マスク・四隅・曲面・エッジブレンドは、今は Mac で",
-        "Drag a number or click to type. Masks, corners, mesh and edge blend: on the Mac for now")).small().color(weak(ui)));
+    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
 }
 
 

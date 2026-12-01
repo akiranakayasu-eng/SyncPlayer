@@ -47,7 +47,7 @@ fn catmull(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64 {
 }
 
 /// Smooth (Catmull-Rom) mesh offset at canvas point (u,v).
-fn mesh_offset(s: &Look, m: &[f64], u: f64, v: f64) -> (f64, f64) {
+pub fn mesh_offset(s: &Look, m: &[f64], u: f64, v: f64) -> (f64, f64) {
     let (cols, rows) = (s.mesh_cols as i64, s.mesh_rows as i64);
     if m.iter().all(|x| *x == 0.0) { return (0.0, 0.0); }
     let (fx, fy) = (u * cols as f64, v * rows as f64);
@@ -72,10 +72,10 @@ fn mesh_offset(s: &Look, m: &[f64], u: f64, v: f64) -> (f64, f64) {
 
 /// Position, scale and rotation of the whole layer (turns about the middle of the four corners;
 /// position is a fraction of the Screen's width / height).
-struct Place { c: (f64, f64), pos: (f64, f64), a: f64, cs: f64, sn: f64, sc: f64 }
+pub struct Place { c: (f64, f64), pos: (f64, f64), a: f64, cs: f64, sn: f64, sc: f64 }
 
 impl Place {
-    fn new(s: &Look, q: &[f64; 8], view: f64) -> Self {
+    pub fn new(s: &Look, q: &[f64; 8], view: f64) -> Self {
         let th = s.rotation * std::f64::consts::PI / 180.0;
         Place {
             c: ((q[0] + q[2] + q[4] + q[6]) / 4.0, (q[1] + q[3] + q[5] + q[7]) / 4.0),
@@ -84,7 +84,12 @@ impl Place {
             cs: th.cos(), sn: th.sin(), sc: s.scale.max(0.01),
         }
     }
-    fn map(&self, p: (f64, f64)) -> (f64, f64) {
+    /// The inverse of scale and rotation, for a step on the Screen.
+    pub fn unturn(&self, d: (f64, f64)) -> (f64, f64) {
+        let (x, y) = (d.0 * self.a / self.sc, d.1 / self.sc);
+        ((x * self.cs + y * self.sn) / self.a, -x * self.sn + y * self.cs)
+    }
+    pub fn map(&self, p: (f64, f64)) -> (f64, f64) {
         let (x, y) = ((p.0 - self.c.0) * self.a, p.1 - self.c.1);
         let tx = (x * self.cs - y * self.sn) * self.sc / self.a;
         let ty = (x * self.sn + y * self.cs) * self.sc;

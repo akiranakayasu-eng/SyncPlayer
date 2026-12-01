@@ -16,6 +16,8 @@ pub enum Picked {
     SaveAs(Option<PathBuf>),
     /// Movies to add, or to put in place of a clip.
     Movies(Vec<PathBuf>, Option<String>),
+    /// A mask image for a layer.
+    Mask(Option<PathBuf>, String),
 }
 
 /// How long a message stays in the headline and the status.
@@ -185,7 +187,7 @@ impl App {
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
-            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None,
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
         }
     }
 
@@ -250,6 +252,12 @@ impl App {
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
+            Action::EditMode(m) => self.set_edit_mode(m),
+            Action::ChoosePoint(k) => { self.handle = k; self.dirty = true; }
+            Action::MovePoint(k, d) => { self.handle = k; self.move_point(k, d); }
+            Action::ChooseMask(layer) => self.mask_dialog(layer),
+            // The Screen window draws the chosen layer's points: another choice moves them.
+            Action::Chosen => { self.handle = 0; self.dirty = true; }
             Action::Edit(c) => {
                 let told = match &c {
                     Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
@@ -313,6 +321,11 @@ impl App {
         });
     }
 
+    pub fn mask_dialog(&mut self, layer: String) {
+        let dialog = self.dialog(self.tr("マスクの画像（白は見える、黒は隠れる）", "Mask image (white shows, black hides)"));
+        self.pick(move || Picked::Mask(dialog().add_filter("Images", &["png", "jpg", "jpeg"]).pick_file(), layer));
+    }
+
     /// Takes what a finished file dialog gave.
     pub fn poll_picking(&mut self) {
         let Some(rx) = &self.picking else { return };
@@ -330,6 +343,13 @@ impl App {
             // A show that can't be read leaves the one that is open as it is.
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),
+            Some(Picked::Mask(Some(file), layer)) => match crate::gpu::load_mask_cached(&file) {
+                Ok(_) => {
+                    let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();
+                    self.change(Change::Mask { layer, path: Some(crate::edit::path_for_show(&file, &folder)) });
+                }
+                Err(e) => { let t = format!("{}: {e}", self.tr("読めない画像です", "Not an image that reads")); self.notify(t); }
+            },
             Some(Picked::Movies(files, replace)) if !files.is_empty() => self.take_movies(files, replace),
             _ => {} // the dialog was cancelled
         }

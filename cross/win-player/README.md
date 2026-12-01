@@ -65,8 +65,11 @@ egui on the same GPU device; it presents without waiting for the display so the 
 - Editing: show / hide, add, delete, duplicate and reorder (buttons or drag) layers; double-click renames
   a layer or Screen (Esc keeps the old name); change a layer's
   clip; opacity, X / Y, scale, rotation (drag or type); add, replace and remove (two presses) clips.
+- Corner pin and mesh as the Mac's (E / W keys; drag the points on the Screen window or in the
+  preview; Tab; arrows 1 px, shift 10 px; Esc ends; 0 resets; + - size, [ ] turn). Crop, feather, mask
+  (choose, remove, invert) and the Screen's edge blend are numbers in Properties.
 - Not yet: sound, collect files, Guide, more than one Screen, tiling, picking
-  several rows, masks / corner pin / mesh / edge blend editing, seats (add, delete, rename), asking before
+  several rows, seats (add, delete, rename), asking before
   a layer is deleted (undo instead).
 - **The open show file is written** half a second after a change (as the Mac), after a copy of it as
   it was has gone to `%APPDATA%\SyncPlayer\backups`; what this player does not know stays in the

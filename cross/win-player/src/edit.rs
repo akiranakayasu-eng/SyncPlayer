@@ -62,8 +62,18 @@ fn layer_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
     None
 }
 
+fn look_mut<'a>(doc: &'a mut Value, layer: &str) -> Option<&'a mut Value> {
+    let l = layer_mut(doc, layer)?;
+    if !l.get("look").map(|v| v.is_object()).unwrap_or(false) { l["look"] = json!({}); }
+    Some(&mut l["look"])
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Field { Opacity, PosX, PosY, Scale, Rotation }
+pub enum Field { Opacity, PosX, PosY, Scale, Rotation, CropL, CropR, CropT, CropB, Feather }
+
+/// A value of a Screen's edge blend.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Edge { Left, Right, Top, Bottom, Gamma }
 
 /// One change to the show.
 #[derive(Debug, Clone, PartialEq)]
@@ -85,6 +95,16 @@ pub enum Change {
     RenameLayer { layer: String, name: String },
     /// A Screen's name; it cannot be empty (ControlView.swift :656).
     RenameScreen { screen: String, name: String },
+    /// Corner pin (BL, BR, TR, TL); None = fit the movie in the Screen again.
+    Corners { layer: String, corners: Option<[f64; 8]> },
+    /// Mesh offsets; empty = flat again.
+    Mesh { layer: String, mesh: Vec<f64> },
+    /// Points per side minus one (2 to 8); the mesh starts flat.
+    MeshSize { layer: String, points: u64 },
+    ResetTransform { layer: String },
+    Mask { layer: String, path: Option<String> },
+    MaskInvert { layer: String, on: bool },
+    Blend { screen: String, edge: Edge, value: f64 },
     /// New movies (paths as they go into the file); each also gets a layer on the seat's first Screen.
     AddClips { seat: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
@@ -123,9 +143,68 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                 Field::PosX => ("posX", value.clamp(-4.0, 4.0)),
                 Field::PosY => ("posY", value.clamp(-4.0, 4.0)),
                 Field::Scale => ("scale", value.clamp(0.01, 20.0)),
-                _ => ("rotation", value.clamp(-3600.0, 3600.0)),
+                Field::Rotation => ("rotation", value.clamp(-3600.0, 3600.0)),
+                Field::CropL => ("cropL", value.clamp(0.0, 1.0)),
+                Field::CropR => ("cropR", value.clamp(0.0, 1.0)),
+                Field::CropT => ("cropT", value.clamp(0.0, 1.0)),
+                Field::CropB => ("cropB", value.clamp(0.0, 1.0)),
+                Field::Feather => ("feather", value.clamp(0.0, 0.5)),
+                Field::Opacity => unreachable!(),
             };
             l["look"][key] = json!(v);
+        }
+        Change::Corners { layer, corners } => {
+            if corners.map(|c| c.iter().any(|v| !v.is_finite())).unwrap_or(false) { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            match corners {
+                Some(c) => look["corners"] = json!(c),
+                None => { look.as_object_mut().map(|o| o.remove("corners")); }
+            }
+        }
+        Change::Mesh { layer, mesh } => {
+            if mesh.iter().any(|v| !v.is_finite()) { return Err("not a number".into()); }
+            look_mut(doc, layer).ok_or_else(gone)?["mesh"] = json!(mesh);
+        }
+        Change::MeshSize { layer, points } => {
+            // as Settings.swift setMeshSize: another size starts flat
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            let n = (*points).clamp(2, 8);
+            (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
+        }
+        Change::ResetTransform { layer } => {
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
+        }
+        Change::Mask { layer, path } => {
+            let l = layer_mut(doc, layer).ok_or_else(gone)?;
+            match path {
+                Some(p) => l["mask"] = json!(p),
+                None => { l.as_object_mut().map(|o| o.remove("mask")); }
+            }
+        }
+        Change::MaskInvert { layer, on } => layer_mut(doc, layer).ok_or_else(gone)?["maskInvert"] = json!(on),
+        Change::Blend { screen, edge, value } => {
+            if !value.is_finite() { return Err("not a number".into()); }
+            // A file of 0.3.4 and before kept the blend on its layers: the Screen takes what is shown
+            // now (`was`), then this value.
+            for s in list_mut(doc, "seats") {
+                let Some(o) = list_mut(s, "outputs").iter_mut().find(|o| text(o, "id") == screen) else { continue };
+                if !o.get("blend").map(|b| b.is_object()).unwrap_or(false) {
+                    let widest = |k: &str| o["layers"].as_array().map(|a| a.iter().filter_map(|l| l["look"][k].as_f64()).fold(0.0, f64::max)).unwrap_or(0.0);
+                    let gamma = o["layers"].as_array().and_then(|a| a.iter().find_map(|l| l["look"]["blendGamma"].as_f64())).unwrap_or(2.2);
+                    o["blend"] = json!({ "l": widest("blendL"), "r": widest("blendR"), "t": widest("blendT"), "b": widest("blendB"), "gamma": gamma });
+                }
+                let (key, v) = match edge {
+                    Edge::Left => ("l", value.clamp(0.0, 1.0)),
+                    Edge::Right => ("r", value.clamp(0.0, 1.0)),
+                    Edge::Top => ("t", value.clamp(0.0, 1.0)),
+                    Edge::Bottom => ("b", value.clamp(0.0, 1.0)),
+                    Edge::Gamma => ("gamma", value.clamp(0.5, 4.0)),
+                };
+                o["blend"][key] = json!(v);
+                return Ok(());
+            }
+            return Err(gone());
         }
         Change::LayerClip { layer, clip } => {
             if !has_clip(doc, clip) { return Err(gone()); }
@@ -331,6 +410,9 @@ pub fn step_name(c: &Change) -> String {
     match c {
         Change::Loop { .. } => "loop".into(),
         Change::Number { layer, field, .. } => format!("{field:?} {layer}"),
+        Change::Corners { layer, corners: Some(_) } => format!("corners {layer}"),
+        Change::Mesh { layer, mesh } if !mesh.is_empty() => format!("mesh {layer}"),
+        Change::Blend { screen, edge, .. } => format!("{edge:?} {screen}"),
         _ => new_id(),
     }
 }
@@ -434,6 +516,29 @@ mod tests {
         apply(&mut d, &Change::RenameScreen { screen: screen.clone(), name: "Wall".into() }).unwrap();
         assert_eq!(d["seats"][1]["outputs"][0]["name"], "Wall");
         assert!(apply(&mut d, &Change::RenameScreen { screen, name: " ".into() }).is_err());
+    }
+    #[test]
+    fn corners_mesh_crop_mask_and_blend() {
+        let mut d = sample();
+        let l = id(&d, 1, 0);
+        apply(&mut d, &Change::Corners { layer: l.clone(), corners: Some([0.1, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0]) }).unwrap();
+        apply(&mut d, &Change::MeshSize { layer: l.clone(), points: 99 }).unwrap();
+        apply(&mut d, &Change::Number { layer: l.clone(), field: Field::CropL, value: 2.0 }).unwrap();
+        apply(&mut d, &Change::Number { layer: l.clone(), field: Field::Feather, value: 0.9 }).unwrap();
+        apply(&mut d, &Change::Mask { layer: l.clone(), path: Some("masks/m.png".into()) }).unwrap();
+        apply(&mut d, &Change::MaskInvert { layer: l.clone(), on: true }).unwrap();
+        let layer = &d["seats"][1]["outputs"][0]["layers"][0];
+        assert_eq!((layer["look"]["meshCols"].as_u64(), layer["look"]["cropL"].as_f64(), layer["look"]["feather"].as_f64()), (Some(8), Some(1.0), Some(0.5)));
+        assert_eq!((layer["mask"].as_str(), layer["maskInvert"].as_bool()), (Some("masks/m.png"), Some(true)));
+        apply(&mut d, &Change::Corners { layer: l.clone(), corners: None }).unwrap();
+        apply(&mut d, &Change::Mask { layer: l.clone(), path: None }).unwrap();
+        assert!(d["seats"][1]["outputs"][0]["layers"][0]["look"].get("corners").is_none());
+        assert!(d["seats"][1]["outputs"][0]["layers"][0].get("mask").is_none());
+        // an old file's blend on a layer moves to the Screen
+        d["seats"][1]["outputs"][0]["layers"][0]["look"]["blendL"] = json!(0.2);
+        let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
+        apply(&mut d, &Change::Blend { screen, edge: Edge::Right, value: 0.1 }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][0]["blend"], json!({ "l": 0.2, "r": 0.1, "t": 0.0, "b": 0.0, "gamma": 2.2 }));
     }
     #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {
