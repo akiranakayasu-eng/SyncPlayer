@@ -182,6 +182,15 @@ into; a failure leaves nothing behind; the zip stores the files without compress
 names). Differences: the offered name ends in "-まとめ" (beside the show), "Show in Explorer".
 **A zip or folder made here has not been opened on a Mac yet.**
 
+## Show sharing (docs/protocol.md; added 2026-12-01)
+As the master this PC serves its open show (not the movies) on TCP 47802; a follower fetches it when
+it changes, so a seat added on the master appears on the followers. The copy is kept in
+`%APPDATA%\SyncPlayer\received`, movies and masks are looked up by file name in the folder of this
+PC's own show, the own show file is never written, and the next start opens the own show again.
+The seat stays when the show is the same one. There is no key: use it on a network you trust. Both
+ways were checked on this PC only (2026-12-01); **not yet with another machine**, and the Mac does
+not send or receive a show yet.
+
 ## Seat Map
 Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as the Mac's
 (`SeatMapView.swift`), read only. Every seat with its Screens and the machine in it (kind, offset,

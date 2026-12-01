@@ -34,8 +34,29 @@ fn received_path(id: &str) -> PathBuf {
     base.join("received").join(format!("{}.syncshow", if safe.is_empty() { "show".into() } else { safe }))
 }
 
-fn is_received(p: &std::path::Path) -> bool {
-    p.parent().and_then(|d| d.file_name()).map(|n| n == "received").unwrap_or(false)
+pub fn is_received(p: &std::path::Path) -> bool {
+    // Compared as the real folders: an opened show's path has been resolved, %APPDATA% has not.
+    match (p.parent(), received_path("x").parent()) { (Some(a), Some(b)) => real(a) == real(b), _ => false }
+}
+
+/// The path as an opened show has it (main.rs Loaded::read): links resolved, and where Windows
+/// really keeps this app's AppData when it keeps it elsewhere.
+fn real(p: &std::path::Path) -> PathBuf {
+    std::fs::canonicalize(p).map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or_else(|_| p.to_path_buf())
+}
+
+/// The fetched bytes as they are kept: paths are cut to file names here too, so whatever answers
+/// on the network cannot make this PC look at another place (a path to another machine, say).
+fn safe_copy(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    std::str::from_utf8(bytes).ok().and_then(share::shareable).ok_or_else(|| "not a show".to_string())
+}
+
+/// The seat to stay in: this PC's, when the received show is the same show and still has it.
+fn seat_to_keep(now: &serde_json::Value, seat: &str, received: &[u8]) -> Option<String> {
+    let new: serde_json::Value = serde_json::from_slice(received).ok()?;
+    let same = now["id"].as_str().is_some() && now["id"] == new["id"];
+    let has = new["seats"].as_array().map(|a| a.iter().any(|s| s["name"] == seat)).unwrap_or(false);
+    (same && has).then(|| seat.to_string())
 }
 
 impl App {
@@ -97,12 +118,20 @@ impl App {
             Err(_) => { self.sharing.next_fetch = now + 2.0; return; } // retry after 2 s
         };
         let path = received_path(&r.id);
-        let opened = std::fs::create_dir_all(path.parent().unwrap_or(&path)).map_err(|e| e.to_string())
-            .and_then(|_| std::fs::write(&path, &bytes).map_err(|e| e.to_string()))
-            .and_then(|_| {
+        let opened = safe_copy(&bytes)
+            .and_then(|b| {
+                std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, &b)).map_err(|e| e.to_string())?;
+                Ok(b)
+            })
+            .and_then(|b| {
+                // the seat is remembered under the same path as the opened show has
+                let path = real(&path);
                 if self.sharing.own_folder.is_none() && !is_received(&self.path) { self.sharing.own_folder = self.path.parent().map(PathBuf::from); }
                 crate::show::set_footage_folders(self.sharing.own_folder.iter().cloned().collect());
-                Loaded::read(&path, None, self.args.w, self.args.h)
+                // the seat chosen for this copy before, else the one this PC is in now
+                let keep = if crate::memory::seat_for(&path).is_none() { seat_to_keep(&self.doc, &self.seat_name, &b) } else { None };
+                if let (Some(s), false) = (&keep, self.args.local) { crate::memory::remember(&path, s); }
+                Loaded::read(&path, keep.as_deref(), self.args.w, self.args.h)
             });
         match opened {
             Ok(l) => {
@@ -134,5 +163,23 @@ mod tests {
         assert_eq!(p.file_name().unwrap(), "A1-b_2____x.syncshow");
         assert!(is_received(&p));
         assert!(!is_received(std::path::Path::new("C:/shows/a.syncshow")));
+        assert!(!is_received(std::path::Path::new("C:/shows/received/a.syncshow")));
+    }
+
+    #[test]
+    fn a_received_show_keeps_only_file_names() {
+        let got = safe_copy(br#"{"id":"S","clips":[{"id":"c","path":"\\\\other\\share\\a.mp4"}],"seats":[]}"#).unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&got).unwrap();
+        assert_eq!(v["clips"][0]["path"], "a.mp4");
+        assert!(safe_copy(b"not a show").is_err());
+    }
+
+    #[test]
+    fn the_seat_stays_when_the_same_show_comes_back() {
+        let now = serde_json::json!({ "id": "S" });
+        let new = br#"{"id":"S","seats":[{"name":"A"},{"name":"B"}]}"#;
+        assert_eq!(seat_to_keep(&now, "B", new).as_deref(), Some("B"));
+        assert_eq!(seat_to_keep(&now, "C", new), None);
+        assert_eq!(seat_to_keep(&serde_json::json!({ "id": "T" }), "B", new), None);
     }
 }

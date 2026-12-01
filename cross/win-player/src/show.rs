@@ -77,13 +77,13 @@ pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pu
 #[derive(Debug, Clone)]
 pub struct Seat { pub id: String, pub name: String, pub outputs: Vec<Output> }
 
-#[derive(Debug, Clone)]
 static FOOTAGE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
 
 /// Folders also searched by file name (set while a show from the master is open).
 pub fn set_footage_folders(f: Vec<PathBuf>) { *FOOTAGE.lock().unwrap() = f; }
 fn footage_folders() -> Vec<PathBuf> { FOOTAGE.lock().unwrap().clone() }
 
+#[derive(Debug, Clone)]
 pub struct ShowFile {
     pub folder: PathBuf,
     pub title: String,

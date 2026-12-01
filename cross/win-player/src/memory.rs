@@ -36,6 +36,9 @@ pub fn seat_for(show: &std::path::Path) -> Option<String> {
 
 /// Remember the show to open next time, without settling its seat (the question is still open).
 pub fn remember_show(show: &std::path::Path) {
+    // A copy received from the master is not opened at the next start: this PC's own show is,
+    // where the movies are.
+    if crate::sharing::is_received(show) { return; }
     let mut v = load();
     v["lastShow"] = json!(show.to_string_lossy().to_string());
     save(&v);
@@ -45,7 +48,7 @@ pub fn remember_show(show: &std::path::Path) {
 pub fn remember(show: &std::path::Path, seat: &str) {
     let mut v = load();
     let key = show.to_string_lossy().to_string();
-    v["lastShow"] = json!(key);
+    if !crate::sharing::is_received(show) { v["lastShow"] = json!(key); }
     if !v.get("seats").map(|s| s.is_object()).unwrap_or(false) { v["seats"] = json!({}); }
     v["seats"][key] = json!(seat);
     save(&v);
