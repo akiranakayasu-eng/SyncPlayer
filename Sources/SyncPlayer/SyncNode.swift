@@ -247,6 +247,14 @@ final class SyncNode {
         endObservers = []
     }
 
+    /// Volume (0...1) and output device (CoreAudio unique ID; nil = system default) of this clip's sound.
+    func setOutput(volume: Double, deviceUID: String?) {
+        for p in players {
+            p.volume = Float(min(1, max(0, volume)))
+            if p.audioOutputDeviceUniqueID != deviceUID { p.audioOutputDeviceUniqueID = deviceUID }
+        }
+    }
+
     func setMuted(_ m: Bool) {
         muted = m
         players.forEach { $0.isMuted = m }

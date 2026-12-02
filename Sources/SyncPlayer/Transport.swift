@@ -77,8 +77,11 @@ final class Transport {
         return t.isFinite ? t : 0
     }
 
-    func setAudio(clipID: String?, on: Bool) {
-        for (id, n) in nodes { n.setMuted(!(on && id == clipID)) }
+    func setAudio(clipID: String?, on: Bool, volume: Double = 1, deviceUID: String? = nil) {
+        for (id, n) in nodes {
+            n.setMuted(!(on && id == clipID))
+            if on && id == clipID { n.setOutput(volume: volume, deviceUID: deviceUID) }
+        }
     }
 
     func stopAll() {

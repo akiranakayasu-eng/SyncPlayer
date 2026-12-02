@@ -2,6 +2,10 @@
 
 新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
 
+## 未リリース
+
+- **Seat ごとの音量と出力先**（Akira さんの決定 2026-12-02）: Seat に `audioVolume`（0〜1、無いときは 1）と `audioDevice`（出力デバイス。無いときはシステムの出力）を足した。Mac は音声欄の横のスライダーと出力先メニュー（`AVPlayer.volume` / `audioOutputDeviceUniqueID`、デバイスは CoreAudio の UID）、Windows は同じ欄のスライダーと出力先の選択（デバイス名）。その PC に無いデバイスを指すショーはシステムの出力で鳴る。iOS は OS が出力先を決めるので対象外。古い版は 2 つの項目を読み飛ばす。Mac はまだ手元でビルドしていない（実機で確認が要る）。
+
 ## v0.3.9（2026-12-02）
 
 マスターがショー・全台の一覧・素材を配る版と、操作の窓の見た目の変更。同期でつなぐ Mac は全台を同じ版にする（Windows 版は 0.2.0、iOS は 0.2.2）。フォロワーが別のマスターに乗り換えるまでの無音時間は 5 秒（約束の更新、Mac・Windows・iOS とも入っている）。素材を取りに行く側（Mac・Windows のフォロワー）はまだ無い。

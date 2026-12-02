@@ -796,6 +796,8 @@ impl App {
     fn follow_sound(&mut self, sched: Option<&Schedule>, offset: f64, now: f64) {
         let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(self.audio.len) })
             .filter(|f| f.span > 0.0);
+        let (vol, dev) = edit::seat_audio(&self.doc, &self.seat_name);
+        self.sound.set_output(vol, dev);
         if let Some(p) = self.sound.tick(self.audio.path.as_deref(), feed, now) {
             let words = self.problem_words(&p);
             self.notify(words);

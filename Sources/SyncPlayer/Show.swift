@@ -123,12 +123,20 @@ struct Seat: Codable, Equatable, Identifiable {
     var audioClip: String?
     /// This seat plays sound (nil = not set: only a Mac started as master).
     var audioOn: Bool?
+    /// Sound volume of this seat, 0...1 (nil = 1, full). Added 0.4.0; older versions ignore it.
+    var audioVolume: Double?
+    /// Where this seat's sound goes: the unique ID of an audio output device on the machine (nil =
+    /// the system's default output). Names are per machine; a machine without that device uses its default.
+    var audioDevice: String?
 
-    init(name: String, outputs: [OutputConfig] = [], audioClip: String? = nil, audioOn: Bool? = nil) {
+    init(name: String, outputs: [OutputConfig] = [], audioClip: String? = nil, audioOn: Bool? = nil,
+         audioVolume: Double? = nil, audioDevice: String? = nil) {
         self.name = name
         self.outputs = outputs
         self.audioClip = audioClip
         self.audioOn = audioOn
+        self.audioVolume = audioVolume
+        self.audioDevice = audioDevice
     }
 
     init(from decoder: Decoder) throws {
@@ -138,6 +146,8 @@ struct Seat: Codable, Equatable, Identifiable {
         outputs = try c.decodeIfPresent([OutputConfig].self, forKey: .outputs) ?? []
         audioClip = try c.decodeIfPresent(String.self, forKey: .audioClip)
         audioOn = try c.decodeIfPresent(Bool.self, forKey: .audioOn)
+        audioVolume = (try c.decodeIfPresent(Double.self, forKey: .audioVolume)).map { min(1, max(0, $0)) }
+        audioDevice = try c.decodeIfPresent(String.self, forKey: .audioDevice)
     }
 }
 
@@ -189,6 +199,16 @@ struct Show: Codable, Equatable {
     var audioOn: Bool? {
         get { seat.audioOn }
         set { ensureSeat(); seats[seatIndex].audioOn = newValue }
+    }
+    /// This Mac's sound volume (0...1, nil = full).
+    var audioVolume: Double? {
+        get { seat.audioVolume }
+        set { ensureSeat(); seats[seatIndex].audioVolume = newValue }
+    }
+    /// This Mac's sound output device (unique ID; nil = the system's default).
+    var audioDevice: String? {
+        get { seat.audioDevice }
+        set { ensureSeat(); seats[seatIndex].audioDevice = newValue }
     }
     private mutating func ensureSeat() { if seats.isEmpty { seats = [Seat(name: "A")]; seatID = seats[0].id } }
 
