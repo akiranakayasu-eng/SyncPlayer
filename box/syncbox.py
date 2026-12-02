@@ -30,6 +30,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+import footage
 import statuspage
 
 VERSION = "0.1.0"
@@ -269,7 +270,8 @@ def peer_info(m: dict, address: str, at: float) -> dict:
 
 
 def make_report(*, name: str, file_label: str, seat: Optional[str], version: str,
-                stats: Callable[[], tuple], power: Callable[[], Optional[list]]) -> Callable[[], dict]:
+                stats: Callable[[], tuple], power: Callable[[], Optional[list]],
+                extra_warn: Callable[[], Optional[str]] = lambda: None) -> Callable[[], dict]:
     """The fields a follower adds to its ping, so the master's Setup list and Seat Map can show it.
     stats() -> (offset in ms or None, mpv alive). power() -> flags from the box, or None."""
     state = {"at": -1e9, "power": None}
@@ -290,6 +292,11 @@ def make_report(*, name: str, file_label: str, seat: Optional[str], version: str
             now_flags = [t for t in (state["power"] or []) if "いま" in t]
             if now_flags:
                 warn = now_flags[0].replace("（いま）", "")
+        if warn is None:
+            try:
+                warn = extra_warn()
+            except Exception:
+                warn = None
         msg = {"name": name, "ver": version, "os": KIND, "file": file_label}
         if offset is not None:
             msg["err"] = round(offset, 3)
@@ -313,9 +320,11 @@ class Master:
                  broadcast: str, extra_targets: list[str], since: float,
                  together: bool = True, fixed_loop: float = 0.0,
                  initial: Optional[Schedule] = None,
-                 on_demote: Optional[Callable[[], None]] = None) -> None:
+                 on_demote: Optional[Callable[[], None]] = None,
+                 footage_fs: Optional[Callable[[], Optional[dict]]] = None) -> None:
         self.reader = reader
         self.timeline = timeline
+        self.footage_fs = footage_fs      # the beacon's `fs` (footage sharing), None: not sharing
         self.id = str(uuid.uuid4()).upper()
         self.name = name
         self.file_label = file_label
@@ -391,6 +400,13 @@ class Master:
             s = self.schedule
         msg = {"k": "b", "s": s.to_json(), "mid": self.id, "since": self.since,
                "file": self.file_label, "name": self.name or None}
+        if self.footage_fs is not None:
+            try:
+                fs = self.footage_fs()
+            except Exception:
+                fs = None
+            if fs:
+                msg["fs"] = fs
         data = encode(msg)
         for t in self.targets:
             send(self.sock, data, t)
@@ -493,6 +509,7 @@ class Follower:
         self.provisional = provisional_offset
         self.pending: Optional[Schedule] = None
         self.warned_file: Optional[str] = None
+        self.footage: Optional[tuple] = None      # (master address, port, rev) from the beacon's `fs`
         self.beacon_sock = udp_socket(BEACON_PORT, reuse=True)
         self.clock_sock = udp_socket(0)
         reader.add(self.beacon_sock, self._on_beacon)
@@ -542,6 +559,12 @@ class Follower:
             self.master_addr = (addr[0], CLOCK_PORT)
             self.master_name = m.get("name") if isinstance(m.get("name"), str) else None
             self.master_file = m.get("file") if isinstance(m.get("file"), str) else None
+            fs = m.get("fs")
+            if isinstance(fs, dict) and isinstance(fs.get("rev"), str) and isinstance(fs.get("port"), int) \
+                    and 0 < fs["port"] < 65536:
+                self.footage = (addr[0], fs["port"], fs["rev"])
+            else:
+                self.footage = None
             if not self.adopted and self.clock.ready:
                 self.adopted = True
                 self.provisional = None
@@ -592,6 +615,11 @@ class Follower:
             msg["t1"] = host_now()
             send(self.clock_sock, encode(msg), addr)
 
+    def footage_ref(self) -> Optional[tuple]:
+        """Where the master's footage is, while the master is heard: (address, port, rev)."""
+        with self.lock:
+            return self.footage if self.master_id is not None and host_now() - self.last_beacon < 3.0 else None
+
     @property
     def master_alive(self) -> bool:
         with self.lock:
@@ -628,6 +656,7 @@ class Mpv:
             args.append("--no-audio")
         args += mpv_args
         args.append(movie)
+        self.movie = movie
         self.proc = subprocess.Popen(args)
         self.sock = self._connect()
         self.lock = threading.Lock()
@@ -741,6 +770,10 @@ class PlayerAPI:
     def duration(self) -> float: ...
     def frame_interval(self) -> float: ...
 
+    def reload(self) -> Optional[float]:
+        """Open the movie file again (it was replaced on disk); the new length, or None."""
+        return None
+
 
 class MpvPlayer(PlayerAPI):
     def __init__(self, mpv: Mpv) -> None:
@@ -777,6 +810,23 @@ class MpvPlayer(PlayerAPI):
             v = self.mpv.get("container-fps")
             self._fi = 1.0 / float(v) if finite(v) and v > 0 else 0.0
         return self._fi
+
+    def reload(self) -> Optional[float]:
+        path = self.mpv.movie
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return None
+        self.mpv.set("pause", True)
+        self._paused = True
+        self.mpv.command("loadfile", path, "replace", timeout=10.0)
+        self._fi = 0.0
+        time.sleep(0.3)
+        for _ in range(300):                       # up to 15 s for the new file to be open
+            if self.mpv.get("file-size") == size and self.duration() > 0:
+                return self.duration()
+            time.sleep(0.05)
+        return None
 
 
 # ---------------------------------------------------------------- controller
@@ -838,6 +888,7 @@ class Controller:
         # that much further ahead.
         self.start_lag = 0.0
         self.lag_pending = False
+        self.reload_pending = False       # the movie file was replaced: open it at the next loop point
         self.player = player
         self.pos_bias = pos_bias
         self.now = now
@@ -880,6 +931,9 @@ class Controller:
             self.seam_sent = False
         elif self.last_want is not None and period > 0 and want < self.last_want - period / 2:
             # The timeline went round the loop point.
+            if self.reload_pending:
+                self._reload()
+                return
             self.seam_sent = False
             self.measured = []
             self.measure_from = now + self.SEAM_SKIP
@@ -887,6 +941,9 @@ class Controller:
         self.last_want = want
 
         if not s.playing:
+            if self.reload_pending:
+                self._reload()
+                return
             self.player.set_speed(1.0)
             if not self.player.paused():
                 self.player.set_paused(True)
@@ -975,6 +1032,21 @@ class Controller:
         self.player.set_speed(speed)
         self.stats.speed = speed
 
+    def _reload(self) -> None:
+        """Open the replaced movie file; the next tick starts it on the timeline again."""
+        self.reload_pending = False
+        d = self.player.reload()
+        if d and d > 0:
+            with self.timeline.lock:
+                self.timeline.duration = d
+        self.epoch = None
+        self.last_want = None
+        self.ema = 0.0
+        self.correcting = False
+        self.measured = []
+        self.seam_sent = False
+        self.lag_pending = False
+
     def _learn_seam(self) -> None:
         """How late was the picture after the loop point? Send the next loop seek that much earlier
         (or later, if it was early). Small errors are left alone: mpv reports whole frames, so the
@@ -1027,6 +1099,49 @@ class Controller:
             except Exception as e:
                 log("control error:", e)
             stop.wait(self.TICK)
+
+
+# ---------------------------------------------------------------- footage
+
+def footage_source(o: dict, from_beacon: Callable[[], Optional[tuple]]) -> Callable[[], Optional[tuple]]:
+    """Where the footage is: the address in the settings (`footageFrom`, any master), else what the
+    master's beacon says."""
+    if o.get("footageFrom"):
+        host, port = footage.parse_source(str(o["footageFrom"]))
+        return lambda: (host, port, None)
+    return from_beacon
+
+
+def wait_for_footage(o: dict, movie: str, reader: "Reader", stop: threading.Event,
+                     poll: float = 1.0) -> bool:
+    """The movie file is not here: be a follower that only listens for the master's footage and takes the
+    movie when the master offers it. True when the file is there, False when stopped first."""
+    directory = os.path.dirname(os.path.abspath(movie))
+    label = os.path.basename(movie)
+    fetcher = footage.Fetcher(directory, lambda: [label], fetch_all=o["fetchAll"], limit_mbps=float(o["fetchMBps"]),
+                              reserve=int(o["fetchReserveMB"]) * 1024 * 1024, log=log)
+    report = make_report(name=o["name"], file_label=label, seat=o["seat"], version=f"syncbox-{VERSION}",
+                         stats=lambda: (None, True), power=lambda: None, extra_warn=fetcher.warn)
+    follower = Follower(reader, Timeline(), file_label=label, report=report)
+    ref = footage_source(o, follower.footage_ref)
+    threading.Thread(target=fetcher.poll, args=(ref, 0.5), daemon=True, name="footage-first").start()
+    log(f"{label} is not here yet: waiting for the master to hand it over")
+    last = ""
+    try:
+        while not stop.is_set():
+            if os.path.isfile(movie):
+                return True
+            st = fetcher.snapshot().get(label)
+            line = "no master with footage yet" if not st else \
+                f"{st['state']} {st.get('done', 0) * 100 // max(1, st.get('total', 1))}%"
+            if line != last and (st is None or st["state"] != "fetching" or int(time.time()) % 5 == 0):
+                log("footage:", line)
+                last = line
+            stop.wait(poll)
+        return False
+    finally:
+        fetcher.stop()
+        follower.stop()
 
 
 # ---------------------------------------------------------------- display mode (auto)
@@ -1147,7 +1262,7 @@ def apply_display_mode(o: dict, movie: str) -> None:
 # ---------------------------------------------------------------- status page (data)
 
 def box_status(*, name: str, label: str, node, timeline: Timeline, stats: ControlStats, mpv,
-               system) -> dict:
+               system, footage_info: Callable[[], Optional[dict]] = lambda: None) -> dict:
     """What the status page shows. Only reads; the player is not touched."""
     s, _, dur = timeline.snapshot()
     pos = timeline.loop_position(host_now())
@@ -1171,6 +1286,10 @@ def box_status(*, name: str, label: str, node, timeline: Timeline, stats: Contro
                       ("dropped", "frame-drop-count"), ("decoderDropped", "decoder-frame-drop-count")):
         d[key] = mpv.command("get_property", prop, timeout=0.5) if mpv.alive else None
     d.update(system.read())
+    try:
+        d["footage"] = footage_info()
+    except Exception:
+        d["footage"] = None
     return d
 
 
@@ -1225,6 +1344,11 @@ def parse_args(argv=None):
     p.add_argument("--mpv-arg", action="append", default=None, help="extra mpv option (repeatable)")
     p.add_argument("--pos-bias", type=float, default=None, help="seconds added to mpv's time-pos")
     p.add_argument("--no-seam", action="store_true", help="do not send the loop seek early (mpv's own loop only)")
+    p.add_argument("--share", metavar="DIR", help="master: hand the files of this folder to the followers (footage sharing)")
+    p.add_argument("--footage-port", type=int, default=None, help="TCP port of footage sharing (default 47802)")
+    p.add_argument("--footage-from", metavar="HOST[:PORT]", help="follower: take the footage from this address (any master)")
+    p.add_argument("--no-fetch", action="store_true", help="follower: do not take the movie from the master")
+    p.add_argument("--fetch-all", action="store_true", help="follower: take every file the master lists")
     p.add_argument("--mode", help="screen mode: auto (default), preferred, or a mode such as 1920x1080@60")
     p.add_argument("--seat", help="the seat this box is, when the show has several (shown on the Macs)")
     p.add_argument("--web", type=int, default=None, help="status page port (default 8047; 0: off)")
@@ -1254,6 +1378,13 @@ def merged(args, cfg: dict) -> dict:
         "seat": pick("seat", args.seat),
         "displayMode": pick("displayMode", args.mode, "auto"),
         "seam": not (args.no_seam or cfg.get("seam", True) is False),
+        "shareDir": pick("shareDir", args.share, None),
+        "footagePort": args.footage_port if args.footage_port is not None else cfg.get("footagePort", footage.PORT),
+        "footageFrom": pick("footageFrom", args.footage_from, None),
+        "fetch": not (args.no_fetch or cfg.get("fetch", True) is False),
+        "fetchAll": bool(args.fetch_all or cfg.get("fetchAll", False)),
+        "fetchMBps": cfg.get("fetchMBps", 8),
+        "fetchReserveMB": cfg.get("fetchReserveMB", 1024),
         "web": args.web if args.web is not None else cfg.get("web", WEB_PORT),
         "webFrame": not (args.no_web_frame or cfg.get("webFrame", True) is False),
     }
@@ -1263,14 +1394,25 @@ def main(argv=None) -> int:
     args = parse_args(argv)
     o = merged(args, load_config(args.config))
     movie = o["movie"]
-    if not movie or not os.path.isfile(movie):
-        print(f"movie not found: {movie}", file=sys.stderr)
+    if not movie:
+        print("no movie given", file=sys.stderr)
         return 2
+    stop = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: stop.set())
+    signal.signal(signal.SIGINT, lambda *_: stop.set())
     label = os.path.basename(movie)
 
     timeline = Timeline()
     reader = Reader()
     reader.start()
+    if not os.path.isfile(movie):
+        if o["role"] == "follower" and o["fetch"]:
+            if not wait_for_footage(o, movie, reader, stop):
+                reader.running = False
+                return 0
+        else:
+            print(f"movie not found: {movie}", file=sys.stderr)
+            return 2
     # Loop inside mpv unless the common loop may be longer than this movie (decided once the
     # length is known; a longer common loop holds the last frame, which needs keep-open).
     o["mpvArgs"] = list(o["mpvArgs"])
@@ -1291,7 +1433,6 @@ def main(argv=None) -> int:
         timeline.duration = d
     log(f"SyncBox {VERSION}: {label} ({d:.3f} s) as {o['role']}, name '{o['name']}'")
 
-    stop = threading.Event()
     role: dict = {"node": None}
     system = statuspage.SystemInfo(os.path.dirname(os.path.abspath(movie)))
     ctl_holder: dict = {}
@@ -1302,9 +1443,48 @@ def main(argv=None) -> int:
         playing = bool(s is not None and off is not None and s.playing)
         return ((ctl.stats.mean * 1000 if ctl is not None and playing else None), bool(mpv.alive))
 
+    # Footage sharing: a master hands out the files of its share folder; a follower takes its movie.
+    store = fsrv = fetcher = None
+    if o["shareDir"]:
+        try:
+            store = footage.Store(o["shareDir"])
+            fsrv = footage.Server(store, int(o["footagePort"]))
+            log(f"footage sharing: {store.dir} ({store.count()} files) on port {fsrv.port}")
+        except (OSError, ValueError, OverflowError) as e:
+            log("footage sharing did not start:", e)
+            store = fsrv = None
+    if o["fetch"]:
+        def playing(name: str) -> bool:
+            s, off, _ = timeline.snapshot()
+            return name == label and bool(mpv.alive) and bool(s is not None and s.playing)
+
+        def replaced(name: str) -> None:
+            ctl = ctl_holder.get("ctl")
+            if name == label and ctl is not None:
+                ctl.reload_pending = True
+                log(f"{label} was replaced: it is opened again at the next loop point")
+
+        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)), lambda: [label],
+                                  fetch_all=o["fetchAll"], limit_mbps=float(o["fetchMBps"]),
+                                  reserve=int(o["fetchReserveMB"]) * 1024 * 1024,
+                                  playing=playing, on_replaced=replaced, log=log)
+        threading.Thread(target=fetcher.poll, daemon=True, name="footage-fetch",
+                         args=(footage_source(o, lambda: role["node"].footage_ref()
+                                              if isinstance(role["node"], Follower) else None), 1.0)).start()
+
+    def footage_info() -> Optional[dict]:
+        out: dict = {}
+        if store is not None and fsrv is not None:
+            out["sharing"] = {"n": store.count(), "rev": store.rev(), "port": fsrv.port,
+                              "sentMB": round(fsrv.sent / 1e6, 1), "dir": store.dir}
+        if fetcher is not None and fetcher.snapshot():
+            out["files"] = fetcher.snapshot()
+        return out or None
+
     report = make_report(name=o["name"], file_label=label, seat=o["seat"],
                          version=f"syncbox-{VERSION}", stats=current_error,
-                         power=lambda: system.read().get("power"))
+                         power=lambda: system.read().get("power"),
+                         extra_warn=fetcher.warn if fetcher is not None else (lambda: None))
 
     def start_master(initial=None):
         since = max(time.time(), (role["node"].highest_since + 0.001)
@@ -1312,7 +1492,8 @@ def main(argv=None) -> int:
         m = Master(reader, timeline, name=o["name"], file_label=label, broadcast=o["broadcast"],
                    extra_targets=list(o["to"]), since=since, together=o["together"],
                    fixed_loop=float(o["loop"] or 0), initial=initial,
-                   on_demote=lambda: threading.Thread(target=demote, daemon=True).start())
+                   on_demote=lambda: threading.Thread(target=demote, daemon=True).start(),
+                   footage_fs=(lambda: store.fs(fsrv.port)) if store is not None and fsrv is not None else None)
         return m
 
     def demote():
@@ -1349,11 +1530,6 @@ def main(argv=None) -> int:
     ctl_holder["ctl"] = ctl
     threading.Thread(target=ctl.run, args=(stop,), daemon=True, name="control").start()
 
-    def on_signal(*_):
-        stop.set()
-    signal.signal(signal.SIGTERM, on_signal)
-    signal.signal(signal.SIGINT, on_signal)
-
     # The status page is an extra: if it cannot start, the movie plays all the same.
     web = None
     if o["web"]:
@@ -1363,7 +1539,7 @@ def main(argv=None) -> int:
             web = statuspage.StatusServer(
                 int(o["web"]),
                 lambda: box_status(name=o["name"], label=label, node=role["node"], timeline=timeline,
-                                   stats=ctl.stats, mpv=mpv, system=system),
+                                   stats=ctl.stats, mpv=mpv, system=system, footage_info=footage_info),
                 frames, sample=lambda: sync_sample(role["node"], timeline, ctl.stats))
             log(f"status page: http://{socket.gethostname()}.local:{web.port}/")
         except (OSError, ValueError, OverflowError) as e:
@@ -1392,6 +1568,12 @@ def main(argv=None) -> int:
     if node:
         node.stop()
     reader.running = False
+    if fetcher is not None:
+        fetcher.stop()
+    if fsrv is not None:
+        fsrv.stop()
+    if store is not None:
+        store.stop()
     if web is not None:
         web.stop()
     mpv.close()

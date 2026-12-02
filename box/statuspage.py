@@ -239,6 +239,7 @@ img{max-width:100%;border-radius:6px;background:#000;display:block}
 <label><input type="checkbox" id="show"> 数秒ごとに表示する</label>
 <img id="frame" alt="再生中のコマ" hidden>
 <p class="note" id="framenote">Pi が解いたコマです。HDMI に出ている画面そのものではありません。表示中は Pi の仕事が少し増えます。</p></div>
+<div class="card" id="footagecard" hidden><h2>素材</h2><div class="grid" id="footage"></div></div>
 <div class="card"><h2>再生と本体</h2><div class="grid" id="box"></div></div>
 </main><script>
 const $ = id => document.getElementById(id);
@@ -303,6 +304,18 @@ async function update(){
       ['空き容量', num(s.diskFreeGB, 1, ' GB')],
       ['起動してから', s.uptime === null ? '—' : Math.floor(s.uptime / 3600) + ' 時間 ' + Math.floor(s.uptime % 3600 / 60) + ' 分'],
     ]);
+    const fc = s.footage;
+    $('footagecard').hidden = !fc;
+    if (fc) {
+      const rows = [];
+      if (fc.sharing) rows.push(['配っている素材', fc.sharing.n + ' 個（番号 ' + fc.sharing.port + '）'], ['送った量', fc.sharing.sentMB + ' MB']);
+      const words = {ok: '最新', fetching: '取得中', waiting: '待機', missing: '親機の一覧にない', nospace: '容量不足', corrupt: '壊れていた（やり直す）', failed: '取得できなかった（やり直す）'};
+      for (const [name, f] of Object.entries(fc.files || {})) {
+        const pct = f.total ? Math.floor(100 * (f.done || 0) / f.total) : 0;
+        rows.push([name, (words[f.state] || f.state) + (f.state === 'fetching' ? ' ' + pct + '%' + (f.speed ? '（' + (f.speed / 1e6).toFixed(1) + ' MB/s）' : '') : '')]);
+      }
+      fill($('footage'), rows);
+    }
     graph(s.history || []);
     $('picture').hidden = !s.frames;
   } catch (e) {

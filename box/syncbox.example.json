@@ -11,5 +11,8 @@
   "web": 8047,
   "webFrame": true,
   "displayMode": "auto",
+  "fetch": true,
+  "footageFrom": null,
+  "shareDir": null,
   "mpvArgs": ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto", "--profile=fast"]
 }

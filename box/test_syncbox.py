@@ -5,14 +5,30 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import urllib.error
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import footage  # noqa: E402
 import statuspage as sp  # noqa: E402
 import syncbox as sb  # noqa: E402
+
+
+def isolated_ports(testcase):
+    """Own UDP ports for the test, so a SyncBox service or a SyncPlayer on this machine neither hears the
+    test's masters nor answers them."""
+    saved = sb.BEACON_PORT, sb.CLOCK_PORT
+    sb.BEACON_PORT, sb.CLOCK_PORT = 47890, 47891
+    testcase.addCleanup(lambda: setattr(sb, "BEACON_PORT", saved[0]) or setattr(sb, "CLOCK_PORT", saved[1]))
+
+
+# macOS gives a datagram sent to 127.0.0.1 to only one of two sockets that share a port, and has no
+# loopback broadcast, so a master and a follower in one process cannot hear each other there.
+# They work on Linux (the Raspberry Pi), where these tests are run.
+needs_linux_loopback = unittest.skipIf(sys.platform == "darwin", "master and follower in one process: Linux only")
 
 
 class Clock:
@@ -36,6 +52,8 @@ class SimPlayer(sb.PlayerAPI):
         self.loop_gap, self.seek_gap = loop_gap, seek_gap   # picture lateness after mpv's own loop / a seek
         self.start_delay = start_delay   # a display: the picture moves this long after an unpause
         self.run_from = 0.0
+        self.reloads = 0
+        self.next_dur = None             # the length of the file that replaced this one
         self.seek_cost = seek_cost
         self.pos0, self.t0 = 0.0, clock.now()
         self._paused, self.speed = True, 1.0
@@ -82,6 +100,13 @@ class SimPlayer(sb.PlayerAPI):
 
     def frame_interval(self):
         return 1.0 / self.fps
+
+    def reload(self):
+        self.reloads += 1
+        if self.next_dur:
+            self.dur = self.next_dur
+        self.pos0, self.t0, self._paused, self.speed = 0.0, self.c.now(), True, 1.0
+        return self.dur
 
 
 def make(clock, dur, schedule, offset=0.0):
@@ -296,8 +321,12 @@ class MessageTests(unittest.TestCase):
         self.assertAlmostEqual(cs.offset, 5.0, delta=0.0005)
 
 
+@needs_linux_loopback
 class NetworkTests(unittest.TestCase):
     """A master and a follower on this machine, over real UDP (127.0.0.1)."""
+
+    def setUp(self):
+        isolated_ports(self)
 
     def test_follower_learns_clock_and_schedule(self):
         reader = sb.Reader()
@@ -359,7 +388,9 @@ class ReportTests(unittest.TestCase):
         self.assertEqual((old["name"], old["ver"], old["os"], old["err"]), ("10.0.0.7", "?", None, None))
         self.assertIsNone(sb.peer_info({"err": float("nan")}, "a", 0)["err"])
 
+    @needs_linux_loopback
     def test_the_master_hears_the_box_over_udp(self):
+        isolated_ports(self)
         reader = sb.Reader()
         reader.start()
         mt, ft = sb.Timeline(), sb.Timeline()
@@ -381,6 +412,128 @@ class ReportTests(unittest.TestCase):
             f.stop()
             m.stop()
             reader.running = False
+
+
+class FootageWiringTests(unittest.TestCase):
+    def reload_run(self, playing=True, next_dur=30.0):
+        c = Clock()
+        tl = make(c, 20.0, sb.Schedule(1, playing, c.now(), 0.0))
+        pl = SimPlayer(c, 20.0)
+        ctl = sb.Controller(tl, pl, now=c.now, sleep=c.sleep)
+        if playing:
+            run(ctl, c, 5)
+        pl.next_dur = next_dur
+        ctl.reload_pending = True
+        return c, tl, pl, ctl
+
+    def test_a_replaced_movie_is_opened_at_the_next_loop_point(self):
+        c, tl, pl, ctl = self.reload_run()
+        t0 = c.t
+        run(ctl, c, 10)                                          # to t = 15 s: not yet
+        self.assertEqual(pl.reloads, 0)
+        run(ctl, c, 8)                                           # past the loop point at 20 s
+        self.assertEqual(pl.reloads, 1)
+        self.assertFalse(ctl.reload_pending)
+        self.assertEqual(tl.duration, 30.0)                      # the new length is taken
+        run(ctl, c, 8)
+        self.assertLess(abs(true_error(tl, pl, c)), 0.02)        # and it plays on the timeline again
+
+    def test_a_replaced_movie_is_opened_at_once_when_nothing_plays(self):
+        c, tl, pl, ctl = self.reload_run(playing=False)
+        run(ctl, c, 1)
+        self.assertEqual(pl.reloads, 1)
+        self.assertEqual(tl.duration, 30.0)
+
+    def test_the_footage_source(self):
+        beacon = lambda: ("10.0.0.1", 47802, "rev")
+        self.assertIs(sb.footage_source({}, beacon), beacon)
+        self.assertIs(sb.footage_source({"footageFrom": None}, beacon), beacon)
+        self.assertEqual(sb.footage_source({"footageFrom": "192.168.1.9"}, beacon)(), ("192.168.1.9", 47802, None))
+        self.assertEqual(sb.footage_source({"footageFrom": "mac.local:5000"}, beacon)(), ("mac.local", 5000, None))
+
+    @needs_linux_loopback
+    def test_the_masters_footage_reaches_the_follower_in_the_beacon(self):
+        isolated_ports(self)
+        reader = sb.Reader()
+        reader.start()
+        mt, ft = sb.Timeline(), sb.Timeline()
+        mt.duration = ft.duration = 20.0
+        m = sb.Master(reader, mt, name="master", file_label="a.mp4", broadcast="127.255.255.255",
+                      extra_targets=[], since=time.time(),
+                      footage_fs=lambda: {"rev": "abcdef0123456789", "n": 2, "port": 47999})
+        f = sb.Follower(reader, ft, file_label="a.mp4")
+        try:
+            deadline = time.time() + 6
+            while time.time() < deadline and f.footage_ref() is None:
+                time.sleep(0.1)
+            host, port, rev = f.footage_ref()
+            self.assertEqual((host, port, rev), ("127.0.0.1", 47999, "abcdef0123456789"))
+        finally:
+            f.stop()
+            m.stop()
+            reader.running = False
+
+    def test_problems_with_footage_go_in_the_warning(self):
+        r = sb.make_report(name="box-1", file_label="m.mp4", seat=None, version="v",
+                           stats=lambda: (1.0, True), power=lambda: [],
+                           extra_warn=lambda: "素材がない: m.mp4")()
+        self.assertEqual(r["warn"], "素材がない: m.mp4")
+        r = sb.make_report(name="box-1", file_label="m.mp4", seat=None, version="v",
+                           stats=lambda: (1.0, False), power=lambda: [],
+                           extra_warn=lambda: "素材がない: m.mp4")()
+        self.assertEqual(r["warn"], "mpv が止まっている")        # a stopped player comes first
+
+    @needs_linux_loopback
+    def test_a_box_without_its_movie_takes_it_from_the_master(self):
+        isolated_ports(self)
+        data = os.urandom(400_000)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = os.path.join(tmp, "share"), os.path.join(tmp, "box")
+            os.makedirs(src)
+            os.makedirs(dst)
+            path = os.path.join(src, "movie.mp4")
+            with open(path, "wb") as fh:
+                fh.write(data)
+            os.utime(path, (time.time() - 10, time.time() - 10))
+            store = footage.Store(src, interval=0.2)
+            server = footage.Server(store, port=0)
+            reader = sb.Reader()
+            reader.start()
+            mt = sb.Timeline()
+            mt.duration = 20.0
+            m = sb.Master(reader, mt, name="master", file_label="movie.mp4", broadcast="127.255.255.255",
+                          extra_targets=[], since=time.time(),
+                          footage_fs=lambda: store.fs(server.port))
+            stop = threading.Event()
+            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0}
+            result = {}
+            t = threading.Thread(target=lambda: result.update(ok=sb.wait_for_footage(o, os.path.join(dst, "movie.mp4"), reader, stop, poll=0.1)),
+                                 daemon=True)
+            t.start()
+            try:
+                t.join(15)
+                self.assertTrue(result.get("ok"))
+                with open(os.path.join(dst, "movie.mp4"), "rb") as fh:
+                    self.assertEqual(fh.read(), data)
+                self.assertEqual(sorted(os.listdir(dst)), ["movie.mp4"])
+            finally:
+                stop.set()
+                m.stop()
+                server.stop()
+                store.stop()
+                reader.running = False
+
+    def test_waiting_for_footage_ends_when_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            reader = sb.Reader()
+            reader.start()
+            stop = threading.Event()
+            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0}
+            threading.Timer(0.5, stop.set).start()
+            try:
+                self.assertFalse(sb.wait_for_footage(o, os.path.join(tmp, "movie.mp4"), reader, stop, poll=0.1))
+            finally:
+                reader.running = False
 
 
 class DisplayModeTests(unittest.TestCase):
