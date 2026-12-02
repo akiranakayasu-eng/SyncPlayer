@@ -88,7 +88,11 @@ enum Warp {
         }
         func Tu(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k], T[k + 1]) }
         func Tv(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k + 2], T[k + 3]) }
-        func W(_ a: Int, _ b: Int) -> SIMD2<Double> { ((P(a + 1, b + 1) - P(a - 1, b + 1)) - (P(a + 1, b - 1) - P(a - 1, b - 1))) / 4 }
+        func W(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let top: SIMD2<Double> = P(a + 1, b + 1) - P(a - 1, b + 1)
+            let bottom: SIMD2<Double> = P(a + 1, b - 1) - P(a - 1, b - 1)
+            return (top - bottom) / 4
+        }
         func basis(_ t: Double) -> (v: [Double], d: [Double]) {
             let t2 = t * t, t3 = t2 * t
             return ([2 * t3 - 3 * t2 + 1, -2 * t3 + 3 * t2], [t3 - 2 * t2 + t, t3 - t2])
@@ -98,8 +102,16 @@ enum Warp {
         for a in 0...1 {
             for b in 0...1 {
                 let i = ix + a, j = iy + b
-                out += bx.v[a] * by.v[b] * P(i, j) + bx.d[a] * by.v[b] * Tu(i, j)
-                    + bx.v[a] * by.d[b] * Tv(i, j) + bx.d[a] * by.d[b] * W(i, j)
+                let wp: Double = bx.v[a] * by.v[b], wu: Double = bx.d[a] * by.v[b]
+                let wv: Double = bx.v[a] * by.d[b], ww: Double = bx.d[a] * by.d[b]
+                let p0: SIMD2<Double> = P(i, j) * wp
+                let p1: SIMD2<Double> = Tu(i, j) * wu
+                let p2: SIMD2<Double> = Tv(i, j) * wv
+                let p3: SIMD2<Double> = W(i, j) * ww
+                out += p0
+                out += p1
+                out += p2
+                out += p3
             }
         }
         return out
