@@ -35,10 +35,12 @@ pub struct Win {
     windowed_on: Option<usize>,
     /// When it was last moved while a window (a drag by hand to another display).
     pub moved: Option<Instant>,
+    /// When the pointer was last told to hide here (see `hide_pointer_here`).
+    pointer_hidden_at: Option<Instant>,
 }
 
 impl Win {
-    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None } }
+    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None, pointer_hidden_at: None } }
 }
 
 /// A connected display.
@@ -169,6 +171,7 @@ impl App {
             let place = (s.display, full[k]);
             // An exhibition screen shows no pointer; nor does a full screen (not while editing points).
             w.window.set_cursor_visible(!(self.args.exhibit || (place.1 && self.edit_mode == crate::handles::Mode::None)));
+            w.pointer_hidden_at = None;
             if w.placed == Some(place) { continue; }
             moved = true;
             let on = if s.display < monitors.len() { s.display } else { 0 };
@@ -196,6 +199,20 @@ impl App {
         self.overlay_dirty = true;
         self.next_status = 0.0;
         self.status.clear(); // the titles are written again
+    }
+
+    /// The pointer moved over a Screen that should show none: tell the window again. winit keeps one
+    /// hidden/shown state for all windows, and another window of this player (the control window, say)
+    /// leaving or entering can turn the pointer on again over a full screen (seen after the player
+    /// opened at sign-in with the control window open). At most 5 times a second.
+    pub fn hide_pointer_here(&mut self, screen: &str) {
+        let Some(w) = self.wins.iter_mut().find(|w| w.id == screen) else { return };
+        let full = w.placed.map(|p| p.1).unwrap_or(false);
+        if !(self.args.exhibit || (full && self.edit_mode == crate::handles::Mode::None)) { return; }
+        let now = Instant::now();
+        if w.pointer_hidden_at.map(|t| now.duration_since(t) < std::time::Duration::from_millis(200)).unwrap_or(false) { return; }
+        w.pointer_hidden_at = Some(now);
+        w.window.set_cursor_visible(false);
     }
 
     /// Called from the loop: displays plugged or unplugged, and windows dragged to another display.
