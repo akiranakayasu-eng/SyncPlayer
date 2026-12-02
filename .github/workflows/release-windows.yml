@@ -16,6 +16,10 @@ on:
       tag:
         description: "Release tag. Empty: v<version>. The Windows player has its own line (e.g. win-v0.1.0) so it never collides with the Mac release's tag."
         required: false
+      publish:
+        description: "true: publish the release (it stays a draft otherwise). Only when the owner has said so."
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -102,3 +106,6 @@ jobs:
               --notes "Windows 版（署名なし。Mac 版 v0.3.8 と同じ約束 protocol 1 で話す）。開き方は同梱の「はじめにお読みください.txt」か README の「Windows 版」を見てください。"
           fi
           gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
+          if [ "${{ inputs.publish }}" = "true" ]; then
+            gh release edit "$T" --draft=false
+          fi
