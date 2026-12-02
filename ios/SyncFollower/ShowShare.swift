@@ -21,13 +21,35 @@ enum ShowShare {
         return base.appendingPathComponent((safe.isEmpty ? "show" : safe) + ".syncshow")
     }
 
-    /// Fetches from `host` (the beacon's sender). Calls `done` on the main queue.
+    struct Failed: LocalizedError { let errorDescription: String? }
+
+    /// Fetches the show the beacon named from `host` (the beacon's sender): size and hash checked.
+    /// Calls `done` on the main queue.
     static func fetch(host: String, ref: ShowRef, done: @escaping (Result<Data, Error>) -> Void) {
-        struct Failed: LocalizedError { let errorDescription: String? }
-        guard ref.size <= maxSize, let port = NWEndpoint.Port(rawValue: UInt16(clamping: ref.port)) else {
-            DispatchQueue.main.async { done(.failure(Failed(errorDescription: "show too big"))) }; return
+        guard ref.size <= maxSize else { DispatchQueue.main.async { done(.failure(Failed(errorDescription: "show too big"))) }; return }
+        get(host: host, port: ref.port, path: "/show", max: maxSize) { r in
+            done(r.flatMap { body in
+                body.count == ref.size && rev(body) == ref.rev ? .success(body) : .failure(Failed(errorDescription: "show changed or damaged"))
+            })
         }
-        let conn = NWConnection(host: NWEndpoint.Host(host), port: port, using: .tcp)
+    }
+
+    /// The master's list of every machine (docs/protocol.md "Device list"), from the port its beacon names (`dv`).
+    static func fetchDevices(host: String, port: Int, done: @escaping (Result<[DeviceInfo], Error>) -> Void) {
+        get(host: host, port: port, path: "/devices", max: 64 * 1024) { r in
+            done(r.flatMap { body in
+                if let l = try? JSONDecoder().decode(DeviceList.self, from: body) { return .success(Array(l.devices.prefix(200))) }
+                return .failure(Failed(errorDescription: "not a device list"))
+            })
+        }
+    }
+
+    /// `GET path` over plain TCP; the body (at most `max` bytes). Calls `done` on the main queue.
+    private static func get(host: String, port: Int, path: String, max: Int, done: @escaping (Result<Data, Error>) -> Void) {
+        guard let p = NWEndpoint.Port(rawValue: UInt16(clamping: port)) else {
+            DispatchQueue.main.async { done(.failure(Failed(errorDescription: "bad port"))) }; return
+        }
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: p, using: .tcp)
         let q = DispatchQueue(label: "show.fetch")
         var buf = Data()
         var finished = false
@@ -44,13 +66,13 @@ enum ShowShare {
                 return finish(.failure(Failed(errorDescription: head.components(separatedBy: "\r\n").first ?? "error")))
             }
             let body = Data(buf[end.upperBound...])
-            guard body.count == ref.size, rev(body) == ref.rev else { return finish(.failure(Failed(errorDescription: "show changed or damaged"))) }
+            guard body.count <= max else { return finish(.failure(Failed(errorDescription: "too big"))) }
             finish(.success(body))
         }
         func read() {
             conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { data, _, isComplete, error in
                 if let data { buf.append(data) }
-                if buf.count > maxSize + 4096 { return finish(.failure(Failed(errorDescription: "show too big"))) }
+                if buf.count > max + 4096 { return finish(.failure(Failed(errorDescription: "too big"))) }
                 if let error { return finish(.failure(error)) }
                 if isComplete { return parse() }
                 read()
@@ -59,7 +81,7 @@ enum ShowShare {
         conn.stateUpdateHandler = { st in
             switch st {
             case .ready:
-                conn.send(content: Data("GET /show HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { e in
+                conn.send(content: Data("GET \(path) HTTP/1.0\r\n\r\n".utf8), completion: .contentProcessed { e in
                     if let e { finish(.failure(e)) } else { read() }
                 })
             case .failed(let e): finish(.failure(e))

@@ -61,12 +61,19 @@ struct ContentView: View {
                     ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
                         Text("Layer " + t).font(.caption.monospacedDigit())
                     }
+                    if !model.devices.isEmpty {
+                        // every machine, from the master (docs/protocol.md "Device list")
+                        Text("Devices \(model.devices.count)").font(.caption.bold()).padding(.top, 4)
+                        ForEach(Array(model.deviceLines.enumerated()), id: \.offset) { _, t in
+                            Text(t).font(.caption.monospacedDigit()).lineLimit(1)
+                        }
+                    }
                     Text("SyncFollower \(FollowerModel.version)  (triple-tap: hide)").font(.caption2).opacity(0.7)
                 }
                 .padding(8).background(.black.opacity(0.6)).cornerRadius(8).padding(12)
             }
         }
-        .onTapGesture(count: 3) { showInfo.toggle() }
+        .onTapGesture(count: 3) { showInfo.toggle(); model.listShown = showInfo }
         .statusBarHidden(true)
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { model.importFolder(u) }

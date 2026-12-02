@@ -49,6 +49,15 @@ final class FollowerModel: ObservableObject {
     private var skipRev: (rev: String, until: Double)?
     private var nextFetch = 0.0
     private var ownFolder: URL?
+    // Device list (main thread, docs/protocol.md "Device list"): every machine, from the master,
+    // asked for every 2 s while the info panel shows it.
+    @Published var devices: [DeviceInfo] = []
+    var listShown = true
+    private var devFrom: (host: String, port: Int, mid: String)?
+    private var devMid: String?
+    private var devAsking = false
+    private var devNextAsk = 0.0
+    private var devGotAt = 0.0
     private var lastLog = 0.0
 
     var seatName: String { seats.first(where: { $0.id == seatID })?.name ?? "test" }
@@ -68,7 +77,13 @@ final class FollowerModel: ObservableObject {
             let followed = self.f.onBeacon(m, from: host, now: now)
             if followed { self.masterAddr = UDPSocket.withPort(from, Ports.clock) }
             self.lock.unlock()
-            if followed, let sh = m.sh { DispatchQueue.main.async { self.heardShow(sh, host: host) } }
+            if followed {
+                let sh = m.sh, dv = m.dv, mid = m.mid ?? host
+                DispatchQueue.main.async {
+                    if let sh { self.heardShow(sh, host: host) }
+                    self.heardDevices(port: dv, host: host, mid: mid)
+                }
+            }
         }
         clockSock.onReceive = { [weak self] data, _ in
             let t4 = hostNow()
@@ -198,6 +213,41 @@ final class FollowerModel: ObservableObject {
         }
     }
 
+    /// The followed master's beacon: its `dv` (none: an older master, no list).
+    private func heardDevices(port: Int?, host: String, mid: String) {
+        devFrom = port.map { (host, $0, mid) }
+        if port == nil || (devMid != nil && devMid != mid) { if !devices.isEmpty { devices = [] }; devMid = nil }
+    }
+
+    private func devicesTick(now: Double) {
+        if !devices.isEmpty, now - devGotAt > 6 { devices = []; devMid = nil }
+        guard listShown, !devAsking, now >= devNextAsk, let from = devFrom else { return }
+        devNextAsk = now + 2
+        devAsking = true
+        ShowShare.fetchDevices(host: from.host, port: from.port) { [weak self] r in
+            guard let self else { return }
+            self.devAsking = false
+            switch r {
+            case .success(let l):
+                guard self.devFrom?.mid == from.mid else { return }
+                self.devices = l; self.devMid = from.mid; self.devGotAt = hostNow()
+            case .failure: self.devNextAsk = hostNow() + 1
+            }
+        }
+    }
+
+    /// One line per machine of the master's list, the master first; this iPad marked.
+    var deviceLines: [String] {
+        var mine = false
+        return devices.map { d in
+            var me = false
+            if !mine, d.master != true, d.name == deviceName, d.seat == nil || d.seat == seatName { mine = true; me = true }
+            let err = me ? String(format: "%+.1f ms", lastErr * 1000) : d.err.map { String(format: "%.1f ms", $0) } ?? ""
+            return [d.master == true ? "♛" : (me ? "▶" : "·"), d.name, d.seat.map { "Seat \($0)" } ?? "", err, d.ver, d.warn.map { "⚠ \($0)" } ?? ""]
+                .filter { !$0.isEmpty }.joined(separator: "  ")
+        }
+    }
+
     private func setNodes(_ n: [ClipNode]) {
         nodes.forEach { $0.player.pause() }
         nodes = n; loops = 0; lastCycleIndex = -1; lastErr = 0
@@ -240,6 +290,7 @@ final class FollowerModel: ObservableObject {
     private func step() {
         let now = hostNow()
         tick += 1
+        devicesTick(now: now)
         let longest = nodes.map(\.duration).max() ?? 0
         lock.lock()
         let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
