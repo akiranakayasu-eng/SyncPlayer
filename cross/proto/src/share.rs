@@ -336,7 +336,7 @@ mod tests {
             for c in data.chunks(step) { s.update(c); }
             assert_eq!(s.finish(), sha256(&data), "step {step}");
         }
-        assert_eq!(hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+        assert_eq!(super::hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]
