@@ -1604,6 +1604,9 @@ final class AppModel: ObservableObject {
     private func updateShare() {
         shareWork?.cancel()
         master?.setSharedShow(ShowShare.payload(for: show))
+        var files = show.clips.map(\.path)
+        for seat in show.seats { for o in seat.outputs { for l in o.layers { if let m = l.mask { files.append(m) } } } }
+        master?.setFootage(files)
     }
 
     /// Follower: use the show the master handed out. The footage is looked up by file name where this
