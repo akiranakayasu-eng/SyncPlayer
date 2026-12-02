@@ -17,6 +17,7 @@ import argparse
 import json
 import math
 import os
+import re
 import selectors
 import signal
 import socket
@@ -810,6 +811,9 @@ class Controller:
     SEAM_SPAN = 0.50      # ... for this long the lateness of the picture is measured
     SEAM_DEAD = 0.010     # a measured lateness below this is left alone (frames are read whole)
     SEAM_GAIN = 0.6
+    LAG_DEAD = 0.03       # after a start, a lateness below this is left to the speed control
+    LAG_GAIN = 0.9
+    LAG_MAX = 1.0
 
     def __init__(self, timeline: Timeline, player: PlayerAPI, *, pos_bias: Optional[float] = None,
                  now: Callable[[], float] = host_now,
@@ -827,6 +831,13 @@ class Controller:
         self.measure_from = 0.0
         self.measure_until = 0.0
         self.measured: list[float] = []
+        # The start lag. With a real display (vo=gpu on the Raspberry Pi) the first picture comes
+        # a good fraction of a second after the unpause, so a restart that unpauses on time is
+        # that late, and the late start looks like a big error that causes another restart. The
+        # lateness seen at the first reading after a start is learned, and the next restart seeks
+        # that much further ahead.
+        self.start_lag = 0.0
+        self.lag_pending = False
         self.player = player
         self.pos_bias = pos_bias
         self.now = now
@@ -933,6 +944,10 @@ class Controller:
             if err < -period / 2:
                 err += period
         self.stats.error = err
+        if self.lag_pending:
+            self.lag_pending = False
+            if abs(err) > self.LAG_DEAD:
+                self.start_lag = max(-0.5, min(self.LAG_MAX, self.start_lag - self.LAG_GAIN * err))
         self.ema = self.ema * 0.8 + err * 0.2
         self.stats.mean = self.ema
         if self.seam and not holds:
@@ -992,13 +1007,18 @@ class Controller:
             self.player.seek(max(0.0, dur - 0.001))
             return
         self.stats.restarts += 1
-        self.player.seek(min(pos, max(0.0, dur - 0.001)))
+        target = pos + self.start_lag
+        period = self.timeline.period(s, dur)
+        if period > 0:
+            target = math.fmod(target, period)
+        self.player.seek(max(0.0, min(target, dur - 0.001)))
         wait = start_local - self.now()
         if wait < 0:      # the seek took longer than the lead: try again next tick
             return
         self.sleep(wait)
         self.player.set_paused(False)
         self.settle_until = self.now() + 0.3
+        self.lag_pending = True
 
     def run(self, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -1007,6 +1027,121 @@ class Controller:
             except Exception as e:
                 log("control error:", e)
             stop.wait(self.TICK)
+
+
+# ---------------------------------------------------------------- display mode (auto)
+
+@dataclass
+class DisplayMode:
+    index: int
+    width: int
+    height: int
+    refresh: float
+    interlaced: bool = False
+
+    def label(self) -> str:
+        return f"{self.width}x{self.height}{'i' if self.interlaced else ''}@{self.refresh:.2f}"
+
+
+def parse_drm_modes(text: str) -> list[DisplayMode]:
+    """The modes of the connected screen, from `mpv --drm-mode=help`:
+    '  Mode 3: 1920x1080 (1920x1080@60.00Hz)' (an interlaced one reads '1920x1080i (...)')."""
+    out = []
+    for m in re.finditer(r"Mode\s+(\d+):\s+(\d+)x(\d+)(i?)\s+\((\d+)x(\d+)@([\d.]+)Hz\)", text):
+        out.append(DisplayMode(int(m.group(1)), int(m.group(2)), int(m.group(3)),
+                               float(m.group(7)), m.group(4) == "i"))
+    return out
+
+
+def choose_display_mode(modes: list[DisplayMode], fps: Optional[float],
+                        vw: Optional[int], vh: Optional[int]) -> Optional[DisplayMode]:
+    """The mode that shows this movie evenly on this screen, or None (then the screen's own
+    preferred mode is used).
+
+    - A refresh rate that is a whole multiple of the movie's frame rate (30 fps on 60 Hz, 25 on 50,
+      24 on 48/72): every frame is shown equally long. A mismatch (30 fps on 50 Hz) is what looks
+      like stutter. At least 48 Hz is preferred; a slower one only when nothing else fits.
+    - Progressive modes only (unless there are none).
+    - The smallest picture that is at least as big as the movie (less to draw), else the biggest.
+    """
+    if not modes:
+        return None
+    pool = [m for m in modes if not m.interlaced] or list(modes)
+
+    def multiple(m: DisplayMode) -> bool:
+        if not fps or fps <= 0:
+            return False
+        k = round(m.refresh / fps)
+        return k >= 1 and abs(m.refresh - k * fps) / m.refresh < 0.0015
+
+    fits = [m for m in pool if multiple(m)]
+    if fps and fps > 0 and not fits:
+        return None          # nothing evens out: leave it to the screen's preferred mode
+    if not fps:
+        fits = [m for m in pool if m.refresh >= 59.0] or pool
+    fast = [m for m in fits if m.refresh >= 48.0]
+    fits = fast or fits
+    area = (vw or 0) * (vh or 0)
+
+    def off(m: DisplayMode) -> float:     # how far from an exact multiple (29.97 fps: 59.94 Hz)
+        return abs(m.refresh - round(m.refresh / fps) * fps) if fps and fps > 0 else abs(m.refresh - 60.0)
+
+    big = [m for m in fits if m.width * m.height >= area]
+    if big:
+        return min(big, key=lambda m: (m.width * m.height, off(m), m.index))
+    return max(fits, key=lambda m: (m.width * m.height, -off(m), -m.index))
+
+
+def probe_movie(path: str) -> tuple[Optional[float], Optional[int], Optional[int]]:
+    """Frame rate and size of the first video stream (ffprobe), or Nones."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=r_frame_rate,width,height", "-of", "json", path],
+                           capture_output=True, text=True, timeout=15)
+        st = json.loads(r.stdout)["streams"][0]
+        num, _, den = str(st.get("r_frame_rate", "0/1")).partition("/")
+        fps = float(num) / float(den or 1) if float(den or 1) else None
+        return (fps if fps and fps > 0 else None), int(st["width"]), int(st["height"])
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return None, None, None
+
+
+def list_drm_modes(binary: str = "mpv") -> list[DisplayMode]:
+    """Ask mpv which modes the connected screen has (mpv opens the screen for a moment)."""
+    try:
+        r = subprocess.run([binary, "--no-config", "--vo=gpu", "--gpu-context=drm", "--drm-mode=help",
+                            "--idle=once", "--really-quiet", "--msg-level=all=info"],
+                           capture_output=True, text=True, timeout=20)
+        return parse_drm_modes(r.stdout + r.stderr)
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def apply_display_mode(o: dict, movie: str) -> None:
+    """Add --drm-mode to mpv's options when the movie goes to a screen through DRM and the
+    settings do not already name a mode. o["displayMode"]: "auto" (default), "preferred" (leave
+    the screen's own mode), or a mode such as "1920x1080@60"."""
+    args = o["mpvArgs"]
+    if not any(a.startswith("--gpu-context=drm") for a in args) or any(a.startswith("--drm-mode") for a in args):
+        return
+    want = str(o.get("displayMode", "auto"))
+    if want in ("preferred", "off", ""):
+        return
+    if want != "auto":
+        args.append(f"--drm-mode={want}")
+        log(f"display mode: {want} (from the settings)")
+        return
+    modes = list_drm_modes(o["mpv"])
+    if not modes:
+        log("display mode: the screen's modes could not be read; its own mode is used")
+        return
+    fps, vw, vh = probe_movie(movie)
+    pick = choose_display_mode(modes, fps, vw, vh)
+    if pick is None:
+        log(f"display mode: nothing fits {fps} fps evenly; the screen's own mode is used")
+        return
+    args.append(f"--drm-mode={pick.index}")
+    log(f"display mode: {pick.label()} (movie {vw}x{vh} at {fps} fps; screen has {len(modes)} modes)")
 
 
 # ---------------------------------------------------------------- status page (data)
@@ -1090,6 +1225,7 @@ def parse_args(argv=None):
     p.add_argument("--mpv-arg", action="append", default=None, help="extra mpv option (repeatable)")
     p.add_argument("--pos-bias", type=float, default=None, help="seconds added to mpv's time-pos")
     p.add_argument("--no-seam", action="store_true", help="do not send the loop seek early (mpv's own loop only)")
+    p.add_argument("--mode", help="screen mode: auto (default), preferred, or a mode such as 1920x1080@60")
     p.add_argument("--seat", help="the seat this box is, when the show has several (shown on the Macs)")
     p.add_argument("--web", type=int, default=None, help="status page port (default 8047; 0: off)")
     p.add_argument("--no-web-frame", action="store_true", help="no picture on the status page")
@@ -1116,6 +1252,7 @@ def merged(args, cfg: dict) -> dict:
         "mpvArgs": pick("mpvArgs", args.mpv_arg, []),
         "posBias": pick("posBias", args.pos_bias, None),
         "seat": pick("seat", args.seat),
+        "displayMode": pick("displayMode", args.mode, "auto"),
         "seam": not (args.no_seam or cfg.get("seam", True) is False),
         "web": args.web if args.web is not None else cfg.get("web", WEB_PORT),
         "webFrame": not (args.no_web_frame or cfg.get("webFrame", True) is False),
@@ -1136,7 +1273,9 @@ def main(argv=None) -> int:
     reader.start()
     # Loop inside mpv unless the common loop may be longer than this movie (decided once the
     # length is known; a longer common loop holds the last frame, which needs keep-open).
-    mpv = Mpv(movie, mpv_args=list(o["mpvArgs"]), audio=o["audio"],
+    o["mpvArgs"] = list(o["mpvArgs"])
+    apply_display_mode(o, movie)
+    mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
               loop_file=True, binary=o["mpv"])
     player = MpvPlayer(mpv)
     for _ in range(100):

@@ -31,9 +31,11 @@ class SimPlayer(sb.PlayerAPI):
     (like mpv's time-pos), loops by itself when `loop` is on, else stops on the last frame."""
 
     def __init__(self, clock, dur, fps=30.0, drift=1.0, loop=True, seek_cost=0.08,
-                 loop_gap=0.0, seek_gap=0.0):
+                 loop_gap=0.0, seek_gap=0.0, start_delay=0.0):
         self.c, self.dur, self.fps, self.drift, self.loop = clock, dur, fps, drift, loop
         self.loop_gap, self.seek_gap = loop_gap, seek_gap   # picture lateness after mpv's own loop / a seek
+        self.start_delay = start_delay   # a display: the picture moves this long after an unpause
+        self.run_from = 0.0
         self.seek_cost = seek_cost
         self.pos0, self.t0 = 0.0, clock.now()
         self._paused, self.speed = True, 1.0
@@ -42,7 +44,7 @@ class SimPlayer(sb.PlayerAPI):
     def _raw(self):
         p = self.pos0
         if not self._paused:
-            p += (self.c.now() - self.t0) * self.speed * self.drift
+            p += max(0.0, self.c.now() - self.t0) * self.speed * self.drift
         if self.loop:
             if p >= self.dur:            # mpv's own loop: the picture comes back a little late
                 self.pos0, self.t0 = p % self.dur - self.loop_gap, self.c.now()
@@ -51,7 +53,7 @@ class SimPlayer(sb.PlayerAPI):
         return min(p, self.dur)
 
     def _rebase(self):
-        self.pos0, self.t0 = self._raw(), self.c.now()
+        self.pos0, self.t0 = self._raw(), max(self.c.now(), self.t0)
 
     def position(self):
         p = self._raw()
@@ -62,6 +64,8 @@ class SimPlayer(sb.PlayerAPI):
 
     def set_paused(self, p):
         self._rebase()
+        if self._paused and not p:
+            self.t0 = self.c.now() + self.start_delay      # the first picture is late
         self._paused = p
 
     def seek(self, t):
@@ -136,6 +140,41 @@ class ControllerTests(unittest.TestCase):
         self.assertGreater(ctl.seam_lead, 0.02)
         self.assertLess(ctl.seam_lead, 0.04)
         self.assertEqual(ctl.stats.restarts, 1)                  # no restart on the way
+
+    def start_run(self, delay, gain=None, seconds=40):
+        c = Clock()
+        tl = make(c, 60.0, sb.Schedule(1, True, c.now(), 0.0))
+        pl = SimPlayer(c, 60.0, start_delay=delay)
+        ctl = sb.Controller(tl, pl, now=c.now, sleep=c.sleep)
+        if gain is not None:
+            ctl.LAG_GAIN = gain
+        run(ctl, c, seconds)
+        return ctl, tl, pl, c
+
+    def test_a_slow_first_picture_is_learned(self):
+        ctl, tl, pl, c = self.start_run(0.30)
+        self.assertLessEqual(ctl.stats.restarts, 3)               # not one a second
+        self.assertGreater(ctl.start_lag, 0.2)
+        self.assertLess(abs(true_error(tl, pl, c)), 0.02)
+
+    def test_without_learning_a_slow_first_picture_restarts_forever(self):
+        ctl, *_ = self.start_run(0.30, gain=0.0)
+        self.assertGreater(ctl.stats.restarts, 15)
+
+    def test_a_prompt_player_learns_no_lag(self):
+        ctl, tl, pl, c = self.start_run(0.0)
+        self.assertEqual(ctl.start_lag, 0.0)
+        self.assertEqual(ctl.stats.restarts, 1)
+
+    def test_the_lag_is_taken_off_again(self):
+        c = Clock()
+        tl = make(c, 60.0, sb.Schedule(1, True, c.now(), 0.0))
+        pl = SimPlayer(c, 60.0, start_delay=0.0)
+        ctl = sb.Controller(tl, pl, now=c.now, sleep=c.sleep)
+        ctl.start_lag = 0.40                                      # learned from a slower display
+        run(ctl, c, 30)
+        self.assertLess(abs(ctl.start_lag), 0.12)
+        self.assertLess(abs(true_error(tl, pl, c)), 0.02)
 
     def test_seam_leaves_a_clean_loop_alone(self):
         c = Clock()
@@ -342,6 +381,103 @@ class ReportTests(unittest.TestCase):
             f.stop()
             m.stop()
             reader.running = False
+
+
+class DisplayModeTests(unittest.TestCase):
+    LG = """Available modes for drm-connector=0.HDMI-A-2
+  Mode 0: 3440x1440 (3440x1440@49.99Hz)
+  Mode 1: 3440x1440 (3440x1440@29.99Hz)
+  Mode 2: 2560x1080 (2560x1080@60.00Hz)
+  Mode 3: 1920x1080 (1920x1080@60.00Hz)
+  Mode 4: 1920x1080 (1920x1080@60.00Hz)
+  Mode 5: 1920x1080 (1920x1080@59.94Hz)
+  Mode 6: 1920x1080i (1920x1080@60.00Hz)
+  Mode 7: 1920x1080i (1920x1080@59.94Hz)
+  Mode 8: 1920x1080 (1920x1080@50.00Hz)
+  Mode 9: 1920x1080i (1920x1080@50.00Hz)
+  Mode 10: 1920x1080 (1920x1080@30.00Hz)
+  Mode 11: 1920x1080 (1920x1080@29.97Hz)
+  Mode 12: 1680x1050 (1680x1050@59.88Hz)
+  Mode 17: 1280x720 (1280x720@60.00Hz)
+"""
+
+    def modes(self, *items):
+        return [sb.DisplayMode(i, w, h, r, il) for i, (w, h, r, il) in enumerate(items)]
+
+    def test_parse(self):
+        ms = sb.parse_drm_modes(self.LG)
+        self.assertEqual(len(ms), 14)
+        self.assertEqual((ms[0].index, ms[0].width, ms[0].height, ms[0].refresh), (0, 3440, 1440, 49.99))
+        self.assertTrue(ms[6].interlaced)
+        self.assertEqual(ms[-1].index, 17)
+        self.assertEqual(sb.parse_drm_modes("no screen found"), [])
+
+    def test_a_wide_screen_at_50_hz_is_not_used_for_30_fps(self):
+        # The screen's own first mode is 3440x1440 at 49.99 Hz: 30 fps would judder on it.
+        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height, round(m.refresh)), (1920, 1080, 60))
+        self.assertFalse(m.interlaced)
+
+    def test_29_97_fps_takes_59_94_hz(self):
+        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 29.97, 1920, 1080)
+        self.assertEqual((m.index, m.refresh), (5, 59.94))
+
+    def test_25_fps_takes_50_hz(self):
+        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 25.0, 1920, 1080)
+        self.assertEqual((m.width, m.height, m.refresh), (1920, 1080, 50.0))
+
+    def test_nothing_fits_leaves_the_screen_alone(self):
+        ms = self.modes((1920, 1080, 60.0, False), (1920, 1080, 50.0, False))
+        self.assertIsNone(sb.choose_display_mode(ms, 24.0, 1920, 1080))       # 24 fps: no 48/72/24 Hz
+        self.assertIsNone(sb.choose_display_mode([], 30.0, 1920, 1080))
+
+    def test_24_fps_takes_72_or_48_when_there_is_one(self):
+        ms = self.modes((1920, 1080, 60.0, False), (1920, 1080, 48.0, False))
+        self.assertEqual(sb.choose_display_mode(ms, 24.0, 1920, 1080).refresh, 48.0)
+
+    def test_an_old_projector(self):
+        ms = self.modes((1024, 768, 60.0, False), (800, 600, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height), (1024, 768))                    # the biggest it has
+
+    def test_a_4k_screen_does_not_draw_in_4k(self):
+        ms = self.modes((3840, 2160, 60.0, False), (1920, 1080, 60.0, False), (1280, 720, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height), (1920, 1080))
+
+    def test_a_small_movie_takes_the_smallest_screen_that_holds_it(self):
+        ms = self.modes((1920, 1080, 60.0, False), (1280, 720, 60.0, False), (1024, 768, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 640, 360)
+        self.assertEqual((m.width, m.height), (1024, 768))
+
+    def test_only_interlaced_modes_are_used_when_there_is_nothing_else(self):
+        ms = self.modes((1920, 1080, 60.0, True))
+        self.assertTrue(sb.choose_display_mode(ms, 30.0, 1920, 1080).interlaced)
+
+    def test_unknown_frame_rate_prefers_60_hz(self):
+        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), None, 1920, 1080)
+        self.assertEqual((m.width, m.height, round(m.refresh)), (1920, 1080, 60))
+
+    def apply(self, args, mode="auto", modes=None, fps=30.0):
+        keep = sb.list_drm_modes, sb.probe_movie
+        sb.list_drm_modes = lambda binary="mpv": modes if modes is not None else sb.parse_drm_modes(self.LG)
+        sb.probe_movie = lambda path: (fps, 1920, 1080)
+        try:
+            o = {"mpvArgs": list(args), "mpv": "mpv", "displayMode": mode}
+            sb.apply_display_mode(o, "movie.mp4")
+            return o["mpvArgs"]
+        finally:
+            sb.list_drm_modes, sb.probe_movie = keep
+
+    def test_apply(self):
+        drm = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto"]
+        self.assertEqual(self.apply(drm)[-1], "--drm-mode=3")
+        self.assertEqual(self.apply(drm, mode="1280x720@60")[-1], "--drm-mode=1280x720@60")
+        self.assertEqual(self.apply(drm, mode="preferred"), drm)
+        self.assertEqual(self.apply(drm, modes=[]), drm)                       # unreadable: leave it
+        self.assertEqual(self.apply(["--vo=null"]), ["--vo=null"])              # no screen output
+        named = drm + ["--drm-mode=1920x1080@50"]
+        self.assertEqual(self.apply(named), named)                              # the settings win
 
 
 class StatusPageTests(unittest.TestCase):

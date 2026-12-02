@@ -10,5 +10,6 @@
   "log": false,
   "web": 8047,
   "webFrame": true,
-  "mpvArgs": ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto"]
+  "displayMode": "auto",
+  "mpvArgs": ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto", "--profile=fast"]
 }
