@@ -101,7 +101,7 @@ struct CollectView: View {
     @ObservedObject var model: AppModel
     @State private var zip = false
     @State private var seatOnly = false
-    @State private var reveal = true
+    @State private var revealAfter = true
 
     private func sizeText(_ b: Int64) -> String { ByteCountFormatter.string(fromByteCount: b, countStyle: .file) }
 
@@ -162,12 +162,12 @@ struct CollectView: View {
             }
             Divider()
             HStack {
-                Toggle(L("書き出したあと Finder で表示", "Show in Finder afterwards"), isOn: $reveal)
+                Toggle(L("書き出したあと Finder で表示", "Show in Finder afterwards"), isOn: $revealAfter)
                 Spacer()
                 Button(L("キャンセル", "Cancel")) { model.closeCollectWindow() }
                     .keyboardShortcut(.cancelAction)
                 Button(model.collecting ? L("まとめています…", "Collecting…") : L("書き出す…", "Collect…")) {
-                    model.collect(zip: zip, seatOnly: seatOnly, reveal: reveal)
+                    model.collect(zip: zip, seatOnly: seatOnly, reveal: revealAfter)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(model.collecting || found.isEmpty)
