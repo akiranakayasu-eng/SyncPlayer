@@ -33,6 +33,14 @@ final class Transport {
         order = clips.map(\.id)
     }
 
+    /// Drop the nodes that play these files, so the next setClips opens them again (a file that was missing or replaced).
+    func reload(paths wanted: Set<String>) {
+        for (id, n) in nodes where wanted.contains(self.paths[id] ?? "") {
+            n.stop()
+            nodes[id] = nil; frames[id] = nil; self.paths[id] = nil
+        }
+    }
+
     var orderedNodes: [(id: String, node: SyncNode)] { order.compactMap { id in nodes[id].map { (id, $0) } } }
 
     /// The longest clip: its length is the length shown, and the one jumps are measured by.

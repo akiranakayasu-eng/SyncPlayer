@@ -1651,6 +1651,9 @@ final class AppModel: ObservableObject {
         let isNew = receivedURL == nil || show.id != t.id || show.seats.count != t.seats.count
         guard ShowStore.write(t, to: url) else { return }
         receivedURL = url
+        var wanted = t.clips.map { FootageFetcher.Want(name: ($0.path as NSString).lastPathComponent, path: $0.path) }
+        for seat in t.seats { for o in seat.outputs { for l in o.layers { if let m = l.mask { wanted.append(.init(name: (m as NSString).lastPathComponent, path: m)) } } } }
+        footageWants = wanted
         if showFile != nil { detachShowFile(forget: false) }
         applyShow(t)
         selectedOutput = show.outputs.first?.id
@@ -1658,6 +1661,65 @@ final class AppModel: ObservableObject {
             notify(L("マスターのショーを受け取りました（Seat \(t.seats.count) つ、いまは「\(t.seat.name)」）",
                      "Received the master's show (\(t.seats.count) seats, this Mac is “\(t.seat.name)”)"))
         }
+    }
+
+    // MARK: footage sharing, follower side (docs/protocol.md "Footage sharing")
+
+    private let footage = FootageFetcher()
+    private var footageWants: [FootageFetcher.Want] = []
+    /// What the fetcher is doing now, for the ping and the window (nil = idle).
+    private var footageStatus: String?
+    private var footageWired = false
+    /// Different files that are complete and wait for the next loop start (path → since).
+    private var pendingSwaps: [String: Double] = [:]
+    private var swapTimer: Timer?
+
+    private func wireFootage() {
+        guard !footageWired else { return }
+        footageWired = true
+        footage.onStatus = { [weak self] s in self?.footageStatus = s }
+        footage.onFile = { [weak self] path in
+            self?.reloadFootage(Set([path]))
+            self?.notify(L("素材を受け取りました: \((path as NSString).lastPathComponent)", "Received footage: \((path as NSString).lastPathComponent)"))
+        }
+        footage.onReplace = { [weak self] path in
+            guard let self else { return }
+            self.pendingSwaps[path] = hostNow()
+            if self.swapTimer == nil {
+                let t = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in self?.trySwaps() }
+                RunLoop.main.add(t, forMode: .common)
+                self.swapTimer = t
+            }
+        }
+    }
+
+    /// Follower: the master's address on every beacon. Only a show received from the master is fed from it.
+    private func footageHost(_ host: String, _ port: Int) {
+        guard master == nil, receivedURL != nil, !footageWants.isEmpty else { return }
+        wireFootage()
+        footage.update(host: host, port: port, wants: footageWants)
+    }
+
+    /// A different file has arrived: put it in place when the loop starts again (or at once when stopped), so the picture is not cut in the middle.
+    private func trySwaps() {
+        let playing = transport.schedule?.playing ?? false
+        let atStart = transport.currentPosition() < 0.3
+        let due = pendingSwaps.filter { !playing || atStart || hostNow() - $0.value > max(30, transport.duration + 5) }.map(\.key)
+        guard !due.isEmpty else { return }
+        var done = Set<String>()
+        for p in due {
+            pendingSwaps[p] = nil
+            if footage.commit(p) { done.insert(p) }
+        }
+        if !done.isEmpty { reloadFootage(done) }
+        if pendingSwaps.isEmpty { swapTimer?.invalidate(); swapTimer = nil }
+    }
+
+    private func reloadFootage(_ paths: Set<String>) {
+        transport.reload(paths: paths)
+        transport.setClips(show.seatClips)
+        applyAudio()
+        missingCache = (-10, [])
     }
 
     // MARK: role & audio
@@ -1669,6 +1731,7 @@ final class AppModel: ObservableObject {
                 // Outrank every master heard so far, whatever this Mac's wall clock says.
                 let since = max(Date().timeIntervalSince1970, (follower?.highestSince ?? 0) + 0.001)
                 follower?.stop(); follower = nil
+                footage.stop(); pendingSwaps = [:]
                 do {
                     let m = try Master(transport: transport, broadcast: opts.broadcast, extraTargets: opts.extra,
                                        initial: initial, since: since,
@@ -1710,6 +1773,7 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
+                    f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
                         return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)
@@ -2662,6 +2726,7 @@ final class AppModel: ObservableObject {
     /// The first problem of this Mac itself (movies, masks, loading, offset, network), without what
     /// it hears from the others. The Seat Map shows it on the master's own card (check 2 N2).
     func ownProblem() -> String? {
+        if let s = footageStatus { return s }
         for (id, n) in transport.orderedNodes where missingFiles().contains(n.url.path) {
             return L("素材がない: \(String(clipName(id).prefix(30)))", "Clip missing: \(String(clipName(id).prefix(30)))")
         }
