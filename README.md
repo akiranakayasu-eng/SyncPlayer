@@ -44,6 +44,19 @@ v0.3 から、1 台で複数の映像を重ねて出せる。版ごとの違い�
 
 [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) の `SyncPlayer-<版>-samples.zip`（v0.3.3 から）は、アプリとは別のダウンロード。展開すると `SyncPlayer-サンプル` フォルダに、音入りのサンプル映像 10 本（1280×720・30fps・20 秒。絵の変わり目と音が同じ瞬間に出るので、何台かのずれを目と耳で確かめられる）、丸いマスクの見本、Runway で作った音のはっきりした 4 秒の映像 10 本、そのままダブルクリックで開けるショー 7 つ（映像 1 本・4 分割・重ねとマスク・台形と切り取り・何台かでそろえる・Runway の映像 2 つ）と `使い方.txt` が入っている。フォルダの中は名前を変えずに、フォルダごと使う（ショーは同じフォルダの映像とマスクを探す）。何台かで試すときは、全部の Mac にフォルダを写す。映像は `tools/make-samples.sh`（ffmpeg）で作り直せる。
 
+## Windows 版
+
+Mac 版のマスターに合わせて映像を出す Windows 版（`cross/win-player`）。署名なしで配っています。
+
+1. [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) から `SyncPlayer-<版>-Windows.zip` をダウンロードし、右クリック →「すべて展開」。中の `SyncPlayer.exe` `ffmpeg.exe` `ffprobe.exe` は同じフォルダに置いたままにする。
+2. `SyncPlayer.exe` をダブルクリック。初めてのときだけ「Windows によって PC が保護されました」と出る（署名をしていないため）。**「詳細情報」→「実行」**を押す。zip が開けないときは zip の「プロパティ」で「許可する」にチェックしてから展開し直す。
+3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーの配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
+4. 開く `.syncshow` を選ぶ。次からは前のショーを自動で開く。
+
+**注意: 認証も暗号もありません。** 展示専用の閉じた LAN（インターネットにつながず、関係のない機器を入れない）で使ってください。学内・公衆のネットワークでは使わないでください。
+
+詳しくは `cross/win-player/README.md`。Mac 版と同じ版の約束（`docs/protocol.md`）で話すので、全台を同じ版にそろえてください。
+
 ## 使い方
 
 自分でビルドするときは `tools/make-app.sh` で `build/SyncPlayer <版> <コミット>.app` を作る（`UNIVERSAL=1` で Intel 用も入れる）。配布用の zip は GitHub Actions の release（Actions タブの「Run workflow」で版を入れる）が作って Releases に置く。起動するとフォロワーになり（M キーでマスターに）、前のショーを開く（初めてのときは映像を選ぶ画面が出る）。

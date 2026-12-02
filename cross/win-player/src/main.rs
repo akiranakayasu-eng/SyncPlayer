@@ -128,6 +128,11 @@ fn parse_args() -> Result<Args, String> {
     }
     // No show given: the one opened last time (an exhibition PC just starts the player).
     if out.show.is_empty() { if let Some(p) = memory::last_show() { out.show = p.to_string_lossy().to_string(); } }
+    // First start by double-click (nothing remembered, nothing given): ask for a show instead of failing.
+    #[cfg(windows)]
+    if out.show.is_empty() {
+        if let Some(p) = rfd::FileDialog::new().set_title("Open a .syncshow").add_filter("SyncPlayer show", &["syncshow"]).pick_file() { out.show = p.to_string_lossy().to_string(); }
+    }
     if out.show.is_empty() { return Err("usage: win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--master [--to IP,IP]] [--fullscreen] [--exhibit] [--local]\n(no show to open yet: give one the first time)".into()); }
     Ok(out)
 }
