@@ -103,8 +103,9 @@ jobs:
           [ -n "$T" ] || T="v${{ inputs.version }}"
           if ! gh release view "$T" >/dev/null 2>&1; then
             gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer for Windows ${{ inputs.version }}" \
-              --notes "Windows 版（署名なし。Mac 版 v0.3.8 と同じ約束 protocol 1 で話す）。開き方は同梱の「はじめにお読みください.txt」か README の「Windows 版」を見てください。"
+              --notes-file tools/release-notes-windows.md
           fi
+          gh release edit "$T" --notes-file tools/release-notes-windows.md
           gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
           if [ "${{ inputs.publish }}" = "true" ]; then
             gh release edit "$T" --draft=false
