@@ -28,7 +28,9 @@ win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
   (`wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips`, as iOS,
   then `audio_err_ms,audio_delay_ms,audio_jumps`, empty while nothing is heard).
 - Only one follower per PC can listen on UDP 47800: close `follow.exe` first.
-- First run: Windows Firewall asks to allow the app; press Allow (private networks). If it was
+- First run: Windows Firewall asks to allow the app; press Allow (private networks). This covers
+  UDP 47800/47801 and, when this PC is the master, TCP 47802 (show sharing and the device list): if
+  it is not allowed, followers keep their own shows and see only themselves. If it was
   cancelled, the Block rule is tied to the exe's path; copying the exe to another folder (e.g.
   `dist\`, ignored by git) asks again.
 - `SYNCPLAYER_DEBUG=1` (environment) writes why each clip re-started to `win-player-debug.txt`.
@@ -187,15 +189,21 @@ As the master this PC serves its open show (not the movies) on TCP 47802; a foll
 it changes, so a seat added on the master appears on the followers. The copy is kept in
 `%APPDATA%\SyncPlayer\received`, movies and masks are looked up by file name in the folder of this
 PC's own show, the own show file is never written, and the next start opens the own show again.
-The seat stays when the show is the same one. There is no key: use it on a network you trust. Both
-ways were checked on this PC only (2026-12-01); **not yet with another machine**, and the Mac does
-not send or receive a show yet.
+The seat stays when the show is the same one. Checked on real machines 2026-12-02: two Windows
+PCs, and NAKA-MOUSE ↔ Pro (Mac 0.3.8-dev, 1c1dcc3) both ways, iPad 0.2.2 receiving too. A connection
+is closed 3 s after it opens, however slowly the other side reads or writes.
+
+**No key (read before an exhibition).** Anyone on the same network can send a beacon that names
+another show, and every follower will switch to it (it cannot reach files outside the footage
+folder, but it can blank screens or change seats). Run exhibitions on a closed network of their own
+(a wired switch or a router only for the show), never on a shared or visitor Wi‑Fi.
 
 ## Device list (docs/protocol.md; added 2026-12-01)
 As the master this PC also answers `GET /devices` on 47802 (beacon `dv`): itself first, then every
 follower heard in the last 3 s. As a follower, while the Seat Map or the control window is open, it
 asks every 2 s and shows every machine (its own row from its own measurement), so a follower sees
-the whole picture as the master does. Same port, no key. Not yet checked with another machine.
+the whole picture as the master does. Same port, no key (see above). Checked 2026-12-02 with the
+Pro as master (NAKA-MOUSE's Seat Map showed the Pro with the crown and the iPad).
 
 ## Seat Map
 Setup → Connected Machines → Seat Map, or Ctrl+Shift+M: its own window, as the Mac's

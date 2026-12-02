@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const SHOW_PORT: u16 = 47802;
 /// Largest show that is served or accepted.
@@ -141,38 +141,68 @@ impl Drop for ShowServer {
     fn drop(&mut self) { self.stop.store(true, Ordering::SeqCst); }
 }
 
-fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>) -> std::io::Result<()> {
-    sock.set_nonblocking(false)?;
-    sock.set_read_timeout(Some(Duration::from_secs(3)))?;
-    sock.set_write_timeout(Some(Duration::from_secs(3)))?;
-    let mut req = Vec::new();
-    let mut buf = [0u8; 512];
-    while !req.windows(4).any(|w| w == b"\r\n\r\n") && req.len() < 4096 {
+/// Time left until `end`, or a TimedOut error once it has passed (a socket timeout of 0 is refused).
+fn left(end: Instant) -> std::io::Result<Duration> {
+    let d = end.saturating_duration_since(Instant::now());
+    if d < Duration::from_millis(1) { Err(std::io::ErrorKind::TimedOut.into()) } else { Ok(d) }
+}
+
+/// Reads with one deadline for the whole connection (not per read), so a slow peer cannot hold it.
+fn read_until(sock: &mut TcpStream, end: Instant, out: &mut Vec<u8>, max: usize, done: impl Fn(&[u8]) -> bool) -> std::io::Result<()> {
+    let mut buf = [0u8; 16 * 1024];
+    while !done(&out[..]) && out.len() < max {
+        sock.set_read_timeout(Some(left(end)?))?;
         let n = sock.read(&mut buf)?;
         if n == 0 { break; }
-        req.extend_from_slice(&buf[..n]);
+        out.extend_from_slice(&buf[..n]);
     }
+    Ok(())
+}
+
+/// Writes all of `data` before the deadline.
+fn write_by(sock: &mut TcpStream, end: Instant, mut data: &[u8]) -> std::io::Result<()> {
+    while !data.is_empty() {
+        sock.set_write_timeout(Some(left(end)?))?;
+        let n = sock.write(data)?;
+        if n == 0 { return Err(std::io::ErrorKind::WriteZero.into()); }
+        data = &data[n..];
+    }
+    Ok(())
+}
+
+/// The whole connection must be over within CONN_SECS (docs/protocol.md: the master closes after 3 s).
+const CONN_SECS: u64 = 3;
+
+fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>) -> std::io::Result<()> {
+    let end = Instant::now() + Duration::from_secs(CONN_SECS);
+    sock.set_nonblocking(false)?;
+    let mut req = Vec::new();
+    let ended = |r: &[u8]| r.windows(4).any(|w| w == b"\r\n\r\n") || r.windows(2).any(|w| w == b"\n\n");
+    read_until(&mut sock, end, &mut req, 4096, ended)?;
     let line = String::from_utf8_lossy(&req);
-    let is = |path: &str| line.starts_with(&format!("GET {path} ")) || line.starts_with(&format!("GET {path}\r"));
+    let is = |path: &str| line.starts_with(&format!("GET {path} ")) || line.starts_with(&format!("GET {path}\r")) || line.starts_with(&format!("GET {path}\n"));
     let body = if is("/show") { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) }
         else if is("/devices") { dev.lock().unwrap().clone() } else { None };
+    let mut out = Vec::new();
     match body {
         Some(b) => {
-            write!(sock, "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len())?;
-            sock.write_all(&b)?;
+            out.extend_from_slice(format!("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", b.len()).as_bytes());
+            out.extend_from_slice(&b);
         }
-        None => sock.write_all(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")?,
+        None => out.extend_from_slice(b"HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
     }
+    write_by(&mut sock, end, &out)?;
     sock.flush()
 }
 
 /// `GET path` from addr; the body (at most `max` bytes).
 fn get(addr: SocketAddr, path: &str, max: usize) -> Result<Vec<u8>, String> {
+    // One deadline for the whole fetch (as the Mac and iOS do), so a slow master cannot stall it.
+    let end = Instant::now() + Duration::from_secs(5);
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(3))).ok();
-    s.write_all(format!("GET {path} HTTP/1.0\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
+    write_by(&mut s, end, format!("GET {path} HTTP/1.0\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
     let mut all = Vec::new();
-    s.take(max as u64 + 4096).read_to_end(&mut all).map_err(|e| e.to_string())?;
+    read_until(&mut s, end, &mut all, max + 4096, |_| false).map_err(|e| e.to_string())?;
     let body = parse_response(&all)?;
     if body.len() > max { return Err("too big".into()); }
     Ok(body.to_vec())
@@ -296,5 +326,29 @@ mod tests {
         // A Mac's list (Swift JSONEncoder: absent optionals left out) reads too.
         let mac: DeviceList = serde_json::from_str(r#"{"v":1,"devices":[{"name":"Pro","os":"mac","ver":"0.3.9","master":true},{"name":"W","ver":"0.1.0-win","err":0.2}]}"#).unwrap();
         assert_eq!(mac.devices[1].err, Some(0.2));
+    }
+
+    #[test]
+    fn a_slow_client_is_closed_within_the_connection_deadline() {
+        let srv = ShowServer::start(0).unwrap();
+        srv.set("S", r#"{"id":"S","clips":[],"seats":[]}"#).unwrap();
+        let mut c = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
+        c.set_read_timeout(Some(Duration::from_secs(6))).unwrap();
+        let t = Instant::now();
+        // A byte every 0.5 s never ends the request; the server must give up after about 3 s in all.
+        let mut closed = false;
+        for _ in 0..12 {
+            if c.write_all(b"G").is_err() { closed = true; break; }
+            std::thread::sleep(Duration::from_millis(500));
+            if t.elapsed() > Duration::from_secs(5) { break; }
+        }
+        if !closed { let mut b = [0u8; 64]; closed = matches!(c.read(&mut b), Ok(0) | Err(_)); }
+        assert!(closed && t.elapsed() < Duration::from_secs(6), "held for {:?}", t.elapsed());
+        // A bare-LF request (as some tools send) is answered too.
+        let mut c = TcpStream::connect(("127.0.0.1", srv.port)).unwrap();
+        c.write_all(b"GET /show HTTP/1.0\n\n").unwrap();
+        let mut all = Vec::new();
+        c.read_to_end(&mut all).unwrap();
+        assert!(all.starts_with(b"HTTP/1.0 200"));
     }
 }

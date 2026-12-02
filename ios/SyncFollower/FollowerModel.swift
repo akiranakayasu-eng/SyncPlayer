@@ -200,7 +200,7 @@ final class FollowerModel: ObservableObject {
             case .success(let data):
                 let url = ShowShare.receivedURL(id: sh.id)
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                guard (try? data.write(to: url)) != nil, var file = ShowFile.read(url) else {
+                guard let safe = ShowShare.safeCopy(data), (try? safe.write(to: url)) != nil, var file = ShowFile.read(url) else {
                     self.skipRev = (sh.rev, hostNow() + 30); self.status = "Could not open the master's show"; return
                 }
                 // movies by name next to the show opened here, else in Documents

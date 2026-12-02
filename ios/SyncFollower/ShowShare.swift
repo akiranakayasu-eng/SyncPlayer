@@ -23,6 +23,36 @@ enum ShowShare {
 
     struct Failed: LocalizedError { let errorDescription: String? }
 
+    /// The fetched show as it is kept: movie and mask paths cut to file names (as Windows and the Mac
+    /// do), so whatever answers on the network cannot make this app read another place. Nil: not a show.
+    static func safeCopy(_ d: Data) -> Data? {
+        guard var j = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any] else { return nil }
+        func base(_ p: String) -> String { String(p.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last ?? Substring(p)) }
+        if let clips = j["clips"] as? [[String: Any]] {
+            j["clips"] = clips.map { c -> [String: Any] in
+                var c = c; if let p = c["path"] as? String { c["path"] = base(p) }; return c
+            }
+        }
+        if let seats = j["seats"] as? [[String: Any]] {
+            j["seats"] = seats.map { s -> [String: Any] in
+                var s = s
+                if let outs = s["outputs"] as? [[String: Any]] {
+                    s["outputs"] = outs.map { o -> [String: Any] in
+                        var o = o
+                        if let layers = o["layers"] as? [[String: Any]] {
+                            o["layers"] = layers.map { l -> [String: Any] in
+                                var l = l; if let m = l["mask"] as? String { l["mask"] = base(m) }; return l
+                            }
+                        }
+                        return o
+                    }
+                }
+                return s
+            }
+        }
+        return try? JSONSerialization.data(withJSONObject: j)
+    }
+
     /// Fetches the show the beacon named from `host` (the beacon's sender): size and hash checked.
     /// Calls `done` on the main queue.
     static func fetch(host: String, ref: ShowRef, done: @escaping (Result<Data, Error>) -> Void) {
