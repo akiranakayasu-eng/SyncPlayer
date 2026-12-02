@@ -55,9 +55,72 @@ enum Warp {
         return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
     }
 
-    /// Smooth (Catmull-Rom) mesh offset at canvas point (u,v).
+    /// The automatic (Catmull-Rom) slope of the mesh offsets at point (i,j): along the columns and the
+    /// rows, per cell. Ends use the one neighbour they have.
+    static func autoTangents(_ s: DisplaySettings, _ m: [Double], _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>) {
+        let cols = s.meshCols, rows = s.meshRows
+        func P(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let k = (min(rows, max(0, b)) * (cols + 1) + min(cols, max(0, a))) * 2
+            return SIMD2(m[k], m[k + 1])
+        }
+        return ((P(i + 1, j) - P(i - 1, j)) / 2, (P(i, j + 1) - P(i, j - 1)) / 2)
+    }
+
+    /// The slope of the corner pin's own grid at point (i,j), per cell (a window step per mesh step).
+    static func baseTangents(_ s: DisplaySettings, _ H: Homography, _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>) {
+        let cols = Double(s.meshCols), rows = Double(s.meshRows)
+        let i0 = max(0, i - 1), i1 = min(s.meshCols, i + 1), j0 = max(0, j - 1), j1 = min(s.meshRows, j + 1)
+        let u = (H.map(Double(i1) / cols, Double(j) / rows) - H.map(Double(i0) / cols, Double(j) / rows)) / Double(i1 - i0)
+        let v = (H.map(Double(i) / cols, Double(j1) / rows) - H.map(Double(i) / cols, Double(j0) / rows)) / Double(j1 - j0)
+        return (u, v)
+    }
+
+    /// Mesh offset from stored handles: a bicubic Hermite patch per cell (zero extra twist handles
+    /// except the automatic smooth one), so with the automatic handles it is the Catmull-Rom surface.
+    private static func hermiteOffset(_ s: DisplaySettings, _ m: [Double], _ T: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
+        let cols = s.meshCols, rows = s.meshRows
+        let fx = u * Double(cols), fy = v * Double(rows)
+        let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))
+        let tx = fx - Double(ix), ty = fy - Double(iy)
+        func P(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let k = (min(rows, max(0, b)) * (cols + 1) + min(cols, max(0, a))) * 2
+            return SIMD2(m[k], m[k + 1])
+        }
+        func Tu(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k], T[k + 1]) }
+        func Tv(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k + 2], T[k + 3]) }
+        func W(_ a: Int, _ b: Int) -> SIMD2<Double> { ((P(a + 1, b + 1) - P(a - 1, b + 1)) - (P(a + 1, b - 1) - P(a - 1, b - 1))) / 4 }
+        func basis(_ t: Double) -> (v: [Double], d: [Double]) {
+            let t2 = t * t, t3 = t2 * t
+            return ([2 * t3 - 3 * t2 + 1, -2 * t3 + 3 * t2], [t3 - 2 * t2 + t, t3 - t2])
+        }
+        let bx = basis(tx), by = basis(ty)
+        var out = SIMD2<Double>(0, 0)
+        for a in 0...1 {
+            for b in 0...1 {
+                let i = ix + a, j = iy + b
+                out += bx.v[a] * by.v[b] * P(i, j) + bx.d[a] * by.v[b] * Tu(i, j)
+                    + bx.v[a] * by.d[b] * Tv(i, j) + bx.d[a] * by.d[b] * W(i, j)
+            }
+        }
+        return out
+    }
+
+    /// Every point's automatic handles, in the layout of DisplaySettings.meshTan.
+    static func autoTangentArray(_ s: DisplaySettings, _ m: [Double]) -> [Double] {
+        var T: [Double] = []
+        for j in 0...s.meshRows {
+            for i in 0...s.meshCols {
+                let t = autoTangents(s, m, i, j)
+                T += [t.u.x, t.u.y, t.v.x, t.v.y]
+            }
+        }
+        return T
+    }
+
+    /// Smooth mesh offset at canvas point (u,v): Catmull-Rom, or the stored Bezier handles.
     static func meshOffset(_ s: DisplaySettings, _ m: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
         let cols = s.meshCols, rows = s.meshRows
+        if let T = s.meshTangents { return hermiteOffset(s, m, T, u, v) }
         if m.allSatisfy({ $0 == 0 }) { return .zero }
         let fx = u * Double(cols), fy = v * Double(rows)
         let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))

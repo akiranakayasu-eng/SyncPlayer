@@ -49,7 +49,9 @@ final class AppModel: ObservableObject {
     @Published var layerPicks: Set<String> = []
     @Published var selectedClip: String? = nil
     @Published var clipPicks: Set<String> = []
-    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; redrawOverlays() } }
+    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; bezierAnchor = 0; redrawOverlays() } }
+    /// Bezier mode: the mesh point whose handles show.
+    var bezierAnchor = 0
     @Published var selectedHandle = 0 { didSet { redrawOverlays() } }
     @Published var isMaster = false
     @Published var audioOn = false
@@ -193,6 +195,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
+            KeyItem(key: "B", what: L("曲面の Bezier 編集（点を押すとハンドル。0 でハンドルを自動に戻す）", "Mesh Bezier: pick a point to show its handles; 0 resets them to automatic")),
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
@@ -1055,7 +1058,13 @@ final class AppModel: ObservableObject {
     private func setupOverlay(_ ov: EditOverlay, outputID: @escaping () -> String?, viewAspect: @escaping () -> Double, preview: Bool = false) {
         ov.modeOf = { [weak self] in self?.editMode ?? .none }
         ov.selectedOf = { [weak self] in self?.selectedHandle ?? 0 }
-        ov.select = { [weak self] k in self?.selectedHandle = k }
+        ov.select = { [weak self] k in
+            guard let self else { return }
+            self.selectedHandle = k
+            // Bezier mode keeps showing the handles of the last point picked, not of a handle end.
+            if self.editMode == .bezier, k < (self.selectedLook?.meshPointCount ?? 0) { self.bezierAnchor = k }
+        }
+        ov.anchorOf = { [weak self] in self?.bezierAnchor ?? 0 }
         ov.settings = { [weak self] in
             guard let self, let id = outputID(), id == self.selectedOutput else { return nil }
             return self.selectedLook
@@ -2170,7 +2179,9 @@ final class AppModel: ObservableObject {
         // Editing shows its controls on the right: bring the right column back if hidden (check 46 L1).
         if editMode != .none { UserDefaults.standard.set(false, forKey: "ui.hideRight") }
         notify(editMode == .corners ? L("四隅の変形: 点をドラッグ、Tab で次、矢印で 1 px", "Corner pin: drag a point, Tab next, arrows 1 px")
-               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px") : L("変形の編集を終了", "Finished editing the warp"))
+               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px")
+               : editMode == .bezier ? L("Bezier: 点を押すとハンドルが出る。四角いハンドルをドラッグで曲げる", "Bezier: pick a point to show its handles; drag a square handle to bend the curve")
+               : L("変形の編集を終了", "Finished editing the warp"))
     }
 
     // MARK: keys
@@ -2372,12 +2383,13 @@ final class AppModel: ObservableObject {
         case "p": handTool.toggle()
         case "z": if shift { fitPreviewToLayer() } else { return false }
         case "q": NSApp.terminate(nil)
-        case "g", "e", "w", "+", "=", "-", "_", "[", "]", "0":
+        case "g", "e", "w", "b", "+", "=", "-", "_", "[", "]", "0":
             guard hasLayer else { notify(L("レイヤーを選んでください", "Select a layer")); return true }
             switch ch {
             case "g": s.showGrid.toggle()
             case "e": toggleEdit(.corners); return true
             case "w": toggleEdit(.mesh); return true
+            case "b": toggleEdit(.bezier); return true
             case "+", "=": s.scale *= shift ? 1.1 : 1.01
             case "-", "_": s.scale /= shift ? 1.1 : 1.01
             case "[": s.rotation += shift ? 5 : 0.5
@@ -2386,6 +2398,7 @@ final class AppModel: ObservableObject {
                 switch editMode {
                 case .corners: s.resetCorners()
                 case .mesh: s.resetMesh()
+                case .bezier: s.resetMeshTangents()
                 case .none: s.resetTransform()
                 }
             }
@@ -2793,7 +2806,7 @@ final class AppModel: ObservableObject {
     private func outputInfo() -> String {
         var s = roleLine() + clockLines()
         if editMode != .none, nudgeOverlay != nil {
-            s += L("\n編集: ", "\nEditing: ") + (editMode == .corners ? L("四隅", "corner pin") : L("曲面メッシュ", "mesh")) + L("  点 ", "  point ") + "\(selectedHandle + 1)/\(nudgeOverlay?.handleCount ?? 0)"
+            s += L("\n編集: ", "\nEditing: ") + (editMode == .corners ? L("四隅", "corner pin") : editMode == .bezier ? "Bezier" : L("曲面メッシュ", "mesh")) + L("  点 ", "  point ") + "\(selectedHandle + 1)/\(nudgeOverlay?.handleCount ?? 0)"
         }
         if hostNow() < messageUntil { s += "\n" + message }
         if showHelp { s += "\n" + AppModel.keyHelp }

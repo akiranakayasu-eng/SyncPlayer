@@ -1,7 +1,7 @@
 import AppKit
 import simd
 
-enum EditMode { case none, corners, mesh }
+enum EditMode { case none, corners, mesh, bezier }
 
 /// Transparent layer over a picture: shows and drags the corner-pin and mesh handles of the
 /// selected layer. Several overlays (the output window and the preview) share one state.
@@ -9,6 +9,8 @@ final class EditOverlay: NSView {
     /// Supplied by the controller.
     var modeOf: () -> EditMode = { .none }
     var selectedOf: () -> Int = { 0 }
+    /// Bezier mode: the mesh point whose handles are shown (the last point picked).
+    var anchorOf: () -> Int = { 0 }
     var select: (Int) -> Void = { _ in }
     /// The selected layer's look, nil when this overlay's output has no selected layer.
     var settings: () -> DisplaySettings? = { nil }
@@ -64,12 +66,36 @@ final class EditOverlay: NSView {
         switch mode {
         case .none: return []
         case .corners: return (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
-        case .mesh:
+        case .mesh, .bezier:
             let H = Warp.Homography(q), m = s.meshOffsets
             var out: [SIMD2<Double>] = []
             for j in 0...s.meshRows { for i in 0...s.meshCols { out.append(P.map(Warp.meshNode(s, H, m, i, j))) } }
+            if mode == .bezier, let k = bezierKnobs(s, H, m, P) { out += k }
             return out
         }
+    }
+
+    /// Bezier mode: the picked point's handles, after the points: column + and row +, then their
+    /// mirrored ends (column −, row −). Each end is a third of the way along the curve's slope.
+    private func bezierKnobs(_ s: DisplaySettings, _ H: Warp.Homography, _ m: [Double], _ P: Warp.Place) -> [SIMD2<Double>]? {
+        let n = s.meshPointCount
+        let a = min(max(0, anchorOf()), n - 1)
+        let i = a % (s.meshCols + 1), j = a / (s.meshCols + 1)
+        guard let t = bezierSlope(s, H, m, i, j) else { return nil }
+        let node = P.map(Warp.meshNode(s, H, m, i, j))
+        let du = P.turn(t.u) / 3, dv = P.turn(t.v) / 3
+        return [node + du, node + dv, node - du, node - dv]
+    }
+
+    /// The curve's slope at point (i,j) per cell: the corner pin's own plus the handle (or the automatic one).
+    private func bezierSlope(_ s: DisplaySettings, _ H: Warp.Homography, _ m: [Double], _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>)? {
+        let b = Warp.baseTangents(s, H, i, j)
+        if let T = s.meshTangents {
+            let k = (j * (s.meshCols + 1) + i) * 4
+            return (b.u + SIMD2(T[k], T[k + 1]), b.v + SIMD2(T[k + 2], T[k + 3]))
+        }
+        let a = Warp.autoTangents(s, m, i, j)
+        return (b.u + a.u, b.v + a.v)
     }
 
     var handleCount: Int { handles().count }
@@ -86,9 +112,30 @@ final class EditOverlay: NSView {
             guard k >= 0, k < Q.count else { return }
             Q[k] += d
             s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
-        case .mesh:
+        case .mesh, .bezier:
             var m = s.meshOffsets
-            guard k >= 0, k * 2 + 1 < m.count else { return }
+            let n = s.meshPointCount
+            if mode == .bezier, k >= n {
+                // A handle end: put its end where it was dragged to (the other end mirrors it).
+                let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+                let H = Warp.Homography(q), P = Warp.Place(s, corners: q, viewAspect: a.view)
+                let anchor = min(max(0, anchorOf()), n - 1)
+                let i = anchor % (s.meshCols + 1), j = anchor / (s.meshCols + 1)
+                guard let t = bezierSlope(s, H, m, i, j) else { return }
+                let which = k - n, sign: Double = which < 2 ? 1 : -1, alongRows = which % 2 == 1
+                let cur = P.turn(alongRows ? t.v : t.u) / 3 * sign
+                let total = P.unturn(cur + d) * 3 * sign
+                let b = Warp.baseTangents(s, H, i, j)
+                var T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                let at = (j * (s.meshCols + 1) + i) * 4 + (alongRows ? 2 : 0)
+                let off = total - (alongRows ? b.v : b.u)
+                T[at] = off.x; T[at + 1] = off.y
+                s.meshTan = T
+                onChange?(s)
+                needsDisplay = true
+                return
+            }
+            guard k >= 0, k < n else { return }
             let e = Warp.place(s, viewAspect: a.view, videoAspect: a.video).unturn(d)
             m[k * 2] += e.x; m[k * 2 + 1] += e.y
             s.mesh = m
@@ -235,7 +282,7 @@ final class EditOverlay: NSView {
         let path = NSBezierPath()
         path.lineWidth = 1
         let steps = 32
-        let cols = mode == .mesh ? s.meshCols : 1, rows = mode == .mesh ? s.meshRows : 1
+        let cols = mode != .corners ? s.meshCols : 1, rows = mode != .corners ? s.meshRows : 1
         for i in 0...cols {
             let u = Double(i) / Double(cols)
             for t in 0...steps {
@@ -252,9 +299,31 @@ final class EditOverlay: NSView {
         }
         path.stroke()
 
-        for (k, h) in handles().enumerated() {
+        let hs = handles()
+        let nodes = mode == .bezier ? s.meshPointCount : hs.count
+        if mode == .bezier, hs.count == nodes + 4 {
+            // Handle lines through the picked point, like Illustrator's smooth point.
+            NSColor.systemCyan.setStroke()
+            let lines = NSBezierPath()
+            lines.lineWidth = 1
+            for e in [(nodes, nodes + 2), (nodes + 1, nodes + 3)] {
+                lines.move(to: toView(hs[e.0])); lines.line(to: toView(hs[e.1]))
+            }
+            lines.stroke()
+        }
+        for (k, h) in hs.enumerated() {
             let c = toView(h)
-            let r: CGFloat = k == selected ? 9 : 6
+            if k >= nodes {
+                let r: CGFloat = k == selected ? 6 : 4.5
+                let sq = NSBezierPath(rect: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+                (k == selected ? NSColor.systemRed : NSColor.systemCyan).setFill()
+                sq.fill()
+                NSColor.black.setStroke()
+                sq.lineWidth = 1
+                sq.stroke()
+                continue
+            }
+            let r: CGFloat = k == selected ? 9 : (mode == .bezier && k == min(max(0, anchorOf()), nodes - 1) ? 8 : 6)
             let o = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
             (k == selected ? NSColor.systemRed : NSColor.systemYellow).setFill()
             o.fill()

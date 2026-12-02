@@ -1337,6 +1337,8 @@ struct PreviewBar: View {
                 .disabled(model.selectedLook == nil)
             BarIcon("squareshape.split.3x3", on: model.editMode == .mesh, L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
                 .disabled(model.selectedLook == nil)
+            BarIcon("point.topleft.down.to.point.bottomright.curvepath", on: model.editMode == .bezier, L("曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { model.toggleEdit(.bezier) }
+                .disabled(model.selectedLook == nil)
             Divider().frame(height: 14)
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
                 model.toggleFullscreen()
@@ -2030,11 +2032,13 @@ struct Inspector: View {
                 HStack {
                     Button(model.editMode == .corners ? L("四隅の編集を終える", "Done") : L("四隅を動かす（E）", "Corner Pin (E)")) { model.toggleEdit(.corners) }
                     Button(model.editMode == .mesh ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
+                    Button(model.editMode == .bezier ? L("Bezier を終える", "Done") : "Bezier（B）") { model.toggleEdit(.bezier) }
                 }
                 Stepper(L("メッシュの点 \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)", "Mesh Points \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)"),
                         onIncrement: { meshSize(+1) }, onDecrement: { meshSize(-1) })
                 HStack {
                     Button(L("四隅を戻す", "Reset Corners")) { guard var s = model.selectedLook else { return }; s.resetCorners(); model.updateLook(s) }
+                    Button(L("ハンドルを戻す", "Reset Handles")) { guard var s = model.selectedLook else { return }; s.resetMeshTangents(); model.updateLook(s) }
                     Button(L("メッシュを戻す", "Reset Mesh")) { guard var s = model.selectedLook else { return }; s.resetMesh(); model.updateLook(s) }
                 }
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
