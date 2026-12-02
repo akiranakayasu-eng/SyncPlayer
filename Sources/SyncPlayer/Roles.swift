@@ -135,6 +135,11 @@ final class Master {
         sharedRef = p?.ref
     }
 
+    /// The movies and mask images (full paths) handed out with GET /footage (main thread, with the show).
+    func setFootage(_ paths: [String]) {
+        showServer?.footage.set(paths)
+    }
+
     /// The list of every machine, handed to followers with GET /devices (main thread; about once a second).
     /// This Mac's own row first, then the followers heard in the last 3 s.
     func setDevices(own: DeviceInfo) {

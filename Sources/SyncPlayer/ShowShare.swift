@@ -8,7 +8,7 @@ import CryptoKit
 enum ShowShare {
     static let port: UInt16 = 47802
     static let maxBytes = 1_000_000          // at most 1 MB
-    static let maxConnections = 4
+    static let maxConnections = 8           // of which at most FootageShare.maxConnections are footage downloads
     static let connectionSeconds = 3.0
     static let maxDeviceBytes = 64_000       // GET /devices answer
     static let maxDevices = 200
@@ -54,6 +54,9 @@ final class ShowServer {
     private var payload: ShowShare.Payload?     // guarded by lock
     private var devices: Data?                  // GET /devices (guarded by lock)
     private var active = 0                      // guarded by lock
+    private var footageActive = 0               // guarded by lock
+    /// Footage on offer (GET /footage); set by the master with the show.
+    let footage = FootageCatalog()
     private let queue = DispatchQueue(label: "show.server.accept")
     private let work = DispatchQueue(label: "show.server.work", qos: .utility, attributes: .concurrent)
 
@@ -116,6 +119,24 @@ final class ShowServer {
         }
     }
 
+    /// A footage request: no 3 s deadline (a movie takes as long as it takes), but a send that stalls for
+    /// FootageShare.sendStallSeconds ends it, and only a few downloads run at once.
+    private func serveFootage(_ c: Int32, method: String, target: String, head: String) {
+        lock.lock()
+        let ok = footageActive < FootageShare.maxConnections
+        if ok { footageActive += 1 }
+        lock.unlock()
+        guard ok else {
+            let busy = Data("HTTP/1.1 503 Service Unavailable\r\nRetry-After: 5\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8)
+            _ = busy.withUnsafeBytes { send(c, $0.baseAddress!, busy.count, 0) }
+            return
+        }
+        defer { lock.lock(); footageActive -= 1; lock.unlock() }
+        var tv = ShowShare.tv(FootageShare.sendStallSeconds)
+        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        FootageServe.handle(c, method: method, target: target, head: head, catalog: footage)
+    }
+
     private func serve(_ c: Int32) {
         // The accepted socket may inherit the non-blocking flag: serve with blocking calls and timeouts.
         _ = fcntl(c, F_SETFL, fcntl(c, F_GETFL) & ~O_NONBLOCK)
@@ -136,6 +157,10 @@ final class ShowServer {
         }
         let line = String(decoding: req.prefix(while: { $0 != 10 && $0 != 13 }), as: UTF8.self)
         let parts = line.split(separator: " ")
+        if parts.count >= 2, parts[0] == "GET" || parts[0] == "HEAD", parts[1].hasPrefix("/footage") {
+            serveFootage(c, method: String(parts[0]), target: String(parts[1]), head: String(decoding: req, as: UTF8.self))
+            return
+        }
         lock.lock(); let p = payload; let dv = devices; lock.unlock()
         var out = Data()
         if parts.count >= 2, parts[0] == "GET", parts[1] == "/show", let p {
