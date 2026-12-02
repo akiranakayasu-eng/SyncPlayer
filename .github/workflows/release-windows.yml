@@ -1,0 +1,92 @@
+# Builds the Windows player (cross/win-player) on a GitHub Windows runner and zips it with ffmpeg.
+# - Pull requests touching cross/ and manual runs: build only, kept as a workflow artifact (14 days).
+# - Manual run with a version: also puts the zip on the release v<version> (made as a DRAFT if the
+#   tag does not exist yet; the Mac release workflow may have made it already). Nothing is published
+#   until the draft is published by hand.
+name: release-windows
+
+on:
+  pull_request:
+    paths: ["cross/**", ".github/workflows/release-windows.yml"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for the file name (e.g. 0.3.8). Leave empty for a build only."
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            cross/win-player/target
+          key: win-player-${{ hashFiles('cross/win-player/Cargo.lock') }}
+      - name: Test the protocol library
+        working-directory: cross/proto
+        run: cargo test --release
+      - name: Build win-player
+        working-directory: cross/win-player
+        run: cargo build --release --locked
+      - name: Get ffmpeg (LGPL build, shared nothing; ffmpeg.exe and ffprobe.exe only)
+        run: |
+          curl -fL --retry 3 -o ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n7.1-latest-win64-lgpl-7.1.zip"
+          unzip -q ffmpeg.zip -d ffmpeg-dl
+          FF=$(ls -d ffmpeg-dl/*/ | head -1)
+          "$FF/bin/ffmpeg.exe" -version | head -3
+          echo "FF=$FF" >> "$GITHUB_ENV"
+      - name: Assemble
+        run: |
+          V="${{ inputs.version }}"
+          [ -n "$V" ] || V="dev-$(git rev-parse --short HEAD)"
+          D="SyncPlayer-$V-Windows"
+          mkdir "$D"
+          cp cross/win-player/target/release/win-player.exe "$D/SyncPlayer.exe"
+          cp "$FF/bin/ffmpeg.exe" "$FF/bin/ffprobe.exe" "$D/"
+          cp "$FF/LICENSE.txt" "$D/ffmpeg-LICENSE.txt" 2>/dev/null || true
+          cp LICENSE "$D/LICENSE.txt"
+          cp cross/win-player/assets/PHOSPHOR-LICENSE.txt "$D/"
+          cp cross/win-player/配布README.txt "$D/はじめにお読みください.txt"
+          cp docs/protocol.md "$D/protocol.md"
+          echo "FFmpeg (LGPL build, https://github.com/BtbN/FFmpeg-Builds, release n7.1) is used unchanged. Source: https://ffmpeg.org/download.html" > "$D/ffmpeg-SOURCE.txt"
+          # The Japanese file name needs a UTF-8 zip; Python writes that.
+          python -c 'import sys,os,zipfile
+          z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)
+          for r,ds,fs in os.walk(sys.argv[2]):
+              for f in sorted(fs): z.write(os.path.join(r,f))
+          z.close()' "$D.zip" "$D"
+          sha256sum "$D.zip" | tee "$D.zip.sha256"
+          echo "D=$D" >> "$GITHUB_ENV"
+      - name: Check the tools in the folder run
+        run: |
+          "$D/ffmpeg.exe" -version | head -1
+          "$D/ffprobe.exe" -version | head -1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.D }}
+          path: |
+            ${{ env.D }}.zip
+            ${{ env.D }}.zip.sha256
+          retention-days: 14
+      - name: Put it on the release (draft if new)
+        if: ${{ inputs.version != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          T="v${{ inputs.version }}"
+          if ! gh release view "$T" >/dev/null 2>&1; then
+            gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer ${{ inputs.version }}" \
+              --notes "Windows 版（署名なし）。開き方は同梱の「はじめにお読みください.txt」か README の「Windows 版」を見てください。"
+          fi
+          gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
