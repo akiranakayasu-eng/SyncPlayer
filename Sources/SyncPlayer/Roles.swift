@@ -280,6 +280,8 @@ final class Follower {
     /// the main thread with the master's list, or nil when it could not be had.
     var wantDevices: () -> Bool = { false }
     var onDevices: (([DeviceInfo]?) -> Void)?
+    /// The master's address and its TCP service port, on every beacon (main thread): footage is fetched from there.
+    var onMasterHost: ((String, Int) -> Void)?
     private var fetchingDevices = false
     private var nextDevicesAt = 0.0
     private var fetching = false
@@ -343,6 +345,7 @@ final class Follower {
                 self.masterVer = m.ver
                 self.masterAddr = UDPSocket.withPort(from, Ports.clock)
                 if let sh = m.sh { self.fetchShow(sh, host: host) }
+                if let port = m.dv ?? m.sh?.port { self.onMasterHost?(host, port) }
                 if let dv = m.dv { self.fetchDevices(port: dv, host: host) } else { self.onDevices?(nil) }   // an older master has no list
                 if !self.adopted {
                     self.lock.lock(); let ready = self.clock.ready; self.lock.unlock()
