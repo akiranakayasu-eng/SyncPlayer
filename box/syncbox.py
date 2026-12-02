@@ -564,7 +564,14 @@ class Follower:
                     and 0 < fs["port"] < 65536:
                 self.footage = (addr[0], fs["port"], fs["rev"])
             else:
-                self.footage = None
+                # No `fs` (a SyncPlayer on Mac): its footage is on the same TCP port as the show (`dv`, else
+                # `sh.port`). No list-version is announced, so the follower looks every few seconds.
+                sh = m.get("sh")
+                port = m.get("dv") if isinstance(m.get("dv"), int) else (sh.get("port") if isinstance(sh, dict) else None)
+                if isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536:
+                    self.footage = (addr[0], port, None)
+                else:
+                    self.footage = None
             if not self.adopted and self.clock.ready:
                 self.adopted = True
                 self.provisional = None
@@ -1177,6 +1184,10 @@ def choose_display_mode(modes: list[DisplayMode], fps: Optional[float],
       24 on 48/72): every frame is shown equally long. A mismatch (30 fps on 50 Hz) is what looks
       like stutter. At least 48 Hz is preferred; a slower one only when nothing else fits.
     - Progressive modes only (unless there are none).
+    - The shape of the screen: the modes with the screen's own picture shape (its first, preferred
+      mode: 21:9 for a wide monitor, 4:3 for an old projector) come first. A 16:9 mode on a 21:9
+      monitor would be stretched wide by the monitor; with a 21:9 mode mpv puts black bars at the sides
+      of the 16:9 movie instead, so nothing is distorted.
     - The smallest picture that is at least as big as the movie (less to draw), else the biggest.
     """
     if not modes:
@@ -1196,6 +1207,10 @@ def choose_display_mode(modes: list[DisplayMode], fps: Optional[float],
         fits = [m for m in pool if m.refresh >= 59.0] or pool
     fast = [m for m in fits if m.refresh >= 48.0]
     fits = fast or fits
+    native = next((m for m in modes if not m.interlaced), modes[0])      # the screen's preferred mode
+    shape = native.width / native.height
+    same_shape = [m for m in fits if abs(m.width / m.height - shape) / shape < 0.025]
+    fits = same_shape or fits              # (none with the screen's shape that evens out: the others)
     area = (vw or 0) * (vh or 0)
 
     def off(m: DisplayMode) -> float:     # how far from an exact multiple (29.97 fps: 59.94 Hz)

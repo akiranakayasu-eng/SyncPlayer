@@ -29,7 +29,7 @@ MAX_MANIFEST = 64 * 1024
 MAX_FILE = 64 * 1024 ** 3
 SETTLE = 2.0                       # a file changed in the last 2 s may still be written: left out
 MANIFEST_CONNECTIONS = 4
-FILE_TRANSFERS = 2
+FILE_TRANSFERS = 4
 IDLE = 10.0                        # seconds without a byte
 CHUNK = 256 * 1024
 
@@ -365,6 +365,13 @@ class Fetcher:
             f = listed.get(name)
             if f is None:
                 self._set(name, self.MISSING)
+                continue
+            sha = f.get("sha256")
+            if not (isinstance(sha, str) and len(sha) == 64) or not isinstance(f.get("size"), int):
+                # The master has not hashed this file yet (a Mac master computes it in the background):
+                # nothing can be checked, so ask again shortly.
+                self._set(name, self.WAITING)
+                done = False
                 continue
             if not self._have(name, f):
                 if not self._take(host, port, name, f):

@@ -142,7 +142,7 @@ class ServerTests(unittest.TestCase):
         finally:
             r.close()
 
-    def test_file_transfers_are_limited_to_two(self):
+    def test_file_transfers_are_limited_to_four(self):
         r = Rig({"movie.mp4": b"A" * 10})
         try:
             for _ in range(fo.FILE_TRANSFERS):
@@ -354,6 +354,23 @@ class FetcherTests(unittest.TestCase):
                 time.sleep(0.1)
             self.assertEqual(read(dest), b"2" * 40_000)
             f.stop()
+        finally:
+            r.close()
+
+    def test_a_file_the_master_has_not_hashed_yet_is_waited_for(self):
+        data = os.urandom(50_000)
+        r = Rig({"movie.mp4": data})
+        try:
+            f = r.fetcher()
+            real = f._get_manifest
+            f._get_manifest = lambda host, port: {**real(host, port), "files": [{"name": "movie.mp4", "size": len(data)}]}
+            self.assertFalse(f.run("127.0.0.1", r.port, ""))          # the Mac master leaves `sha256` out until it is done
+            self.assertEqual(f.snapshot()["movie.mp4"]["state"], "waiting")
+            self.assertIsNone(f.warn())                                # waiting is not a problem to report
+            self.assertEqual(os.listdir(r.dst), [])
+            f._get_manifest = real                                     # the hash is there now
+            self.assertTrue(f.run("127.0.0.1", r.port, ""))
+            self.assertEqual(read(os.path.join(r.dst, "movie.mp4")), data)
         finally:
             r.close()
 

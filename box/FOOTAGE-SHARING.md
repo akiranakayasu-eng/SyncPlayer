@@ -1,8 +1,14 @@
-# Footage sharing (draft, still protocol 1)
+# Footage sharing (still protocol 1)
 
 Draft for `docs/protocol.md`, after "Show sharing". The master hands its footage (the movie files themselves) to every follower that lacks it or has an older copy, so a show can be moved to new boxes by switching them on. Decided by Akira 2026-12-02 ("マスターが素材を送る").
 
-Status: **implemented in SyncBox 2026-12-02** (`box/footage.py`: master serves, follower takes; tested between two boxes). A Mac/Windows master serving the same endpoints is a later, separate change in the apps. SyncBox settings: `shareDir`, `footagePort`, `fetch`, `fetchAll`, `fetchMBps`, `fetchReserveMB` (see README).
+Status: **the protocol of record is `docs/protocol.md` "Footage sharing" of SyncPlayer (PR #29, the Mac master)**; this file is SyncBox's side of it. SyncBox's own master (`box/footage.py`, tested between two boxes) serves the same endpoints, and a SyncBox follower takes footage from either: from a Mac master by the show port, from a SyncBox master also by the beacon's `fs`.
+
+Where SyncBox differs from the Mac master (2026-12-02, reconciled):
+- **`fs` is a SyncBox extra.** The Mac master does not send it. A follower without `fs` in the beacon asks the beacon's source address on `dv` (else `sh.port`), 47802, and looks at the list every ~5 s. `fs.rev` only saves that polling.
+- **`sha256` may be absent** in the list (the Mac master hashes in the background). A follower treats such a file as *waiting* (state `waiting`, not a `warn`), asks again in ~3 s, and fetches nothing until the hash is there.
+- Same limits as the Mac master: 4 file transfers at once, `503` above, 10 s without progress closes. The Mac also answers `HEAD`, `Accept-Ranges` and `X-SHA256`; a SyncBox follower does not need them (it takes the hash from the list).
+- The Mac master offers only the movies and masks of its open show; a SyncBox master offers every plain file of its footage folder. SyncBox settings: `shareDir`, `footagePort`, `fetch`, `fetchAll`, `fetchMBps`, `fetchReserveMB` (see README).
 
 ## Same rules as Show sharing
 Same TCP port (the beacon's `sh.port` / `dv`, 47802), HTTP/1.0 `GET`, read only, **no key** (a closed exhibition network), answers closed after sending. Nothing is written on the master.
@@ -24,7 +30,7 @@ Same TCP port (the beacon's `sh.port` / `dv`, 47802), HTTP/1.0 `GET`, read only,
 ## File
 `GET /footage/<percent-encoded name> HTTP/1.0` → `200` (or `206` for `Range: bytes=<from>-`, so an interrupted transfer continues), `Content-Type: application/octet-stream`, `Content-Length`, the bytes, close. Unknown or invalid name: `404`. A name that changed since the manifest: the follower notices by the hash and fetches again.
 
-- At most **2 file transfers at once** (a third gets `503`); no 3 s deadline, instead **10 s without a byte in either direction** closes the connection.
+- At most **4 file transfers at once** (as the Mac master) (a third gets `503`); no 3 s deadline, instead **10 s without a byte in either direction** closes the connection.
 - The master may send slowly: it keeps at least one beacon and clock reply in every 0.2 s (the sync traffic has priority over the files).
 
 ## Follower

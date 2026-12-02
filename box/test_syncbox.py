@@ -473,6 +473,21 @@ class FootageWiringTests(unittest.TestCase):
             m.stop()
             reader.running = False
 
+    def test_a_mac_masters_footage_is_found_by_the_show_port(self):
+        """SyncPlayer on Mac has no `fs`; its footage answers on the show's TCP port (`dv`, else `sh.port`)."""
+        for beacon, expect in (({"dv": 47802}, 47802), ({"sh": {"port": 47810, "rev": "x"}}, 47810),
+                               ({"dv": 47802, "sh": {"port": 47810}}, 47802), ({}, None), ({"dv": 0}, None),
+                               ({"dv": True}, None)):
+            f = sb.Follower(sb.Reader(), sb.Timeline(), file_label="a.mp4")
+            try:
+                msg = {"k": "b", "s": sb.Schedule(1, True, 0.0, 0.0, 20.0).to_json(),
+                       "mid": "m", "since": 1.0, **beacon}
+                f._on_beacon(sb.encode(msg), ("10.0.0.5", 47800), sb.host_now())
+                got = f.footage_ref()
+                self.assertEqual(got, ("10.0.0.5", expect, None) if expect else None, beacon)
+            finally:
+                f.stop()
+
     def test_problems_with_footage_go_in_the_warning(self):
         r = sb.make_report(name="box-1", file_label="m.mp4", seat=None, version="v",
                            stats=lambda: (1.0, True), power=lambda: [],
@@ -566,18 +581,54 @@ class DisplayModeTests(unittest.TestCase):
         self.assertEqual(sb.parse_drm_modes("no screen found"), [])
 
     def test_a_wide_screen_at_50_hz_is_not_used_for_30_fps(self):
-        # The screen's own first mode is 3440x1440 at 49.99 Hz: 30 fps would judder on it.
+        # The screen's own first mode is 3440x1440 at 49.99 Hz: 30 fps would judder on it. The 60 Hz
+        # mode with the same wide shape is taken (2560x1080), so the monitor does not stretch a 16:9 picture.
         m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 30.0, 1920, 1080)
-        self.assertEqual((m.width, m.height, round(m.refresh)), (1920, 1080, 60))
+        self.assertEqual((m.width, m.height, round(m.refresh)), (2560, 1080, 60))
         self.assertFalse(m.interlaced)
 
+    def test_a_16_9_screen_gets_a_16_9_mode(self):
+        ms = self.modes((1920, 1080, 60.0, False), (3840, 2160, 60.0, False), (1280, 720, 60.0, False),
+                        (1024, 768, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height), (1920, 1080))
+
+    def test_a_4_3_projector_is_not_given_a_16_9_mode(self):
+        # Its own mode is 1024x768; a 1920x1080 signal would be squeezed into it by the projector.
+        ms = self.modes((1024, 768, 60.0, False), (1920, 1080, 60.0, False), (800, 600, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height), (1024, 768))
+
+    def test_the_screens_shape_gives_way_when_only_other_shapes_even_out(self):
+        # The wide screen has only its 50 Hz mode in its own shape; 30 fps on 50 Hz would judder.
+        ms = self.modes((3440, 1440, 50.0, False), (1920, 1080, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 1920, 1080)
+        self.assertEqual((m.width, m.height, m.refresh), (1920, 1080, 60.0))
+
+    def test_a_small_movie_takes_the_smallest_mode_of_the_screens_shape(self):
+        ms = self.modes((1920, 1080, 60.0, False), (1280, 720, 60.0, False), (1024, 768, 60.0, False))
+        m = sb.choose_display_mode(ms, 30.0, 640, 360)
+        self.assertEqual((m.width, m.height), (1280, 720))              # 16:9 like the screen, not 4:3
+
     def test_29_97_fps_takes_59_94_hz(self):
+        ms = self.modes((1920, 1080, 60.0, False), (1920, 1080, 59.94, False), (1280, 720, 60.0, False))
+        m = sb.choose_display_mode(ms, 29.97, 1920, 1080)
+        self.assertEqual((m.width, m.height, m.refresh), (1920, 1080, 59.94))          # an exact multiple
+
+    def test_29_97_fps_on_the_wide_monitor_keeps_the_screens_shape(self):
+        # Only 1920x1080 has 59.94 Hz here; 2560x1080 at 60.00 Hz is 0.1 % off (a frame in 17 minutes) and
+        # has the monitor's own shape, so it is taken.
         m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 29.97, 1920, 1080)
-        self.assertEqual((m.index, m.refresh), (5, 59.94))
+        self.assertEqual((m.width, m.height, m.refresh), (2560, 1080, 60.0))
 
     def test_25_fps_takes_50_hz(self):
-        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 25.0, 1920, 1080)
+        ms = self.modes((1920, 1080, 60.0, False), (1920, 1080, 50.0, False), (1280, 720, 60.0, False))
+        m = sb.choose_display_mode(ms, 25.0, 1920, 1080)
         self.assertEqual((m.width, m.height, m.refresh), (1920, 1080, 50.0))
+
+    def test_25_fps_on_the_wide_monitor_takes_its_own_50_hz_mode(self):
+        m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), 25.0, 1920, 1080)
+        self.assertEqual((m.width, m.height, m.refresh), (3440, 1440, 49.99))
 
     def test_nothing_fits_leaves_the_screen_alone(self):
         ms = self.modes((1920, 1080, 60.0, False), (1920, 1080, 50.0, False))
@@ -601,7 +652,7 @@ class DisplayModeTests(unittest.TestCase):
     def test_a_small_movie_takes_the_smallest_screen_that_holds_it(self):
         ms = self.modes((1920, 1080, 60.0, False), (1280, 720, 60.0, False), (1024, 768, 60.0, False))
         m = sb.choose_display_mode(ms, 30.0, 640, 360)
-        self.assertEqual((m.width, m.height), (1024, 768))
+        self.assertEqual((m.width, m.height), (1280, 720))              # (the screen is 16:9)
 
     def test_only_interlaced_modes_are_used_when_there_is_nothing_else(self):
         ms = self.modes((1920, 1080, 60.0, True))
@@ -609,7 +660,7 @@ class DisplayModeTests(unittest.TestCase):
 
     def test_unknown_frame_rate_prefers_60_hz(self):
         m = sb.choose_display_mode(sb.parse_drm_modes(self.LG), None, 1920, 1080)
-        self.assertEqual((m.width, m.height, round(m.refresh)), (1920, 1080, 60))
+        self.assertEqual((m.width, m.height, round(m.refresh)), (2560, 1080, 60))
 
     def apply(self, args, mode="auto", modes=None, fps=30.0):
         keep = sb.list_drm_modes, sb.probe_movie
@@ -624,7 +675,7 @@ class DisplayModeTests(unittest.TestCase):
 
     def test_apply(self):
         drm = ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto"]
-        self.assertEqual(self.apply(drm)[-1], "--drm-mode=3")
+        self.assertEqual(self.apply(drm)[-1], "--drm-mode=2")           # 2560x1080@60: the LG's own shape
         self.assertEqual(self.apply(drm, mode="1280x720@60")[-1], "--drm-mode=1280x720@60")
         self.assertEqual(self.apply(drm, mode="preferred"), drm)
         self.assertEqual(self.apply(drm, modes=[]), drm)                       # unreadable: leave it
