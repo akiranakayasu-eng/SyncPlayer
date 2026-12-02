@@ -14,6 +14,8 @@ final class StatusModel: ObservableObject {
     @Published var lines: [StatusLine] = []
     /// One line at the top of the control window: what this Mac is doing now, in words.
     @Published var headline = ""
+    /// The same with every detail, for the Debug tab and the tooltip (the top bar shows the short one).
+    @Published var headlineFull = ""
     /// 0 stopped / idle, 1 playing in step, 2 needs a look (waiting, master gone, clock still learning).
     @Published var tone = 0
 }
@@ -127,6 +129,20 @@ final class AppModel: ObservableObject {
     /// The followers the master hears (for the list of all Macs on the master).
     @Published private(set) var peers: [Master.Peer] = []
     private var peersAt = 0.0
+    /// Follower: every machine the master lists (docs/protocol.md "Device list"), the master first, this Mac
+    /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
+    @Published private(set) var masterDevices: [DeviceInfo]?
+    private var masterDevicesAt = 0.0
+    /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
+    var otherDevices: [DeviceInfo] {
+        guard let all = masterDevices else { return [] }
+        var skipped = false
+        return all.filter { i in
+            if !skipped, i.master != true, i.name == opts.name, i.seat == nil || i.seat == show.seat.name { skipped = true; return false }
+            return true
+        }
+    }
+    private var devicesSentAt = 0.0
     /// Sends from this Mac do not reach the network (no Local Network permission, or no network).
     @Published private(set) var netBlocked = false
     /// The command port (ControlCommands.swift): open or not, why it could not open, last command.
@@ -609,6 +625,7 @@ final class AppModel: ObservableObject {
     /// Another Mac (or this master) is the same seat.
     func seatClash(_ name: String?) -> Bool {
         guard let n = name, show.seats.count > 1 else { return false }
+        if !isMaster, let all = masterDevices { return all.filter { $0.seat == n }.count > 1 }
         return peers.filter { $0.seat == n }.count + (show.seat.name == n ? 1 : 0) > 1
     }
 
@@ -1690,6 +1707,15 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
+                    f.wantDevices = { [weak self] in
+                        guard let self else { return false }
+                        return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)
+                    }
+                    f.onDevices = { [weak self] list in
+                        guard let self else { return }
+                        if let list { self.masterDevicesAt = hostNow() }
+                        if list != self.masterDevices { self.masterDevices = list }
+                    }
                     follower = f
                 }
                 catch { notify(L("ネットワークのエラー: \(error)", "Network error: \(error)")) }
@@ -1827,7 +1853,7 @@ final class AppModel: ObservableObject {
 
     func applyTheme() {
         NSApp.appearance = NSAppearance(named: uiTheme == .light ? .aqua : .darkAqua)
-        control?.backgroundColor = UIColors.base
+        control?.backgroundColor = UIColors.gap
     }
 
     private func buildControlWindow() {
@@ -2406,6 +2432,14 @@ final class AppModel: ObservableObject {
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
         if master != nil && !ps.isEmpty { learned("synced") }
+        // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
+        // a follower forgets the master's list when it has not been renewed for 6 s.
+        if let m = master, hostNow() - devicesSentAt >= 1 {
+            devicesSentAt = hostNow()
+            m.setDevices(own: DeviceInfo(name: String(opts.name.prefix(40)), os: "mac", seat: show.seat.name,
+                                         ver: AppModel.version, err: nil, warn: ownProblem().map { String($0.prefix(60)) }, master: true))
+        }
+        if masterDevices != nil, hostNow() - masterDevicesAt > 6 { masterDevices = nil }
         // On a multiple of 20 so it still runs while resting (check 67 L2).
         if tickCount % 100 == 0 { probeNetwork() }
         if tickCount % 20 == 0 { followLoopClip() }   // once a second: a new master, a replaced or undone movie (check 67 L1)
@@ -2422,8 +2456,9 @@ final class AppModel: ObservableObject {
         if showIdent { learned("ident") }
         if let f = follower, f.masterAlive, f.stats.ready, transport.schedule != nil { learned("synced") }
         if show.outputs.contains(where: { $0.layers.contains { $0.mask != nil } }) && !isPractice { learned("mask") }
-        let (headline, tone) = headlineNow()
+        let (headline, tone, full) = headlineNow()
         if status.headline != headline { status.headline = headline }
+        if status.headlineFull != full { status.headlineFull = full }
         if status.tone != tone { status.tone = tone }
         let short = outputInfo()
         for w in outputs.values { w.layoutInfo(short) }
@@ -2450,8 +2485,20 @@ final class AppModel: ObservableObject {
     /// so a narrow window cuts the details, not the state. A problem the detailed status warns
     /// about (cannot open, mask, frames not arriving, a large offset) turns it orange and follows
     /// the state word; a movie name different from the master's is only added at the end.
-    private func headlineNow() -> (String, Int) {
+    private func headlineNow() -> (String, Int, String) {
         var (line, tone) = roleHeadline()
+        // The short form for the top bar (Akira 2026-12-01: the long line was cut off): the state word,
+        // then the problem in a few words (or the last detail), with the rest in Debug.
+        var shortTail: String? = nil
+        if let p = problemNow() {
+            let brief = p.split(whereSeparator: { ":：（(".contains($0) }).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? p
+            shortTail = "⚠︎ " + String(brief.prefix(24))
+        }
+        if hostNow() < longUntil, hostNow() < messageUntil, shortTail == nil {
+            shortTail = L("⚠︎ お知らせ（Debug に全文）", "⚠︎ Notice (full text in Debug)")
+        }
+        let roleParts = line.components(separatedBy: " ・ ")
+        let compact = ([roleParts[0]] + [shortTail ?? (roleParts.count > 1 ? roleParts[roleParts.count - 1] : nil)].compactMap { $0 }).joined(separator: " ・ ")
         if let p = problemNow() {
             // The state word stays first (a narrow window cuts the end), the problem right after it.
             var parts = line.components(separatedBy: " ・ ")
@@ -2469,7 +2516,7 @@ final class AppModel: ObservableObject {
         if let f = follower, let mf = f.masterFile, mf != show.fileLabel {
             line += L(" ・ 映像の名前がマスターとちがう（Mac ごとに別の映像なら問題ない）", " ・ clip names differ from the master (fine if each Mac plays its own clips)")
         }
-        return (line, tone)
+        return (compact, tone, line)
     }
 
     private func roleHeadline() -> (String, Int) {
@@ -2530,15 +2577,17 @@ final class AppModel: ObservableObject {
         add(openAtLogin, L("ログインしたら SyncPlayer を開く", "SyncPlayer opens at login"), L("下の「ログインしたら SyncPlayer を開く」を入れる（全台）", "Turn on Open SyncPlayer at Login below (all Macs)"))
         if isMaster {
             add(exhibitMaster, L("この Mac は展示のマスター", "This Mac is the exhibition master"), L("マスターの Mac なら「この Mac を展示のマスターにする」を入れる（1 台だけ）", "On the master Mac, turn on Make This Mac the Exhibition Master (one Mac only)"))
-            let other = peers.filter { $0.ver != AppModel.version }.count
-            add(peers.isEmpty ? nil : other == 0,
-                peers.isEmpty ? L("フォロワーが見えない（ほかの Mac を開いてから点検すると、版もそろっているか見られる）", "No followers seen (open the other Macs first to also check their versions)")
-                    : other == 0 ? L("フォロワー \(peers.count) 台が同じ版（\(AppModel.version)）", "\(peers.count) follower(s) on the same version (\(AppModel.version))")
-                    : L("フォロワー \(peers.count) 台のうち \(other) 台が別の版か古い版（この Mac は \(AppModel.version)）", "\(other) of \(peers.count) follower(s) on another or old version (this Mac: \(AppModel.version))"),
+            // Versions are compared among Macs only: Windows and iOS have their own numbers ("-win", "-ios").
+            let macPeers = peers.filter { AppModel.comparesVersion(ver: $0.ver, os: $0.os) }
+            let other = macPeers.filter { $0.ver != AppModel.version }.count
+            add(macPeers.isEmpty ? nil : other == 0,
+                macPeers.isEmpty ? L("フォロワーが見えない（ほかの Mac を開いてから点検すると、版もそろっているか見られる）", "No followers seen (open the other Macs first to also check their versions)")
+                    : other == 0 ? L("フォロワーの Mac \(macPeers.count) 台が同じ版（\(AppModel.version)）", "\(macPeers.count) follower Mac(s) on the same version (\(AppModel.version))")
+                    : L("フォロワーの Mac \(macPeers.count) 台のうち \(other) 台が別の版か古い版（この Mac は \(AppModel.version)）", "\(other) of \(macPeers.count) follower Mac(s) on another or old version (this Mac: \(AppModel.version))"),
                 L("版のちがう Mac に、同じ版の SyncPlayer を入れ直す", "Install the same SyncPlayer version on those Macs"))
         } else {
             add(follower?.masterAlive ?? false, L("マスターが見えている", "The master is seen"), L("マスターの Mac を開く。開いているなら同じネットワークか確かめる", "Open the master Mac. If it is open, check the network"))
-            add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { $0 == AppModel.version } ?? false) : nil },
+            add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { AppModel.comparesVersion(ver: $0, os: nil) ? $0 == AppModel.version : true } ?? false) : nil },
                 L("マスターと同じ版", "Same version as the master"), L("同じ版の SyncPlayer を全台に入れる（版が分からないときはマスターが古い版）", "Install the same version on all Macs (unknown means the master is old)"))
         }
         add(!(exhibitTakenOver && exhibitMaster && master == nil), L("展示のマスターは 1 台だけ", "Only one exhibition master"), L("ほかの Mac の「展示のマスター」を切る", "Turn off Exhibition Master on the other Mac"))
@@ -2585,14 +2634,22 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Whether a machine's version is a Mac version to compare with this one. Windows ("0.1.0-win") and
+    /// iOS ("-ios") number their own versions, so they are left out (Windows check M2). `os` is what the
+    /// ping said; without it the version's ending tells.
+    static func comparesVersion(ver: String, os: String?) -> Bool {
+        if let os { return os == "mac" }
+        return !(ver.contains("-win") || ver.contains("-ios") || ver.contains("-linux"))
+    }
+
     /// The first thing the detailed status warns about, in a few words (nil when all is well).
     func problemNow() -> String? {
-        if let mv = follower?.masterVer, mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
+        if let mv = follower?.masterVer, AppModel.comparesVersion(ver: mv, os: nil), mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
         // A master older than v0.3.3 does not send its version: say so rather than look all right.
         if let f = follower, f.masterAlive, f.masterVer == nil { return L("マスターの版が分からない（古い版かも。全台を同じ版にする）", "Master version unknown (maybe old; use one version on all Macs)") }
         if master != nil {
-            if let p = peers.first(where: { $0.ver == "?" }) { return L("古い版の Mac がある: \(String(p.name.prefix(16)))（全台を同じ版にする）", "A Mac has an old version: \(String(p.name.prefix(16))) (use one version on all Macs)") }
-            if let p = peers.first(where: { $0.ver != AppModel.version }) { return L("版がちがう Mac がある: \(String(p.name.prefix(16)))（\(p.ver)）", "A Mac has another version: \(String(p.name.prefix(16))) (\(p.ver))") }
+            if let p = peers.first(where: { $0.ver == "?" && AppModel.comparesVersion(ver: $0.ver, os: $0.os) }) { return L("古い版の Mac がある: \(String(p.name.prefix(16)))（全台を同じ版にする）", "A Mac has an old version: \(String(p.name.prefix(16))) (use one version on all Macs)") }
+            if let p = peers.first(where: { AppModel.comparesVersion(ver: $0.ver, os: $0.os) && $0.ver != AppModel.version }) { return L("版がちがう Mac がある: \(String(p.name.prefix(16)))（\(p.ver)）", "A Mac has another version: \(String(p.name.prefix(16))) (\(p.ver))") }
             if let p = peers.first(where: { $0.warn != nil }) { return L("\(String(p.name.prefix(16))) に注意: \(p.warn!)", "Check \(String(p.name.prefix(16))): \(p.warn!)") }
         }
         if exhibitTakenOver && exhibitMaster && master == nil { return L("ほかの Mac がマスター（展示のマスターは 1 台だけ）", "Another Mac is master (only one exhibition master)") }

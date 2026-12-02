@@ -10,6 +10,8 @@ enum ShowShare {
     static let maxBytes = 1_000_000          // at most 1 MB
     static let maxConnections = 4
     static let connectionSeconds = 3.0
+    static let maxDeviceBytes = 64_000       // GET /devices answer
+    static let maxDevices = 200
 
     struct Payload {
         var ref: ShowRef
@@ -50,6 +52,7 @@ final class ShowServer {
     private var source: DispatchSourceRead?
     private let lock = NSLock()
     private var payload: ShowShare.Payload?     // guarded by lock
+    private var devices: Data?                  // GET /devices (guarded by lock)
     private var active = 0                      // guarded by lock
     private let queue = DispatchQueue(label: "show.server.accept")
     private let work = DispatchQueue(label: "show.server.work", qos: .utility, attributes: .concurrent)
@@ -83,6 +86,11 @@ final class ShowServer {
 
     func setPayload(_ p: ShowShare.Payload?) {
         lock.lock(); payload = p; lock.unlock()
+    }
+
+    /// The device list as JSON (nil = none), for GET /devices.
+    func setDevices(_ d: Data?) {
+        lock.lock(); devices = d; lock.unlock()
     }
 
     func close() {
@@ -128,11 +136,14 @@ final class ShowServer {
         }
         let line = String(decoding: req.prefix(while: { $0 != 10 && $0 != 13 }), as: UTF8.self)
         let parts = line.split(separator: " ")
-        lock.lock(); let p = payload; lock.unlock()
+        lock.lock(); let p = payload; let dv = devices; lock.unlock()
         var out = Data()
         if parts.count >= 2, parts[0] == "GET", parts[1] == "/show", let p {
             out.append(Data("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(p.data.count)\r\n\r\n".utf8))
             out.append(p.data)
+        } else if parts.count >= 2, parts[0] == "GET", parts[1] == "/devices", let dv {
+            out.append(Data("HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(dv.count)\r\n\r\n".utf8))
+            out.append(dv)
         } else {
             out.append(Data("HTTP/1.0 404 Not Found\r\nContent-Length: 0\r\n\r\n".utf8))
         }
@@ -151,6 +162,20 @@ final class ShowServer {
 enum ShowFetch {
     static func fetch(host: String, ref: ShowRef) -> Data? {
         guard ref.size > 0, ref.size <= ShowShare.maxBytes, ref.port > 0, ref.port < 65536 else { return nil }
+        guard let body = get(host: host, port: ref.port, path: "/show", limit: ShowShare.maxBytes),
+              body.count == ref.size, ShowShare.rev(of: body) == ref.rev else { return nil }
+        return body
+    }
+
+    /// The master's device list (docs/protocol.md "Device list"): GET /devices, at most 64 KB.
+    static func fetchDevices(host: String, port: Int) -> [DeviceInfo]? {
+        guard port > 0, port < 65536, let body = get(host: host, port: port, path: "/devices", limit: ShowShare.maxDeviceBytes),
+              let list = try? JSONDecoder().decode(DeviceList.self, from: body), list.v == 1 else { return nil }
+        return Array(list.devices.prefix(ShowShare.maxDevices))
+    }
+
+    /// One blocking `GET path` (call off the main thread): the body of a 200 answer of at most `limit` bytes.
+    static func get(host: String, port: Int, path: String, limit bodyLimit: Int) -> Data? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { Darwin.close(fd) }
@@ -159,7 +184,7 @@ enum ShowFetch {
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = UInt16(ref.port).bigEndian
+        addr.sin_port = UInt16(port).bigEndian
         guard inet_pton(AF_INET, host, &addr.sin_addr) == 1 else { return nil }
         let deadline = hostNow() + 5
 
@@ -183,13 +208,13 @@ enum ShowFetch {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
-        let req = Data("GET /show HTTP/1.0\r\n\r\n".utf8)
+        let req = Data("GET \(path) HTTP/1.0\r\n\r\n".utf8)
         let sentOK = req.withUnsafeBytes { send(fd, $0.baseAddress!, req.count, 0) == req.count }
         guard sentOK else { return nil }
 
         var all = Data()
         var buf = [UInt8](repeating: 0, count: 16 * 1024)
-        let limit = ShowShare.maxBytes + 2048
+        let limit = bodyLimit + 2048
         while all.count <= limit && hostNow() < deadline {
             let n = recv(fd, &buf, buf.count, 0)
             if n <= 0 { break }
@@ -199,7 +224,7 @@ enum ShowFetch {
         let head = String(decoding: all[all.startIndex..<split.lowerBound], as: UTF8.self)
         guard head.hasPrefix("HTTP/1.0 200") || head.hasPrefix("HTTP/1.1 200") else { return nil }
         let body = Data(all[split.upperBound...])
-        guard body.count == ref.size, ShowShare.rev(of: body) == ref.rev else { return nil }
+        guard body.count <= bodyLimit else { return nil }
         return body
     }
 }

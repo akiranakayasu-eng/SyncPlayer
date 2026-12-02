@@ -115,18 +115,14 @@ struct CollectView: View {
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
                 GridRow {
                     Text(L("形", "Format")).foregroundColor(.secondary)
-                    Picker("", selection: $zip) {
-                        Text(L("フォルダ", "Folder")).tag(false)
-                        Text("zip").tag(true)
-                    }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                    BlenderTabs(items: [(false, L("フォルダ", "Folder")), (true, "zip")], selection: $zip, spread: false)
                 }
                 if model.show.seats.count > 1 {
                     GridRow {
                         Text(L("含める Seat", "Seats")).foregroundColor(.secondary)
-                        Picker("", selection: $seatOnly) {
-                            Text(L("すべての Seat", "All seats")).tag(false)
-                            Text(L("この Mac の Seat だけ（\(model.show.seat.name)）", "This Mac's seat only (\(model.show.seat.name))")).tag(true)
-                        }.pickerStyle(.segmented).labelsHidden().fixedSize()
+                        BlenderTabs(items: [(false, L("すべての Seat", "All seats")),
+                                            (true, L("この Mac の Seat だけ（\(model.show.seat.name)）", "This Mac's seat only (\(model.show.seat.name))"))],
+                                    selection: $seatOnly, spread: false)
                     }
                 }
             }

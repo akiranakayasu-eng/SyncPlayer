@@ -43,7 +43,17 @@ The master hands its show (seats, screens, layers; not the footage) to every fol
 - **What is served**: the open show as saved, with every movie and mask path cut to its file name (so no home folder names leave the machine, and the follower looks the files up by name). Same JSON otherwise; `rev` changes on every save.
 - **Follower**: when `sh.rev` differs from the show it has from this master, fetch (not more than once a second; retry after 2 s on failure), check `size` and the hash, then use it as the show: same seats and layouts; the seat the follower chose is kept by show id as before. Footage is looked up by file name in the folder of the follower's own show (Mac/Windows: the last show opened there; iOS: that show's folder, else Documents), then the usual places. A missing movie goes in the ping's `warn` (`素材がない: name`).
 - The follower never writes over its own show file. It keeps the fetched copy (app data `received/<show id>.syncshow`) and keeps using it if the master goes away; opening another show by hand drops it until the next new `rev`.
-- Not yet: footage sharing (a later stage), a seat list for the followers' Seat Map.
+- Not yet: footage sharing (a later stage).
+
+## Device list (added 2026-12-01, still protocol 1)
+The master hands the list of every machine to every follower, so a follower's Seat Map and Connected Macs show all of them, not only itself. Decided by Akira 2026-12-01 ("フォロワーの Mac でも全台が見える").
+
+- **Beacon field `dv`** (optional, int): the TCP port that answers `GET /devices` (the same port as Show sharing, 47802). Present whenever the master's TCP service is up. A master without it (older version) gives no list: the follower shows only itself, as before. Old followers ignore it.
+- **Fetch**: `GET /devices HTTP/1.0\r\n\r\n` to the beacon's source address on `dv`. Answer `HTTP/1.0 200 OK`, `Content-Type: application/json`, `Content-Length`, the JSON, close. At most 64 KB and 200 devices. Same limits as `/show` (4 connections, 3 s).
+- **JSON**: `{ "v": 1, "devices": [ { "name", "os", "seat", "ver", "err", "warn", "master" } ] }`. The first row is the master (`"master": true`; `err` omitted). Then every follower heard in the last 3 s, from the fields of its last ping (`name`, `os`, `seat`, `ver`, `err` in ms rounded to 0.1, `warn`). Absent optional fields are omitted.
+- **Follower**: ask only while something shows the list (a Seat Map or Connected Macs on screen), at most once every 2 s (1 s after a failure); forget the list when the master changes, the beacon has no `dv`, or 6 s pass without an answer. The list includes this follower: find its own row by name (and seat), take its own offset from its own measurement. Read only, no key.
+- Versions: a Mac compares another Mac's `ver` with its own; Windows and iOS rows have their own version numbers (the protocol number must match, not that string).
+- A Windows master must serve it too (same port and path) so Mac followers see every machine; a Windows/iOS follower may show it the same way.
 
 ## Open points (verify on real machines)
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
