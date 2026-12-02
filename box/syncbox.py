@@ -29,11 +29,14 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Callable, Optional
 
+import statuspage
+
 VERSION = "0.1.0"
 
 BEACON_PORT = 47800   # master -> everyone (broadcast)
 CLOCK_PORT = 47801    # follower <-> master (unicast)
 MIN_LOOP = 0.5        # Show.minLoop on the Mac
+WEB_PORT = 8047       # read-only status page (statuspage.py)
 
 
 def host_now() -> float:
@@ -247,6 +250,57 @@ class Timeline:
         return r + p if r < 0 else r
 
 
+# ---------------------------------------------------------------- who we are (ping fields)
+
+KIND = "linux"   # the machine kind a SyncPlayer Mac shows in its Seat Map ("mac", "win", "ios", "linux")
+
+
+def peer_info(m: dict, address: str, at: float) -> dict:
+    """What a follower's ping says about it (the same limits as the Mac: name 40, version 30,
+    note 60 and seat 40 characters). A ping without a name is listed by its address."""
+    def text(key: str, limit: int) -> Optional[str]:
+        v = m.get(key)
+        return v[:limit] if isinstance(v, str) and v else None
+    err = m.get("err")
+    return {"name": text("name", 40) or address, "ver": text("ver", 30) or "?",
+            "os": text("os", 8), "err": float(err) if finite(err) else None,
+            "warn": text("warn", 60), "file": text("file", 80), "seat": text("seat", 40), "at": at}
+
+
+def make_report(*, name: str, file_label: str, seat: Optional[str], version: str,
+                stats: Callable[[], tuple], power: Callable[[], Optional[list]]) -> Callable[[], dict]:
+    """The fields a follower adds to its ping, so the master's Setup list and Seat Map can show it.
+    stats() -> (offset in ms or None, mpv alive). power() -> flags from the box, or None."""
+    state = {"at": -1e9, "power": None}
+
+    def report() -> dict:
+        offset, alive = stats()
+        now = host_now()
+        if now - state["at"] >= 5.0:      # the power flags are read now and then, not at every ping
+            state["at"] = now
+            try:
+                state["power"] = power()
+            except Exception:
+                state["power"] = None
+        warn = None
+        if not alive:
+            warn = "mpv が止まっている"
+        else:
+            now_flags = [t for t in (state["power"] or []) if "いま" in t]
+            if now_flags:
+                warn = now_flags[0].replace("（いま）", "")
+        msg = {"name": name, "ver": version, "os": KIND, "file": file_label}
+        if offset is not None:
+            msg["err"] = round(offset, 3)
+        if warn:
+            msg["warn"] = warn
+        if seat:
+            msg["seat"] = seat
+        return msg
+
+    return report
+
+
 # ---------------------------------------------------------------- roles (Roles.swift)
 
 class Master:
@@ -270,6 +324,7 @@ class Master:
         self.on_demote = on_demote
         self.lock = threading.Lock()
         self.reported: dict[str, tuple[float, float]] = {}   # follower -> (longest clip, heard at)
+        self.peers: dict[str, dict] = {}    # follower -> what it told about itself (name, os, err, ...)
         self.inherited: Optional[tuple[float, float]] = None
         self.sock = udp_socket(CLOCK_PORT, broadcast=True)
         try:
@@ -307,6 +362,8 @@ class Master:
         if finite(d) and 0 < d < 86_400:
             with self.lock:
                 self.reported[f"{addr[0]}:{addr[1]}"] = (float(d), t2)
+        with self.lock:
+            self.peers[f"{addr[0]}:{addr[1]}"] = peer_info(m, addr[0], t2)
         reply = {"k": "q", "id": m.get("id"), "t1": m.get("t1"), "t2": t2, "t3": host_now()}
         send(self.sock, encode(reply), addr)
 
@@ -354,6 +411,8 @@ class Master:
                 with self.lock:
                     self.reported = {k: v for k, v in self.reported.items()
                                      if now - v[1] < self.FORGET_AFTER}
+                    self.peers = {k: v for k, v in self.peers.items()
+                                  if now - v["at"] < self.FORGET_AFTER}
                     longest = max([v[0] for v in self.reported.values()], default=0.0)
                 longest = max(longest, own)
                 if self.inherited is not None:
@@ -412,8 +471,10 @@ class Follower:
     """Listens for the master's beacon, measures the clock, takes on the schedule."""
 
     def __init__(self, reader: Reader, timeline: Timeline, *, file_label: str,
-                 provisional_offset: Optional[float] = None) -> None:
+                 provisional_offset: Optional[float] = None,
+                 report: Optional[Callable[[], dict]] = None) -> None:
         self.reader = reader
+        self.report = report      # what to tell the master about this box (see make_report)
         self.timeline = timeline
         self.file_label = file_label
         self.clock = ClockSync()
@@ -521,7 +582,13 @@ class Follower:
                 self.ping_id += 1
                 pid = self.ping_id
             _, _, dur = self.timeline.snapshot()
-            msg = {"k": "p", "id": pid, "dur": dur if dur > 0 else None, "t1": host_now()}
+            msg = {"k": "p", "id": pid, "dur": dur if dur > 0 else None}
+            if self.report is not None:
+                try:
+                    msg.update(self.report())
+                except Exception:        # a failing report never stops the clock
+                    pass
+            msg["t1"] = host_now()
             send(self.clock_sock, encode(msg), addr)
 
     @property
@@ -563,6 +630,7 @@ class Mpv:
         self.proc = subprocess.Popen(args)
         self.sock = self._connect()
         self.lock = threading.Lock()
+        self.send_lock = threading.Lock()
         self.next_id = 0
         self.waiting: dict[int, list] = {}
         self.buf = b""
@@ -613,14 +681,23 @@ class Mpv:
                     w[0].set()
 
     def command(self, *cmd, timeout: float = 2.0):
+        m = self.request(list(cmd), timeout=timeout)
+        return m.get("data") if m is not None and m.get("error") == "success" else None
+
+    def request(self, cmd: list, *, timeout: float = 2.0, run_async: bool = False) -> Optional[dict]:
+        """mpv's whole answer, or None. run_async: mpv does not make other commands wait."""
         with self.lock:
             self.next_id += 1
             rid = self.next_id
             w = [threading.Event(), None]
             self.waiting[rid] = w
-        data = json.dumps({"command": list(cmd), "request_id": rid}).encode() + b"\n"
+        body = {"command": cmd, "request_id": rid}
+        if run_async:
+            body["async"] = True
+        data = json.dumps(body).encode() + b"\n"
         try:
-            self.sock.sendall(data)
+            with self.send_lock:
+                self.sock.sendall(data)
         except OSError:
             with self.lock:
                 self.waiting.pop(rid, None)
@@ -629,8 +706,7 @@ class Mpv:
             with self.lock:
                 self.waiting.pop(rid, None)
             return None
-        m = w[1] or {}
-        return m.get("data") if m.get("error") == "success" else None
+        return w[1] or {}
 
     def get(self, prop: str):
         return self.command("get_property", prop)
@@ -728,11 +804,29 @@ class Controller:
     MAX_NUDGE = 0.05      # speed 0.95 .. 1.05
     GAIN = 0.5            # speed = 1 + error / 2 s
     ARM = 0.2             # holding: show frame 0 this long before the loop point
+    SEAM_MAX = 0.15       # the loop seek is sent at most this long before the loop point
+    SEAM_MIN = 0.004      # below this the seek is not worth sending (mpv's own loop is used)
+    SEAM_SKIP = 0.10      # after a loop point: from here ...
+    SEAM_SPAN = 0.50      # ... for this long the lateness of the picture is measured
+    SEAM_DEAD = 0.010     # a measured lateness below this is left alone (frames are read whole)
+    SEAM_GAIN = 0.6
 
     def __init__(self, timeline: Timeline, player: PlayerAPI, *, pos_bias: Optional[float] = None,
                  now: Callable[[], float] = host_now,
-                 sleep: Callable[[float], None] = time.sleep) -> None:
+                 sleep: Callable[[float], None] = time.sleep, seam: bool = True) -> None:
         self.timeline = timeline
+        # The loop seam. mpv's own loop (loop-file) restarts the picture about a frame late, and the
+        # speed control then takes a second or two to take that lateness out. So the controller
+        # measures how late the picture is after each loop point and, from the next loop on, sends
+        # the seek to frame 0 that much *before* the loop point (`seam_lead`), so that the first
+        # frame comes on time. Used only when the loop is the movie's own length.
+        self.seam = seam
+        self.seam_lead = 0.0
+        self.seam_sent = False
+        self.last_want: Optional[float] = None
+        self.measure_from = 0.0
+        self.measure_until = 0.0
+        self.measured: list[float] = []
         self.player = player
         self.pos_bias = pos_bias
         self.now = now
@@ -768,6 +862,18 @@ class Controller:
         if want is None:
             return
         holds = self._holds(s, dur)
+        period = self.timeline.period(s, dur)
+        if new_epoch:
+            self.measured = []
+            self.measure_until = 0.0
+            self.seam_sent = False
+        elif self.last_want is not None and period > 0 and want < self.last_want - period / 2:
+            # The timeline went round the loop point.
+            self.seam_sent = False
+            self.measured = []
+            self.measure_from = now + self.SEAM_SKIP
+            self.measure_until = now + self.SEAM_SKIP + self.SEAM_SPAN
+        self.last_want = want
 
         if not s.playing:
             self.player.set_speed(1.0)
@@ -800,6 +906,17 @@ class Controller:
         if now < self.settle_until:
             return
 
+        if self.seam and not holds and period > 0 and not self.seam_sent and self.seam_lead >= self.SEAM_MIN:
+            to_loop = period - want
+            if 0 < to_loop - self.seam_lead <= self.TICK + 0.005 or 0 < to_loop <= self.seam_lead:
+                wait = to_loop - self.seam_lead - (self.now() - now)
+                if wait > 0:
+                    self.sleep(wait)
+                self.player.seek(0.0)          # playing: the picture goes back to frame 0 by itself
+                self.seam_sent = True
+                self.settle_until = self.now() + self.SEAM_SKIP
+                return
+
         t0 = self.now()
         pos = self.player.position()
         t1 = self.now()
@@ -818,6 +935,16 @@ class Controller:
         self.stats.error = err
         self.ema = self.ema * 0.8 + err * 0.2
         self.stats.mean = self.ema
+        if self.seam and not holds:
+            if self.measure_from <= now <= self.measure_until:
+                self.measured.append(err)
+            if self.measured and now > self.measure_until:
+                self._learn_seam()
+            if self.measure_from <= now <= self.measure_until:
+                # Not now: the speed would change the lateness that is being measured.
+                self.player.set_speed(1.0)
+                self.stats.speed = 1.0
+                return
         if abs(err) > self.HARD:
             self.restart()
             return
@@ -832,6 +959,18 @@ class Controller:
             speed += max(-self.MAX_NUDGE, min(self.MAX_NUDGE, -self.ema * self.GAIN))
         self.player.set_speed(speed)
         self.stats.speed = speed
+
+    def _learn_seam(self) -> None:
+        """How late was the picture after the loop point? Send the next loop seek that much earlier
+        (or later, if it was early). Small errors are left alone: mpv reports whole frames, so the
+        mean of a few readings is only good to about a third of a frame."""
+        errs, self.measured = self.measured, []
+        if len(errs) < 3:
+            return
+        mean = sum(errs) / len(errs)
+        if abs(mean) < self.SEAM_DEAD:
+            return
+        self.seam_lead = min(self.SEAM_MAX, max(0.0, self.seam_lead - self.SEAM_GAIN * mean))
 
     def restart(self) -> None:
         """Seek ahead, wait, unpause exactly when the timeline reaches that point."""
@@ -870,6 +1009,53 @@ class Controller:
             stop.wait(self.TICK)
 
 
+# ---------------------------------------------------------------- status page (data)
+
+def box_status(*, name: str, label: str, node, timeline: Timeline, stats: ControlStats, mpv,
+               system) -> dict:
+    """What the status page shows. Only reads; the player is not touched."""
+    s, _, dur = timeline.snapshot()
+    pos = timeline.loop_position(host_now())
+    d = {"name": name, "version": VERSION, "movie": label,
+         "role": "follower" if isinstance(node, Follower) else "master",
+         "playing": bool(s is not None and s.playing),
+         "position": pos, "loop": timeline.period(s, dur) if dur > 0 else None,
+         "meanMs": stats.mean * 1000, "errorMs": stats.error * 1000, "speed": stats.speed,
+         "restarts": stats.restarts, "holding": stats.holding, "mpvAlive": bool(mpv.alive)}
+    if isinstance(node, Follower):
+        _, rtt, ready = node.stats()
+        with node.lock:
+            addr = node.master_addr
+            d["masterName"] = node.master_name or (addr[0] if addr else None)
+            d["masterAddress"] = addr[0] if addr else None
+            d["masterFile"] = node.master_file
+        d["masterAlive"] = node.master_alive
+        d["clockReady"] = bool(ready)
+        d["rttMs"] = rtt * 1000 if ready else None
+    for key, prop in (("hwdec", "hwdec-current"), ("videoOutput", "current-vo"),
+                      ("dropped", "frame-drop-count"), ("decoderDropped", "decoder-frame-drop-count")):
+        d[key] = mpv.command("get_property", prop, timeout=0.5) if mpv.alive else None
+    d.update(system.read())
+    return d
+
+
+def grab_frame(mpv, path: str) -> bool:
+    """The movie's current frame as a JPEG. Asked for asynchronously so that the sync control's
+    commands do not wait behind the JPEG encoder."""
+    m = mpv.request(["screenshot-to-file", path, "video"], timeout=3.0, run_async=True)
+    return m is not None and m.get("error") == "success"
+
+
+def sync_sample(node, timeline: Timeline, stats: ControlStats) -> Optional[float]:
+    """One point of the graph (ms); None while there is nothing to compare with."""
+    s, off, _ = timeline.snapshot()
+    if s is None or off is None or not s.playing:
+        return None
+    if isinstance(node, Follower) and not node.master_alive:
+        return None
+    return stats.mean * 1000
+
+
 # ---------------------------------------------------------------- app
 
 def load_config(path: Optional[str]) -> dict:
@@ -903,6 +1089,10 @@ def parse_args(argv=None):
     p.add_argument("--mpv", default=None, help="mpv binary")
     p.add_argument("--mpv-arg", action="append", default=None, help="extra mpv option (repeatable)")
     p.add_argument("--pos-bias", type=float, default=None, help="seconds added to mpv's time-pos")
+    p.add_argument("--no-seam", action="store_true", help="do not send the loop seek early (mpv's own loop only)")
+    p.add_argument("--seat", help="the seat this box is, when the show has several (shown on the Macs)")
+    p.add_argument("--web", type=int, default=None, help="status page port (default 8047; 0: off)")
+    p.add_argument("--no-web-frame", action="store_true", help="no picture on the status page")
     p.add_argument("--version", action="version", version=VERSION)
     return p.parse_args(argv)
 
@@ -925,6 +1115,10 @@ def merged(args, cfg: dict) -> dict:
         "mpv": pick("mpv", args.mpv, "mpv"),
         "mpvArgs": pick("mpvArgs", args.mpv_arg, []),
         "posBias": pick("posBias", args.pos_bias, None),
+        "seat": pick("seat", args.seat),
+        "seam": not (args.no_seam or cfg.get("seam", True) is False),
+        "web": args.web if args.web is not None else cfg.get("web", WEB_PORT),
+        "webFrame": not (args.no_web_frame or cfg.get("webFrame", True) is False),
     }
 
 
@@ -960,6 +1154,18 @@ def main(argv=None) -> int:
 
     stop = threading.Event()
     role: dict = {"node": None}
+    system = statuspage.SystemInfo(os.path.dirname(os.path.abspath(movie)))
+    ctl_holder: dict = {}
+
+    def current_error() -> tuple:
+        ctl = ctl_holder.get("ctl")
+        s, off, _ = timeline.snapshot()
+        playing = bool(s is not None and off is not None and s.playing)
+        return ((ctl.stats.mean * 1000 if ctl is not None and playing else None), bool(mpv.alive))
+
+    report = make_report(name=o["name"], file_label=label, seat=o["seat"],
+                         version=f"syncbox-{VERSION}", stats=current_error,
+                         power=lambda: system.read().get("power"))
 
     def start_master(initial=None):
         since = max(time.time(), (role["node"].highest_since + 0.001)
@@ -975,7 +1181,8 @@ def main(argv=None) -> int:
         if not isinstance(node, Master):
             return
         node.stop()
-        role["node"] = Follower(reader, timeline, file_label=label, provisional_offset=0.0)
+        role["node"] = Follower(reader, timeline, file_label=label, provisional_offset=0.0,
+                                report=report)
         log("now a follower")
 
     if o["role"] == "master":
@@ -984,7 +1191,7 @@ def main(argv=None) -> int:
             time.sleep(0.3)
             role["node"].play()
     else:
-        role["node"] = Follower(reader, timeline, file_label=label)
+        role["node"] = Follower(reader, timeline, file_label=label, report=report)
 
     # The common loop can be longer than this movie: then mpv must not loop by itself.
     def watch_loop_mode():
@@ -999,13 +1206,29 @@ def main(argv=None) -> int:
 
     threading.Thread(target=watch_loop_mode, daemon=True, name="loop-mode").start()
 
-    ctl = Controller(timeline, player, pos_bias=o["posBias"])
+    ctl = Controller(timeline, player, pos_bias=o["posBias"], seam=o["seam"])
+    ctl_holder["ctl"] = ctl
     threading.Thread(target=ctl.run, args=(stop,), daemon=True, name="control").start()
 
     def on_signal(*_):
         stop.set()
     signal.signal(signal.SIGTERM, on_signal)
     signal.signal(signal.SIGINT, on_signal)
+
+    # The status page is an extra: if it cannot start, the movie plays all the same.
+    web = None
+    if o["web"]:
+        try:
+            frames = (statuspage.Frames(lambda path: grab_frame(mpv, path), mpv.dir)
+                      if o["webFrame"] else None)
+            web = statuspage.StatusServer(
+                int(o["web"]),
+                lambda: box_status(name=o["name"], label=label, node=role["node"], timeline=timeline,
+                                   stats=ctl.stats, mpv=mpv, system=system),
+                frames, sample=lambda: sync_sample(role["node"], timeline, ctl.stats))
+            log(f"status page: http://{socket.gethostname()}.local:{web.port}/")
+        except (OSError, ValueError, OverflowError) as e:
+            log("the status page did not start:", e)
 
     last = 0.0
     while not stop.is_set():
@@ -1030,6 +1253,8 @@ def main(argv=None) -> int:
     if node:
         node.stop()
     reader.running = False
+    if web is not None:
+        web.stop()
     mpv.close()
     return 0
 

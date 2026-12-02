@@ -8,5 +8,7 @@
   "broadcast": "255.255.255.255",
   "to": [],
   "log": false,
+  "web": 8047,
+  "webFrame": true,
   "mpvArgs": ["--vo=gpu", "--gpu-context=drm", "--hwdec=auto"]
 }

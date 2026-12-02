@@ -12,6 +12,7 @@ apt-get install -y mpv python3
 
 install -d /opt/syncbox
 install -m 755 "$HERE/syncbox.py" /opt/syncbox/syncbox.py
+install -m 644 "$HERE/statuspage.py" /opt/syncbox/statuspage.py
 install -d -o "$USER_NAME" -g "$USER_NAME" "$HOME_DIR/syncbox"
 if [ ! -f "$HOME_DIR/syncbox/syncbox.json" ]; then
     install -m 644 -o "$USER_NAME" -g "$USER_NAME" "$HERE/syncbox.example.json" "$HOME_DIR/syncbox/syncbox.json"
