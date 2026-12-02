@@ -48,6 +48,7 @@ jobs:
           grep -i "win64" assets.txt | head -30
           NAME=$(grep -E '^ffmpeg-n[0-9.]+-latest-win64-lgpl-[0-9.]+\.zip$' assets.txt | sort -V | tail -1)
           echo "ffmpeg build: $NAME"
+          echo "NAME=$NAME" >> "$GITHUB_ENV"
           curl -fL --retry 3 -o ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$NAME"
           unzip -q ffmpeg.zip -d ffmpeg-dl
           FF=$(ls -d ffmpeg-dl/*/ | head -1)
@@ -66,7 +67,7 @@ jobs:
           cp cross/win-player/assets/PHOSPHOR-LICENSE.txt "$D/"
           cp cross/win-player/配布README.txt "$D/はじめにお読みください.txt"
           cp docs/protocol.md "$D/protocol.md"
-          echo "FFmpeg (LGPL build, https://github.com/BtbN/FFmpeg-Builds, release n7.1) is used unchanged. Source: https://ffmpeg.org/download.html" > "$D/ffmpeg-SOURCE.txt"
+          echo "FFmpeg (LGPL build, https://github.com/BtbN/FFmpeg-Builds, build $NAME) is used unchanged. Source: https://ffmpeg.org/download.html" > "$D/ffmpeg-SOURCE.txt"
           # The Japanese file name needs a UTF-8 zip; Python writes that.
           python -c 'import sys,os,zipfile
           z=zipfile.ZipFile(sys.argv[1],"w",zipfile.ZIP_DEFLATED)
