@@ -16,23 +16,38 @@ final class EditOverlay: NSView {
     var onChange: ((DisplaySettings) -> Void)?
     /// When not editing: a click picks the layer under it (normalized window point). Preview only.
     var pick: ((SIMD2<Double>) -> Void)?
-    /// When not editing: a left drag moves the picture (preview only, Akira 2026-11-26).
+    /// Moves the picture in the preview (preview only). A left drag does it only with the hand tool
+    /// (Akira 2026-12-02); otherwise a left drag moves, turns or scales the selected layer.
     var panBy: ((CGFloat, CGFloat) -> Void)?
+    /// The hand tool is on: a left drag pans the preview and nothing is picked or edited.
+    var handTool: () -> Bool = { false }
     /// Layer and file names drawn on each visible layer (T): name, file, box (normalized).
     var showLabels: () -> Bool = { false }
     var labels: () -> [(name: String, file: String, box: CGRect)] = { [] }
-    /// The selected layer's outline (preview only, B; Akira 2026-11-26): its look and the aspects.
+    /// The selected layer's outline (preview only, drawn when not editing): its look and the aspects.
     var outline: () -> (look: DisplaySettings, view: Double, video: Double)? = { nil }
-    private var dragging: Int?
-    private var downAt: NSPoint?
-    private var panning = false
+    /// What the left drag is doing, like Illustrator's selection tool: a point (corner pin / mesh),
+    /// the inside of the layer (move), just outside a corner (rotate), or ⌥ on a point (scale).
+    private enum Gesture {
+        case point(Int)
+        case move
+        case rotate(look: Double, last: Double, total: Double)
+        case scale(look: Double, dist0: Double)
+        case pan
+    }
+    private var gesture: Gesture?
+    private var downPoint = NSPoint.zero
+
+    override func resetCursorRects() {
+        if handTool() && panBy != nil { addCursorRect(bounds, cursor: .openHand) }
+    }
 
     var mode: EditMode { settings() == nil ? .none : modeOf() }
     var selected: Int { selectedOf() }
 
     override var isFlipped: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        mode == .none && pick == nil ? nil : super.hitTest(point)
+        mode == .none && pick == nil && !handTool() ? nil : super.hitTest(point)
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -94,15 +109,47 @@ final class EditOverlay: NSView {
         select((selected + step + n) % n)
     }
 
+    private func norm(_ p: NSPoint) -> SIMD2<Double>? {
+        bounds.width > 0 && bounds.height > 0 ? SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height)) : nil
+    }
+
+    /// Where the selected layer sits: its place on the Screen, and whether a point (normalized) is on its picture.
+    private func layerCenter() -> SIMD2<Double>? {
+        guard let s = settings() else { return nil }
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let P = Warp.Place(s, corners: q, viewAspect: a.view)
+        return P.c + P.pos
+    }
+    private func inside(_ p: SIMD2<Double>) -> Bool {
+        guard let s = settings() else { return false }
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let back = Warp.Place(s, corners: q, viewAspect: a.view).unmap(p)
+        guard let uv = Warp.Homography(q).unmap(back.x, back.y) else { return false }
+        return (0...1).contains(uv.x) && (0...1).contains(uv.y)
+    }
+    /// Just outside a corner of the layer (within 40 px): a drag there turns the layer.
+    private func nearCorner(_ p: NSPoint) -> Bool {
+        guard let s = settings() else { return false }
+        let a = aspects()
+        let Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
+        return Q.contains { c in let v = toView(c); return hypot(v.x - p.x, v.y - p.y) < 40 }
+    }
+    private func angle(from c: SIMD2<Double>, to p: NSPoint) -> Double {
+        let v = toView(c)
+        return atan2(Double(p.y - v.y), Double(p.x - v.x)) * 180 / .pi
+    }
+
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
+        downPoint = p
+        gesture = nil
+        // Hand tool: the drag pans the preview, nothing else.
+        if handTool(), panBy != nil { gesture = .pan; return }
         if mode == .none {
-            // A click picks the layer (on release, so a drag can move the picture instead).
-            if panBy == nil {
-                if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
-            } else {
-                downAt = e.locationInWindow; panning = false
-            }
+            // A click picks the layer.
+            if let n = norm(p) { pick?(n) }
             return
         }
         var best = -1, bestD = 18.0
@@ -111,32 +158,68 @@ final class EditOverlay: NSView {
             let d = hypot(v.x - p.x, v.y - p.y)
             if d < bestD { bestD = d; best = k }
         }
-        if best >= 0 { dragging = best; select(best); return }
-        // Not on a point: a click on another layer selects it and keeps the same edit mode, so its
-        // points can be dragged next (Akira 2026-11-26).
-        if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
+        if best >= 0 {
+            select(best)
+            // ⌥ on a point scales the layer about its middle (a corner pin point otherwise).
+            if e.modifierFlags.contains(.option), let s = settings(), let c = layerCenter() {
+                let v = toView(c)
+                gesture = .scale(look: s.scale, dist0: max(1, Double(hypot(p.x - v.x, p.y - v.y))))
+            } else { gesture = .point(best) }
+            return
+        }
+        guard let n = norm(p) else { return }
+        // Inside the selected layer: move it. On another layer: select it and move that (like
+        // Illustrator's selection tool). Just outside a corner of the selected layer: turn it.
+        if inside(n) { gesture = .move; return }
+        if nearCorner(p), let s = settings() {
+            gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
+            return
+        }
+        pick?(n)
+        if inside(n) { gesture = .move }
     }
 
     override func mouseDragged(with e: NSEvent) {
-        if mode == .none, let d = downAt, let pan = panBy {
-            if !panning && hypot(e.locationInWindow.x - d.x, e.locationInWindow.y - d.y) > 3 { panning = true }
-            if panning { pan(e.deltaX, -e.deltaY) }
-            return
+        guard bounds.width > 0, bounds.height > 0, let g = gesture else { return }
+        let p = convert(e.locationInWindow, from: nil)
+        switch g {
+        case .pan:
+            panBy?(e.deltaX, -e.deltaY)
+        case .point(let k):
+            move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
+        case .move:
+            guard var s = settings() else { return }
+            var dx = Double(e.deltaX) / bounds.width, dy = Double(-e.deltaY) / bounds.height
+            // ⇧ keeps to the horizontal or vertical line from where the drag began.
+            if e.modifierFlags.contains(.shift) {
+                if abs(p.x - downPoint.x) >= abs(p.y - downPoint.y) { dy = 0 } else { dx = 0 }
+            }
+            s.posX += dx; s.posY += dy
+            onChange?(s)
+            needsDisplay = true
+        case .rotate(let look, let last, let total):
+            guard var s = settings(), let c = layerCenter() else { return }
+            let now = angle(from: c, to: p)
+            var d = now - last
+            if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+            let sum = total + d
+            gesture = .rotate(look: look, last: now, total: sum)
+            var r = look + sum
+            if e.modifierFlags.contains(.shift) { r = (r / 15).rounded() * 15 }   // ⇧: 15° steps
+            s.rotation = r
+            onChange?(s)
+            needsDisplay = true
+        case .scale(let look, let dist0):
+            guard var s = settings(), let c = layerCenter() else { return }
+            let v = toView(c)
+            s.scale = max(0.01, look * Double(hypot(p.x - v.x, p.y - v.y)) / dist0)
+            onChange?(s)
+            needsDisplay = true
         }
-        guard let k = dragging, bounds.width > 0, bounds.height > 0 else { return }
-        move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
     }
 
     override func mouseUp(with e: NSEvent) {
-        if let d = downAt {
-            downAt = nil
-            if !panning, mode == .none {
-                let p = convert(d, from: nil)
-                if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
-            }
-            panning = false
-        }
-        dragging = nil
+        gesture = nil
     }
 
     override func draw(_ dirtyRect: NSRect) {

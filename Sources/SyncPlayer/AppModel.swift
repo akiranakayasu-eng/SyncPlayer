@@ -104,10 +104,14 @@ final class AppModel: ObservableObject {
     /// Layer name and file name, large, on every visible layer of the preview and the outputs
     /// (T, or the tag under the preview; this Mac only. Akira 2026-11-26).
     @Published var showLabels = false { didSet { redrawOverlays() } }
-    /// The selected layer's outline on the preview (B, on by default, kept per Mac; Akira 2026-11-26).
-    /// Only on the preview, so it never reaches the projectors.
-    @Published var showSelection = UserDefaults.standard.object(forKey: "ui.showSelection") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showSelection, forKey: "ui.showSelection"); redrawOverlays() }
+    /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
+    /// left drag edits the selected layer (E), like Illustrator's selection tool (Akira 2026-12-02;
+    /// B, the outline switch, is folded into E). Only on the preview.
+    @Published var handTool = false {
+        didSet {
+            redrawOverlays()
+            if let ov = preview?.overlay { ov.window?.invalidateCursorRects(for: ov) }
+        }
     }
     var showHelp = false
     /// Info text on windowed outputs (shown unless I hides it).
@@ -189,7 +193,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
-            KeyItem(key: "B", what: L("選んだレイヤーの枠（プレビュー）", "Selected layer outline (preview)")),
+            KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
@@ -204,7 +208,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("四隅の変形", "Corner pin")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⌥+角の点で拡大縮小、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⌥ on a point to scale, ⇧ for axis / 15°")),
             KeyItem(key: "W", what: L("曲面メッシュ", "Mesh")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
@@ -1065,8 +1069,9 @@ final class AppModel: ObservableObject {
         ov.onChange = { [weak self] s in self?.updateLook(s) }
         ov.showLabels = { [weak self] in self?.showLabels ?? false }
         if preview {
+            ov.handTool = { [weak self] in self?.handTool ?? false }
             ov.outline = { [weak self, weak ov] in
-                guard let self, let ov, self.showSelection, let id = outputID(), id == self.selectedOutput,
+                guard let self, let ov, let id = outputID(), id == self.selectedOutput,
                       let i = self.selectedLayerIndex, self.show.outputs[i.o].id == id else { return nil }
                 let a = ov.aspects()
                 return (self.show.outputs[i.o].layers[i.l].look, a.view, a.video)
@@ -2364,7 +2369,7 @@ final class AppModel: ObservableObject {
         case "a": setAudio(!audioOn)
         case "n": showIdent.toggle()
         case "t": showLabels.toggle()
-        case "b": showSelection.toggle()
+        case "p": handTool.toggle()
         case "z": if shift { fitPreviewToLayer() } else { return false }
         case "q": NSApp.terminate(nil)
         case "g", "e", "w", "+", "=", "-", "_", "[", "]", "0":
@@ -2544,7 +2549,7 @@ final class AppModel: ObservableObject {
             if editMode != .none { redrawOverlays() }
             // The outline is only on the preview: redraw just that one (the clip's aspect arrives
             // after it loads), not the outputs' overlays (check 61 M4).
-            else if showSelection { preview?.overlay.needsDisplay = true }
+            else { preview?.overlay.needsDisplay = true }
         }
     }
 
