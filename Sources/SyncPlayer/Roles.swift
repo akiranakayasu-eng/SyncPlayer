@@ -245,8 +245,11 @@ final class Master {
 
 /// Follower: listens for the master's beacon, measures the clock, plays the schedule.
 /// Follows the newest master; switches to another only if that one is newer or the
-/// current one has been silent for more than 1 s.
+/// current one has been silent for more than `switchSilence` (5 s, Akira 2026-12-01: a 1 s gap on a
+/// relayed link made followers flip to a stopped master nearby).
 final class Follower {
+    /// How long the followed master may be silent before another (older) master is taken.
+    static let switchSilence: Double = 5.0
     let transport: Transport
     let clock = ClockSync()
     private let beaconSock: UDPSocket
@@ -313,7 +316,7 @@ final class Follower {
                 self.highestSince = max(self.highestSince, since)
                 if mid != self.masterID {
                     let newer = since > self.masterSince
-                    let silent = now - self.lastBeacon > 1.0
+                    let silent = now - self.lastBeacon > Follower.switchSilence
                     guard self.masterID == nil || newer || silent else { return }
                     // Keep playing the current schedule with the offset it is in until the
                     // clock to the new master is known.

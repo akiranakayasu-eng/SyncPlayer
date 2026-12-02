@@ -73,7 +73,9 @@ fn follower_prefers_newer_master_but_waits_out_silence() {
     assert_eq!(f.master_id.as_deref(), Some("old"));
     f.on_beacon(&beacon("newer", 9.0, true), "10.0.0.4", 0.4);
     assert_eq!(f.master_id.as_deref(), Some("newer"));
-    f.on_beacon(&beacon("older", 1.0, true), "10.0.0.3", 3.0); // newer silent > 1 s: switch allowed
+    f.on_beacon(&beacon("older", 1.0, true), "10.0.0.3", 3.0); // newer silent 2.6 s: a relay gap, stay
+    assert_eq!(f.master_id.as_deref(), Some("newer"));
+    f.on_beacon(&beacon("older", 1.0, true), "10.0.0.3", 5.5); // newer silent > 5 s: switch allowed
     assert_eq!(f.master_id.as_deref(), Some("older"));
 }
 

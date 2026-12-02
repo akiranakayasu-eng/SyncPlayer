@@ -17,7 +17,9 @@ const FORGET_AFTER: f64 = 300.0;
 
 #[derive(Clone, Debug)]
 #[allow(dead_code)]
-pub struct Peer { pub name: String, pub ver: String, pub err: Option<f64>, pub seat: Option<String>, pub at: f64 }
+pub struct Peer { pub name: String, pub ver: String, pub err: Option<f64>, pub seat: Option<String>, pub at: f64,
+    /// The kind of machine ("mac", "win", "ios", "linux") and its first problem, as its pings say.
+    pub os: Option<String>, pub warn: Option<String> }
 
 #[derive(Default)]
 struct Heard {
@@ -31,7 +33,11 @@ pub struct Master {
     pub since: f64,
     pub schedule: Schedule,
     sock: UdpSocket,
+    /// This PC and each --to; the broadcast ones are looked up again as networks change.
     targets: Vec<SocketAddr>,
+    broadcast: crate::net::Broadcast,
+    subnets: Vec<SocketAddr>,
+    next_look: f64,
     heard: Arc<Mutex<Heard>>,
     /// Tells the clock thread to end (it holds a copy of the socket, so the port would stay taken).
     stop: Arc<AtomicBool>,
@@ -39,7 +45,13 @@ pub struct Master {
     next_beacon: f64,
     pub name: String,
     pub ver: String,
+    /// The show this master hands to followers (docs/protocol.md "Show sharing").
+    pub sh: Option<syncplayer_proto::ShowRef>,
+    /// The port that answers GET /devices (docs/protocol.md "Device list").
+    pub dv: Option<u16>,
     pub file: String,
+    /// N is on here: every machine shows its name.
+    pub ident: bool,
 }
 
 fn new_id() -> String {
@@ -53,14 +65,13 @@ fn new_id() -> String {
 impl Master {
     /// `initial`: a schedule to continue (already in this PC's clock), so taking over is seamless.
     /// `to`: extra addresses to send the beacon to (unicast, as the Mac's --to).
-    pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: bool,
+    pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: crate::net::Broadcast,
                bind: [u8; 4],
                name: String, ver: String, file: String) -> Result<Master, String> {
         let host = move || start.elapsed().as_secs_f64();
         let sock = UdpSocket::bind((std::net::Ipv4Addr::from(bind), CLOCK_PORT)).map_err(|e| format!("cannot open UDP {CLOCK_PORT} for the clock ({e})"))?;
         sock.set_broadcast(true).map_err(|e| format!("broadcast: {e}"))?;
         let mut targets: Vec<SocketAddr> = vec![SocketAddr::from(([127, 0, 0, 1], BEACON_PORT))]; // followers on this PC
-        if broadcast { targets.push(SocketAddr::from(([255, 255, 255, 255], BEACON_PORT))); }
         for t in to {
             match format!("{t}:{BEACON_PORT}").parse::<SocketAddr>() {
                 Ok(a) => targets.push(a),
@@ -93,13 +104,18 @@ impl Master {
                 if let Ok(mut h) = h2.lock() {
                     if let Some(d) = m.dur.filter(|d| d.is_finite() && *d > 0.0 && *d < 86_400.0) { h.reported.insert(key.clone(), (d, t2)); }
                     let name: String = m.name.clone().unwrap_or(from.ip().to_string()).chars().take(40).collect();
-                    h.peers.insert(key, Peer { name, ver: m.ver.clone().unwrap_or("?".into()).chars().take(30).collect(),
+                    let ver: String = m.ver.clone().unwrap_or("?".into()).chars().take(30).collect();
+                    let os = m.os.clone().or_else(|| ver.ends_with("-ios").then(|| "ios".to_string())).map(|o| o.chars().take(8).collect());
+                    h.peers.insert(key, Peer { os, warn: m.warn.as_ref().map(|w| w.chars().take(60).collect()), name, ver,
                         err: m.err.filter(|e| e.is_finite()), seat: m.seat.clone(), at: t2 });
                 }
             }
         });
-        Ok(Master { id: new_id(), since, schedule, sock, targets, heard, stop, inherited, next_beacon: 0.0, name, ver, file })
+        Ok(Master { id: new_id(), since, schedule, sock, targets, broadcast, subnets: vec![], next_look: 0.0, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false, sh: None, dv: None })
     }
+
+    /// Another show was opened: announce its movie names from now on.
+    pub fn set_file(&mut self, file: String) { self.file = file; }
 
     /// Followers heard in the last 3 s.
     pub fn peers(&self, now: f64) -> Vec<Peer> {
@@ -194,15 +210,27 @@ impl Master {
         self.schedule = s;
     }
 
-    fn announce(&mut self, _now: f64) {
+    /// Where the beacon goes now.
+    fn all_targets(&mut self, now: f64) -> Vec<SocketAddr> {
+        if now >= self.next_look {
+            self.next_look = now + 5.0;
+            self.subnets = self.broadcast.targets().into_iter().map(|a| SocketAddr::from((a, BEACON_PORT))).collect();
+        }
+        self.targets.iter().chain(&self.subnets).copied().collect()
+    }
+
+    fn announce(&mut self, now: f64) {
         let mut m = Message::new("b");
         m.s = Some(self.schedule.clone());
         m.mid = Some(self.id.clone());
         m.since = Some(self.since);
         m.file = Some(self.file.clone());
+        m.ident = Some(self.ident);
+        m.sh = self.sh.clone();
+        m.dv = self.dv;
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
         let d = m.encode();
-        for t in &self.targets { let _ = self.sock.send_to(&d, t); }
+        for t in self.all_targets(now) { let _ = self.sock.send_to(&d, t); }
     }
 }
 
@@ -211,7 +239,7 @@ mod tests {
     use super::*;
 
     fn master(start: Instant) -> Master {
-        Master::new(start, None, 10.0, 0.0, &[], false, [127, 0, 0, 1], "t".into(), "0".into(), "".into()).unwrap()
+        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], "t".into(), "0".into(), "".into()).unwrap()
     }
 
     #[test]

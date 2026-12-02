@@ -55,6 +55,12 @@ pub struct Message {
     /// Device kind on pings: "mac" / "win" / "ios" / "linux" (Mac master's Seat Map shows it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<String>,
+    /// Beacon: the master's show, to fetch on `sh.port` (docs/protocol.md "Show sharing").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sh: Option<crate::share::ShowRef>,
+    /// Beacon: the TCP port that answers `GET /devices` (docs/protocol.md "Device list").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dv: Option<u16>,
 }
 
 impl Message {

@@ -19,7 +19,7 @@ use std::os::windows::process::CommandExt;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-fn quiet(cmd: &mut Command) -> &mut Command {
+pub fn quiet(cmd: &mut Command) -> &mut Command {
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
     cmd
@@ -60,6 +60,21 @@ pub struct Media {
 }
 
 impl Media {
+    /// `probe`, remembered while the file stays the same (a change to the show reads it again and
+    /// again, also while a number is dragged).
+    pub fn probe_cached(path: &Path) -> Result<Media, String> {
+        use std::collections::HashMap;
+        use std::time::SystemTime;
+        static SEEN: Mutex<Option<HashMap<PathBuf, (Option<SystemTime>, u64, Result<Media, String>)>>> = Mutex::new(None);
+        let (when, size) = std::fs::metadata(path).map(|m| (m.modified().ok(), m.len())).unwrap_or((None, 0));
+        if let Ok(g) = SEEN.lock() {
+            if let Some((w, s, r)) = g.as_ref().and_then(|m| m.get(path)) { if *w == when && *s == size { return r.clone(); } }
+        }
+        let r = Media::probe(path);
+        if let Ok(mut g) = SEEN.lock() { g.get_or_insert_with(HashMap::new).insert(path.to_path_buf(), (when, size, r.clone())); }
+        r
+    }
+
     pub fn probe(path: &Path) -> Result<Media, String> {
         let out = quiet(Command::new(tool("ffprobe")).args(["-v", "error", "-select_streams", "v:0",
             "-show_entries", "stream=avg_frame_rate,r_frame_rate,duration,width,height,color_space", "-show_entries", "format=duration",

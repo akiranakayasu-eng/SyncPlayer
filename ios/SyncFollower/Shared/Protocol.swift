@@ -25,6 +25,32 @@ struct Schedule: Codable, Equatable {
     var cycle: Double? = nil
 }
 
+/// Beacon: the show the master hands to followers (docs/protocol.md "Show sharing", 2026-12-01).
+/// rev = first 16 hex chars of the SHA-256 of the served bytes.
+struct ShowRef: Codable, Equatable {
+    var id: String
+    var rev: String
+    var size: Int
+    var port: Int
+}
+
+/// One machine in the list the master hands to followers (docs/protocol.md "Device list"): the master
+/// first (master = true), then every follower it heard in the last 3 s.
+struct DeviceInfo: Codable, Equatable {
+    var name: String
+    var os: String? = nil     // "mac", "win", "ios", "linux"
+    var seat: String? = nil
+    var ver: String
+    var err: Double? = nil    // ms, the follower's own offset; nil for the master
+    var warn: String? = nil
+    var master: Bool? = nil   // true on the master's row only
+}
+
+struct DeviceList: Codable {
+    var v = 1
+    var devices: [DeviceInfo]
+}
+
 struct Message: Codable {
     var k: String           // "b" beacon, "p" ping, "q" pong
     var s: Schedule? = nil
@@ -43,6 +69,9 @@ struct Message: Codable {
     var warn: String? = nil // ping: the follower's first problem in a few words
     var seat: String? = nil // ping: the seat the follower is (its name), when the show has several
     var os: String? = nil   // ping: the follower's kind of machine: "mac", "win", "ios", "linux" (Seat Map)
+    var sh: ShowRef? = nil  // beacon: the master's show, fetched with GET /show on sh.port (docs/protocol.md "Show sharing")
+
+    var dv: Int? = nil      // beacon: the TCP port that answers GET /devices (docs/protocol.md "Device list")
 
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decode(_ d: Data) -> Message? { try? JSONDecoder().decode(Message.self, from: d) }

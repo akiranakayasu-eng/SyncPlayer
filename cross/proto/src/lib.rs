@@ -2,6 +2,8 @@
 pub mod clock;
 pub mod message;
 pub mod follower;
+pub mod share;
 
 pub use clock::ClockSync;
 pub use message::{Message, Schedule, BEACON_PORT, CLOCK_PORT};
+pub use share::{DeviceInfo, DeviceList, ShowRef, ShowServer, SHOW_PORT};

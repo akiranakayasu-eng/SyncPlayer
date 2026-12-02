@@ -1,0 +1,1596 @@
+//! What the control window shows, laid out as the Mac's (Sources/SyncPlayer/ControlView.swift):
+//! two rows on top (TopBar, :293), Screens / Footage on the left (Sidebar, :623), the preview and
+//! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
+//! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
+//! Colours and spacing come from the look (theme.rs).
+use crate::edit::{self, Change, Edge, Field};
+use crate::editing::Drawing;
+use crate::handles::Mode;
+use crate::lists::{self, Key as SortKey, Sort};
+use crate::theme::{self, Theme};
+use crate::timefmt::{parse_time, time_string};
+use egui::{Color32, CornerRadius, RichText, Ui};
+use std::collections::HashSet;
+
+pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
+#[derive(Clone)]
+pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+    /// Position (fractions of the Screen), scale, rotation (degrees).
+    pub pos: [f64; 2], pub scale: f64, pub rotation: f64,
+    /// Crop (left, right, top, bottom) and feather as fractions of the movie.
+    pub crop: [f64; 4], pub feather: f64,
+    pub mask: Option<String>, pub mask_invert: bool,
+    /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
+    pub mesh_points: u64, pub pinned: bool, pub curved: bool,
+    /// The mask image is there and reads (true with no mask).
+    pub mask_ok: bool }
+#[derive(Clone)]
+pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
+    /// The display it is on (0 = main) and whether it is full screen there.
+    pub display: usize, pub full: bool,
+    /// Edge blend: left, right, top, bottom (fractions) and gamma.
+    pub blend: [f64; 5] }
+#[derive(Clone)]
+pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
+    /// Width, height, frames a second, and whether the spacing varies.
+    pub info: Option<(u32, u32, f64, bool)> }
+
+pub struct View {
+    pub seats: Vec<String>,
+    pub seat_index: usize,
+    pub headline: String,
+    /// 1 green (playing in sync), 2 orange (look), else grey (stopped), as StatusBadge.
+    pub tone: u8,
+    pub is_master: bool,
+    /// false with --local: there is no network role to switch.
+    pub can_switch_role: bool,
+    pub playing: bool,
+    pub position: f64,
+    pub duration: f64,
+    pub loop_together: bool,
+    /// The clip the loop length follows, or the loop is as long as the longest clip (both off: typed).
+    pub loop_clip: Option<String>,
+    pub loop_auto: bool,
+    /// The Screen's picture and its size (None: resting, or not drawn yet).
+    pub preview: Option<(egui::TextureId, [f32; 2])>,
+    /// Playing and the window not used for a while: the preview stops (the Mac's `resting`).
+    pub resting: bool,
+    pub outputs: Vec<OutputView>,
+    pub clips: Vec<ClipView>,
+    pub status: Vec<StatusLine>,
+    /// A show is being opened (the file dialog is up, or movies are being read).
+    pub busy: bool,
+    /// Changes when another show or seat is opened.
+    pub serial: u64,
+    /// The still picture of the movie whose details are open: (clip id, texture, size).
+    pub still: Option<(String, egui::TextureId, [f32; 2])>,
+    /// The points being edited, drawn over the preview.
+    pub editing: Option<Drawing>,
+    /// This PC plays sound, and the clip (id) it plays.
+    pub audio_on: bool,
+    pub audio_clip: String,
+    /// For Setup: this PC's name and version, the open show's file, whether Windows opens the player
+    /// at login, and whether the Screens show the status text.
+    pub pc_name: String,
+    pub version: String,
+    pub show_name: String,
+    pub opens_at_login: bool,
+    pub show_info: bool,
+    pub show_ident: bool,
+    /// On a master: the machines it hears.
+    pub peers: Vec<crate::seatmap::PeerRow>,
+    /// The seats, and whether the question which one this PC is waits.
+    pub seat_rows: Vec<crate::seats::SeatRow>,
+    pub choose_seat: bool,
+    /// The last pre-show check.
+    pub checks: Option<Vec<crate::guide::Item>>,
+    /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
+    pub outline: Vec<Vec<(f32, f32)>>,
+    /// The chosen layer's box ([left, bottom, right, top]) and grid, T, and the Screen's display
+    /// width in pixels (for 100 %).
+    pub chosen_box: Option<[f32; 4]>,
+    pub grid: bool,
+    pub show_labels: bool,
+    pub screen_px: f32,
+    pub labels: Vec<crate::marks::Label>,
+    /// The chosen Screen (place in `outputs`) and the connected displays' names.
+    pub screen: usize,
+    pub displays: Vec<String>,
+}
+
+impl View {
+    /// The chosen Screen: the preview, the layers and Properties are its.
+    pub fn shown(&self) -> Option<&OutputView> { self.outputs.get(self.screen).or_else(|| self.outputs.first()) }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    SetMaster(bool),
+    TogglePlay,
+    Home,
+    JumpBy(f64),
+    JumpTo(f64),
+    /// Loop every clip together at this length (0 = the longest clip).
+    SetLoop(f64),
+    SetLoopTogether(bool),
+    /// The loop follows this clip's length (None: the longest clip).
+    LoopToClip(Option<String>),
+    SwitchSeat(String),
+    /// Sound on this PC, and which clip's.
+    SetAudio(bool),
+    SetAudioClip(String),
+    /// Choose a Screen; the chosen one full screen or not (F).
+    SelectScreen(String),
+    SetFull(bool),
+    SeatMap,
+    Collect,
+    Settings,
+    DontAsk(ConfirmKind),
+    QuitNow,
+    SetExhibitMaster(bool),
+    SetOpenAtLogin(bool),
+    SetHideControl(bool),
+    ShowInfo(bool),
+    ShowIdent(bool),
+    ShowLabels(bool),
+    ToggleGrid,
+    /// A press on the preview's picture, at these fractions of the Screen (y up).
+    PickLayer(f64, f64),
+    Check,
+    ClearCheck,
+    OpenPractice,
+    OpenUrl(&'static str),
+    SawReboot(bool),
+    ForgetDone,
+    /// The answer to "which seat is this PC" (None: later).
+    ChoseSeat(Option<String>),
+    OpenShow,
+    /// Save the show under a name (the file dialog).
+    SaveAs,
+    /// A change to the show (edit.rs).
+    Edit(Change),
+    /// Movies to add / to put in place of a clip (the file dialog).
+    AddClips,
+    ReplaceClip(String),
+    /// Corner / mesh editing on or off.
+    EditMode(Mode),
+    ChoosePoint(usize),
+    /// A point moved by a fraction of the Screen (y up).
+    MovePoint(usize, (f64, f64)),
+    /// A mask image for this layer (the file dialog).
+    ChooseMask(String),
+    /// Another layer was chosen in the list.
+    Chosen,
+    ClearCounts,
+    /// Show a movie's file in Explorer; choose a file for one layer.
+    Reveal(String),
+    LayerFromFile(String),
+    /// A message for the status (e.g. a time that could not be read).
+    Notice(String),
+}
+
+/// What the control window remembers between launches.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Prefs {
+    pub japanese: bool,
+    /// 0 = as Windows, 1 = light, 2 = dark.
+    pub theme: u8,
+    pub hide_left: bool,
+    pub hide_status: bool,
+    pub hide_right: bool,
+    pub left_tab: u8,
+    pub right_tab: u8,
+    /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
+    pub preview_size: f32,
+    /// The Seat Map as a list, not cards.
+    pub seat_list: bool,
+    /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
+    pub seat_tab: u8,
+    /// Seconds unused before the window rests while playing (0 = never), and the questions turned
+    /// off (settings.rs ConfirmKind).
+    pub rest_after: u16,
+    pub skips: u8,
+    /// This PC opens as master and plays; it starts without the control window.
+    pub exhibit_master: bool,
+    pub hide_control: bool,
+    /// The chosen layer's outline on the preview (B).
+    pub show_selection: bool,
+    /// The status text on the Screens: hidden on windows, shown on full screens (I; the Mac's
+    /// infoHidden / infoOnFull). Full screens start without it.
+    pub info_hidden: bool,
+    pub info_on_full: bool,
+    /// The folded sections, the left column's width and the status' height (points).
+    pub folded: Vec<String>,
+    pub left_width: u16,
+    pub status_height: u16,
+    /// What the Guide has ticked (guide.rs Done).
+    pub learned: u16,
+}
+
+/// Fields being typed or dragged, and folded sections.
+#[derive(Default)]
+pub struct Edit {
+    time: Option<String>,
+    looplen: Option<String>,
+    focus_field: bool,
+    slider: Option<f64>,
+    time_drag: Option<Scrub>,
+    loop_drag: Option<Scrub>,
+    folded: HashSet<&'static str>,
+    /// The show the choices below belong to.
+    serial: u64,
+    /// How the lists are shown (only the view; not saved).
+    layer_sort: Option<Sort>,
+    clip_sort: Option<Sort>,
+    /// The chosen layer and movie (ids).
+    layer: Option<String>,
+    clip: Option<String>,
+    /// A question before something is deleted, or before quitting.
+    pub question: Option<crate::settings::Question>,
+    /// The seats' list: open, the row picked, a name being typed (in `renaming`),
+    /// and the card picked in the chooser.
+    pub seats_open: bool,
+    pub seat_row: Option<String>,
+    pub choosing: Option<usize>,
+    /// Rows picked with Ctrl or Shift, and ↑ ↓ not yet taken.
+    layer_picks: Picked,
+    clip_picks: Picked,
+    pub arrow_step: i32,
+    help_asked: Vec<Action>,
+    /// The folded sections have been taken from what was kept.
+    folded_loaded: bool,
+    /// The preview's zoom, a fit of the chosen layer not yet done, and how wide a zoomed picture
+    /// is shown (pixels; 0 = fitted).
+    pub zoom: Zoom,
+    pub fit_layer: bool,
+    pub preview_px: u32,
+    /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
+    last_list: Option<List>,
+    left_rect: Option<egui::Rect>,
+    pub delete_wanted: bool,
+    /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
+    pub(crate) renaming: Option<(String, String, bool)>,
+    /// The layer being dragged in the list, and the place the pointer is at (0 = above the first).
+    dragging: Option<(String, usize)>,
+    /// The point held in the preview.
+    point: Option<usize>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum List { Layers, Footage }
+
+impl Edit {
+    pub fn choose(&mut self, layer: String) { (self.layer, self.layer_picks) = (Some(layer), Picked::default()); }
+
+    /// ↑ ↓ belong to a list (a layer or footage row was pressed last).
+    pub fn list_takes_arrows(&self) -> bool { matches!(self.last_list, Some(List::Layers) | Some(List::Footage)) }
+
+    pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
+
+    /// The chosen layer of the shown Screen, else the front one.
+    pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
+        let layers = &v.shown()?.layers;
+        layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
+    }
+
+    /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
+    pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
+        if p.hide_left || self.folded.contains("details") { return None; }
+        let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
+        v.clips.iter().find(|c| c.id == id)
+    }
+}
+
+/// A number being dragged left / right (the Mac's `Scrub`): 0.1 s a point, a tenth of that with shift.
+#[derive(Clone, Copy)]
+struct Scrub { from: f64, points: f64, value: f64 }
+
+const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
+/// A section bar folds with a press.
+const FOLD: bool = true;
+/// Every section that folds.
+const SECTIONS: &[&str] = &["screens", "layers", "footage", "details", "transform", "look", "crop", "mask", "warp", "blend", "check", "appearance", "machines", "thispc", "exhibit", "trouble"];
+
+use crate::fonts::ICONS;
+use crate::settings::ConfirmKind;
+use crate::picks::{self, Picked};
+use crate::zoom::{Frame, Zoom};
+const I_SKIP_BACK: &str = "\u{e5a4}";
+const I_BACK: &str = "\u{e038}";
+const I_FORWARD: &str = "\u{e036}";
+const I_PLAY: &str = "\u{e3d0}";
+const I_PAUSE: &str = "\u{e39e}";
+const I_OPEN: &str = "\u{e256}";
+const I_SAVE: &str = "\u{e248}";
+const I_PACKAGE: &str = "\u{e390}";
+const I_MUTE: &str = "\u{e45a}";
+const I_TILE: &str = "\u{e464}";
+const I_SPEAKER: &str = "\u{e44a}";
+const I_EYE: &str = "\u{e220}";
+const I_EYE_OFF: &str = "\u{e224}";
+const I_CARET_UP: &str = "\u{e13c}";
+const I_RESET: &str = "\u{e038}";
+const I_PLUS: &str = "\u{e3d4}";
+const I_MINUS: &str = "\u{e32a}";
+const I_COPY: &str = "\u{e1ca}";
+const I_UP: &str = "\u{e08e}";
+const I_DOWN: &str = "\u{e03e}";
+const I_SWAP: &str = "\u{e094}";
+const I_CARET_DOWN: &str = "\u{e136}";
+const I_CARET_RIGHT: &str = "\u{e13a}";
+const I_FILM: &str = "\u{e792}";
+const I_MONITOR: &str = "\u{e32e}";
+const I_SIDEBAR: &str = "\u{ec24}";
+const I_RIGHT_HALF: &str = "\u{e462}";
+const I_BOTTOM: &str = "\u{eb16}";
+
+fn icon(glyph: &str, size: f32) -> RichText {
+    RichText::new(glyph).family(egui::FontFamily::Name(ICONS.into())).size(size)
+}
+
+/// L("日本語", "English"), as Lang.swift.
+fn l<'a>(p: &Prefs, ja: &'a str, en: &'a str) -> &'a str { if p.japanese { ja } else { en } }
+
+fn weak(ui: &Ui) -> Color32 { ui.visuals().weak_text_color() }
+
+/// A panel's frame: a rounded area with a gap around it.
+fn area(t: &Theme, margin: i8) -> egui::Frame {
+    egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(margin)).outer_margin(egui::Margin::same(t.gap_width / 2 + 1))
+        .corner_radius(CornerRadius::same(t.radius))
+}
+
+pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    let t = theme::theme(ui.visuals().dark_mode);
+    if !e.folded_loaded {
+        e.folded_loaded = true;
+        e.folded = SECTIONS.iter().copied().filter(|k| p.folded.iter().any(|f| f == k)).collect();
+    }
+    if e.serial != v.serial {
+        // Another show or seat: its own order, nothing chosen.
+        e.serial = v.serial;
+        (e.layer_sort, e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None, None);
+        (e.layer_picks, e.clip_picks, e.zoom) = Default::default();
+        (e.renaming, e.dragging) = (None, None);
+    }
+    // What shows between panels.
+    ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
+    egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
+        top_row(ui, v, p, &t, e, out);
+        ui.add_space(6.0);
+        transport_row(ui, v, p, &t, e, out);
+    });
+    if !p.hide_left {
+        let r = egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(p.left_width as f32).size_range(200.0..=520.0)
+            .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
+        // the width and the status' height are kept once the mouse is let go
+        if !ui.input(|i| i.pointer.primary_down()) { p.left_width = r.response.rect.width().round().clamp(200.0, 520.0) as u16; }
+    }
+    if !p.hide_right {
+        egui::Panel::right("right").show_separator_line(false).resizable(false).exact_size(300.0)
+            .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
+    }
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
+        if !p.hide_status {
+            let max = (ui.available_height() - 200.0).max(80.0);
+            let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
+                .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, out));
+            if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
+        }
+        egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
+    });
+    crate::seats::list_window(ui, v, p, e, out);
+    crate::seats::chooser(ui, v, p, e, out);
+    out.append(&mut e.help_asked);
+    // which sections are folded is kept (the Mac's ui.fold.*)
+    let mut folded: Vec<String> = e.folded.iter().map(|s| s.to_string()).collect();
+    folded.sort();
+    p.folded = folded;
+    let step = std::mem::take(&mut e.arrow_step);
+    if step != 0 { step_row(v, e, step, out); }
+    // A press outside the left column: Delete and ↑ ↓ are no longer the lists'.
+    if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) { e.last_list = None; }
+    }
+    if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
+    crate::settings::question(ui, p, e, out);
+}
+
+fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
+    header_bar(ui, t, None, &format!("Preview: {name}"));
+    let mut rect = ui.available_rect_before_wrap();
+    rect.max.y -= BAR_HEIGHT;
+    ui.painter().rect_filled(rect, t.radius as f32, t.well);
+    let mut frame = None;
+    match v.preview {
+        _ if v.resting => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)"), egui::FontId::proportional(12.0), t.text); }
+        Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
+            let f = Frame { room: rect, aspect: w / h, screen_px: v.screen_px, ppp: ui.ctx().pixels_per_point() };
+            frame = Some(f);
+            let r = ui.interact(rect, ui.scope_id().with("preview"), egui::Sense::click_and_drag());
+            wheel(ui, &r, &f, e);
+            if std::mem::take(&mut e.fit_layer) {
+                match v.chosen_box { Some(b) => e.zoom.focus(b, 0.9, &f), None => out.push(Action::Notice(l(p, "レイヤーを選んでください", "Select a layer").into())) }
+            }
+            let at = e.zoom.picture(&f);
+            let painter = ui.painter().with_clip_rect(rect);
+            painter.image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            // how wide the picture is in pixels, so a zoomed one is drawn sharp
+            e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
+            for run in &v.outline {
+                let line: Vec<egui::Pos2> = run.iter().map(|q| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height())).collect();
+                painter.add(egui::Shape::line(line, egui::Stroke::new(1.0, t.select)));
+            }
+            crate::marks::labels(&painter, at, &v.labels);
+            let held = e.point.is_some();
+            if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
+            // Not a point: a drag moves the picture, a press picks the layer under it.
+            if !held && e.point.is_none() {
+                if r.dragged_by(egui::PointerButton::Primary) || r.dragged_by(egui::PointerButton::Middle) {
+                    if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
+                } else if r.clicked() {
+                    if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
+                        let q = crate::zoom::fraction(at, pressed);
+                        out.push(Action::PickLayer(q.0, q.1));
+                    }
+                }
+            }
+        }
+        _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
+    }
+    ui.advance_cursor_after_rect(rect);
+    preview_bar(ui, v, p, t, e, frame, out);
+}
+
+const BAR_HEIGHT: f32 = 26.0;
+
+/// The wheel zooms about the pointer; a touchpad's two-finger scroll moves, a pinch zooms.
+fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
+    let Some(at) = r.hover_pos() else { return };
+    let pinch = ui.input(|i| i.zoom_delta());
+    if pinch != 1.0 { let z = e.zoom.current(f) * pinch; e.zoom.set(Some(z), Some(at), f); return; }
+    let events = ui.input(|i| i.events.clone());
+    for ev in events {
+        let egui::Event::MouseWheel { unit, delta, .. } = ev else { continue };
+        if unit == egui::MouseWheelUnit::Point { e.zoom.pan_by(delta, f); }
+        else if delta.y != 0.0 { let z = e.zoom.current(f) * 1.1f32.powf(delta.y.signum()); e.zoom.set(Some(z), Some(at), f); }
+    }
+}
+
+/// Under the preview (ControlView.swift `PreviewBar` :1268): the zoom and the view switches.
+fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f: Option<Frame>, out: &mut Vec<Action>) {
+    let layer = e.chosen_layer(v).is_some();
+    ui.horizontal(|ui| {
+        // all of them fit under the preview of the narrowest window (900 wide, both columns)
+        ui.spacing_mut().item_spacing.x = 1.0;
+        ui.spacing_mut().button_padding = egui::vec2(3.0, 2.0);
+        let mut set: Option<Option<f32>> = None;
+        ui.add_enabled_ui(f.is_some(), |ui| {
+            ui.menu_button(format!("{}  {I_CARET_DOWN}", e.zoom.words(p.japanese)), |ui| {
+                if ui.button(l(p, "全体（画面に合わせる）", "Fit")).clicked() { set = Some(None); ui.close(); }
+                if ui.add_enabled(layer, egui::Button::new(l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit Selected Layer (Shift+Z)"))).clicked() { e.fit_layer = true; ui.close(); }
+                ui.separator();
+                for z in [0.25f32, 0.5, 1.0, 2.0, 4.0] {
+                    let can = f.map(|f| z <= f.max_level() + 0.001).unwrap_or(false);
+                    if ui.add_enabled(can, egui::Button::new(format!("{:.0} %", z * 100.0))).clicked() { set = Some(Some(z)); ui.close(); }
+                }
+            }).response.on_hover_text(l(p, "拡大率。ホイールで拡大・縮小、ドラッグで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms, a drag moves. 100 % is the screen's own pixels"));
+        });
+        if let (Some(level), Some(f)) = (set, f) { e.zoom.set(level, None, &f); }
+        if bar_icon(ui, t, "\u{e0a2}", e.zoom.level.is_none(), true, l(p, "全体を表示", "Fit")) { e.zoom = Default::default(); }
+        if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
+        ui.add_space(4.0);
+        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e69a}", p.show_selection, true, l(p, "選んだレイヤーの枠（B）。プレビューだけに出る", "Selected layer outline (B). Preview only")) { p.show_selection = !p.show_selection; }
+        if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
+        if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
+        if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
+        ui.add_space(4.0);
+        let editing = v.editing.as_ref().map(|d| d.mode);
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "四隅を動かす（E）", "Corner pin (E)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ec8c}", editing == Some(Mode::Mesh), layer, l(p, "曲面メッシュ（W）", "Mesh (W)")) { out.push(Action::EditMode(Mode::Mesh)); p.right_tab = 0; }
+        ui.add_space(4.0);
+        let full = v.shown().map(|o| o.full).unwrap_or(false);
+        if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
+    });
+}
+
+/// A small switch under the preview, lit while on.
+fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &str) -> bool {
+    let text = if on { icon(glyph, 14.0).color(t.select) } else { icon(glyph, 14.0) };
+    ui.add_enabled(enabled, egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked()
+}
+
+
+/// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
+/// one red (EditOverlay.swift). A press takes the nearest point, a drag moves it.
+fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::Response, e: &mut Edit, out: &mut Vec<Action>) {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    // points may lie outside the picture: the whole preview area takes the presses
+    let painter = ui.painter().with_clip_rect(room);
+    let yellow = Color32::from_rgb(255, 214, 10);
+    for run in &d.lines {
+        painter.add(egui::Shape::line(run.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.0, yellow)));
+    }
+    for (k, q) in d.points.iter().enumerate() {
+        let chosen = k == d.chosen;
+        painter.circle(on(*q), if chosen { 6.0 } else { 4.0 }, if chosen { Color32::from_rgb(255, 69, 58) } else { yellow }, egui::Stroke::new(1.0, Color32::BLACK));
+    }
+    let nearest = |from: egui::Pos2| d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
+        .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
+    let pressed = ui.input(|i| i.pointer.primary_pressed());
+    if pressed && r.hovered() {
+        if let Some(k) = ui.input(|i| i.pointer.interact_pos()).and_then(nearest) { e.point = Some(k); out.push(Action::ChoosePoint(k)); }
+    }
+    if let Some(k) = e.point {
+        let step = r.drag_delta();
+        if r.dragged() && step != egui::Vec2::ZERO { out.push(Action::MovePoint(k, ((step.x / at.width()) as f64, (-step.y / at.height()) as f64))); }
+        if !ui.input(|i| i.pointer.primary_down()) { e.point = None; }
+    }
+}
+
+/// A header band (A) or bar (B). `open`: draws the fold triangle; returns the press.
+fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::Response {
+    let height = t.body + 10.0;
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
+    let radius = t.radius as f32;
+    ui.painter().rect_filled(rect, radius, if r.hovered() && open.is_some() { t.hover } else { t.header });
+    let mut x = rect.left() + 8.0;
+    if let Some(open) = open {
+        let glyph = if open { I_CARET_DOWN } else { I_CARET_RIGHT };
+        ui.painter().text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, glyph,
+            egui::FontId::new(t.body - 1.0, egui::FontFamily::Name(ICONS.into())), t.weak);
+        x += t.body + 4.0;
+    }
+    ui.painter().with_clip_rect(rect).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(t.body), t.text);
+    r
+}
+
+/// "?" at the right end of a heading while the pointer is over it (ControlView.swift `HelpButton`
+/// :1164): opens that part of the manual. `heading`: the heading's area; `at`: where the mark goes.
+pub(crate) fn help_mark(ui: &mut Ui, t: &Theme, heading: egui::Rect, at: egui::Rect, url: &'static str, out: &mut Vec<Action>) -> bool {
+    if !ui.rect_contains_pointer(heading) { return false; }
+    let r = ui.interact(at.expand(3.0), ui.scope_id().with(("help", url)), egui::Sense::click()).on_hover_text("使い方のページのこの部分を開く / Open this part of the guide");
+    ui.painter().text(at.center(), egui::Align2::CENTER_CENTER, "\u{e3e8}", egui::FontId::new(t.body + 1.0, egui::FontFamily::Name(ICONS.into())), if r.hovered() { t.select } else { t.weak });
+    if r.clicked() { out.push(Action::OpenUrl(url)); }
+    r.clicked()
+}
+
+/// A titled section; a press on its bar folds it.
+fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str, body: impl FnOnce(&mut Ui, &mut Edit)) {
+    let open = !e.folded.contains(key);
+    let bar = header_bar(ui, t, Some(open), title);
+    let mut asked = false;
+    if let Some(url) = crate::guide::manual_part(key) {
+        let at = egui::Rect::from_center_size(egui::pos2(bar.rect.right() - 12.0, bar.rect.center().y), egui::vec2(14.0, 14.0));
+        let mut out = std::mem::take(&mut e.help_asked);
+        asked = help_mark(ui, t, bar.rect, at, url, &mut out);
+        e.help_asked = out;
+        bar.context_menu(|ui| { if ui.button("使い方を開く / Open the guide").clicked() { e.help_asked.push(Action::OpenUrl(url)); ui.close(); } });
+    }
+    if bar.clicked() && FOLD && !asked {
+        if open { e.folded.insert(key); } else { e.folded.remove(key); }
+    }
+    if open {
+        egui::Frame::new().inner_margin(egui::Margin { left: 6, right: 4, top: 2, bottom: 4 }).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            body(ui, e);
+        });
+    }
+}
+
+
+fn seat_letter(i: usize) -> String {
+    if i < 26 { ((b'A' + i as u8) as char).to_string() } else { (i + 1).to_string() }
+}
+
+fn badge(ui: &mut Ui, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
+    let (fill, ink) = (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color);
+    ui.painter().rect_filled(rect, 4.0, fill);
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.0), ink);
+}
+
+/// A show / hide button for a column, lit while it is shown.
+fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
+    if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
+}
+
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        // SeatChip (SeatsView.swift:23): this PC's seat, a menu to switch.
+        badge(ui, &seat_letter(v.seat_index));
+        let name = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+        ui.add_enabled_ui(!v.busy, |ui| {
+            ui.menu_button(RichText::new(format!("{name}  {I_CARET_DOWN}")).strong(), |ui| {
+                ui.label(RichText::new(l(p, "この PC の Seat", "This PC's seat")).small());
+                for (k, s) in v.seats.iter().enumerate() {
+                    if ui.selectable_label(k == v.seat_index, format!("{}  {s}", seat_letter(k))).clicked() {
+                        if k != v.seat_index { crate::seats::ask_switch(p, v, e, out, s); }
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                if ui.button(l(p, "Seat の一覧…（追加・名前・消す）", "Seats… (add, rename, delete)")).clicked() { e.seats_open = true; ui.close(); }
+            });
+        });
+        ui.separator();
+        // The buttons at the right end first, so a narrow window cuts the headline, not them.
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
+                l(p, "左の欄を出す・隠す", "Show / hide the left column")].map(String::from);
+            panel_toggle(ui, &mut p.hide_right, icon(I_RIGHT_HALF, 16.0), &words[0]);
+            panel_toggle(ui, &mut p.hide_status, icon(I_BOTTOM, 16.0), &words[1]);
+            panel_toggle(ui, &mut p.hide_left, icon(I_SIDEBAR, 16.0), &words[2]);
+            ui.separator();
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
+            if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
+            ui.separator();
+            audio_controls(ui, v, p, t, out);
+            ui.separator();
+            // RoleSwitch (ControlView.swift:206): one fixed word, amber when on.
+            let word = RichText::new(l(p, "マスター", "Master"));
+            let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
+            ui.label(word);
+            if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
+                "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
+                out.push(Action::SetMaster(!v.is_master));
+            }
+            // StatusBadge (ControlView.swift:276), filling what is left.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let color = match v.tone { 1 => t.good, 2 => t.warn, _ => t.weak };
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 5.0, color);
+                ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate()).on_hover_text(&v.headline);
+            });
+        });
+    });
+}
+
+/// The speaker button and the sound's source (ControlView.swift :364). Laid out right to left.
+fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
+    ui.add_enabled_ui(v.audio_on, |ui| {
+        // the same caret as the other menus
+        let caret = |ui: &Ui, rect: egui::Rect, w: &egui::style::WidgetVisuals, _open: bool| {
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, I_CARET_DOWN, egui::FontId::new(12.0, egui::FontFamily::Name(ICONS.into())), w.fg_stroke.color);
+        };
+        egui::ComboBox::from_id_salt("audio source").width(110.0).truncate().icon(caret).selected_text(now).show_ui(ui, |ui| {
+            for c in &v.clips {
+                if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
+            }
+        }).response.on_hover_text(l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)"));
+    });
+    ui.label(RichText::new(l(p, "音声", "Audio")).small().strong().color(weak(ui)));
+    let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
+    let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
+        else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
+    if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
+}
+
+/// An on/off switch like macOS's.
+fn switch(ui: &mut Ui, t: &Theme, on: bool, enabled: bool) -> egui::Response {
+    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 18.0), sense);
+    let track = if on { MASTER_AMBER } else { t.active };
+    ui.painter().rect_filled(rect, 9.0, track);
+    let x = if on { rect.right() - 9.0 } else { rect.left() + 9.0 };
+    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, Color32::WHITE);
+    resp
+}
+
+/// The four transport buttons, joined into one rounded group.
+fn transport_buttons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    ui.add_enabled_ui(v.is_master, |ui| {
+        ui.spacing_mut().item_spacing.x = 1.0;
+        let buttons = [
+            (I_SKIP_BACK, 16.0, l(p, "頭へ（R か ↑）", "Go to Start (R or ↑)"), Action::Home),
+            (I_BACK, 16.0, l(p, "5 秒戻る（← で 1 コマ、shift+← で 1 秒）", "Back 5 s (← 1 frame, shift+← 1 s)"), Action::JumpBy(-5.0)),
+            (if v.playing { I_PAUSE } else { I_PLAY }, 21.0, l(p, "再生・停止（space）。全部の機器がいっしょに", "Play / Stop (space), on all machines together"), Action::TogglePlay),
+            (I_FORWARD, 16.0, l(p, "5 秒進む（→ で 1 コマ、shift+→ で 1 秒）", "Forward 5 s (→ 1 frame, shift+→ 1 s)"), Action::JumpBy(5.0)),
+        ];
+        let n = buttons.len();
+        for (k, (glyph, size, tip, a)) in buttons.into_iter().enumerate() {
+            let mut b = egui::Button::new(icon(glyph, size)).min_size(egui::vec2(34.0, 30.0));
+            let (first, last) = (if k == 0 { t.radius } else { 0 }, if k + 1 == n { t.radius } else { 0 });
+            b = b.corner_radius(CornerRadius { nw: first, sw: first, ne: last, se: last });
+            if ui.add(b).on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
+        }
+    });
+}
+
+fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        transport_buttons(ui, v, p, t, out);
+        ui.add_space(4.0);
+        let plain = ui.visuals().text_color();
+        let shown = e.slider.or(e.time_drag.map(|d| d.value)).unwrap_or(v.position);
+        let loop_shown = e.loop_drag.map(|d| d.value).unwrap_or(v.duration);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.set_max_width(t.time * 14.0 + 40.0);
+                ui.add(egui::Label::new(RichText::new(format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui))).truncate());
+            });
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                let color = if v.is_master { t.editable } else { plain };
+                let end = (v.duration - 0.001).max(0.0);
+                match time_field(ui, t, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
+                    TimeOut::Typed(text) => match parse_time(&text) {
+                        Some(s) => out.push(Action::JumpTo(s)),
+                        None => out.push(Action::Notice(l(p, "位置は 200（2 秒）や 1:23.5 の形で", "Type the time like 200 (2 s) or 1:23.5").into())),
+                    },
+                    TimeOut::Dragged(s) => out.push(Action::JumpTo(s)),
+                    TimeOut::None => {}
+                }
+                ui.label(RichText::new("/").monospace());
+                match time_field(ui, t, &mut e.looplen, &mut e.focus_field, &mut e.loop_drag, loop_shown, v.is_master, color, (1.0, 86_400.0)) {
+                    TimeOut::Typed(text) => match parse_time(&text) {
+                        Some(s) if s > 0.0 && s < 1.0 => out.push(Action::Notice(l(p, "ループが 1 秒より短くなるので入れませんでした。20 秒なら 2000、1 分 30 秒なら 1:30 と打つ",
+                            "Not set: shorter than 1 s. Type 2000 for 20 s, or 1:30").into())),
+                        Some(s) => out.push(Action::SetLoop(s)),
+                        None => out.push(Action::Notice(l(p, "長さは 2000（20 秒）や 1:30 の形で", "Type the length like 2000 (20 s) or 1:30").into())),
+                    },
+                    TimeOut::Dragged(s) => out.push(Action::SetLoop(s)),
+                    TimeOut::None => {}
+                }
+                // What the loop length follows, switched in one place.
+                if v.is_master {
+                    ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
+                        if ui.selectable_label(v.loop_auto, l(p, "いちばん長い映像", "Longest Clip")).clicked() { out.push(Action::LoopToClip(None)); ui.close(); }
+                        ui.separator();
+                        for c in &v.clips {
+                            let len = if c.length > 0.0 { time_string(c.length) } else { l(p, "（長さが読めない）", "(length unknown)").into() };
+                            let on = v.loop_clip.as_ref() == Some(&c.id);
+                            if ui.add_enabled(c.length > 0.0, egui::Button::selectable(on, format!("{}  {len}", c.name))).clicked() {
+                                out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close();
+                            }
+                        }
+                    }).response.on_hover_text(l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows"));
+                }
+            });
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut together = v.loop_together;
+            if ui.add_enabled(v.is_master, egui::Checkbox::new(&mut together, l(p, "全部いっしょにループ", "Loop Together"))).changed() {
+                out.push(Action::SetLoopTogether(together));
+            }
+            // Drag and release to move every machine there.
+            let top = v.duration.max(0.1);
+            let mut val = shown.min(top);
+            ui.spacing_mut().slider_width = (ui.available_width() - 8.0).max(60.0);
+            let r = ui.add_enabled(v.is_master, egui::Slider::new(&mut val, 0.0..=top).show_value(false));
+            if r.dragged() || r.drag_started() { e.slider = Some(val); }
+            if r.drag_stopped() { e.slider = None; out.push(Action::JumpTo(val)); }
+            else if r.changed() && !r.dragged() { out.push(Action::JumpTo(val)); }
+        });
+    });
+}
+
+enum TimeOut { None, Typed(String), Dragged(f64) }
+
+/// A time shown as text (master only): a click turns it into a field, a drag left / right changes it
+/// and sets it on release.
+#[allow(clippy::too_many_arguments)]
+fn time_field(ui: &mut Ui, t: &Theme, edit: &mut Option<String>, focus: &mut bool, drag: &mut Option<Scrub>, value: f64, enabled: bool, color: Color32,
+    limit: (f64, f64)) -> TimeOut {
+    if !enabled { *edit = None; *drag = None; }
+    let size = egui::vec2(t.time * 4.2, t.time + 6.0);
+    let font = egui::FontId::monospace(t.time);
+    if let Some(text) = edit {
+        let r = ui.add(egui::TextEdit::singleline(text).desired_width(size.x).font(font));
+        if *focus {
+            // Opened with everything selected, as the Mac's field: typing replaces the time shown.
+            let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+            state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+            state.store(ui.ctx(), r.id);
+            r.request_focus();
+            *focus = false;
+            return TimeOut::None;
+        }
+        if r.lost_focus() {
+            let entered = ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let done = edit.take();
+            return match done { Some(s) if entered => TimeOut::Typed(s), _ => TimeOut::None };
+        }
+        return TimeOut::None;
+    }
+    let shown = time_string(drag.map(|d| d.value).unwrap_or(value));
+    let sense = if enabled { egui::Sense::click_and_drag() } else { egui::Sense::hover() };
+    let (rect, mut r) = ui.allocate_exact_size(size, sense);
+    ui.painter().rect_filled(rect, t.radius as f32, if r.hovered() && enabled { t.hover } else { t.button });
+    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, &shown, font, if enabled { color } else { ui.visuals().text_color() });
+    if !enabled { return TimeOut::None; }
+    r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+    if r.drag_started() { *drag = Some(Scrub { from: value, points: 0.0, value }); }
+    if r.dragged() {
+        if let Some(d) = drag {
+            let fine = if ui.input(|i| i.modifiers.shift) { 0.1 } else { 1.0 };
+            d.points += r.drag_delta().x as f64 * fine;
+            // Past an end, coming back moves at once.
+            d.points = d.points.clamp((limit.0 - d.from) / 0.1 - 1.0, (limit.1 - d.from) / 0.1 + 1.0);
+            d.value = (((d.from + d.points * 0.1) / 0.1).round() * 0.1).clamp(limit.0, limit.1);
+        }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+    }
+    if r.drag_stopped() {
+        if let Some(d) = drag.take() { if (d.value - d.from).abs() >= 0.05 { return TimeOut::Dragged(d.value); } }
+    }
+    if r.clicked() { *edit = Some(shown); *focus = true; }
+    TimeOut::None
+}
+
+fn tabs(ui: &mut Ui, current: &mut u8, names: &[&str]) {
+    ui.add_space(2.0);
+    ui.columns(names.len(), |cols| {
+        for (k, name) in names.iter().enumerate() {
+            cols[k].vertical_centered_justified(|ui| {
+                if ui.selectable_label(*current == k as u8, *name).clicked() { *current = k as u8; }
+            });
+        }
+    });
+    ui.add_space(2.0);
+}
+
+fn length_text(ui: &mut Ui, seconds: f64) {
+    let s = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
+    ui.label(RichText::new(s).monospace().small().color(weak(ui)));
+}
+
+/// A list row with the chosen one filled, text in the matching ink. Returns the whole row's presses.
+fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui::Response {
+    let fill = if chosen { t.select } else { Color32::TRANSPARENT };
+    let r = egui::Frame::new().fill(fill).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(4, 2)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        if chosen { ui.visuals_mut().override_text_color = Some(t.select_text); ui.visuals_mut().weak_text_color = Some(t.select_text); }
+        ui.horizontal(body);
+    }).response;
+    r.interact(egui::Sense::click())
+}
+
+/// The column names over a list: a press sorts what the list shows (ascending, descending, off).
+fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, with_number: bool) {
+    let arrow = |s: &Option<Sort>, key: SortKey| match s {
+        Some(s) if s.key == key => format!(" {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }),
+        _ => String::new(),
+    };
+    let head = |ui: &mut Ui, text: String, on: bool| {
+        let ink = if on { t.text } else { t.weak };
+        ui.add(egui::Label::new(RichText::new(text).small().strong().color(ink)).selectable(false).sense(egui::Sense::click()))
+            .on_hover_text(l(p, "押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順）。手前・奥は変わらない", "Sorts what the list shows (up, down, off). The front and back don't change"))
+    };
+    ui.horizontal(|ui| {
+        ui.add_space(4.0);
+        if with_number {
+            // # ascending (1 on top) is the list's own order.
+            let text = match sort { None => format!("# {I_CARET_UP}"), Some(s) if s.key == SortKey::Number => format!("# {I_CARET_DOWN}"), _ => "#".into() };
+            let on = sort.map(|s| s.key == SortKey::Number).unwrap_or(true);
+            if head(ui, text, on).clicked() { *sort = lists::next_number(*sort); }
+            ui.add_space(10.0);
+        }
+        let name = format!("Name{}", arrow(sort, SortKey::Name));
+        if head(ui, name, sort.map(|s| s.key == SortKey::Name).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Name); }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(4.0);
+            let length = format!("Duration{}", arrow(sort, SortKey::Length));
+            if head(ui, length, sort.map(|s| s.key == SortKey::Length).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Length); }
+        });
+    });
+}
+
+/// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
+/// what the file is (ControlView.swift `clipDetails`).
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
+    let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
+    ui.add_space(4.0);
+    section(ui, t, e, "details", &c.name, |ui, _| {
+        let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
+        match &v.still {
+            Some((of, tex, [w, h])) if of == id && *w > 0.0 && *h > 0.0 => {
+                let k = (rect.width() / w).min(rect.height() / h);
+                let at = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
+                ui.painter().image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+            }
+            _ => {
+                let words = if c.broken { l(p, "開けません", "can't open") } else { l(p, "読み込み中…", "Reading…") };
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(t.small), Color32::from_gray(170));
+            }
+        }
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Size").color(weak(ui)));
+            let mut percent = p.preview_size * 100.0;
+            ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(40.0);
+            if ui.add(egui::Slider::new(&mut percent, 30.0..=100.0).show_value(false)).changed() { p.preview_size = percent.round() / 100.0; }
+            ui.label(RichText::new(format!("{:.0} %", p.preview_size * 100.0)).monospace());
+            if ui.add_enabled((p.preview_size - 0.5).abs() > 0.001, egui::Button::new(icon(I_RESET, 12.0))).on_hover_text(l(p, "50 % に戻す", "Back to 50 %")).clicked() {
+                p.preview_size = 0.5;
+            }
+        });
+        if let Some((w, h, fps, vfr)) = c.info {
+            property(ui, t, l(p, "大きさ", "Size (px)"), format!("{w} × {h}"));
+            property(ui, t, l(p, "コマ数/秒", "Frame rate"), if vfr { format!("{fps:.3} fps (VFR)") } else { format!("{fps:.3} fps") });
+            property(ui, t, l(p, "長さ", "Duration"), time_string(c.length));
+        }
+        ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
+    });
+}
+
+/// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
+/// not (ControlView.swift :672). Some(name) when it is to be kept.
+pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
+    let (_, text, focus) = e.renaming.as_mut()?;
+    let r = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()));
+    if *focus {
+        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
+        state.store(ui.ctx(), r.id);
+        r.request_focus();
+        *focus = false;
+        return None;
+    }
+    if !r.lost_focus() { return None; }
+    let cancelled = ui.input(|i| i.key_pressed(egui::Key::Escape));
+    let done = e.renaming.take().map(|x| x.1);
+    if cancelled { None } else { done }
+}
+
+/// The seat's Screens (ControlView.swift :668): choose, rename (double click), add, delete, and
+/// where the chosen one goes.
+fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let chosen = v.shown().map(|o| o.id.clone());
+    for (k, o) in v.outputs.iter().enumerate() {
+        let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
+        let here = chosen.as_ref() == Some(&o.id);
+        let mut typed = None;
+        let r = row(ui, t, here, |ui| {
+            ui.label(icon(I_MONITOR, 14.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let full = if o.full { l(p, "・全画面", " · full") } else { "" };
+                ui.add(egui::Label::new(RichText::new(format!("Display {}{full}", o.display + 1)).small()).selectable(false));
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    if renaming { typed = name_field(ui, e, &o.name); }
+                    else { ui.add(egui::Label::new(format!("{}  {}", k + 1, o.name)).truncate().selectable(false)); }
+                });
+            });
+        });
+        if let Some(name) = typed {
+            if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
+        }
+        if r.clicked() || r.secondary_clicked() { e.last_list = None; }
+        if (r.clicked() || r.secondary_clicked()) && !here {
+            e.layer = None;
+            out.push(Action::SelectScreen(o.id.clone()));
+        }
+        if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
+        r.context_menu(|ui| {
+            if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
+            if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
+        });
+    }
+    let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    ui.horizontal(|ui| {
+        if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
+            // the first display no Screen is on
+            let display = (0..v.displays.len()).find(|d| !v.outputs.iter().any(|o| o.display == *d)).unwrap_or(0);
+            let id = edit::new_id();
+            e.layer = None;
+            out.push(Action::Edit(Change::AddScreen { seat, id: id.clone(), name: format!("Screen {}", v.outputs.len() + 1), display: display as u64 }));
+            out.push(Action::SelectScreen(id));
+        }
+        if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す…", "Delete the chosen screen")) {
+            if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
+        }
+    });
+    let Some(o) = v.shown() else { return };
+    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
+    ui.menu_button(format!("{}  {I_CARET_DOWN}", name(o.display)), |ui| {
+        // the connected ones, and the one set even when it is not there
+        for i in 0..v.displays.len().max(o.display + 1) {
+            if ui.selectable_label(i == o.display, name(i)).clicked() && i != o.display {
+                out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 }));
+                ui.close();
+            }
+        }
+    }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
+    let mut full = o.full;
+    if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
+        .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+}
+
+/// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
+fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    match e.last_list.take() {
+        Some(List::Layers) => if let Some(id) = e.chosen_layer(v).map(|l| l.id.clone()) {
+            let ids = e.layer_picks.target(&id, &layer_order(v, e));
+            remove_layers(p, v, e, out, ids)
+        },
+        Some(List::Footage) => if let Some(id) = e.clip.clone() {
+            let ids = e.clip_picks.target(&id, &clip_order(v, e));
+            remove_clips(p, v, e, out, ids)
+        },
+        None => {}
+    }
+}
+
+/// The rows of the Layers and Footage lists, as they are shown.
+fn layer_order(v: &View, e: &Edit) -> Vec<String> {
+    let Some(o) = v.shown() else { return vec![] };
+    lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length).into_iter().map(|k| o.layers[k].id.clone()).collect()
+}
+fn clip_order(v: &View, e: &Edit) -> Vec<String> { lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length).into_iter().map(|k| v.clips[k].id.clone()).collect() }
+
+/// ↑ ↓: the row above or below becomes the chosen one (the picks are dropped).
+fn step_row(v: &View, e: &mut Edit, by: i32, out: &mut Vec<Action>) {
+    match e.last_list {
+        Some(List::Layers) => {
+            let from = e.chosen_layer(v).map(|l| l.id.clone());
+            if let Some(next) = picks::step(&layer_order(v, e), from.as_deref(), by) { e.choose(next); out.push(Action::Chosen); }
+        }
+        Some(List::Footage) => {
+            if let Some(next) = picks::step(&clip_order(v, e), e.clip.as_deref(), by) { (e.clip, e.clip_picks) = (Some(next), Picked::default()); }
+        }
+        _ => {}
+    }
+}
+
+/// Deleting a Screen takes its layers and their adjustments: asked first.
+fn remove_screen(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    if v.outputs.len() < 2 {
+        out.push(Action::Notice(l(p, "Screen は 1 つ以上要ります", "At least one screen is needed").into()));
+    } else if let Some(o) = v.outputs.iter().find(|o| o.id == id) {
+        e.layer = None;
+        crate::settings::ask(p, e, out, crate::settings::delete_screen(p, &o.name, id));
+    }
+}
+
+/// A small button under a list.
+fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
+    ui.add_enabled(enabled, egui::Button::new(icon(glyph, 13.0)).min_size(egui::vec2(24.0, 20.0))).on_hover_text(tip).clicked()
+}
+
+/// The buttons under Layers (the Mac's ListBar: add, delete, forward, backward) and duplicate.
+fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    let Some(o) = v.shown() else { return };
+    let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
+    ui.horizontal(|ui| {
+        // A new layer shows the chosen layer's movie, else the first (as the Mac's + takes the first).
+        let clip = chosen.as_ref().map(|c| c.2.clone()).or_else(|| v.clips.first().map(|c| c.id.clone()));
+        if tool(ui, I_PLUS, clip.is_some(), l(p, "レイヤーを足す（選んでいるレイヤーの映像で、いちばん手前に）", "Add a layer (in front, with the chosen layer's clip)")) {
+            let id = edit::new_id();
+            e.layer = Some(id.clone());
+            out.push(Action::Edit(Change::AddLayer { screen: o.id.clone(), clip: clip.unwrap_or_default(), id }));
+        }
+        if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだレイヤーを消す（Ctrl+Z で戻せる）", "Delete the chosen layer (Ctrl+Z brings it back)")) {
+            if let Some(c) = &chosen { remove_layer(p, v, e, out, &c.0); }
+        }
+        if tool(ui, I_COPY, chosen.is_some(), l(p, "選んだレイヤーを複製（すぐ手前に）", "Duplicate the chosen layer (just in front)")) {
+            if let Some(c) = &chosen {
+                let id = edit::new_id();
+                e.layer = Some(id.clone());
+                out.push(Action::Edit(Change::DuplicateLayer { layer: c.0.clone(), id }));
+            }
+        }
+        if tool(ui, I_TILE, o.layers.len() > 1, l(p, "4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) {
+            out.push(Action::Edit(Change::Tile { screen: o.id.clone() }));
+        }
+        ui.add_space(6.0);
+        // number 1 is the front
+        let (front, back) = chosen.as_ref().map(|c| (c.1 == 1, c.1 == o.layers.len())).unwrap_or((true, true));
+        if tool(ui, I_UP, !front, l(p, "選んだレイヤーを手前へ", "Bring the chosen layer forward")) {
+            if let Some(c) = &chosen { out.push(Action::Edit(Change::MoveLayer { layer: c.0.clone(), by: 1 })); }
+        }
+        if tool(ui, I_DOWN, !back, l(p, "選んだレイヤーを奥へ", "Send the chosen layer backward")) {
+            if let Some(c) = &chosen { out.push(Action::Edit(Change::MoveLayer { layer: c.0.clone(), by: -1 })); }
+        }
+    });
+}
+
+/// The movies of the show as menu items; the one pressed, if any.
+fn clip_menu(ui: &mut Ui, v: &View, current: &str) -> Option<String> {
+    let mut chosen = None;
+    for c in &v.clips {
+        if ui.selectable_label(c.id == current, &c.name).clicked() { chosen = Some(c.id.clone()); ui.close(); }
+    }
+    chosen
+}
+
+fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    let names = ids.iter().filter_map(|id| v.shown().and_then(|o| o.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone())).collect::<Vec<_>>();
+    (e.layer, e.layer_picks) = (None, Picked::default());
+    crate::settings::ask(p, e, out, crate::settings::delete_layers(p, &names, ids));
+}
+
+fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    let ids = e.layer_picks.target(id, &layer_order(v, e));
+    remove_layers(p, v, e, out, ids);
+}
+
+/// Removing movies takes the layers that show them with them, on every seat: asked first.
+fn remove_clips(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    if v.clips.len() <= ids.len() {
+        out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
+        return;
+    }
+    let names = ids.iter().filter_map(|id| v.clips.iter().find(|c| &c.id == id).map(|c| c.name.clone())).collect::<Vec<_>>();
+    (e.clip, e.clip_picks) = (None, Picked::default());
+    crate::settings::ask(p, e, out, crate::settings::remove_clips(p, &names, ids));
+}
+
+fn remove_clip(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+    let ids = e.clip_picks.target(id, &clip_order(v, e));
+    remove_clips(p, v, e, out, ids);
+}
+
+
+fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。それぞれレイヤーもできる）", "Add clips… (each also gets a layer)")) { out.push(Action::AddClips); }
+        let chosen = e.clip.clone().filter(|id| v.clips.iter().any(|c| &c.id == id));
+        if tool(ui, I_SWAP, !v.busy && chosen.is_some(), l(p, "選んだ映像を別のファイルに差し替える…", "Replace the chosen clip's file…")) {
+            if let Some(id) = &chosen { out.push(Action::ReplaceClip(id.clone())); }
+        }
+        if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだ映像をショーから外す…（ファイルは消さない）", "Remove the chosen clip from the show (the file is kept)")) {
+            if let Some(id) = &chosen { remove_clip(p, v, e, out, id); }
+        }
+    });
+}
+
+fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let broken = v.clips.iter().any(|c| c.broken);
+    tabs(ui, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
+    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        if p.left_tab == 0 {
+            section(ui, t, e, "screens", "Screens", |ui, e| screen_list(ui, v, p, t, e, out));
+            section(ui, t, e, "layers", "Layers", |ui, e| {
+                let Some(o) = v.shown() else { return };
+                if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
+                column_header(ui, p, t, &mut e.layer_sort, true);
+                let chosen = e.chosen_layer(v).map(|l| l.id.clone());
+                // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
+                // layer when the view is sorted.
+                let mut rows: Vec<egui::Rect> = vec![];
+                let order = layer_order(v, e);
+                for k in lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length) {
+                    let layer = &o.layers[k];
+                    let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
+                    let mut typed = None;
+                    let mut eye = egui::Rect::NOTHING;
+                    let r = row(ui, t, e.layer_picks.lit(&layer.id, chosen.as_deref()), |ui| {
+                        ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
+                        eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            length_text(ui, layer.length);
+                            if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                if renaming {
+                                    typed = name_field(ui, e, &layer.clip);
+                                } else {
+                                    let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
+                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                                }
+                            });
+                        });
+                    });
+                    if let Some(name) = typed {
+                        let now = if layer.named { layer.name.as_str() } else { "" };
+                        if name.trim() != now { out.push(Action::Edit(Change::RenameLayer { layer: layer.id.clone(), name })); }
+                    }
+                    rows.push(r.rect);
+                    // A drag moves the layer (not while the view is sorted: the list's order is then not
+                    // front to back).
+                    let r = r.interact(egui::Sense::click_and_drag());
+                    if r.drag_started() && e.layer_sort.is_none() && !renaming { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
+                    // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
+                    let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
+                    if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
+                    else if r.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
+                        if next.focus != chosen { out.push(Action::Chosen); }
+                        e.layer = next.focus.clone();
+                        e.layer_picks = next;
+                        e.last_list = Some(List::Layers);
+                    } else if r.secondary_clicked() {
+                        // a row not among the picked ones: the menu is for it alone
+                        if !e.layer_picks.picks.contains(&layer.id) {
+                            if chosen.as_ref() != Some(&layer.id) { out.push(Action::Chosen); }
+                            e.choose(layer.id.clone());
+                        }
+                        e.last_list = Some(List::Layers);
+                    }
+                    if r.double_clicked() && !on_eye && !renaming {
+                        e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
+                    }
+                    let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
+                    r.context_menu(|ui| layer_menu(ui, v, p, e, out, layer, chosen.as_deref()));
+
+                }
+                if let Some((id, _)) = e.dragging.clone() {
+                    let pointer = ui.input(|i| i.pointer.latest_pos());
+                    if let Some(at) = pointer {
+                        let place = rows.iter().filter(|r| r.center().y < at.y).count();
+                        e.dragging = Some((id.clone(), place));
+                    }
+                    let place = e.dragging.as_ref().map(|d| d.1).unwrap_or(0).min(rows.len());
+                    let y = if place < rows.len() { rows[place].top() - 1.0 } else { rows.last().map(|r| r.bottom() + 1.0).unwrap_or(0.0) };
+                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(2.0, t.select)); }
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    if !ui.input(|i| i.pointer.primary_down()) {
+                        e.dragging = None;
+                        // From row `from` to the gap `place`: the number it ends up with.
+                        if let Some(from) = o.layers.iter().position(|l| l.id == id) {
+                            let number = if place > from { place } else { place + 1 };
+                            if number != from + 1 { out.push(Action::Edit(Change::PlaceLayer { layer: id, number })); }
+                        }
+                    }
+                }
+                layer_buttons(ui, v, p, e, out);
+            });
+            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
+        } else {
+            section(ui, t, e, "footage", "Footage", |ui, e| {
+                column_header(ui, p, t, &mut e.clip_sort, false);
+                let order = clip_order(v, e);
+                for k in lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length) {
+                    let c = &v.clips[k];
+                    let r = row(ui, t, e.clip_picks.lit(&c.id, e.clip.as_deref()), |ui| {
+                        ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
+                        if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            length_text(ui, c.length);
+                            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
+                            });
+                        });
+                    });
+                    if r.clicked() {
+                        let m = ui.input(|i| i.modifiers);
+                        let next = e.clip_picks.click(&c.id, e.clip.as_deref(), &order, m.command, m.shift);
+                        e.clip = next.focus.clone();
+                        e.clip_picks = next;
+                        e.last_list = Some(List::Footage);
+                    } else if r.secondary_clicked() {
+                        if !e.clip_picks.picks.contains(&c.id) { (e.clip, e.clip_picks) = (Some(c.id.clone()), Picked::default()); }
+                        e.last_list = Some(List::Footage);
+                    }
+                    r.context_menu(|ui| footage_menu(ui, v, p, e, out, c));
+
+                }
+                clip_buttons(ui, v, p, e, out);
+            });
+            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
+        }
+    });
+}
+
+/// A layer row's menu (ControlView.swift layerMenu :749).
+fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, layer: &LayerView, chosen: Option<&str>) {
+    let many = e.layer_picks.picks.contains(&layer.id) && e.layer_picks.picks.len() > 1;
+    if !many {
+        if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
+        ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
+            if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
+            ui.separator();
+            if ui.button(l(p, "ファイルから選ぶ…", "Choose a File…")).clicked() { out.push(Action::LayerFromFile(layer.id.clone())); ui.close(); }
+        });
+        if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(layer.clip_id.clone())); ui.close(); }
+        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(layer.clip_id.clone()))); ui.close(); }
+        if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); ui.close(); }
+        if ui.button(l(p, "複製", "Duplicate")).clicked() {
+            let id = edit::new_id();
+            e.choose(id.clone());
+            out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
+            ui.close();
+        }
+        ui.separator();
+        let last = v.shown().map(|o| o.layers.len()).unwrap_or(0);
+        if ui.add_enabled(layer.number > 1, egui::Button::new(l(p, "手前へ", "Bring Forward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: 1 })); ui.close(); }
+        if ui.add_enabled(layer.number < last, egui::Button::new(l(p, "奥へ", "Send Backward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: -1 })); ui.close(); }
+        ui.separator();
+    }
+    let _ = chosen;
+    let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
+        else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
+    if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
+}
+
+/// A footage row's menu (ControlView.swift clipMenu :777).
+fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView) {
+    let many = e.clip_picks.picks.contains(&c.id) && e.clip_picks.picks.len() > 1;
+    if !many {
+        if ui.button(l(p, "差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
+        if let Some(layer) = e.chosen_layer(v).map(|l| l.id.clone()) {
+            if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
+        }
+        if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
+        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close(); }
+        if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(c.id.clone())); ui.close(); }
+        ui.separator();
+    }
+    let words = if many { if p.japanese { format!("映像 {} 本をショーから外す…", e.clip_picks.picks.len()) } else { format!("Remove {} Clips from Show…", e.clip_picks.picks.len()) } }
+        else { l(p, "ショーから外す…", "Remove from Show…").to_string() };
+    if ui.button(words).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
+}
+
+fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    header_bar(ui, t, None, l(p, "Status（映像ごと）", "Status (per clip)"));
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                let legend = l(p, "緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "green OK, orange check, red fix. After → is what to do");
+                ui.add(egui::Label::new(RichText::new(legend).small().color(weak(ui))).truncate());
+            });
+        });
+    });
+    status_list(ui, &v.status, t);
+}
+
+/// The lines of the status, scrolled both ways (also the Seat Map's Debug tab).
+pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
+    egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+        for s in lines {
+            let color = match s.level { 1 => t.good, 2 => t.warn, 3 => t.bad, _ => weak(ui) };
+            ui.horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());
+                if s.level == 0 { ui.painter().circle_stroke(rect.center(), 3.5, egui::Stroke::new(1.0, color)); }
+                else { ui.painter().circle_filled(rect.center(), 4.0, color); }
+                let text = RichText::new(&s.text).monospace().size(t.small + 0.5);
+                ui.add(egui::Label::new(if s.level >= 2 { text.strong() } else { text }).extend());
+            });
+            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(egui::Label::new(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color)).extend()); }); }
+        }
+    });
+}
+
+/// "name ..... value" (read only in this version).
+fn property(ui: &mut Ui, t: &Theme, name: &str, value: String) {
+    ui.horizontal(|ui| {
+        ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(name).color(weak(ui))));
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width() - 4.0, t.body + 7.0), egui::Sense::hover());
+        ui.painter().rect_filled(rect, t.radius as f32, t.button);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, value, egui::FontId::monospace(t.body - 0.5), t.editable);
+    });
+}
+
+/// A slider with its number, which can be dragged or clicked and typed; ↺ (or a double click on
+/// the name) puts the first value back (ControlView.swift `SliderRow` :1464). `shown`, the range and
+/// `default` are as written on screen; the value given back is that divided by `per`. A value
+/// outside the range (set by the keys or the Mac) is shown as it is until it is changed here.
+#[allow(clippy::too_many_arguments)]
+fn slider_row(ui: &mut Ui, t: &Theme, p: &Prefs, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>, default: f64, speed: f64, digits: usize,
+    suffix: &str, per: f64) -> Option<f64> {
+    ui.horizontal(|ui| {
+        let high = t.body + 7.0;
+        ui.spacing_mut().interact_size.y = high;
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let label = ui.add_sized([62.0, high], egui::Label::new(RichText::new(name).color(weak(ui))).truncate().selectable(false).sense(egui::Sense::click()));
+        let different = (shown - default).abs() > 1e-9;
+        let mut x = shown;
+        let number_wide = 60.0;
+        ui.spacing_mut().slider_width = (ui.available_width() - number_wide - 30.0).max(40.0);
+        let slid = ui.add(egui::Slider::new(&mut x, range.clone()).show_value(false).clamping(egui::SliderClamping::Edits)).changed();
+        let w = egui::DragValue::new(&mut x).range(range).clamp_existing_to_range(false).speed(speed).fixed_decimals(digits)
+            .suffix(suffix.to_string()).update_while_editing(false);
+        let typed = ui.add_sized([number_wide, high], w).changed();
+        let tip = if p.japanese { format!("最初の値（{default:.digits$}{suffix}）に戻す。名前のダブルクリックでも戻る") }
+            else { format!("Reset to the default ({default:.digits$}{suffix}). Double-clicking the name also resets") };
+        let back = ui.add_enabled(different, egui::Button::new(icon(I_RESET, 12.0)).frame(false).min_size(egui::vec2(18.0, high))).on_hover_text(tip);
+        if different && (back.clicked() || label.double_clicked()) { return Some(default / per); }
+        ((slid || typed) && (x - shown).abs() > 1e-9).then(|| x / per)
+    }).inner
+}
+
+/// A number of the chosen layer.
+#[allow(clippy::too_many_arguments)]
+fn number(ui: &mut Ui, t: &Theme, p: &Prefs, out: &mut Vec<Action>, layer: &str, field: Field, name: &str, shown: f64, range: std::ops::RangeInclusive<f64>,
+    default: f64, speed: f64, digits: usize, suffix: &str, per: f64) {
+    if let Some(v) = slider_row(ui, t, p, name, shown, range, default, speed, digits, suffix, per) {
+        out.push(Action::Edit(Change::Number { layer: layer.to_string(), field, value: v }));
+    }
+}
+
+
+
+fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let Some(o) = v.shown() else { return };
+    if e.chosen_layer(v).is_none() {
+        ui.add(egui::Label::new(RichText::new(l(p, "左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できます", "Select a layer at the left to adjust its transform, crop, mask and corner pin here")).color(weak(ui))).wrap());
+    }
+    if let Some(layer) = e.chosen_layer(v) {
+        ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
+        ui.horizontal(|ui| {
+            ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(l(p, "映像", "Clip")).color(weak(ui))));
+            ui.menu_button(format!("{}  {I_CARET_DOWN}", layer.clip), |ui| {
+                if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
+            });
+        });
+        section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
+            number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0);
+            number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
+            if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
+        });
+        section(ui, t, e, "look", l(p, "不透明度", "Opacity"), |ui, _| {
+            number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
+        });
+        section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
+            let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
+            for (k, (field, name)) in sides.into_iter().enumerate() {
+                number(ui, t, p, out, &layer.id, field, name, layer.crop[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0);
+            }
+            number(ui, t, p, out, &layer.id, Field::Feather, l(p, "ぼかし", "Feather"), layer.feather * 100.0, 0.0..=25.0, 0.0, 0.2, 1, " %", 100.0);
+        });
+        let broken = layer.mask.is_some() && !layer.mask_ok;
+        let title = format!("{}{}", l(p, "マスク", "Mask"), if broken { " ⚠" } else { "" });
+        section(ui, t, e, "mask", &title, |ui, _| {
+            let words = layer.mask.clone().unwrap_or_else(|| l(p, "なし", "none").into());
+            if broken { ui.add(egui::Label::new(RichText::new(format!("{words}{}", l(p, "（見つからない・読めない）", " (missing or unreadable)"))).color(t.bad)).wrap()); }
+            else { ui.add(egui::Label::new(words).truncate()); }
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "画像を選ぶ…", "Choose Image…")).clicked() { out.push(Action::ChooseMask(layer.id.clone())); }
+                if ui.add_enabled(layer.mask.is_some(), egui::Button::new(l(p, "外す", "Remove"))).clicked() { out.push(Action::Edit(Change::Mask { layer: layer.id.clone(), path: None })); }
+            });
+            let mut invert = layer.mask_invert;
+            if ui.add_enabled(layer.mask.is_some(), egui::Checkbox::new(&mut invert, l(p, "白黒を入れ替える", "Invert"))).changed() {
+                out.push(Action::Edit(Change::MaskInvert { layer: layer.id.clone(), on: invert }));
+            }
+        });
+        section(ui, t, e, "warp", l(p, "四隅・曲面", "Corner Pin and Mesh"), |ui, _| {
+            let editing = v.editing.as_ref().map(|d| d.mode);
+            let mut grid = v.grid;
+            if ui.checkbox(&mut grid, l(p, "確認用の格子（G）", "Grid (G)")).changed() { out.push(Action::ToggleGrid); }
+            ui.horizontal(|ui| {
+                if ui.selectable_label(editing == Some(Mode::Corners), l(p, "四隅を編集 (E)", "Edit Corners (E)")).clicked() { out.push(Action::EditMode(Mode::Corners)); }
+                if ui.add_enabled(layer.pinned, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Corners { layer: layer.id.clone(), corners: None })); }
+            });
+            ui.horizontal(|ui| {
+                if ui.selectable_label(editing == Some(Mode::Mesh), l(p, "曲面を編集 (W)", "Edit Mesh (W)")).clicked() { out.push(Action::EditMode(Mode::Mesh)); }
+                if ui.add_enabled(layer.curved, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Mesh { layer: layer.id.clone(), mesh: vec![] })); }
+            });
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(l(p, "メッシュの分割", "Mesh Size")).color(weak(ui)));
+                let n = layer.mesh_points;
+                ui.menu_button(format!("{n} × {n}  {I_CARET_DOWN}"), |ui| {
+                    for k in 2..=8u64 {
+                        if ui.selectable_label(k == n, format!("{k} × {k}")).clicked() && k != n {
+                            out.push(Action::Edit(Change::MeshSize { layer: layer.id.clone(), points: k }));
+                            ui.close();
+                        }
+                    }
+                }).response.on_hover_text(l(p, "分割を変えると、曲げた形は平らに戻る", "A new size starts flat"));
+            });
+        });
+    }
+    section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
+        let sides = [(Edge::Left, l(p, "左", "Left")), (Edge::Right, l(p, "右", "Right")), (Edge::Top, l(p, "上", "Top")), (Edge::Bottom, l(p, "下", "Bottom"))];
+        for (k, (edge, name)) in sides.into_iter().enumerate() {
+            if let Some(x) = slider_row(ui, t, p, name, o.blend[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0) {
+                out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge, value: x }));
+            }
+        }
+        if let Some(x) = slider_row(ui, t, p, l(p, "ガンマ", "Gamma"), o.blend[4], 0.5..=4.0, 2.2, 0.01, 2, "", 1.0) {
+            out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge: Edge::Gamma, value: x }));
+        }
+    });
+    ui.add_space(6.0);
+    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
+}
+
+
+/// The machines the master hears (ControlView.swift :1831).
+fn peer_table(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+    if v.peers.is_empty() {
+        ui.add(egui::Label::new(RichText::new(l(p, "フォロワーはまだ見えない。ほかの機器で SyncPlayer を開くと、ここに並ぶ。", "No followers yet. Open SyncPlayer on other machines and they appear here.")).small().color(weak(ui))).wrap());
+        return;
+    }
+    egui::Grid::new("peers").num_columns(4).spacing([8.0, 3.0]).show(ui, |ui| {
+        for title in [l(p, "名前", "Name"), "Seat", l(p, "ずれ", "Error"), l(p, "版・注意", "Version / Notes")] { ui.label(RichText::new(title).small().color(weak(ui))); }
+        ui.end_row();
+        for r in &v.peers {
+            let short = |ui: &mut Ui, text: RichText, most: f32, tip: &str| {
+                ui.scope(|ui| { ui.set_max_width(most); ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip); });
+            };
+            short(ui, RichText::new(&r.name), 80.0, &r.name);
+            let seat = r.seat.clone().unwrap_or("—".into());
+            if r.clash { short(ui, RichText::new(format!("⚠ {seat}")).color(t.warn), 60.0, l(p, "同じ Seat の機器がほかにもあります。どちらかの Seat を変えてください", "Another machine is in the same seat. Change the seat on one of them")); }
+            else { short(ui, RichText::new(&seat), 60.0, &seat); }
+            ui.label(RichText::new(r.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())).small().monospace());
+            short(ui, RichText::new(&r.note).color(if r.bad { t.warn } else { t.weak }), 80.0, &r.note);
+            ui.end_row();
+        }
+    });
+}
+
+/// The rest of Setup (ControlView.swift "This Mac" :1869, "Exhibition Setup" :1896, "Checks and
+/// Troubleshooting" :1909).
+fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let yes = |on: bool| if on { l(p, "はい", "Yes") } else { l(p, "いいえ", "No") };
+    section(ui, t, e, "thispc", "This PC", |ui, _| {
+        egui::Grid::new("this pc").num_columns(2).spacing([10.0, 3.0]).show(ui, |ui| {
+            let rows = [(l(p, "名前", "Name"), v.pc_name.clone()), (l(p, "版", "Version"), v.version.clone()),
+                (l(p, "役", "Role"), if v.is_master { l(p, "マスター", "Master") } else { l(p, "フォロワー", "Follower") }.to_string()),
+                (l(p, "展示のマスター", "Exhibition master"), yes(p.exhibit_master).to_string()),
+                (l(p, "操作の窓なしで開始", "Start without window"), yes(p.hide_control).to_string()),
+                (l(p, "ログインで開く", "Open at login"), yes(v.opens_at_login).to_string()),
+                (l(p, "ショー", "Show"), v.show_name.clone())];
+            for (what, value) in rows {
+                ui.label(RichText::new(what).color(weak(ui)));
+                ui.add(egui::Label::new(value).truncate());
+                ui.end_row();
+            }
+        });
+        if ui.button(l(p, "設定…（Ctrl+,）", "Settings… (Ctrl+,)")).clicked() { out.push(Action::Settings); }
+    });
+    section(ui, t, e, "exhibit", l(p, "展示の準備（設置のとき 1 回）", "Exhibition Setup (once)"), |ui, _| {
+        let note = |ui: &mut Ui, words: &str| { ui.add(egui::Label::new(RichText::new(words).small().color(weak(ui))).wrap()); ui.add_space(4.0); };
+        let mut on = v.opens_at_login;
+        if ui.checkbox(&mut on, l(p, "ログインしたら SyncPlayer を開く", "Open SyncPlayer at Login")).changed() { out.push(Action::SetOpenAtLogin(on)); }
+        note(ui, l(p, "全台で入れる。サインインするだけで、前に開いたショーを、この PC の Seat・全画面・音で開きます。この版の exe の場所を覚えます（動かしたら入れ直す）。",
+            "Turn on for all machines. Signing in opens the last show in this PC's seat. It remembers where this exe is (turn it on again after moving it)."));
+        let mut on = p.hide_control;
+        if ui.checkbox(&mut on, l(p, "起動したとき操作の窓を出さない", "Start Without the Control Window")).changed() { out.push(Action::SetHideControl(on)); }
+        note(ui, l(p, "展示でフォロワーだけをする PC に入れる。操作の窓は S で出し入れできます。", "For machines that only follow. S shows and hides the control window."));
+        let mut on = p.exhibit_master;
+        if ui.checkbox(&mut on, l(p, "この PC を展示のマスターにする", "Make This PC the Exhibition Master")).changed() { out.push(Action::SetExhibitMaster(on)); }
+        note(ui, l(p, "全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生します。",
+            "One machine only. It becomes master now, and from then on starts as master and plays 3 s after opening."));
+    });
+    section(ui, t, e, "trouble", l(p, "点検と困ったとき", "Checks and Troubleshooting"), |ui, _| {
+        let mut on = v.show_ident;
+        if ui.checkbox(&mut on, l(p, "名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)")).changed() { out.push(Action::ShowIdent(on)); }
+        ui.add(egui::Label::new(RichText::new(l(p, "どの PC のどのディスプレイかを確かめる。マスターで入れると全台に出ます。", "Find which machine and display is which. On the master it shows on all machines.")).small().color(weak(ui))).wrap());
+        let mut on = v.show_info;
+        if ui.checkbox(&mut on, l(p, "動作確認の文字を出す（I）", "Show Info Text (I)")).changed() { out.push(Action::ShowInfo(on)); }
+        if v.is_master && ui.button(l(p, "全台を頭からやり直す（R）", "Restart All from the Top (R)")).clicked() { out.push(Action::Home); }
+        ui.add(egui::Label::new(RichText::new(l(p, "1 台だけ映らない・ずれるときは、その機器の SyncPlayer を終了して開き直します（数秒でそろう）。全部止まったときは、展示のマスターを開き直します。",
+            "If one machine is blank or off, quit SyncPlayer on it and open it again (syncs in seconds). If all stopped, reopen the exhibition master.")).small().color(weak(ui))).wrap());
+    });
+}
+
+/// A choice among a few words.
+fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
+    ui.horizontal_wrapped(|ui| {
+        for (k, name) in names.iter().enumerate() {
+            if ui.selectable_label(*current == k as u8, *name).clicked() { *current = k as u8; }
+        }
+    });
+}
+
+fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    tabs(ui, &mut p.right_tab, &["Properties", "Setup", "Guide"]);
+    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
+        1 => {
+            section(ui, t, e, "check", "Pre-show Check", |ui, _| crate::guide::check_list(ui, v, p, out));
+            section(ui, t, e, "appearance", l(p, "この PC の見た目", "This PC's appearance"), |ui, _| {
+                ui.label(RichText::new(l(p, "色", "Colors")).small().color(weak(ui)));
+                let colors = [l(p, "Windows に合わせる", "System"), l(p, "ライト", "Light"), l(p, "ダーク", "Dark")].map(String::from);
+                choice(ui, &mut p.theme, &colors.each_ref().map(String::as_str));
+                ui.label(RichText::new(l(p, "言語", "Language")).small().color(weak(ui)));
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
+                    if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
+                });
+            });
+            section(ui, t, e, "machines", "Connected Machines", |ui, _| {
+                if ui.button("Seat Map").on_hover_text(l(p, "全部の Seat と機器を図で見る（Ctrl+Shift+M）", "See every seat and machine as a map (Ctrl+Shift+M)")).clicked() { out.push(Action::SeatMap); }
+                if v.is_master { peer_table(ui, v, p, t); }
+            });
+            setup_this_pc(ui, v, p, t, e, out);
+        }
+
+        2 => crate::guide::steps(ui, v, p, out),
+        _ => properties(ui, v, p, t, e, out),
+    });
+}
+
+#[cfg(test)]
+#[path = "panels_tests.rs"]
+pub(crate) mod tests;

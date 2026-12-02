@@ -16,6 +16,8 @@ pub struct Look {
     pub crop_l: f64, pub crop_r: f64, pub crop_t: f64, pub crop_b: f64,
     pub feather: f64,
     pub corners: Option<[f64; 8]>,
+    /// The check grid drawn on the layer (G).
+    pub show_grid: bool,
     pub mesh_cols: usize, pub mesh_rows: usize, pub mesh: Vec<f64>,
     // edge blend of 0.3.4 and before (read only to build the Screen's blend)
     pub blend_l: f64, pub blend_r: f64, pub blend_t: f64, pub blend_b: f64, pub blend_gamma: f64,
@@ -24,7 +26,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
-            feather: 0.0, corners: None, mesh_cols: 4, mesh_rows: 4, mesh: vec![],
+            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
 }
@@ -39,6 +41,7 @@ impl Look {
         s.blend_l = n("blendL", 0.0); s.blend_r = n("blendR", 0.0); s.blend_t = n("blendT", 0.0); s.blend_b = n("blendB", 0.0);
         s.blend_gamma = n("blendGamma", 2.2);
         s.feather = n("feather", 0.0).clamp(0.0, 0.5);
+        s.show_grid = v.get("showGrid").and_then(|x| x.as_bool()).unwrap_or(false);
         s.corners = v.get("corners").and_then(|c| c.as_array()).and_then(|a| {
             let f: Vec<f64> = a.iter().filter_map(|x| x.as_f64()).collect();
             (f.len() == 8).then(|| [f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]])
@@ -59,7 +62,8 @@ impl Look {
 
 #[derive(Debug, Clone)]
 pub struct Layer {
-    pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
+    /// "" in a hand-written file without ids (edit.rs gives it one when the show is first read).
+    pub id: String, pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
     pub look: Look, pub mask: Option<String>, pub mask_invert: bool,
 }
 
@@ -69,9 +73,15 @@ pub struct Blend { pub l: f64, pub r: f64, pub t: f64, pub b: f64, pub gamma: f6
 impl Default for Blend { fn default() -> Self { Blend { l: 0.0, r: 0.0, t: 0.0, b: 0.0, gamma: 2.2 } } }
 
 #[derive(Debug, Clone)]
-pub struct Output { pub name: String, pub layers: Vec<Layer>, pub blend: Blend }
+pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pub blend: Blend }
 #[derive(Debug, Clone)]
 pub struct Seat { pub id: String, pub name: String, pub outputs: Vec<Output> }
+
+static FOOTAGE: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Folders also searched by file name (set while a show from the master is open).
+pub fn set_footage_folders(f: Vec<PathBuf>) { *FOOTAGE.lock().unwrap() = f; }
+fn footage_folders() -> Vec<PathBuf> { FOOTAGE.lock().unwrap().clone() }
 
 #[derive(Debug, Clone)]
 pub struct ShowFile {
@@ -82,12 +92,15 @@ pub struct ShowFile {
     /// Loop together (one common loop length for every machine) and its fixed length (0 = automatic).
     pub loop_together: bool,
     pub loop_length: f64,
+    /// The clip the loop length follows (Show.swift loopClip).
+    pub loop_clip: Option<String>,
 }
 
 fn outputs_of(v: Option<&Value>) -> Vec<Output> {
     v.and_then(|o| o.as_array()).map(|outs| outs.iter().map(|o| {
-        let layers: Vec<Layer> = o.get("layers").and_then(|l| l.as_array()).map(|ls| ls.iter().filter_map(|l| {
+        let mut layers: Vec<Layer> = o.get("layers").and_then(|l| l.as_array()).map(|ls| ls.iter().filter_map(|l| {
             Some(Layer {
+                id: l.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(),
                 clip_id: l.get("clipID")?.as_str()?.to_string(),
                 visible: l.get("visible").and_then(|v| v.as_bool()).unwrap_or(true),
                 opacity: l.get("opacity").and_then(|v| v.as_f64()).unwrap_or(1.0),
@@ -97,6 +110,8 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
                 mask_invert: l.get("maskInvert").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         }).collect()).unwrap_or_default();
+        // A hand-written file may have no ids: each layer still needs its own (to be chosen by).
+        for (k, l) in layers.iter_mut().enumerate() { if l.id.is_empty() { l.id = format!("auto-{k}"); } }
         let mut blend = Blend::default();
         if let Some(b) = o.get("blend") {
             let n = |k: &str, d: f64| b.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
@@ -110,7 +125,7 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
             }
         }
         blend.gamma = blend.gamma.clamp(0.5, 4.0);
-        Output { name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend }
+        Output { id: o.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(), name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend }
     }).collect()).unwrap_or_default()
 }
 
@@ -140,6 +155,7 @@ impl ShowFile {
         Ok(ShowFile {
             folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
+            loop_clip: j.get("loopClip").and_then(|v| v.as_str()).map(String::from),
             clips, seats,
             loop_together: j.get("loopTogether").and_then(|v| v.as_bool()).unwrap_or(true),
             loop_length: j.get("loopLength").and_then(|v| v.as_f64()).unwrap_or(0.0),
@@ -162,6 +178,13 @@ impl ShowFile {
         cands.push(self.folder.join(&name));
         cands.push(self.folder.join("movies").join(&name));
         cands.push(self.folder.join("masks").join(&name));
+        // A show handed over by the master (docs/protocol.md "Show sharing") lives in app data; its
+        // movies are looked up by name in the folder of this PC's own show.
+        for f in footage_folders() {
+            cands.push(f.join(&name));
+            cands.push(f.join("movies").join(&name));
+            cands.push(f.join("masks").join(&name));
+        }
         cands.into_iter().find(|p| p.is_file())
     }
 
@@ -191,5 +214,7 @@ mod tests {
         assert_eq!(s.seats[1].name, "B");
         let l = &s.seats[1].outputs[0].layers[1];
         assert_eq!((l.opacity, l.visible), (0.5, false));
+        // without ids in the file, the layers still differ
+        assert_ne!(s.seats[1].outputs[0].layers[0].id, s.seats[1].outputs[0].layers[1].id);
     }
 }

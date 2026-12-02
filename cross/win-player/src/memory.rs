@@ -34,12 +34,31 @@ pub fn seat_for(show: &std::path::Path) -> Option<String> {
     load().get("seats").and_then(|s| s.get(&key)).and_then(|s| s.as_str()).map(String::from)
 }
 
+/// Remember the show to open next time, without settling its seat (the question is still open).
+pub fn remember_show(show: &std::path::Path) {
+    // A copy received from the master is not opened at the next start: this PC's own show is,
+    // where the movies are.
+    if crate::sharing::is_received(show) { return; }
+    let mut v = load();
+    v["lastShow"] = json!(show.to_string_lossy().to_string());
+    save(&v);
+}
+
 /// Remember this show (by its full path) and its seat.
 pub fn remember(show: &std::path::Path, seat: &str) {
     let mut v = load();
     let key = show.to_string_lossy().to_string();
-    v["lastShow"] = json!(key);
+    if !crate::sharing::is_received(show) { v["lastShow"] = json!(key); }
     if !v.get("seats").map(|s| s.is_object()).unwrap_or(false) { v["seats"] = json!({}); }
     v["seats"][key] = json!(seat);
+    save(&v);
+}
+
+/// How the control window was left (language, colors, columns).
+pub fn ui_prefs() -> Value { load().get("ui").cloned().unwrap_or_else(|| json!({})) }
+
+pub fn save_ui_prefs(ui: Value) {
+    let mut v = load();
+    v["ui"] = ui;
     save(&v);
 }

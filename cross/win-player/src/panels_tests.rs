@@ -1,0 +1,827 @@
+//! The control window worked without a window: pointer and key events go straight to egui, the
+//! widgets are found by the words they show, and what comes back is the list of actions
+//! (回帰項目.md, item 3). Included by panels.rs as its test module.
+use super::*;
+use egui::{pos2, Event, Modifiers, PointerButton, Pos2, Rect, Shape};
+
+pub struct Ui2 {
+    ctx: egui::Context,
+    pub view: View,
+    pub prefs: Prefs,
+    pub edit: Edit,
+    time: f64,
+    /// Held while the events are given.
+    pub modifiers: Modifiers,
+    /// The window's height (the right column scrolls: what is below it is not drawn).
+    pub height: f32,
+    /// Everything asked for since `take`.
+    asked: Vec<Action>,
+    shapes: Vec<egui::epaint::ClippedShape>,
+}
+
+pub fn sample_view() -> View {
+    let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
+    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+    View {
+        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
+        playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
+        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
+        clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
+        status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(),
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
+    }
+}
+
+impl Ui2 {
+    pub fn new() -> Ui2 {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
+        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
+        u.frame(vec![]);
+        u.frame(vec![]);
+        u
+    }
+
+    pub fn frame(&mut self, events: Vec<Event>) {
+        self.time += 0.05;
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
+        let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
+        let mut out = vec![];
+        let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
+        self.asked.extend(out);
+        self.shapes = full.shapes;
+    }
+
+    /// The middles of the drawn circles with a radius in lo..=hi.
+    pub fn circles(&self, lo: f32, hi: f32) -> Vec<Pos2> {
+        fn walk(s: &Shape, lo: f32, hi: f32, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Circle(c) if c.radius >= lo && c.radius <= hi && c.stroke.color == egui::Color32::BLACK => out.push(c.center),
+                Shape::Vec(v) => for s in v { walk(s, lo, hi, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, lo, hi, &mut out); }
+        out
+    }
+
+    pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
+
+    /// So that the next click is not taken as part of a double click.
+    pub fn time_passes(&mut self) { self.time += 2.0; self.frame(vec![]); }
+
+    /// The middles of every piece of text that reads exactly `word`, top to bottom.
+    pub fn find_all(&self, word: &str) -> Vec<Pos2> {
+        fn walk(s: &Shape, word: &str, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Text(t) if t.galley.text() == word => out.push(t.pos + t.galley.rect.center().to_vec2()),
+                Shape::Vec(v) => for s in v { walk(s, word, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, word, &mut out); }
+        out.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        out
+    }
+
+    /// The loop's menu caret: the one beside the time, under the sound source's.
+    pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
+
+    pub fn find(&self, word: &str) -> Pos2 {
+        *self.find_all(word).first().unwrap_or_else(|| panic!("'{word}' is not shown"))
+    }
+
+    fn button(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+
+    pub fn click(&mut self, at: Pos2) {
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![Self::button(at, true)]);
+        self.frame(vec![Self::button(at, false)]);
+        self.frame(vec![]);
+    }
+
+    pub fn drag(&mut self, from: Pos2, to: Pos2) {
+        self.frame(vec![Event::PointerMoved(from)]);
+        self.frame(vec![Self::button(from, true)]);
+        for k in 1..=10 { self.frame(vec![Event::PointerMoved(from + (to - from) * (k as f32 / 10.0))]); }
+        self.frame(vec![Self::button(to, false)]);
+        self.frame(vec![]);
+    }
+
+    pub fn leave(&mut self) { self.frame(vec![Event::PointerGone]); self.frame(vec![]); }
+
+    pub fn type_and_enter(&mut self, text: &str) {
+        self.frame(vec![Event::Text(text.into())]);
+        let key = |pressed| Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+        self.frame(vec![key(true)]);
+        self.frame(vec![key(false)]);
+    }
+}
+
+fn jumps(a: &[Action]) -> Vec<f64> { a.iter().filter_map(|a| if let Action::JumpTo(t) = a { Some(*t) } else { None }).collect() }
+fn loops(a: &[Action]) -> Vec<f64> { a.iter().filter_map(|a| if let Action::SetLoop(t) = a { Some(*t) } else { None }).collect() }
+
+#[test]
+fn transport_buttons_ask_for_their_moves() {
+    let mut u = Ui2::new();
+    for (glyph, want) in [(I_SKIP_BACK, Action::Home), (I_BACK, Action::JumpBy(-5.0)), (I_PLAY, Action::TogglePlay), (I_FORWARD, Action::JumpBy(5.0))] {
+        let at = u.find(glyph);
+        u.click(at);
+        assert_eq!(u.take(), vec![want.clone()], "{want:?}");
+        // pressing the same one again works too
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+}
+
+#[test]
+fn the_numbers_can_be_dragged_again_and_again() {
+    let mut u = Ui2::new();
+    for round in 0..3 {
+        let at = u.find("0:12.0");
+        u.drag(at, at + egui::vec2(60.0, 0.0));
+        let j = jumps(&u.take());
+        assert_eq!(j.len(), 1, "round {round}: one jump on release, got {j:?}");
+        // 0.1 s a point; the first few points are slack
+        assert!(j[0] > 16.0 && j[0] <= 18.05, "round {round}: {}", j[0]);
+    }
+    let at = u.find("1:00.0");
+    u.drag(at, at - egui::vec2(200.0, 0.0));
+    let l = loops(&u.take());
+    assert_eq!(l.len(), 1, "{l:?}");
+    assert!(l[0] > 39.0 && l[0] < 43.0, "{}", l[0]);
+}
+
+#[test]
+fn a_number_drag_works_after_the_slider_a_click_and_the_pointer_leaving() {
+    let mut u = Ui2::new();
+    // the slider: from near its start to its middle
+    let toggle = u.find("Loop Together");
+    let menu = u.loop_menu();
+    let (from, to) = (pos2(menu.x + 30.0, menu.y), pos2((menu.x + toggle.x) / 2.0, menu.y));
+    u.drag(from, to);
+    let first = u.take();
+    assert!(!jumps(&first).is_empty(), "the slider jumps: {first:?}");
+    let home = u.find(I_SKIP_BACK);
+    u.click(home);
+    assert_eq!(u.take(), vec![Action::Home]);
+    u.leave();
+    let at = u.find("0:12.0");
+    u.drag(at, at + egui::vec2(60.0, 0.0));
+    assert_eq!(jumps(&u.take()).len(), 1);
+}
+
+#[test]
+fn typing_replaces_the_time_shown() {
+    let mut u = Ui2::new();
+    let at = u.find("0:12.0");
+    u.click(at);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("3000");
+    assert_eq!(jumps(&u.take()), vec![30.0]);
+    let at = u.find("1:00.0");
+    u.click(at);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("4500");
+    assert_eq!(loops(&u.take()), vec![45.0]);
+}
+
+#[test]
+fn loop_together_and_the_loop_menu() {
+    let mut u = Ui2::new();
+    let at = u.find("Loop Together");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SetLoopTogether(false)]);
+    let menu = u.loop_menu();
+    u.click(menu);
+    u.frame(vec![]);
+    let item = u.find("charlie.mp4  0:07.0");
+    u.click(item);
+    assert_eq!(u.take(), vec![Action::LoopToClip(Some("c3".into()))]);
+}
+
+#[test]
+fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
+    let mut u = Ui2::new();
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, true);
+    two.layers.truncate(1);
+    u.view.outputs.push(two);
+    u.view.displays.truncate(2);
+    u.time_passes();
+    let wall = in_list(&u, "2  Wall");
+    u.click(wall);
+    assert!(u.take().contains(&Action::SelectScreen("o2".into())));
+    // + under the Screens: both displays are taken, so the main one
+    u.time_passes();
+    let plus = screens_bar(&u, I_PLUS);
+    u.click(plus);
+    match u.take().as_slice() {
+        [Action::Edit(Change::AddScreen { seat, id, name, display }), Action::SelectScreen(chosen)] => {
+            assert_eq!((seat.as_str(), name.as_str(), *display, chosen == id), ("B", "Screen 3", 0, true));
+        }
+        other => panic!("{other:?}"),
+    }
+    u.time_passes();
+    let minus = screens_bar(&u, I_MINUS);
+    u.click(minus);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
+    u.time_passes();
+    let full = in_list(&u, "Full Screen (F)");
+    u.click(full);
+    assert_eq!(u.take(), vec![Action::SetFull(true)]);
+    u.view.screen = 1;
+    u.time_passes();
+    let chooser = in_list(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    u.click(chooser);
+    u.frame(vec![]);
+    let first = u.find("Display 1 (1920×1080)");
+    u.click(first);
+    assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
+}
+
+#[test]
+fn the_box_button_asks_for_collect_files() {
+    let mut u = Ui2::new();
+    let at = u.find(I_PACKAGE);
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::Collect]);
+}
+
+#[test]
+fn the_seat_map_is_asked_for_in_setup() {
+    let mut u = Ui2::new();
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    let at = u.find("Seat Map");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SeatMap]);
+}
+
+#[test]
+fn the_speaker_and_the_sound_source() {
+    let mut u = Ui2::new();
+    // the source can be chosen only while sound is on
+    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    u.click(shown);
+    u.frame(vec![]);
+    assert!(u.take().is_empty());
+    let at = u.find(I_MUTE);
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::SetAudio(true)]);
+    u.view.audio_on = true;
+    u.time_passes();
+    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    u.click(shown);
+    u.frame(vec![]);
+    let item = *u.find_all("charlie.mp4").first().unwrap();
+    u.click(item);
+    assert_eq!(u.take(), vec![Action::SetAudioClip("c3".into())]);
+    let on = u.find(I_SPEAKER);
+    u.click(on);
+    assert_eq!(u.take(), vec![Action::SetAudio(false)]);
+}
+
+#[test]
+fn a_follower_cannot_move_the_time() {
+    let mut u = Ui2::new();
+    u.view.is_master = false;
+    u.frame(vec![]);
+    let at = u.find("0:12.0");
+    u.drag(at, at + egui::vec2(60.0, 0.0));
+    let play = u.find(I_PLAY);
+    u.click(play);
+    assert!(u.take().is_empty());
+}
+
+/// The names in the Layers list, top to bottom (the rows left of the preview).
+fn layer_names(u: &Ui2) -> Vec<&'static str> {
+    let mut found: Vec<(f32, &'static str)> = ["alpha.mp4", "bravo.mp4", "charlie.mp4"].into_iter()
+        .map(|n| (u.find_all(n).into_iter().filter(|p| p.x < 250.0).map(|p| p.y).next().unwrap_or_else(|| panic!("{n} is not in the list")), n)).collect();
+    found.sort_by(|a, b| a.0.total_cmp(&b.0));
+    found.into_iter().map(|x| x.1).collect()
+}
+
+#[test]
+fn a_column_header_sorts_only_what_the_list_shows() {
+    let mut u = Ui2::new();
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    let name = u.find("Name");
+    u.click(name);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
+    let up = u.find(&format!("Name {I_CARET_UP}"));
+    u.click(up);
+    assert_eq!(layer_names(&u), ["charlie.mp4", "bravo.mp4", "alpha.mp4"]);
+    let down = u.find(&format!("Name {I_CARET_DOWN}"));
+    u.click(down);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    let length = u.find("Duration");
+    u.click(length);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "charlie.mp4", "alpha.mp4"]);
+    // nothing was asked of the player: the show is as it was
+    assert!(u.take().is_empty());
+    // another show: its own order again
+    u.view.serial = 1;
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+}
+
+#[test]
+fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
+    let mut u = Ui2::new();
+    // the front layer is chosen at first
+    assert_eq!(u.edit.details_of(&u.view, &u.prefs).map(|c| c.name.clone()).as_deref(), Some("bravo.mp4"));
+    let row = u.find_all("alpha.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(row);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.name.clone()).as_deref(), Some("alpha.mp4"));
+    u.prefs.preview_size = 0.8;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("80 %").is_empty(), "the size is shown");
+}
+/// Presses the question's button (in the middle of the window) and gives the changes asked for.
+fn answer(u: &mut Ui2, button: &str) -> Vec<Change> {
+    u.time_passes();
+    let at = u.find_all(button).into_iter().find(|p| p.x > 300.0 && p.x < 960.0).unwrap_or_else(|| panic!("no '{button}' in a question"));
+    u.click(at);
+    edits(&u.take())
+}
+
+#[test]
+fn a_question_can_be_cancelled_or_turned_off() {
+    let mut u = Ui2::new();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.take();
+    assert!(answer(&mut u, "Cancel").is_empty());
+    assert!(u.edit.question.is_none());
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.time_passes();
+    let never = u.find("Don't ask again");
+    u.click(never);
+    u.time_passes();
+    let ok = u.find_all("Delete").into_iter().find(|p| p.x > 300.0 && p.x < 960.0).unwrap();
+    u.click(ok);
+    let asked = u.take();
+    assert!(asked.contains(&Action::DontAsk(ConfirmKind::Layer)), "{asked:?}");
+    assert_eq!(edits(&asked).len(), 1);
+    // turned off: no question
+    ConfirmKind::Layer.set_asked(&mut u.prefs, false);
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    assert_eq!(edits(&u.take()).len(), 1);
+}
+
+#[test]
+fn the_guide_and_the_check_ask_for_their_things() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.prefs.right_tab = 2;
+    u.time_passes();
+    for (words, want) in [("Open the Practice Show", Action::OpenPractice), ("Clear ✓ Marks", Action::ForgetDone)] {
+        u.time_passes();
+        let at = u.find(words);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    let at = u.find("Check");
+    u.click(at);
+    assert_eq!(u.take(), vec![Action::Check]);
+    u.view.checks = Some(crate::guide::check(&Default::default(), false));
+    u.time_passes();
+    assert!(!u.find_all("The show is saved").is_empty());
+}
+
+fn double(u: &mut Ui2, at: Pos2) {
+    u.frame(vec![Event::PointerMoved(at)]);
+    for _ in 0..2 { u.frame(vec![Ui2::button(at, true)]); u.frame(vec![Ui2::button(at, false)]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+}
+
+/// Opens the seats' list from the seat chip.
+fn open_seats(u: &mut Ui2) {
+    u.time_passes();
+    let chip = u.find(&format!("B  {I_CARET_DOWN}"));
+    u.click(chip);
+    u.frame(vec![]);
+    let item = u.find("Seats… (add, rename, delete)");
+    u.click(item);
+    u.time_passes();
+}
+
+#[test]
+fn seats_are_listed_added_renamed_switched_and_deleted() {
+    let mut u = Ui2::new();
+    open_seats(&mut u);
+    let add = u.find("Add");
+    u.click(add);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddSeat { .. }]));
+    // pick A: switching and deleting both ask first
+    u.time_passes();
+    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    u.click(a);
+    u.time_passes();
+    let switch = u.find("Make This PC This Seat");
+    u.click(switch);
+    assert!(u.take().is_empty(), "it asks first");
+    u.time_passes();
+    let ok = u.find("Switch");
+    u.click(ok);
+    assert_eq!(u.take(), vec![Action::SwitchSeat("A".into())]);
+    open_seats(&mut u);
+    let delete = u.find("Delete…");
+    u.click(delete);
+    u.take();
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveSeat { seat: "s0".into() }]);
+    // double click renames; a name another seat has is refused
+    open_seats(&mut u);
+    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    double(&mut u, a);
+    u.take();
+    u.frame(vec![]);
+    u.type_and_enter("Wall");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
+}
+
+#[test]
+fn rows_are_picked_with_ctrl_and_shift_and_go_together() {
+    let mut u = Ui2::new();
+    // the list, front first: bravo (l1), alpha (l2), charlie (l3)
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    let third = in_list(&u, "charlie.mp4");
+    u.click(third);
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    let second = in_list(&u, "alpha.mp4");
+    u.click(second);
+    u.modifiers = Modifiers::NONE;
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayers { layers: vec!["l1".into(), "l3".into()] }]);
+}
+
+#[test]
+fn arrows_walk_the_list_pressed_last_until_a_press_elsewhere() {
+    let mut u = Ui2::new();
+    assert!(!u.edit.list_takes_arrows());
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    assert!(u.edit.list_takes_arrows());
+    u.edit.arrow_step = 1;
+    u.frame(vec![]);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
+    u.edit.arrow_step = 5;
+    u.frame(vec![]);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l3"));
+    u.time_passes();
+    u.click(pos2(640.0, 300.0));
+    assert!(!u.edit.list_takes_arrows(), "a press on the preview takes them back");
+}
+
+#[test]
+fn the_preview_zooms_pans_picks_and_has_its_bar() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    assert!(!u.find_all(&format!("Fit  {I_CARET_DOWN}")).is_empty());
+    // a press on the picture picks (the middle of the preview area)
+    let middle = pos2(640.0, 300.0);
+    u.click(middle);
+    match u.take().as_slice() { [Action::PickLayer(x, y)] => assert!((*x - 0.5).abs() < 0.1 && (*y - 0.5).abs() < 0.25, "{x} {y}"), other => panic!("{other:?}") }
+    // the wheel zooms, a drag moves and picks nothing
+    u.time_passes();
+    u.frame(vec![Event::PointerMoved(middle)]);
+    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+    u.frame(vec![]);
+    let zoomed = u.edit.zoom.level.expect("zoomed in");
+    assert!(zoomed > 0.2, "{zoomed}");
+    u.drag(middle, middle + egui::vec2(60.0, 20.0));
+    assert!(u.take().is_empty());
+    assert!(u.edit.zoom.pan.x > 40.0, "{:?}", u.edit.zoom.pan);
+    // Shift+Z fits the chosen layer; the fit button goes back
+    u.edit.fit_layer = true;
+    u.frame(vec![]);
+    assert!(u.edit.zoom.level.unwrap() > zoomed);
+    let fit = u.find("\u{e0a2}");
+    u.click(fit);
+    assert_eq!(u.edit.zoom, Zoom::default());
+    for (glyph, want) in [("\u{e296}", Action::ToggleGrid), ("\u{e478}", Action::ShowLabels(true)), ("\u{e1d0}", Action::SetFull(true))] {
+        u.time_passes();
+        let at = u.find(glyph);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+}
+
+#[test]
+fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
+    let mut u = Ui2::new();
+    assert!(u.find_all("\u{e3e8}").is_empty(), "only under the pointer");
+    let layers = in_list(&u, "Layers");
+    u.frame(vec![Event::PointerMoved(layers)]);
+    u.frame(vec![]);
+    let mark = u.find("\u{e3e8}");
+    u.click(mark);
+    assert_eq!(u.take(), vec![Action::OpenUrl("https://lecture.nakayasu.com/syncplayer/#layers")]);
+    assert!(u.prefs.folded.is_empty(), "the mark does not fold the section");
+    u.time_passes();
+    u.click(layers);
+    assert_eq!(u.prefs.folded, vec!["layers".to_string()]);
+    // a window opened later starts as it was left
+    let mut again = Ui2::new();
+    again.prefs.folded = u.prefs.folded.clone();
+    again.edit = Edit::default();
+    again.frame(vec![]);
+    again.frame(vec![]);
+    assert!(again.find_all(I_TILE).is_empty());
+}
+
+#[test]
+fn setup_shows_the_machines_a_master_hears() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    assert!(u.find_all("MacBook Air").is_empty());
+    u.view.peers = vec![crate::seatmap::PeerRow { name: "MacBook Air".into(), seat: Some("B".into()), clash: true, err: Some(0.4), note: "OK".into(), bad: false }];
+    u.time_passes();
+    for words in ["MacBook Air", "⚠ B", "0.4 ms", "OK"] { assert!(!u.find_all(words).is_empty(), "{words}"); }
+}
+
+/// A kept size must come back as it was, or the column would creep with every start.
+#[test]
+fn kept_sizes_do_not_creep() {
+    let mut u = Ui2::new();
+    for (wide, high) in [(250u16, 170u16), (320, 240)] {
+        u.ctx = egui::Context::default();
+        u.ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&u.ctx);
+        (u.prefs.left_width, u.prefs.status_height) = (wide, high);
+        for _ in 0..8 { u.frame(vec![]); }
+        assert_eq!((u.prefs.left_width, u.prefs.status_height), (wide, high));
+    }
+}
+
+/// The places of a property row's ↺ marks in the right column, top to bottom.
+fn resets(u: &Ui2) -> Vec<Pos2> { u.find_all(I_RESET).into_iter().filter(|p| p.x > 900.0).collect() }
+
+#[test]
+fn a_property_goes_back_by_its_mark_or_a_double_click_on_its_name() {
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    {
+        let l = &mut u.view.outputs[0].layers[0];
+        (l.scale, l.rotation, l.opacity) = (1.5, 30.0, 0.4);
+    }
+    u.time_passes();
+    // marks of rows at their first value do nothing; scale's goes back to 100 %
+    let marks = resets(&u);
+    u.click(marks[2]);
+    assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Scale, value: 1.0 }]);
+    u.time_passes();
+    u.click(marks[0]);
+    assert!(edits(&u.take()).is_empty(), "already at its first value");
+    u.time_passes();
+    let name = *u.find_all("Rotation").iter().find(|p| p.x > 900.0).expect("the rotation's name");
+    double(&mut u, name);
+    assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Rotation, value: 0.0 }]);
+    u.time_passes();
+    let all = u.find("Reset Transform (0)");
+    u.click(all);
+    assert_eq!(edits(&u.take()), vec![Change::ResetTransform { layer: "l1".into() }]);
+    u.time_passes();
+    let grid = u.find("Grid (G)");
+    u.click(grid);
+    assert_eq!(u.take(), vec![Action::ToggleGrid]);
+}
+
+#[test]
+fn a_value_beyond_a_slider_is_left_alone_and_a_broken_mask_is_said() {
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    {
+        let l = &mut u.view.outputs[0].layers[0];
+        (l.scale, l.rotation, l.mask, l.mask_ok) = (9.0, 400.0, Some("gone.png".into()), false);
+    }
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(edits(&u.take()).is_empty(), "showing it changes nothing");
+    assert!(!u.find_all("gone.png (missing or unreadable)").is_empty());
+    assert!(!u.find_all("Mask ⚠").is_empty());
+    u.view.outputs[0].layers.clear();
+    u.time_passes();
+    assert!(!u.find_all("Select a layer at the left to adjust its transform, crop, mask and corner pin here").is_empty());
+}
+
+#[test]
+fn the_tile_button_asks_for_a_grid() {
+    let mut u = Ui2::new();
+    let at = u.find(I_TILE);
+    u.click(at);
+    assert_eq!(edits(&u.take()), vec![Change::Tile { screen: "o1".into() }]);
+}
+
+#[test]
+fn which_seat_is_asked_when_the_show_has_several_and_none_is_chosen() {
+    let mut u = Ui2::new();
+    u.view.choose_seat = true;
+    u.time_passes();
+    u.frame(vec![]);
+    let use_b = u.find("Use B");
+    u.click(use_b);
+    assert_eq!(u.take(), vec![Action::ChoseSeat(Some("B".into()))]);
+    u.time_passes();
+    let later = u.find("Later (use the first seat)");
+    u.click(later);
+    assert_eq!(u.take(), vec![Action::ChoseSeat(None)]);
+}
+
+#[test]
+fn delete_takes_the_row_pressed_last() {
+    let mut u = Ui2::new();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none(), "nothing pressed yet");
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
+}
+
+#[test]
+fn setup_has_the_exhibition_switches() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    for (words, want) in [("Open SyncPlayer at Login", Action::SetOpenAtLogin(true)), ("Start Without the Control Window", Action::SetHideControl(true)),
+        ("Make This PC the Exhibition Master", Action::SetExhibitMaster(true))] {
+        u.time_passes();
+        let at = u.find(words);
+        u.click(at);
+        assert_eq!(u.take(), vec![want]);
+    }
+}
+
+fn edits(a: &[Action]) -> Vec<Change> { a.iter().filter_map(|a| if let Action::Edit(c) = a { Some(c.clone()) } else { None }).collect() }
+
+#[test]
+fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
+    let mut u = Ui2::new();
+    // the eye of the second row (alpha, id l2)
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x < 250.0).nth(1).unwrap();
+    u.click(eye);
+    assert_eq!(edits(&u.take()), vec![Change::Visible { layer: "l2".into(), on: false }]);
+    // the front layer: it can go back, not forward
+    let first = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(first);
+    u.take();
+    let up = u.find(I_UP);
+    u.click(up);
+    assert!(u.take().is_empty(), "already in front");
+    let down = u.find(I_DOWN);
+    u.click(down);
+    assert_eq!(edits(&u.take()), vec![Change::MoveLayer { layer: "l1".into(), by: -1 }]);
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    u.time_passes();
+    let plus = layers_bar(&u, I_PLUS);
+    u.click(plus);
+    match edits(&u.take()).as_slice() {
+        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c1", false)),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn dragging_a_property_changes_the_chosen_layer() {
+    let mut u = Ui2::new();
+    for round in 0..2 {
+        // opacity shows "100 %" below the scale's "100 %"
+        // the lower "100" of the right column is the opacity (the upper one is the scale)
+        let at = *u.find_all("100").iter().filter(|p| p.x > 900.0).last().expect("the opacity field");
+        u.drag(at, at - egui::vec2(60.0, 0.0));
+        let c = edits(&u.take());
+        assert!(!c.is_empty(), "round {round}");
+        for c in &c { assert!(matches!(c, Change::Number { layer, field: Field::Opacity, value } if layer == "l1" && *value < 1.0), "{c:?}"); }
+    }
+}
+
+#[test]
+fn removing_a_clip_is_asked_first() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let row = u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.click(row);
+    u.take();
+    u.frame(vec![]);
+    let minus = u.find(I_MINUS);
+    u.click(minus);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Remove"), vec![Change::RemoveClip { clip: "c3".into() }]);
+    u.time_passes();
+    let plus = u.find(I_PLUS);
+    u.click(plus);
+    assert_eq!(u.take(), vec![Action::AddClips]);
+}
+/// The list bars: the first is the Screens', the second the Layers'.
+fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 0) }
+fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 1) }
+fn bar(u: &Ui2, glyph: &str, k: usize) -> Pos2 { u.find_all(glyph).into_iter().filter(|p| p.x < 250.0).nth(k).unwrap_or_else(|| panic!("no list bar {k}")) }
+fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
+
+#[test]
+fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
+    let mut u = Ui2::new();
+    // rows: bravo (l1), alpha (l2), charlie (l3)
+    let (from, below) = (in_list(&u, "bravo.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, below + egui::vec2(0.0, 12.0));
+    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l1".into(), number: 3 }]);
+    let (from, top) = (in_list(&u, "charlie.mp4"), in_list(&u, "bravo.mp4"));
+    u.drag(from, top - egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l3".into(), number: 1 }]);
+    // dropped where it was: nothing
+    let at = in_list(&u, "alpha.mp4");
+    u.drag(at, at + egui::vec2(40.0, 0.0));
+    assert!(edits(&u.take()).is_empty());
+    // while the view is sorted there is no dragging
+    let name = u.find("Name");
+    u.click(name);
+    let (from, to) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, to + egui::vec2(0.0, 12.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
+fn a_double_click_renames_a_layer_and_a_screen() {
+    let key = |k, pressed| Event::Key { key: k, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE };
+    let mut u = Ui2::new();
+    let at = in_list(&u, "alpha.mp4");
+    double(&mut u, at);
+    u.take();
+    u.type_and_enter("Sky");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameLayer { layer: "l2".into(), name: "Sky".into() }]);
+    // Esc leaves the name as it was
+    u.time_passes();
+    let at = in_list(&u, "charlie.mp4");
+    double(&mut u, at);
+    u.take();
+    u.frame(vec![Event::Text("zzz".into())]);
+    u.frame(vec![key(egui::Key::Escape, true)]);
+    u.frame(vec![key(egui::Key::Escape, false)]);
+    assert!(edits(&u.take()).is_empty());
+    u.time_passes();
+    let screen = in_list(&u, "1  Screen 1");
+    double(&mut u, screen);
+    u.take();
+    u.type_and_enter("Wall");
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::RenameScreen { screen: "o1".into(), name: "Wall".into() }]);
+}
+#[test]
+fn the_points_in_the_preview_are_taken_and_moved() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    u.view.editing = Some(crate::editing::Drawing { mode: crate::handles::Mode::Corners, lines: vec![],
+        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0 });
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // the picture's corners: find them from what is drawn (the circles, in order)
+    let corners = u.circles(4.0, 6.0);
+    assert_eq!(corners.len(), 4, "{corners:?}");
+    let top_right = *corners.iter().max_by(|a, b| (a.x - a.y).total_cmp(&(b.x - b.y))).unwrap();
+    u.drag(top_right, top_right + egui::vec2(-50.0, 30.0));
+    let asked = u.take();
+    assert!(asked.contains(&Action::ChoosePoint(2)), "{asked:?}");
+    let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
+    assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
+}

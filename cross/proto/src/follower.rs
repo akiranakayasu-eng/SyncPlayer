@@ -1,8 +1,13 @@
 //! Follower state machine (no sockets): feed it beacons and pongs, ask it for pings.
 //! Mirrors Roles.swift Follower: follows the newest master (larger `since`, then larger `mid`),
-//! switches to another only if newer or the current one has been silent for 1 s, learns the clock
+//! switches to another only if newer or the current one has been silent for SWITCH_SILENCE (5 s), learns the clock
 //! first (8 samples) and then adopts the schedule.
 use crate::{clock::ClockSync, message::*};
+
+/// How long the followed master may be silent before another (older) master is taken
+/// (Mac Follower.switchSilence; 1 s until 2026-12-01, when a relayed link flipped followers
+/// to a stopped master nearby).
+pub const SWITCH_SILENCE: f64 = 5.0;
 
 /// Device kind sent in every ping (`os`).
 pub const OS_KIND: &str = if cfg!(target_os = "windows") { "win" } else if cfg!(target_os = "macos") { "mac" } else { "linux" };
@@ -46,7 +51,7 @@ impl Follower {
         self.highest_since = self.highest_since.max(since);
         if self.master_id.as_deref() != Some(&mid) {
             let newer = since > self.master_since;
-            let silent = now - self.last_beacon > 1.0;
+            let silent = now - self.last_beacon > SWITCH_SILENCE;
             if !(self.master_id.is_none() || newer || silent) { return; }
             // Keep playing the current schedule with the offset it is in until the clock to the
             // new master is known.
