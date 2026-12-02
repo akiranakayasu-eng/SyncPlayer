@@ -34,16 +34,19 @@ struct ControlView: View {
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
+    /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
+    @AppStorage("ui.bottomTab") private var bottomTab = 0
 
     var body: some View {
         VStack(spacing: 0) {
             TopBar(model: model, status: status)
                 .padding(.horizontal, 12).padding(.vertical, 8)
-            Divider()
+                .panelSurface()
             HStack(spacing: 0) {
                 if !hideLeft {
                     Sidebar(model: model)
                         .frame(width: sidebarWidth)
+                        .panelSurface()
                     // Drag the line to widen or narrow the left column (kept per Mac).
                     WidthHandle(width: $sidebarWidth, range: 200...520)
                 }
@@ -60,36 +63,49 @@ struct ControlView: View {
                     }
                     .padding(8)
                     .frame(maxHeight: .infinity)
+                    .panelSurface()
                     if !hideStatus {
                     HeightHandle(height: $statusHeight, auto: 170, range: 70...max(71, Double(geo.size.height) - 209), below: true,
                                  shown: max(70, min(statusHeight > 0 ? statusHeight : 170, Double(geo.size.height) - 209)))
                     VStack(alignment: .leading, spacing: 2) {
+                        // Debug (the per-clip Status) and Seat Map as tabs in one place (Akira 2026-12-01).
                         HStack(spacing: 6) {
-                        Text(L("Status（映像ごと）・緑はよい、橙は見ておく、赤は直す。→ のあとが対処。境の線を上へ動かすと広がる", "Status (per clip) · green OK, orange check, red fix. After → is what to do. Drag the line above to enlarge"))
-                            .font(.caption).foregroundColor(.secondary)
-                            .lineLimit(1).truncationMode(.tail)
-                        Spacer(minLength: 4)
-                        Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
-                            .buttonStyle(.borderless).font(.caption)
-                            .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+                            BlenderTabs(items: [(0, "Debug"), (1, "Seat Map")], selection: $bottomTab, spread: false)
+                            if bottomTab == 0 {
+                            Text(L("緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "Green OK, orange check, red fix. After → is what to do"))
+                                .font(.caption).foregroundColor(.secondary)
+                                .lineLimit(1).truncationMode(.tail)
+                            }
+                            Spacer(minLength: 4)
+                            if bottomTab == 0 {
+                            Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
+                                .buttonStyle(BlenderButtonStyle()).font(.caption)
+                                .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+                            }
                         }
-                        StatusText(status: status)
+                        if bottomTab == 0 { StatusText(status: status) } else { SeatMapView(model: model, embedded: true) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     // The preview keeps at least 200 pt (the window is at least 600 tall).
                     .frame(height: CGFloat(max(70, min(statusHeight > 0 ? statusHeight : 170, Double(geo.size.height) - 209))))
+                    .panelSurface()
                     }
                 }
                 }
                 // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
-                if !hideRight { Divider() }
                 Inspector(model: model)
                     .frame(width: hideRight ? 0 : 320)
+                    .panelSurface()
                     .opacity(hideRight ? 0 : 1)
                     .allowsHitTesting(!hideRight)
                     .clipped()
             }
         }
+        .padding(3)
+        .background(Color(nsColor: UIColors.gap))
+        .background(DarkScrollers().frame(width: 0, height: 0))
+        .tint(Color(nsColor: UIColors.select))
+        .accentColor(Color(nsColor: UIColors.select))
         .frame(minWidth: 900, minHeight: 600)
         // Hiding the left column also forgets what delete and ↑ ↓ act on (check 46 M2).
         .onChange(of: hideLeft) { h in if h { model.deleteTarget = nil; model.arrowTarget = nil } }
@@ -118,9 +134,9 @@ struct StatusRow: View {
     let line: StatusLine
     var color: Color {
         switch line.level {
-        case 1: return .green
-        case 2: return .orange
-        case 3: return .red
+        case 1: return Color(nsColor: UIColors.ok)
+        case 2: return Color(nsColor: UIColors.warn)
+        case 3: return Color(nsColor: UIColors.bad)
         default: return .secondary
         }
     }
@@ -140,7 +156,7 @@ struct StatusRow: View {
                     .opacity(line.level == 0 ? 0.35 : 1)
                 Text(line.text)
                     .font(.system(size: 11, weight: line.level >= 2 ? .semibold : .regular, design: .monospaced))
-                    .foregroundColor(line.level == 3 ? .red : .primary)
+                    .foregroundColor(line.level == 3 ? Color(nsColor: UIColors.bad) : .primary)
                     .lineLimit(1).fixedSize()
                     .textSelection(.enabled)
             }
@@ -263,9 +279,10 @@ extension View {
     func selectedRow(_ on: Bool, select: @escaping () -> Void) -> some View {
         self.contentShape(Rectangle())
             .simultaneousGesture(TapGesture().onEnded { select() })
+            .foregroundColor(on ? Color(nsColor: UIColors.selectText) : nil)
             .listRowBackground(
                 RoundedRectangle(cornerRadius: 5)
-                    .fill(on ? Color.accentColor.opacity(0.28) : Color.clear)
+                    .fill(on ? Color(nsColor: UIColors.select) : Color.clear)
                     .padding(.horizontal, 4))
     }
 }
@@ -286,7 +303,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
-        .help(L("\(status.headline)\n（この Mac がいま何をしているか。緑はそろって再生中、灰色は停止中、橙は確かめること。映像ごとの数字は真ん中の下の「詳しい状態」。「マスター待ち」が続くときは、同じネットワークにつながっているか、マスターの Mac で SyncPlayer が開いているか、初めて開いたときのローカルネットワークの許可を確かめる）", "\(status.headline)\n(What this Mac is doing. Green: playing in sync, grey: stopped, orange: needs a look. Per-clip numbers are in Status below the preview. If it keeps waiting for the master, check the network, that SyncPlayer is open on the master, and the Local Network permission.)"))
+        .help(L("\(status.headlineFull)\n（この Mac がいま何をしているか。緑はそろって再生中、灰色は停止中、橙は確かめること。映像ごとの数字は真ん中の下の「詳しい状態」。「マスター待ち」が続くときは、同じネットワークにつながっているか、マスターの Mac で SyncPlayer が開いているか、初めて開いたときのローカルネットワークの許可を確かめる）", "\(status.headlineFull)\n(What this Mac is doing. Green: playing in sync, grey: stopped, orange: needs a look. Per-clip numbers are in Status below the preview. If it keeps waiting for the master, check the network, that SyncPlayer is open on the master, and the Local Network permission.)"))
     }
 }
 
@@ -362,13 +379,12 @@ struct TopBar: View {
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
                 HStack(spacing: 6) {
-                    // A plain symbol, not a filled blue button: blue is kept for numbers you can type.
                     Button { model.setAudio(!model.audioOn) } label: {
                         Image(systemName: model.audioOn ? "speaker.wave.2.fill" : "speaker.slash")
                             .foregroundColor(model.audioOn ? .primary : .secondary)
                             .frame(width: 18)
                     }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(BlenderButtonStyle())
                     .help(model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
                     Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(.secondary)
                     Picker("", selection: Binding(get: { model.show.audioClip ?? model.show.seatClips.first?.id ?? "" },
@@ -384,21 +400,24 @@ struct TopBar: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
                 Divider().frame(height: 18)
                 Button { model.openShow() } label: { Image(systemName: "folder") }
+                    .buttonStyle(BlenderButtonStyle())
                     .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
                 Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
+                    .buttonStyle(BlenderButtonStyle())
                     .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
                 Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
+                    .buttonStyle(BlenderButtonStyle())
                     .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(BlenderButtonStyle(selected: !hideLeft))
                     .help(hideLeft ? L("左の欄を出す（⌘0）", "Show the left column (⌘0)") : L("左の欄を隠す（⌘0）", "Hide the left column (⌘0)"))
                 Button { AppModel.toggleUI("ui.hideStatus") } label: { Image(systemName: "rectangle.bottomthird.inset.filled") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(BlenderButtonStyle(selected: !hideStatus))
                     .help(hideStatus ? L("詳しい状態を出す（⇧⌘Y）", "Show the status panel (⇧⌘Y)") : L("詳しい状態を隠す（⇧⌘Y）", "Hide the status panel (⇧⌘Y)"))
                 Button { AppModel.toggleUI("ui.hideRight") } label: { Image(systemName: "sidebar.right") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(BlenderButtonStyle(selected: !hideRight))
                     .help(hideRight ? L("右の欄を出す（⌥⌘0）", "Show the right column (⌥⌘0)") : L("右の欄を隠す（⌥⌘0）", "Hide the right column (⌥⌘0)"))
             }
             HStack(spacing: 10) {
@@ -440,6 +459,7 @@ struct TopBar: View {
                             .editableNumber(status.isMaster)
                             .font(.system(size: 12, design: .monospaced))
                             .frame(width: 56, alignment: .trailing)
+                            .numberBox()
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 guard status.isMaster else { return }
@@ -472,6 +492,7 @@ struct TopBar: View {
                         Text(timeString(loopScrub ?? status.duration))
                             .editableNumber(status.isMaster)
                             .font(.system(size: 12, design: .monospaced))
+                            .numberBox()
                             .contentShape(Rectangle())
                             .onTapGesture {
                                 guard status.isMaster else { return }
@@ -799,14 +820,10 @@ struct Sidebar: View {
         VStack(alignment: .leading, spacing: 6) {
             // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
             // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
-            Picker("", selection: $leftTab) {
-                // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-                Text("Screens").tag(0)
-                Text("Footage"
-                     + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : "")).tag(1)
-            }
-            .labelsHidden()
-            .pickerStyle(.segmented)
+            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
+            BlenderTabs(items: [(0, "Screens"),
+                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
+                        selection: $leftTab)
             .padding(.bottom, 2)
             .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
             if leftTab == 0 {
@@ -1047,7 +1064,7 @@ struct TransportButton: View {
                 .frame(width: big ? 34 : 26, height: 26)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(BlenderButtonStyle())
         .help(help)
     }
 }
@@ -1137,7 +1154,7 @@ struct IconButton: View {
     init(_ icon: String, _ help: String, action: @escaping () -> Void) { self.icon = icon; self.help = help; self.action = action }
     var body: some View {
         Button(action: action) { Image(systemName: icon).frame(width: 18, height: 14) }
-            .buttonStyle(.bordered)
+            .buttonStyle(BlenderButtonStyle())
             .help(help)
     }
 }
@@ -1149,9 +1166,10 @@ struct SectionTitle: View {
     init(_ t: String, help: String? = nil) { text = t; self.help = help }
     var body: some View {
         HStack(spacing: 4) {
-            Text(text).font(.headline)
+            Text(text).font(.system(size: 12, weight: .semibold))
             if let h = help { HelpButton(anchor: h, shown: hover) }
         }
+        .headerBar()
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .guideMenu(help)
@@ -1192,14 +1210,11 @@ extension View {
 extension SettingsView {
     @ViewBuilder var controlSection: some View {
         Section("Control from other software (Claude, Max, TouchDesigner)") {
-            Picker(L("命令を受ける", "Accept commands"), selection: Binding(
+            Text(L("命令を受ける", "Accept commands"))
+            BlenderTabs(items: [(0, L("切", "Off")), (1, L("この Mac の中だけ", "This Mac only")), (2, L("ほかの Mac からも", "Also other Macs"))],
+                        selection: Binding(
                 get: { model.controlMode.rawValue },
-                set: { UserDefaults.standard.set($0, forKey: AppModel.controlModeKey); model.applyControlPort() })) {
-                Text(L("切", "Off")).tag(0)
-                Text(L("この Mac の中だけ", "This Mac only")).tag(1)
-                Text(L("ほかの Mac からも", "Also other Macs")).tag(2)
-            }
-            .pickerStyle(.segmented)
+                set: { UserDefaults.standard.set($0, forKey: AppModel.controlModeKey); model.applyControlPort() }))
             .disabled(model.opts.control != nil)
             .help(model.opts.control != nil ? L("起動のときの --control で決めているので、ここでは変えられない", "Set by --control at launch") : "")
             Text(L("入れると、ここで選んだ範囲の機器から、鍵を使って再生・停止・位置・役・音・レイヤーの表示と不透明度・N/I/G の表示・同じフォルダのショーを開く、ができるようになります。「ほかの Mac からも」は、インターネットにつながない展示用のネットワーク（有線ルーターか Wi‑Fi ルーター）でだけ入れてください。通信は暗号化されないので、同じネットワークの人には鍵が見えることがあります。大学や会場の共有 Wi‑Fi では入れないでください。消す・終了・設定を変える命令はありません。",
@@ -1347,10 +1362,8 @@ struct BarIcon: View {
             Image(systemName: icon)
                 .font(.system(size: 12))
                 .frame(width: 20, height: 18)
-                .foregroundColor(on ? .accentColor : .primary)
-                .background(RoundedRectangle(cornerRadius: 4).fill(on ? Color.accentColor.opacity(0.18) : .clear))
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(BlenderButtonStyle(selected: on))
         .help(help)
     }
 }
@@ -1496,6 +1509,7 @@ struct SliderRow: View {
                     .editableNumber()
                     .font(.system(size: 11, design: .monospaced))
                     .frame(width: 52, alignment: .trailing)
+                    .numberBox()
                     .contentShape(Rectangle())
                     .onTapGesture { text = unit.text(value); editing = true }
                     .modifier(Scrub(enabled: true, step: unit.dragStep, snap: unit.step, limit: range,
@@ -1505,7 +1519,7 @@ struct SliderRow: View {
             }
             if defaultValue != nil {
                 Button { reset() } label: { Image(systemName: "arrow.counterclockwise") }
-                    .buttonStyle(.borderless)
+                    .buttonStyle(BlenderButtonStyle())
                     .disabled(atDefault)
                     .opacity(atDefault ? 0.3 : 1)
                     .help(L("最初の値（\(unit.text(defaultValue ?? 0))）に戻す。名前のダブルクリックでも戻る", "Reset to the default (\(unit.text(defaultValue ?? 0))). Double-clicking the name also resets"))
@@ -1533,11 +1547,12 @@ struct FoldLabel: View {
     @State private var hover = false
     var body: some View {
         HStack(spacing: 4) {
-            Text(title).font(.subheadline).bold()
+            Text(title).font(.system(size: 12, weight: .semibold))
             if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red) }
             Spacer()
             if let h = help { HelpButton(anchor: h, shown: hover) }
         }
+        .headerBar()
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture { withAnimation { isOpen.toggle() } }
@@ -1584,10 +1599,11 @@ struct FoldSection<Content: View>: View {
                     .font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
                     .frame(width: 10)
-                Text(title).font(.headline).lineLimit(1).truncationMode(.middle)
+                Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 if let h = help { HelpButton(anchor: h, shown: hover) }
                 Spacer(minLength: 0)
             }
+            .headerBar()
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { open.toggle() } }
@@ -1694,17 +1710,10 @@ struct Inspector: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Picker("", selection: $tab) {
-                // Properties at the left, Guide at the right; English names (Akira 2026-11-26).
-                Text("Properties").tag(0)
-                Text("Setup").tag(1)
-                Text("Guide").tag(3)
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(10)
-            .onAppear { if model.showFile == nil { tab = 3 } }
-            Divider()
+            // Properties at the left, Guide at the right; English names (Akira 2026-11-26).
+            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab)
+                .padding(10)
+                .onAppear { if model.showFile == nil { tab = 3 } }
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -1869,16 +1878,12 @@ struct Inspector: View {
         FoldSection("This Mac", key: "thisMac", help: "exhibit") {
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
             GridRow { Text(L("操作の窓の色", "Appearance")).foregroundColor(.secondary)
-                      Picker("", selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 })) {
-                          ForEach(AppModel.UITheme.allCases) { Text($0.label).tag($0) }
-                      }
-                      .labelsHidden().pickerStyle(.segmented).fixedSize()
+                      BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
+                                  selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }), spread: false)
                       .help(L("ライトかダーク。この Mac だけの設定", "Light or dark. This Mac only")) }
             GridRow { Text("Language / 言語").foregroundColor(.secondary)
-                      Picker("", selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 })) {
-                          ForEach(UILang.allCases) { Text($0.label).tag($0) }
-                      }
-                      .labelsHidden().pickerStyle(.segmented).fixedSize()
+                      BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
+                                  selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }), spread: false)
                       .help("English / 日本語 (this Mac only・この Mac だけ)") }
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
@@ -2050,12 +2055,11 @@ struct Inspector: View {
 }
 
 extension Text {
-    /// A number that can be clicked and typed: blue with a dotted underline, like After Effects
-    /// (Akira 2026-11-25). Plain when it cannot be changed here (e.g. on a follower).
+    /// A number that can be clicked and typed: bright text (the caller puts it in a rounded box,
+    /// after Blender; Akira 2026-12-01). Plain when it cannot be changed here (e.g. on a follower).
     func editableNumber(_ on: Bool = true) -> Text {
         guard on else { return self }
         return self.foregroundColor(Color(nsColor: UIColors.editable))
-            .underline(true, pattern: .dot, color: Color(nsColor: UIColors.editable).opacity(0.8))
     }
 }
 
@@ -2067,14 +2071,12 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("Appearance") {
-                Picker(L("操作の窓の色", "Appearance"), selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 })) {
-                    ForEach(AppModel.UITheme.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Picker("Language / 言語", selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 })) {
-                    ForEach(UILang.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                Text(L("操作の窓の色", "Appearance"))
+                BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }))
+                Text("Language / 言語")
+                BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
+                            selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }))
             }
             Section("While Playing") {
                 Picker(L("操作の窓を休ませる", "Rest the control window"), selection: Binding(get: { model.restAfter }, set: { model.restAfter = $0 })) {

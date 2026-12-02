@@ -9,7 +9,11 @@ import SwiftUI
 /// display it moves to another one, or does not open when there is none.
 struct SeatMapView: View {
     @ObservedObject var model: AppModel
+    /// Inside the control window (under the preview, as a tab): no tabs of its own and no minimum size.
+    var embedded = false
     @AppStorage("ui.seatMap.list") private var asList = false
+    /// 0 = Seat Map, 1 = Debug (the per-clip Status); kept per Mac.
+    @AppStorage("ui.seatMap.tab") private var tab = 0
 
     /// One machine as the map shows it.
     struct Device: Identifiable {
@@ -105,13 +109,26 @@ struct SeatMapView: View {
                         .font(.caption).foregroundColor(.secondary)
                         .padding(.horizontal, 14).padding(.top, 10)
                 }
+                // Seat Map / Debug as tabs (Akira 2026-12-01): Debug is the control window's Status (per clip).
+                if !embedded {
+                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                }
+                if tab == 1 && !embedded {
+                    VStack(alignment: .leading, spacing: 8) {
+                        DebugHeadline(status: model.status)
+                        StatusText(status: model.status)
+                    }
+                    .padding(.horizontal, 14).padding(.bottom, 12)
+                } else {
                 ScrollView {
                     if asList { list(devs) } else { cards(devs) }
                     loose(devs)
                 }
+                }
             }
         }
-        .frame(minWidth: 460, minHeight: 300)
+        .frame(minWidth: embedded ? 0 : 460, minHeight: embedded ? 0 : 300)
         .background(Color(nsColor: UIColors.base))
     }
 
@@ -136,11 +153,8 @@ struct SeatMapView: View {
                     .help(L("確かめることがある機器の数", "Machines that need a look"))
             }
             Spacer()
-            Picker("", selection: $asList) {
-                Image(systemName: "square.grid.2x2").tag(false).help(L("札で並べる", "Cards"))
-                Image(systemName: "list.bullet").tag(true).help(L("一覧で並べる", "List"))
-            }
-            .labelsHidden().pickerStyle(.segmented).fixedSize()
+            BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
+                .help(L("札で並べる / 一覧で並べる", "Cards / List"))
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
     }
@@ -305,6 +319,23 @@ struct SeatMapView: View {
             }
             .padding(.horizontal, 14).padding(.bottom, 14)
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// The top bar's state with every detail, wrapped (the bar itself shows a short form).
+struct DebugHeadline: View {
+    @ObservedObject var status: StatusModel
+    var body: some View {
+        HStack(alignment: .top, spacing: 6) {
+            Circle()
+                .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
+                .frame(width: 10, height: 10).padding(.top, 4)
+            Text(status.headlineFull.isEmpty ? L("準備中", "Starting") : status.headlineFull.replacingOccurrences(of: " ・ ", with: "\n"))
+                .font(.system(size: 12))
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Spacer(minLength: 0)
         }
     }
 }

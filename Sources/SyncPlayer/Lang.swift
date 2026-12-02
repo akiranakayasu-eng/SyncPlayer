@@ -21,21 +21,40 @@ func L(_ ja: String, _ en: String) -> String {
     UILang.current == .ja ? ja : en
 }
 
-/// The control window's own greys (Akira 2026-11-25: the dark mode was too dark and flat). In dark,
-/// a slightly lighter base with panels (lists, status) a step darker, like Adobe's panels.
+/// The control window's colours, after Blender (Akira 2026-12-01: the look chosen for Windows, plan B,
+/// for the Mac too): lightish grey surfaces, rounded buttons, the chosen thing in orange, numbers in
+/// rounded boxes. The values are the Windows player's (cross/win-player/src/theme.rs, plan B).
+/// The layout and the controls stay the Mac's.
 enum UIColors {
-    private static func dynamic(dark: NSColor, light: NSColor) -> NSColor {
-        NSColor(name: nil) { ap in ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
+    private static func dynamic(dark: UInt32, light: UInt32) -> NSColor {
+        NSColor(name: nil) { ap in ap.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? rgb(dark) : rgb(light) }
     }
-    static let base = dynamic(dark: NSColor(srgbRed: 0.200, green: 0.204, blue: 0.220, alpha: 1),
-                              light: .windowBackgroundColor)
-    /// Numbers that can be clicked and typed (After Effects blue).
-    static let editable = dynamic(dark: NSColor(srgbRed: 0.33, green: 0.62, blue: 1.0, alpha: 1),
-                                  light: NSColor(srgbRed: 0.08, green: 0.40, blue: 0.85, alpha: 1))
+    private static func rgb(_ v: UInt32) -> NSColor {
+        NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: 1)
+    }
+    /// The panels' surface (the left and right columns, the top bar).
+    static let base = dynamic(dark: 0x303030, light: 0xd6d6d6)
+    /// What shows between the panels.
+    static let gap = dynamic(dark: 0x161616, light: 0x9a9a9a)
+    /// Behind lists and the status.
+    static let panel = dynamic(dark: 0x262626, light: 0xbdbdbd)
+    /// Thin outlines (the light buttons have one).
+    static let line = dynamic(dark: 0x424242, light: 0xb0b0b0)
+    /// A section's title bar.
+    static let header = dynamic(dark: 0x3d3d3d, light: 0xc6c6c6)
+    /// Buttons and number boxes.
+    static let button = dynamic(dark: 0x545454, light: 0xf2f2f2)
+    /// The chosen row, tab or switch: orange, with dark text on it.
+    static let select = dynamic(dark: 0xe87d0d, light: 0xf5a040)
+    static let selectText = dynamic(dark: 0x151515, light: 0x151515)
+    /// Numbers that can be clicked and typed: plain bright text in a rounded box (no longer blue).
+    static let editable = dynamic(dark: 0xffffff, light: 0x0b0b0b)
+    /// State colours for words on the panels: in light the system orange, green and red are too pale on
+    /// the grey (Akira 2026-12-01: the orange could not be read), so they are darker there.
+    static let warn = dynamic(dark: 0xffa022, light: 0x8a4b00)
+    static let ok = dynamic(dark: 0x4cd964, light: 0x146c2e)
+    static let bad = dynamic(dark: 0xff5a4f, light: 0xb3140c)
     /// The master's amber: the switch and, in dark, the word. In light the word is a darker amber
-    /// so it reads on the light window (about 4.9 on its grey, checks 40 and 41).
-    static let masterText = dynamic(dark: NSColor(srgbRed: 0.96, green: 0.70, blue: 0.0, alpha: 1),
-                                    light: NSColor(srgbRed: 0.55, green: 0.36, blue: 0.0, alpha: 1))
-    static let panel = dynamic(dark: NSColor(srgbRed: 0.150, green: 0.153, blue: 0.168, alpha: 1),
-                               light: .controlBackgroundColor)
+    /// so it reads on the light window.
+    static let masterText = dynamic(dark: 0xf5b200, light: 0x6e4800)
 }
