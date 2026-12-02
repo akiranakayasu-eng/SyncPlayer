@@ -13,6 +13,9 @@ on:
       version:
         description: "Version for the file name (e.g. 0.3.8). Leave empty for a build only."
         required: false
+      tag:
+        description: "Release tag. Empty: v<version>. The Windows player has its own line (e.g. win-v0.1.0) so it never collides with the Mac release's tag."
+        required: false
 
 permissions:
   contents: write
@@ -92,9 +95,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          T="v${{ inputs.version }}"
+          T="${{ inputs.tag }}"
+          [ -n "$T" ] || T="v${{ inputs.version }}"
           if ! gh release view "$T" >/dev/null 2>&1; then
-            gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer ${{ inputs.version }}" \
-              --notes "Windows 版（署名なし）。開き方は同梱の「はじめにお読みください.txt」か README の「Windows 版」を見てください。"
+            gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer for Windows ${{ inputs.version }}" \
+              --notes "Windows 版（署名なし。Mac 版 v0.3.8 と同じ約束 protocol 1 で話す）。開き方は同梱の「はじめにお読みください.txt」か README の「Windows 版」を見てください。"
           fi
           gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
