@@ -1110,6 +1110,11 @@ struct WidthHandle: View {
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
             .onHover { hover = $0 }
+            // The cursor rect alone was reset by the neighbouring list / preview, so the arrow showed until
+            // a drag started. Set it on every pointer move over the line as well (Akira 2026-12-03).
+            .onContinuousHover { phase in
+                if case .active = phase { NSCursor.resizeLeftRight.set() }
+            }
             .background(CursorArea(cursor: .resizeLeftRight).allowsHitTesting(false))
             // Measured on the screen, not on the line itself: the line moves while dragged, which made it jitter (Akira 2026-11-26).
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
