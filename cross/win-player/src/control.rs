@@ -223,6 +223,7 @@ impl App {
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
+            audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
@@ -335,6 +336,8 @@ impl App {
             Action::PickLayer(x, y) => self.pick_layer((x, y)),
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => self.set_info(on),
+            Action::SetAudioVolume(volume) => self.change(Change::AudioVolume { seat: self.seat_name.clone(), volume }),
+            Action::SetAudioDevice(device) => self.change(Change::AudioDevice { seat: self.seat_name.clone(), device }),
             Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),

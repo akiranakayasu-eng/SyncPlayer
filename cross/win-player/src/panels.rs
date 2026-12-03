@@ -68,6 +68,9 @@ pub struct View {
     pub editing: Option<Drawing>,
     /// This PC plays sound, and the clip (id) it plays.
     pub audio_on: bool,
+    /// This seat's volume (0...1) and output device name (None = the system's default).
+    pub audio_volume: f64,
+    pub audio_device: Option<String>,
     pub audio_clip: String,
     /// For Setup: this PC's name and version, the open show's file, whether Windows opens the player
     /// at login, and whether the Screens show the status text.
@@ -119,6 +122,8 @@ pub enum Action {
     /// Sound on this PC, and which clip's.
     SetAudio(bool),
     SetAudioClip(String),
+    SetAudioVolume(f64),
+    SetAudioDevice(Option<String>),
     /// Choose a Screen; the chosen one full screen or not (F).
     SelectScreen(String),
     SetFull(bool),
@@ -651,6 +656,18 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
 
 /// The speaker button and the sound's source (ControlView.swift :364). Laid out right to left.
 fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    // Output device (the list is read when the menu opens), then volume. Right to left.
+    ui.add_enabled_ui(v.audio_on, |ui| {
+        let cur = v.audio_device.clone().unwrap_or_else(|| l(p, "システムの出力", "System output").to_string());
+        egui::ComboBox::from_id_salt("audio device").width(110.0).truncate().selected_text(cur).show_ui(ui, |ui| {
+            if ui.selectable_label(v.audio_device.is_none(), l(p, "システムの出力", "System output")).clicked() && v.audio_device.is_some() { out.push(Action::SetAudioDevice(None)); }
+            for n in crate::audio::output_names() {
+                if ui.selectable_label(v.audio_device.as_deref() == Some(n.as_str()), &n).clicked() && v.audio_device.as_deref() != Some(n.as_str()) { out.push(Action::SetAudioDevice(Some(n))); }
+            }
+        }).response.on_hover_text(l(p, "音の出力先（スピーカー・HDMI・Bluetooth など）", "Sound output (speakers, HDMI, Bluetooth...)"));
+        let mut vol = v.audio_volume as f32;
+        if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "音量（この Seat）", "Volume (this seat)")).changed() { out.push(Action::SetAudioVolume(vol as f64)); }
+    });
     let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
     ui.add_enabled_ui(v.audio_on, |ui| {
         // the same caret as the other menus

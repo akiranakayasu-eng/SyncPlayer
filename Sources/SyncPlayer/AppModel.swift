@@ -518,6 +518,7 @@ final class AppModel: ObservableObject {
         if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
         // A show opened or another seat brings this Mac's sound setting with it.
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip
+            || show.audioVolume != old.audioVolume || show.audioDevice != old.audioDevice
         if show.audioOn != old.audioOn, let a = show.audioOn, a != audioOn, opts.audio == nil { audioOn = a; soundChanged = true }
         if soundChanged { applyAudio() }
         if show.outputs != old.outputs { syncOutputs() }
@@ -1843,7 +1844,21 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func applyAudio() { transport.setAudio(clipID: show.audioClip ?? show.seatClips.first?.id, on: audioOn) }
+    func applyAudio() {
+        transport.setAudio(clipID: show.audioClip ?? show.seatClips.first?.id, on: audioOn,
+                           volume: show.audioVolume ?? 1, deviceUID: AudioDevices.resolve(show.audioDevice))
+    }
+
+    func setAudioVolume(_ v: Double) {
+        show.audioVolume = min(1, max(0, v))
+        applyAudio()
+    }
+
+    /// uid nil = the system's default output.
+    func setAudioDevice(_ uid: String?) {
+        show.audioDevice = uid
+        applyAudio()
+    }
 
     func setAudio(_ on: Bool) {
         audioOn = on

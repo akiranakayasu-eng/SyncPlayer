@@ -420,6 +420,7 @@ struct TopBar: View {
                     .frame(maxWidth: 160)
                     .disabled(!model.audioOn)
                     .help(L("音声のもと: どの映像の音をこの Mac から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this Mac plays (when sound is on)"))
+                    AudioOutputControls(model: model)
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
@@ -2198,5 +2199,37 @@ struct ColumnHeader: View {
         }
         .buttonStyle(.plain)
         .help(help)
+    }
+}
+
+
+/// Volume and output device of this Mac's seat (next to the audio source menu).
+struct AudioOutputControls: View {
+    @ObservedObject var model: AppModel
+    @State private var devices: [AudioDevices.Device] = []
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Slider(value: Binding(get: { model.show.audioVolume ?? 1 }, set: { model.setAudioVolume($0) }), in: 0...1)
+                .frame(width: 70)
+                .disabled(!model.audioOn)
+                .help(L("音量（この Mac の Seat）", "Volume (this Mac's seat)"))
+            Menu {
+                Button { model.setAudioDevice(nil) } label: {
+                    Label(L("システムの出力", "System output"), systemImage: model.show.audioDevice == nil ? "checkmark" : "speaker")
+                }
+                Divider()
+                ForEach(devices) { d in
+                    Button { model.setAudioDevice(d.id) } label: {
+                        Label(d.name, systemImage: model.show.audioDevice == d.id ? "checkmark" : "speaker")
+                    }
+                }
+            } label: { Image(systemName: "hifispeaker") }
+            .menuStyle(.borderlessButton)
+            .frame(width: 30)
+            .disabled(!model.audioOn)
+            .onAppear { devices = AudioDevices.outputs() }
+            .help(L("音の出力先（スピーカー・HDMI・Bluetooth など）。一覧はこの画面を開いたときのもの", "Sound output (speakers, HDMI, Bluetooth...). The list is from when this window opened"))
+        }
     }
 }
