@@ -17,6 +17,8 @@ struct SeatMapView: View {
     /// The seat whose name is being typed (double-click the name), and the text.
     @State private var renamingSeat: String?
     @State private var renameText = ""
+    /// The row selected in the list (highlighted); the right-click menu works on the row clicked.
+    @State private var selectedSeat: String?
     @FocusState private var renameFocused: Bool
 
     /// One machine as the map shows it.
@@ -362,7 +364,41 @@ struct SeatMapView: View {
 
     /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
     private func menu<V: View>(_ v: V, _ seat: Seat) -> some View {
-        v.contentShape(Rectangle()).contextMenu { seatMenu(seat) }
+        v.padding(.vertical, 2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
+            .contentShape(Rectangle())
+            .onTapGesture { selectedSeat = seat.id }
+            .contextMenu { seatMenu(seat) }
+    }
+
+    /// The row's two icon buttons, as on the card: make this Mac the seat, delete the seat.
+    private func rowActions(_ seat: Seat) -> some View {
+        HStack(spacing: 4) {
+            IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
+                .disabled(seat.id == model.show.seatID)
+            IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
+                .disabled(!model.isMaster || model.show.seats.count < 2)
+        }
+    }
+
+    /// The Seat column: the name (double-click to rename in place) and the crown at its right.
+    @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool) -> some View {
+        if renamingSeat == seat.id {
+            TextField("", text: $renameText)
+                .focused($renameFocused)
+                .onSubmit { finishRename(seat.id) }
+                .onExitCommand { renamingSeat = nil }
+                .onChange(of: renameFocused) { f in if !f && renamingSeat == seat.id { if FieldEsc.recent { renamingSeat = nil } else { finishRename(seat.id) } } }
+                .onAppear { renameFocused = true }
+        } else {
+            menu(HStack(spacing: 4) {
+                Text(seat.name).foregroundColor(dim ? .secondary : .primary)
+                if crown { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
+            }, seat)
+            .onTapGesture(count: 2) { selectedSeat = seat.id; masterDo { renameText = seat.name; renamingSeat = seat.id } }
+            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+        }
     }
 
     private func list(_ devs: [Device]) -> some View {
@@ -371,25 +407,24 @@ struct SeatMapView: View {
                 ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
                     Text($0).foregroundColor(.secondary)
                 }
+                Color.clear.frame(width: 1, height: 1)
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(model.show.seats) { seat in
                 let ds = devs.filter { $0.seat == seat.name }
                 if ds.isEmpty {
                     GridRow {
-                        menu(Text(seat.name).foregroundColor(.secondary), seat)
+                        seatNameCell(seat, crown: false, dim: true)
                         menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat)
                         menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat)
                         menu(Text("\(seat.outputs.count)"), seat)
+                        rowActions(seat)
                     }
                     .foregroundColor(.secondary)
                 }
                 ForEach(ds) { d in
                     GridRow {
-                        menu(HStack(spacing: 4) {
-                            Text(seat.name)
-                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
-                        }, seat)
+                        seatNameCell(seat, crown: d.master, dim: false)
                         menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat)
                         menu(Text(kindName(d.os)), seat)
                         menu(Text(d.master ? "Master" : "Follower"), seat)
@@ -397,6 +432,7 @@ struct SeatMapView: View {
                             .font(.system(size: 11, design: .monospaced)), seat)
                         menu(Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1), seat)
                         menu(Text("\(seat.outputs.count)"), seat)
+                        if ds.first?.id == d.id { rowActions(seat) } else { Color.clear.frame(width: 1, height: 1) }
                     }
                 }
             }
