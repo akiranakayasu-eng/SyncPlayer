@@ -911,6 +911,8 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
+                    // An open hand over the row where it can be grabbed (Akira 2026-12-03).
+                    .background(model.layerViewSort == nil && renamingLayer != l.id ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
                     // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
                     // worked on the real Mac, per the trace; the number and the name did not start a drag).
                     .onDrag {
