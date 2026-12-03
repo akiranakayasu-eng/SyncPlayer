@@ -286,6 +286,270 @@ class ControllerTests(unittest.TestCase):
         self.assertLess(abs(true_error(tl, pl, c)), 0.003)
 
 
+class FakeSeqMpv:
+    """The part of Mpv that SequencePlayer uses, for a playlist of movies of the given lengths that plays
+    on a fake clock round and round (as mpv with loop-playlist and a prefetched next movie does)."""
+
+    def __init__(self, clock, durs, gap=0.0):
+        self.c, self.durs, self.gap = clock, list(durs), gap
+        self.total = sum(durs)
+        self.v0, self.t0, self.paused, self.speed = 0.0, clock.now(), True, 1.0
+        self.loaded = len(durs)
+        self.commands = []
+
+    def _v(self):
+        v = self.v0 + (0.0 if self.paused else (self.c.now() - self.t0) * self.speed)
+        return v % self.total
+
+    def _split(self):
+        v = self._v()
+        start = 0.0
+        for i, d in enumerate(self.durs):
+            if v < start + d or i == len(self.durs) - 1:
+                return i, v - start
+            start += d
+
+    def _rebase(self, v=None):
+        self.v0, self.t0 = (self._v() if v is None else v), self.c.now()
+
+    def get(self, prop):
+        i, local = self._split()
+        return {"playlist-pos": i, "time-pos": local, "playlist-count": self.loaded,
+                "duration": self.durs[i]}.get(prop)
+
+    def set(self, prop, val):
+        self._rebase()
+        if prop == "pause":
+            self.paused = bool(val)
+        elif prop == "speed":
+            self.speed = float(val)
+
+    def command(self, *cmd, timeout=2.0):
+        self.commands.append(cmd)
+        if cmd[0] == "playlist-play-index":
+            self._rebase(sum(self.durs[:cmd[1]]))
+        elif cmd[0] == "seek":
+            i, _ = self._split()
+            self._rebase(sum(self.durs[:i]) + float(cmd[1]))
+        elif cmd[0] == "loadfile" and cmd[2] == "replace":
+            self._rebase(0.0)
+
+
+class LateSeqMpv:
+    """A playlist that goes over to the next movie `gap` seconds late when it does it by itself (the last
+    picture stays, then the new movie starts from its first frame), and `load` seconds late when it is told to."""
+
+    def __init__(self, clock, durs, gap=0.10, load=0.03):
+        self.c, self.durs, self.gap, self.load = clock, list(durs), gap, load
+        self.starts = [sum(durs[:i]) for i in range(len(durs))]
+        self.total = sum(durs)
+        self.v0, self.t0, self.paused, self.speed = 0.0, clock.now(), True, 1.0
+        self.hold = (0, 0.0)
+        self.loaded = len(durs)
+        self.commands = []
+
+    def _seg(self, v):
+        for i in range(len(self.durs) - 1, -1, -1):
+            if v >= self.starts[i] - 1e-9:
+                return i
+        return 0
+
+    def _sync(self):
+        now = self.c.now()
+        while not self.paused and now >= self.t0:
+            i = self._seg(self.v0)
+            end = self.starts[i] + self.durs[i]
+            if self.v0 + (now - self.t0) * self.speed < end:
+                break
+            tc = self.t0 + (end - self.v0) / self.speed         # the moment it went over by itself
+            self.hold = (i, self.durs[i] - 0.001)
+            self.v0 = 0.0 if i == len(self.durs) - 1 else end
+            self.t0 = tc + self.gap
+
+    def _read(self):
+        self._sync()
+        now = self.c.now()
+        if not self.paused and now < self.t0:
+            return self.hold
+        v = self.v0 if self.paused else self.v0 + (now - self.t0) * self.speed
+        i = self._seg(v)
+        return i, v - self.starts[i]
+
+    def _rebase(self):
+        i, local = self._read()
+        if self.c.now() >= self.t0 or self.paused:
+            self.v0, self.t0 = self.starts[i] + local, self.c.now()
+
+    def get(self, prop):
+        i, local = self._read()
+        return {"playlist-pos": i, "time-pos": local, "playlist-count": self.loaded,
+                "duration": self.durs[i]}.get(prop)
+
+    def set(self, prop, val):
+        self._rebase()
+        if prop == "pause":
+            self.paused = bool(val)
+        elif prop == "speed":
+            self.speed = float(val)
+
+    def command(self, *cmd, timeout=2.0):
+        self.commands.append(cmd)
+        if cmd[0] == "playlist-play-index":
+            self.hold = self._read()
+            self.v0, self.t0 = self.starts[cmd[1]], self.c.now() + self.load
+        elif cmd[0] == "seek":
+            i, _ = self._read()
+            self.v0, self.t0 = self.starts[i] + float(cmd[1]), self.c.now()
+
+
+class SequenceTests(unittest.TestCase):
+    def player(self, durs=(2.0, 3.0, 2.0)):
+        c = Clock()
+        m = FakeSeqMpv(c, durs)
+        return c, m, sb.SequencePlayer(m, [f"/x/m{i}.mp4" for i in range(len(durs))], durs)
+
+    def test_the_movies_are_one_movie_as_long_as_all_of_them(self):
+        c, m, p = self.player()
+        self.assertAlmostEqual(p.duration(), 7.0)
+        self.assertEqual(p.starts, [0.0, 2.0, 5.0])
+        self.assertEqual(p.locate(0.5), (0, 0.5))
+        self.assertEqual(p.locate(2.0), (1, 0.0))
+        self.assertEqual(p.locate(6.5), (2, 1.5))
+        i, local = p.locate(7.0)                       # past the end: the end of the last movie
+        self.assertEqual(i, 2)
+        self.assertLess(local, 2.0)
+
+    def test_a_seek_into_another_movie_loads_it_first(self):
+        c, m, p = self.player()
+        p.seek(3.25)
+        self.assertEqual(m.commands[0][:2], ("playlist-play-index", 1))
+        self.assertAlmostEqual(p.position(), 3.25, places=3)
+        m.commands.clear()
+        p.seek(4.0)                                    # the same movie: only a seek
+        self.assertEqual([c[0] for c in m.commands], ["seek"])
+        self.assertAlmostEqual(p.position(), 4.0, places=3)
+
+    def test_the_position_runs_on_through_the_boundaries_and_round_the_loop(self):
+        c, m, p = self.player()
+        p.seek(0.0)
+        p.set_paused(False)
+        seen = []
+        for _ in range(160):
+            c.sleep(0.05)
+            seen.append(p.position())
+        self.assertTrue(all(v is not None for v in seen))
+        steps = [b - a for a, b in zip(seen, seen[1:])]
+        wraps = 0
+        for k, st in enumerate(steps):                 # 8 s: through all three movies and past the wrap
+            if st < 0:                                 # the wrap from the end to the start
+                wraps += 1
+                self.assertGreater(seen[k], 6.9)
+            else:
+                self.assertAlmostEqual(st, 0.05, places=2)
+        self.assertEqual(wraps, 1)
+        self.assertEqual([x for x in m.commands if x[0] == "playlist-play-index"], [])   # mpv went on by itself
+
+    def test_between_two_movies_there_is_no_reading(self):
+        c, m, p = self.player()
+        m.get = lambda prop: None
+        self.assertIsNone(p.position())
+
+    def test_reload_opens_the_whole_sequence_again(self):
+        c, m, p = self.player()
+        old = sb.probe_duration
+        sb.probe_duration = lambda path: 3.0
+        try:
+            d = p.reload()
+        finally:
+            sb.probe_duration = old
+        self.assertAlmostEqual(d, 9.0)
+        self.assertEqual([x[:3] for x in m.commands if x[0] == "loadfile"],
+                         [("loadfile", "/x/m0.mp4", "replace"), ("loadfile", "/x/m1.mp4", "append"),
+                          ("loadfile", "/x/m2.mp4", "append")])
+
+    def test_the_controller_keeps_a_sequence_on_the_timeline_through_the_changes(self):
+        c, m, p = self.player()
+        tl = make(c, 7.0, sb.Schedule(1, True, c.now(), 0.0))
+        ctl = sb.Controller(tl, p, now=c.now, sleep=c.sleep, pos_bias=0.0, seam=False)
+        errs = []
+        run(ctl, c, 2.5)                                # the first start
+        run(ctl, c, 16.0, errs)                         # two and a bit loops: 4 movie changes, 2 wraps
+        self.assertEqual(ctl.stats.restarts, 1)         # no restart on the way
+        self.assertLess(max(abs(e) for e in errs), 0.02, max(errs))
+        self.assertEqual([x for x in m.commands if x[0] == "playlist-play-index"][1:], [])   # one load at the start
+
+    def lateness_after_boundaries(self, seam, seconds=70.0):
+        c = Clock()
+        m = LateSeqMpv(c, (2.0, 3.0, 2.0))
+        p = sb.SequencePlayer(m, ["/x/a.mp4", "/x/b.mp4", "/x/c.mp4"], (2.0, 3.0, 2.0))
+        tl = make(c, 7.0, sb.Schedule(1, True, c.now(), 0.0))
+        ctl = sb.Controller(tl, p, now=c.now, sleep=c.sleep, pos_bias=0.0, seam=seam)
+        run(ctl, c, 2.5)
+        bounds = [2.0, 5.0, 7.0]
+        out = []
+        end = c.t + seconds
+        while c.t < end:
+            run(ctl, c, sb.Controller.TICK)
+            want = tl.loop_position(c.now())
+            for b in bounds:
+                b = b % 7.0
+                if abs(((want - b) % 7.0) - 0.30) < sb.Controller.TICK / 2:     # 0.3 s after a boundary
+                    pos = p.position()
+                    if pos is not None:
+                        out.append(pos - want)
+        return out, ctl
+
+    def test_a_late_change_of_movie_is_learned_and_sent_early(self):
+        out, ctl = self.lateness_after_boundaries(seam=True)
+        self.assertGreater(len(out), 20)
+        self.assertLess(max(abs(e) for e in out[-9:]), 0.025, out[-9:])      # was about 0.10 s
+        self.assertEqual(ctl.stats.restarts, 1)
+        self.assertEqual(sorted(ctl.bound_lead), [0, 1, 2])
+        for lead in ctl.bound_lead.values():
+            self.assertGreater(lead, 0.02)          # about the time it takes to open the next movie when told to
+            self.assertLess(lead, 0.13)
+
+    def test_without_the_early_change_the_new_movie_is_always_late(self):
+        out, _ = self.lateness_after_boundaries(seam=False)
+        self.assertTrue(all(e < -0.03 for e in out[-9:]), out[-9:])
+
+    def test_the_names_and_the_options(self):
+        a = sb.parse_args(["--sequence", "a.mp4,b.mp4"])
+        self.assertEqual(sb.merged(a, {})["sequence"], ["a.mp4", "b.mp4"])
+        self.assertEqual(sb.merged(sb.parse_args([]), {"sequence": ["x.mp4", "y.mp4"]})["sequence"], ["x.mp4", "y.mp4"])
+        self.assertEqual(sb.merged(sb.parse_args([]), {})["sequence"], [])
+
+    def test_mpv_is_given_the_playlist_and_loops_it(self):
+        seen = {}
+        real_popen, real_connect = sb.subprocess.Popen, sb.Mpv._connect
+        sb.subprocess.Popen = lambda args, **kw: seen.setdefault("args", args)
+        def closed(self):
+            a, b = socket.socketpair()
+            b.close()                                  # the reader thread ends at once
+            return a
+        sb.Mpv._connect = closed
+        try:
+            for playlist in (["/x/a.mp4", "/x/b.mp4"], None):
+                seen.clear()
+                try:
+                    sb.Mpv("/x/a.mp4", mpv_args=[], audio=False, loop_file=True, playlist=playlist)
+                except Exception:
+                    pass
+                a = seen["args"]
+                if playlist:
+                    self.assertIn("--loop-playlist=inf", a)
+                    self.assertIn("--prefetch-playlist=yes", a)
+                    self.assertIn("--keep-open=yes", a)
+                    self.assertIn("--loop-file=no", a)
+                    self.assertEqual(a[-2:], playlist)
+                else:
+                    self.assertIn("--keep-open=always", a)
+                    self.assertIn("--loop-file=inf", a)
+                    self.assertNotIn("--loop-playlist=inf", a)
+        finally:
+            sb.subprocess.Popen, sb.Mpv._connect = real_popen, real_connect
+
+
 class MessageTests(unittest.TestCase):
     def test_schedule_without_cycle_leaves_it_out(self):
         d = sb.Schedule(3, True, 1.5, 2.0).to_json()

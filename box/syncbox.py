@@ -650,19 +650,24 @@ class Mpv:
     """mpv driven over its JSON IPC socket."""
 
     def __init__(self, movie: str, *, mpv_args: list[str], audio: bool, loop_file: bool,
-                 binary: str = "mpv") -> None:
+                 binary: str = "mpv", playlist: Optional[list] = None) -> None:
         self.dir = tempfile.mkdtemp(prefix="syncbox-")
         self.path = os.path.join(self.dir, "mpv.sock")
-        args = [binary, "--idle=no", "--pause", "--keep-open=always",
-                f"--loop-file={'inf' if loop_file else 'no'}",
+        # A playlist (a sequence of movies): mpv goes on to the next one by itself, having opened it
+        # beforehand (`prefetch-playlist`), and round to the first after the last. `keep-open=always`
+        # would stop it at the end of every movie, so the last one is kept open by the loop instead.
+        args = [binary, "--idle=no", "--pause", "--keep-open=" + ("yes" if playlist else "always"),
+                f"--loop-file={'inf' if loop_file and not playlist else 'no'}",
                 "--fullscreen", "--no-osc", "--osd-level=0", "--no-input-default-bindings",
                 "--input-vo-keyboard=no", "--cursor-autohide=always", "--really-quiet",
                 "--hr-seek=yes", "--cache=yes", "--demuxer-max-bytes=512MiB",
                 f"--input-ipc-server={self.path}"]
         if not audio:
             args.append("--no-audio")
+        if playlist:
+            args += ["--loop-playlist=inf", "--prefetch-playlist=yes"]
         args += mpv_args
-        args.append(movie)
+        args += list(playlist) if playlist else [movie]
         self.movie = movie
         self.proc = subprocess.Popen(args)
         self.sock = self._connect()
@@ -781,6 +786,14 @@ class PlayerAPI:
         """Open the movie file again (it was replaced on disk); the new length, or None."""
         return None
 
+    def boundaries(self) -> list:
+        """Where one movie goes over into the next (a sequence): the times on the whole length, the
+        last one being the end (the way round to the first). Empty for a single movie."""
+        return []
+
+    def advance(self, index: int) -> None:
+        """Go on to the movie with this index now (sent a little before the boundary)."""
+
 
 class MpvPlayer(PlayerAPI):
     def __init__(self, mpv: Mpv) -> None:
@@ -835,6 +848,96 @@ class MpvPlayer(PlayerAPI):
             time.sleep(0.05)
         return None
 
+
+
+def probe_duration(path: str) -> Optional[float]:
+    """Length of a movie in seconds (ffprobe), or None."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                            "-of", "json", path], capture_output=True, text=True, timeout=15)
+        d = float(json.loads(r.stdout)["format"]["duration"])
+        return d if d > 0 else None
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+class SequencePlayer(MpvPlayer):
+    """Several movies, one after the other, shown to the controller as one movie as long as all of
+    them (the timeline runs through them; the loop is the sum). mpv's playlist does the changing from
+    one to the next without a stop, because it has opened the next movie already; only a seek into
+    another movie (a restart) has to load it."""
+
+    def __init__(self, mpv: Mpv, movies: list, durations: list) -> None:
+        super().__init__(mpv)
+        self.movies = list(movies)
+        self._layout(durations)
+
+    def _layout(self, durations: list) -> None:
+        self.durs = [float(d) for d in durations]
+        self.starts, t = [], 0.0
+        for d in self.durs:
+            self.starts.append(t)
+            t += d
+        self.total = t
+
+    def _index(self) -> Optional[int]:
+        v = self.mpv.get("playlist-pos")
+        return int(v) if finite(v) and 0 <= v < len(self.movies) else None
+
+    def locate(self, t: float) -> tuple:
+        """(index of the movie, position in it) for a position on the whole length."""
+        t = max(0.0, min(t, self.total - 0.001))
+        for i in range(len(self.starts) - 1, -1, -1):
+            if t >= self.starts[i]:
+                return i, min(t - self.starts[i], max(0.0, self.durs[i] - 0.001))
+        return 0, 0.0
+
+    def position(self):
+        i = self._index()
+        v = self.mpv.get("time-pos")
+        if i is None or not finite(v) or self._index() != i:      # between two movies: no reading
+            return None
+        return self.starts[i] + float(v)
+
+    def duration(self) -> float:
+        return self.total
+
+    def boundaries(self) -> list:
+        return self.starts[1:] + [self.total]
+
+    def advance(self, index: int) -> None:
+        self.mpv.command("playlist-play-index", int(index) % len(self.movies), timeout=2.0)
+
+    def seek(self, t: float) -> None:
+        i, local = self.locate(t)
+        if self._index() != i:
+            self.mpv.command("playlist-play-index", i, timeout=10.0)
+            for _ in range(200):                                   # up to 5 s for it to be open
+                if self._index() == i and finite(self.mpv.get("time-pos")):
+                    break
+                time.sleep(0.025)
+            self._fi = 0.0
+        self.mpv.command("seek", local, "absolute+exact")
+
+    def reload(self) -> Optional[float]:
+        """A movie file was replaced: open the whole sequence again (lengths may have changed)."""
+        durs = [probe_duration(p) for p in self.movies]
+        if not all(durs):
+            return None
+        self._layout(durs)
+        self.mpv.set("pause", True)
+        self._paused = True
+        self.mpv.command("loadfile", self.movies[0], "replace", timeout=10.0)
+        for p in self.movies[1:]:
+            self.mpv.command("loadfile", p, "append", timeout=10.0)
+        self._fi = 0.0
+        time.sleep(0.3)
+        for _ in range(300):
+            if self.mpv.get("playlist-count") == len(self.movies) and finite(self.mpv.get("time-pos")) \
+                    and self._index() == 0:
+                return self.total
+            time.sleep(0.05)
+        return None
 
 # ---------------------------------------------------------------- controller
 
@@ -896,6 +999,13 @@ class Controller:
         self.start_lag = 0.0
         self.lag_pending = False
         self.reload_pending = False       # the movie file was replaced: open it at the next loop point
+        # A sequence of movies: mpv goes over from one movie to the next about 0.1 s late (it opens the
+        # next one at the end of the last). The lateness is measured after every boundary and the
+        # change is sent that much earlier from the next time on (the last picture of the old movie is
+        # cut short instead of the new one coming late). One lead for each boundary.
+        self.bound_lead: dict = {}
+        self.bound_sent: dict = {}
+        self.measure_k: Optional[int] = None
         self.player = player
         self.pos_bias = pos_bias
         self.now = now
@@ -932,10 +1042,22 @@ class Controller:
             return
         holds = self._holds(s, dur)
         period = self.timeline.period(s, dur)
+        bounds = self.player.boundaries() if self.seam else []
+        if bounds and holds:
+            bounds = bounds[:-1]              # the way round is the common loop's, not the player's
         if new_epoch:
             self.measured = []
             self.measure_until = 0.0
             self.seam_sent = False
+            self.bound_sent = {}
+            self.measure_k = None
+        elif bounds and self.last_want is not None and any(self.last_want < b <= want for b in bounds[:-1]):
+            k = next(i for i, b in enumerate(bounds[:-1]) if self.last_want < b <= want)
+            self.bound_sent[k] = False
+            self.measure_k = k
+            self.measured = []
+            self.measure_from = now + self.SEAM_SKIP
+            self.measure_until = now + self.SEAM_SKIP + self.SEAM_SPAN
         elif self.last_want is not None and period > 0 and want < self.last_want - period / 2:
             # The timeline went round the loop point.
             if self.reload_pending:
@@ -945,6 +1067,9 @@ class Controller:
             self.measured = []
             self.measure_from = now + self.SEAM_SKIP
             self.measure_until = now + self.SEAM_SKIP + self.SEAM_SPAN
+            if bounds:
+                self.bound_sent[len(bounds) - 1] = False
+                self.measure_k = len(bounds) - 1 if len(bounds) == len(self.player.boundaries()) else None
         self.last_want = want
 
         if not s.playing:
@@ -981,7 +1106,23 @@ class Controller:
         if now < self.settle_until:
             return
 
-        if self.seam and not holds and period > 0 and not self.seam_sent and self.seam_lead >= self.SEAM_MIN:
+        if bounds and period > 0:
+            n_movies = len(self.player.boundaries())
+            for k, b in enumerate(bounds):
+                lead = self.bound_lead.get(k, self.seam_lead)
+                if lead < self.SEAM_MIN or self.bound_sent.get(k):
+                    continue
+                to_b = (period if k == n_movies - 1 else b) - want
+                if 0 < to_b - lead <= self.TICK + 0.005 or 0 < to_b <= lead:
+                    wait = to_b - lead - (self.now() - now)
+                    if wait > 0:
+                        self.sleep(wait)
+                    self.player.advance((k + 1) % n_movies)
+                    self.bound_sent[k] = True
+                    self.settle_until = self.now() + lead + self.SEAM_SKIP
+                    return
+
+        if self.seam and not holds and not bounds and period > 0 and not self.seam_sent and self.seam_lead >= self.SEAM_MIN:
             to_loop = period - want
             if 0 < to_loop - self.seam_lead <= self.TICK + 0.005 or 0 < to_loop <= self.seam_lead:
                 wait = to_loop - self.seam_lead - (self.now() - now)
@@ -1014,7 +1155,7 @@ class Controller:
                 self.start_lag = max(-0.5, min(self.LAG_MAX, self.start_lag - self.LAG_GAIN * err))
         self.ema = self.ema * 0.8 + err * 0.2
         self.stats.mean = self.ema
-        if self.seam and not holds:
+        if self.seam and (not holds or bounds):
             if self.measure_from <= now <= self.measure_until:
                 self.measured.append(err)
             if self.measured and now > self.measure_until:
@@ -1063,6 +1204,12 @@ class Controller:
             return
         mean = sum(errs) / len(errs)
         if abs(mean) < self.SEAM_DEAD:
+            return
+        if self.measure_k is not None:
+            k = self.measure_k
+            cur = self.bound_lead.get(k, self.seam_lead)
+            self.bound_lead[k] = min(self.SEAM_MAX, max(0.0, cur - self.SEAM_GAIN * mean))
+            self.seam_lead = self.bound_lead[k]       # a start for the boundaries not measured yet
             return
         self.seam_lead = min(self.SEAM_MAX, max(0.0, self.seam_lead - self.SEAM_GAIN * mean))
 
@@ -1337,6 +1484,8 @@ def load_config(path: Optional[str]) -> dict:
     base = os.path.dirname(os.path.abspath(path))
     if isinstance(c.get("movie"), str) and not os.path.isabs(c["movie"]):
         c["movie"] = os.path.join(base, c["movie"])
+    if isinstance(c.get("sequence"), list):
+        c["sequence"] = [x if os.path.isabs(x) else os.path.join(base, x) for x in c["sequence"] if isinstance(x, str)]
     return c
 
 
@@ -1353,6 +1502,8 @@ def parse_args(argv=None):
     p.add_argument("--loop", type=float, default=None, help="master: fixed common loop length (s)")
     p.add_argument("--own-loop", action="store_true", help="master: each movie loops by its own length")
     p.add_argument("--no-autoplay", action="store_true", help="master: do not start playing")
+    p.add_argument("--sequence", metavar="A.mp4,B.mp4", help="play these movies one after the other along the timeline, "
+                   "without a stop between them (the common loop is the sum of their lengths)")
     p.add_argument("--audio", action="store_true", help="play the movie's sound")
     p.add_argument("--log", action="store_true", help="print error, speed and clock once a second")
     p.add_argument("--mpv", default=None, help="mpv binary")
@@ -1378,6 +1529,7 @@ def merged(args, cfg: dict) -> dict:
     role = "master" if args.master else "follower" if args.follower else cfg.get("role", "follower")
     return {
         "movie": pick("movie", args.movie),
+        "sequence": [x for x in (args.sequence.split(",") if args.sequence else cfg.get("sequence", [])) if x],
         "role": role,
         "name": pick("name", args.name, socket.gethostname()),
         "broadcast": pick("broadcast", args.broadcast, "255.255.255.255"),
@@ -1408,33 +1560,54 @@ def merged(args, cfg: dict) -> dict:
 def main(argv=None) -> int:
     args = parse_args(argv)
     o = merged(args, load_config(args.config))
-    movie = o["movie"]
+    seq = [os.path.abspath(os.path.expanduser(x)) for x in o["sequence"]]
+    if len(seq) == 1:
+        seq = []                     # one movie is no sequence
+    if seq and len({os.path.basename(x) for x in seq}) != len(seq):
+        print("the movies of a sequence must have different names", file=sys.stderr)
+        return 2
+    if seq and len({os.path.dirname(x) for x in seq}) != 1:
+        print("the movies of a sequence must be in one folder", file=sys.stderr)
+        return 2
+    movie = o["movie"] or (seq[0] if seq else None)
     if not movie:
         print("no movie given", file=sys.stderr)
         return 2
+    if seq:
+        movie = seq[0]
+    names = [os.path.basename(x) for x in seq] if seq else [os.path.basename(movie)]
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    label = os.path.basename(movie)
+    label = "+".join(names)
 
     timeline = Timeline()
     reader = Reader()
     reader.start()
-    if not os.path.isfile(movie):
-        if o["role"] == "follower" and o["fetch"]:
-            if not wait_for_footage(o, movie, reader, stop):
-                reader.running = False
-                return 0
-        else:
-            print(f"movie not found: {movie}", file=sys.stderr)
-            return 2
+    for path in (seq or [movie]):
+        if not os.path.isfile(path):
+            if o["role"] == "follower" and o["fetch"]:
+                if not wait_for_footage(o, path, reader, stop):
+                    reader.running = False
+                    return 0
+            else:
+                print(f"movie not found: {path}", file=sys.stderr)
+                return 2
     # Loop inside mpv unless the common loop may be longer than this movie (decided once the
     # length is known; a longer common loop holds the last frame, which needs keep-open).
     o["mpvArgs"] = list(o["mpvArgs"])
     apply_display_mode(o, movie)
     mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
-              loop_file=True, binary=o["mpv"])
-    player = MpvPlayer(mpv)
+              loop_file=True, binary=o["mpv"], playlist=seq or None)
+    if seq:
+        durs = [probe_duration(x) for x in seq]
+        if not all(durs):
+            log("could not read the length of every movie of the sequence")
+            mpv.close()
+            return 3
+        player = SequencePlayer(mpv, seq, durs)
+    else:
+        player = MpvPlayer(mpv)
     for _ in range(100):
         d = player.duration()
         if d > 0:
@@ -1471,15 +1644,15 @@ def main(argv=None) -> int:
     if o["fetch"]:
         def playing(name: str) -> bool:
             s, off, _ = timeline.snapshot()
-            return name == label and bool(mpv.alive) and bool(s is not None and s.playing)
+            return name in names and bool(mpv.alive) and bool(s is not None and s.playing)
 
         def replaced(name: str) -> None:
             ctl = ctl_holder.get("ctl")
-            if name == label and ctl is not None:
+            if name in names and ctl is not None:
                 ctl.reload_pending = True
-                log(f"{label} was replaced: it is opened again at the next loop point")
+                log(f"{name} was replaced: it is opened again at the next loop point")
 
-        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)), lambda: [label],
+        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)), lambda: list(names),
                                   fetch_all=o["fetchAll"], limit_mbps=float(o["fetchMBps"]),
                                   reserve=int(o["fetchReserveMB"]) * 1024 * 1024,
                                   playing=playing, on_replaced=replaced, log=log)
@@ -1530,6 +1703,8 @@ def main(argv=None) -> int:
 
     # The common loop can be longer than this movie: then mpv must not loop by itself.
     def watch_loop_mode():
+        if seq:                    # the playlist loops by itself; a longer common loop holds the last frame
+            return
         looping = True
         while not stop.is_set():
             s, _, dur = timeline.snapshot()
