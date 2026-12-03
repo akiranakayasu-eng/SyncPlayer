@@ -271,7 +271,6 @@ struct SeatMapView: View {
         let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-                if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 if renamingSeat == seat.id {
                     TextField("", text: $renameText)
                         .font(.headline)
@@ -285,6 +284,7 @@ struct SeatMapView: View {
                         .onTapGesture(count: 2) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
                         .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
                 }
+                if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 Spacer()
                 Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
                 IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
@@ -387,8 +387,8 @@ struct SeatMapView: View {
                 ForEach(ds) { d in
                     GridRow {
                         menu(HStack(spacing: 4) {
-                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
                             Text(seat.name)
+                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
                         }, seat)
                         menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat)
                         menu(Text(kindName(d.os)), seat)
