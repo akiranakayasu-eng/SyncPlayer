@@ -442,13 +442,22 @@ struct TopBar: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 // The master switch at the far left, the state to its right; seats are in the Seat Map
-                // (Akira 2026-12-03), opened by the button at the right.
+                // (Akira 2026-12-03): the tab under the preview, or ⇧⌘M.
+                // Open / Save / Collect at the far left (Akira 2026-12-03).
+                Button { model.openShow() } label: { Image(systemName: "folder") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
+                Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
+                Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
+                Divider().frame(height: 18)
                 RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
-                Spacer(minLength: 8)
-                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の追加・切り替え。この Mac は Seat「\(model.show.seat.name)」）⇧⌘M", "Open the Seat Map (add and switch seats). This Mac is seat “\(model.show.seat.name)” ⇧⌘M")) { model.showSeatMapWindow() }
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
@@ -473,16 +482,6 @@ struct TopBar: View {
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
-                Divider().frame(height: 18)
-                Button { model.openShow() } label: { Image(systemName: "folder") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
-                Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
-                Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
