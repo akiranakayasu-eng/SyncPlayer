@@ -344,6 +344,7 @@ impl App {
             Action::SaveAs => self.save_as_dialog(),
             Action::EditMode(m) => self.set_edit_mode(m),
             Action::ChoosePoint(k) => self.choose_point(k),
+            Action::MeshOp(op) => self.mesh_op(op),
             Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
             Action::DragLayer(x, y, shift) => self.drag_layer((x, y), shift),
             Action::ReleaseLayer => self.gesture = None,

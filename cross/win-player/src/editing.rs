@@ -5,6 +5,13 @@ use crate::edit::{Change, Field};
 use crate::handles::{Geometry, Mode, Moved};
 use crate::show::Look;
 use crate::App;
+use crate::panels::MeshOp;
+
+thread_local! {
+    /// A copied mesh point: offset (x, y) and its four handle numbers.
+    static MESH_CLIP: std::cell::RefCell<Option<(f64, f64, [f64; 4])>> = const { std::cell::RefCell::new(None) };
+}
+pub fn mesh_clip_present() -> bool { MESH_CLIP.with(|c| c.borrow().is_some()) }
 
 /// What is drawn over the picture while editing: points as fractions of the Screen, y up.
 #[derive(Debug, Clone, Default)]
@@ -389,6 +396,41 @@ impl App {
             Mode::None => Change::ResetTransform { layer },
         };
         self.change(change);
+    }
+
+    /// The Mesh right-click menu (Akira 2026-12-03); the same items as the Mac's.
+    pub fn mesh_op(&mut self, op: MeshOp) {
+        let Some((layer, look, _)) = self.chosen_layer() else { return };
+        let m = look.mesh_offsets();
+        let n = (look.mesh_cols + 1) * (look.mesh_rows + 1);
+        let auto = crate::warp::auto_tangent_array(&look, &m);
+        // the handles with point k back to the automatic curve
+        let tan_reset = |k: usize| { let mut t = look.tangents().map(|t| t.to_vec()).unwrap_or_else(|| auto.clone()); if k < n { t[k * 4..k * 4 + 4].copy_from_slice(&auto[k * 4..k * 4 + 4]); } t };
+        match op {
+            MeshOp::ResetPoint(k) if k < n => {
+                let mut m2 = m.clone(); m2[k * 2] = 0.0; m2[k * 2 + 1] = 0.0;
+                self.change(Change::Mesh { layer: layer.clone(), mesh: m2 });
+                if look.tangents().is_some() { self.change(Change::MeshTan { layer, tan: tan_reset(k) }); }
+            }
+            MeshOp::ResetPointHandles(k) if k < n && look.tangents().is_some() => self.change(Change::MeshTan { layer, tan: tan_reset(k) }),
+            MeshOp::CopyPoint(k) if k < n => {
+                let t = look.tangents().map(|t| t.to_vec()).unwrap_or(auto);
+                MESH_CLIP.with(|c| *c.borrow_mut() = Some((m[k * 2], m[k * 2 + 1], [t[k * 4], t[k * 4 + 1], t[k * 4 + 2], t[k * 4 + 3]])));
+            }
+            MeshOp::PastePoint(k) if k < n => {
+                let Some((dx, dy, tan)) = MESH_CLIP.with(|c| *c.borrow()) else { return };
+                let mut m2 = m.clone(); m2[k * 2] = dx; m2[k * 2 + 1] = dy;
+                let mut t = look.tangents().map(|t| t.to_vec()).unwrap_or(auto);
+                t[k * 4..k * 4 + 4].copy_from_slice(&tan);
+                self.change(Change::Mesh { layer: layer.clone(), mesh: m2 });
+                self.change(Change::MeshTan { layer, tan: t });
+            }
+            MeshOp::ResetHandles => self.change(Change::MeshTan { layer, tan: vec![] }),
+            MeshOp::ResetMesh => { self.change(Change::Mesh { layer: layer.clone(), mesh: vec![] }); self.change(Change::MeshTan { layer, tan: vec![] }); }
+            MeshOp::Size(points) => self.change(Change::MeshSize { layer, points }),
+            _ => {}
+        }
+        self.dirty = true;
     }
 
     /// + − (size) and [ ] (turn); with shift in larger steps.
