@@ -612,6 +612,8 @@ struct Sidebar: View {
 
     @State private var renamingOutput: String?
     @State private var renamingLayer: String?
+    /// The Layers row a layer is being dragged over (drawn with a blue line).
+    @State private var layerDropTarget: String?
 
     private func finishLayerRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
@@ -833,16 +835,30 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
-                    // Drop a movie from the movie list below onto a layer to show it there.
-                    .dropDestination(for: String.self) { ids, _ in
-                        guard let id = ids.first, id.hasPrefix(ClipDrag.prefix) else { return false }
-                        model.setLayerClip(l.id, String(id.dropFirst(ClipDrag.prefix.count)))
-                        return true
+                    // Drag a row to change the order (top = front). Done by hand with draggable +
+                    // dropDestination: List's own onMove did not start next to the row's drop target for
+                    // movies (Akira 2026-12-03). A movie dragged from Footage onto a row shows there.
+                    .draggable(LayerDrag.prefix + l.id)
+                    .overlay(alignment: .top) {
+                        if layerDropTarget == l.id { Rectangle().fill(Color.accentColor).frame(height: 2) }
                     }
+                    .dropDestination(for: String.self, action: { ids, _ in
+                        guard let id = ids.first else { return false }
+                        if id.hasPrefix(ClipDrag.prefix) {
+                            model.setLayerClip(l.id, String(id.dropFirst(ClipDrag.prefix.count)))
+                            return true
+                        }
+                        if id.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
+                            model.moveLayer(String(id.dropFirst(LayerDrag.prefix.count)), toRowOf: l.id)
+                            return true
+                        }
+                        return false
+                    }, isTargeted: { on in
+                        if on { layerDropTarget = l.id } else if layerDropTarget == l.id { layerDropTarget = nil }
+                    })
                     .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
                           : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                 }
-                .onMove(perform: model.layerViewSort == nil ? { model.moveLayers(fromDisplayed: $0, toDisplayed: $1) } : nil)
             }
             .frame(height: listH(hLayers, model.selectedOutputConfig?.layers.count ?? 0, max: 12))
             .scrollContentBackground(.hidden)
@@ -1094,6 +1110,8 @@ struct HeightHandle: View {
 
 /// A movie dragged from the movie list (a plain string, so other text drops are told apart).
 enum ClipDrag { static let prefix = "syncplayer-clip:" }
+/// A Layers row being dragged to change the front-to-back order.
+enum LayerDrag { static let prefix = "syncplayer-layer:" }
 
 /// The row of small buttons under a list.
 struct ListBar<Content: View>: View {
