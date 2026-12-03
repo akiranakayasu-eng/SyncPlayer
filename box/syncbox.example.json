@@ -4,6 +4,8 @@
   "name": "box-1",
   "autoplay": true,
   "audio": false,
+  "volume": 1.0,
+  "audioDevice": null,
   "loop": 0,
   "broadcast": "255.255.255.255",
   "to": [],

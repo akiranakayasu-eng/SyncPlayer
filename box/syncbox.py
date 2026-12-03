@@ -650,7 +650,8 @@ class Mpv:
     """mpv driven over its JSON IPC socket."""
 
     def __init__(self, movie: str, *, mpv_args: list[str], audio: bool, loop_file: bool,
-                 binary: str = "mpv", playlist: Optional[list] = None) -> None:
+                 binary: str = "mpv", playlist: Optional[list] = None,
+                 volume: float = 1.0, audio_device: Optional[str] = None) -> None:
         self.dir = tempfile.mkdtemp(prefix="syncbox-")
         self.path = os.path.join(self.dir, "mpv.sock")
         # A playlist (a sequence of movies): mpv goes on to the next one by itself, having opened it
@@ -664,6 +665,10 @@ class Mpv:
                 f"--input-ipc-server={self.path}"]
         if not audio:
             args.append("--no-audio")
+        else:
+            args.append(f"--volume={max(0.0, min(1.0, volume)) * 100:.0f}")
+            if audio_device:
+                args.append(f"--audio-device={audio_device}")
         if playlist:
             args += ["--loop-playlist=inf", "--prefetch-playlist=yes"]
         args += mpv_args
@@ -968,9 +973,9 @@ class Controller:
     SEAM_MAX = 0.15       # the loop seek is sent at most this long before the loop point
     SEAM_MIN = 0.004      # below this the seek is not worth sending (mpv's own loop is used)
     SEAM_SKIP = 0.10      # after a loop point: from here ...
-    SEAM_SPAN = 0.50      # ... for this long the lateness of the picture is measured
-    SEAM_DEAD = 0.010     # a measured lateness below this is left alone (frames are read whole)
-    SEAM_GAIN = 0.6
+    SEAM_SPAN = 1.00      # ... for this long the lateness of the picture is measured
+    SEAM_DEAD = 0.005     # a measured lateness below this is left alone (frames are read whole)
+    SEAM_GAIN = 0.5
     LAG_DEAD = 0.03       # after a start, a lateness below this is left to the speed control
     LAG_GAIN = 0.9
     LAG_MAX = 1.0
@@ -1505,6 +1510,9 @@ def parse_args(argv=None):
     p.add_argument("--sequence", metavar="A.mp4,B.mp4", help="play these movies one after the other along the timeline, "
                    "without a stop between them (the common loop is the sum of their lengths)")
     p.add_argument("--audio", action="store_true", help="play the movie's sound")
+    p.add_argument("--volume", type=float, default=None, help="sound volume 0..1 (default 1)")
+    p.add_argument("--audio-device", default=None,
+                   help="mpv audio device, e.g. alsa/plughw:CARD=vc4hdmi0 or bluez/... (see: mpv --audio-device=help)")
     p.add_argument("--log", action="store_true", help="print error, speed and clock once a second")
     p.add_argument("--mpv", default=None, help="mpv binary")
     p.add_argument("--mpv-arg", action="append", default=None, help="extra mpv option (repeatable)")
@@ -1538,6 +1546,8 @@ def merged(args, cfg: dict) -> dict:
         "together": not (args.own_loop or cfg.get("ownLoop", False)),
         "autoplay": not (args.no_autoplay or cfg.get("autoplay", True) is False),
         "audio": bool(args.audio or cfg.get("audio", False)),
+        "volume": max(0.0, min(1.0, float(args.volume if args.volume is not None else cfg.get("volume", 1.0)))),
+        "audioDevice": args.audio_device or cfg.get("audioDevice") or None,
         "log": bool(args.log or cfg.get("log", False)),
         "mpv": pick("mpv", args.mpv, "mpv"),
         "mpvArgs": pick("mpvArgs", args.mpv_arg, []),
@@ -1598,7 +1608,8 @@ def main(argv=None) -> int:
     o["mpvArgs"] = list(o["mpvArgs"])
     apply_display_mode(o, movie)
     mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
-              loop_file=True, binary=o["mpv"], playlist=seq or None)
+              loop_file=True, binary=o["mpv"], playlist=seq or None,
+              volume=o["volume"], audio_device=o["audioDevice"])
     if seq:
         durs = [probe_duration(x) for x in seq]
         if not all(durs):

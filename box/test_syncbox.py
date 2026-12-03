@@ -207,7 +207,7 @@ class ControllerTests(unittest.TestCase):
         pl = SimPlayer(c, 20.0)                                  # mpv loops without a gap
         ctl = sb.Controller(tl, pl, now=c.now, sleep=c.sleep)
         run(ctl, c, 70)
-        self.assertEqual(ctl.seam_lead, 0.0)
+        self.assertLess(ctl.seam_lead, 0.012)                    # one frame of reading noise, no more
         self.assertLess(abs(true_error(tl, pl, c)), 0.006)
 
     def test_starts_on_schedule(self):
