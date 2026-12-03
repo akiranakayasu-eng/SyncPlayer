@@ -19,28 +19,6 @@ struct SeatBadge: View {
     }
 }
 
-/// Top bar: which seat this Mac is, as a menu to change it (only when the show has several seats).
-struct SeatChip: View {
-    @ObservedObject var model: AppModel
-    @State private var open = false
-    /// This Mac's seat in the top bar. Click to open the seats (add, duplicate, delete, rename, make
-    /// this Mac another seat): set up once, so not always on screen (left column plan 1).
-    var body: some View {
-        Button { open = true } label: {
-            HStack(spacing: 6) {
-                SeatBadge(index: model.show.seatIndex, on: true, size: 18)
-                Text(model.show.seats.count > 1 ? model.show.seat.name : L("Seat", "Seat")).font(.callout.bold()).lineLimit(1)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundColor(.secondary)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help(L("この Mac の Seat（Mac とプロジェクターの組）。押すと、Seat を足す・複製・消す・名前・この Mac を別の Seat にする。Screen・レイヤー・音はこの Seat のもの", "This Mac's seat (a Mac and its projectors). Click to add, duplicate, delete, rename or switch seats. Screens, layers and sound are this seat's"))
-        .popover(isPresented: $open, arrowEdge: .bottom) { SeatsPanel(model: model) }
-    }
-}
-
 /// Shown when a show with several seats is opened on a Mac that has not chosen its seat yet.
 struct SeatChooserView: View {
     let show: Show
