@@ -450,25 +450,36 @@ final class EditOverlay: NSView {
             }
             lines.stroke()
         }
+        // Every point is yellow (handle ends cyan); the one the arrow keys move has a white ring
+        // (Akira 2026-12-03). The always-on frame marks none.
+        let marked = modeOf() != .none
         for (k, h) in hs.enumerated() {
             let c = toView(h)
+            let isSel = marked && k == selected
             if k >= nodes {
-                let r: CGFloat = k == selected ? 6 : 4.5
+                let r: CGFloat = 4.5
                 let sq = NSBezierPath(rect: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-                (k == selected ? NSColor.systemRed : NSColor.systemCyan).setFill()
+                NSColor.systemCyan.setFill()
                 sq.fill()
                 NSColor.black.setStroke()
                 sq.lineWidth = 1
                 sq.stroke()
+                if isSel { NSColor.white.setStroke(); let ring = NSBezierPath(rect: sq.bounds.insetBy(dx: -3, dy: -3)); ring.lineWidth = 2; ring.stroke() }
                 continue
             }
-            let r: CGFloat = k == selected ? 9 : (mode == .bezier && k == min(max(0, anchorOf()), nodes - 1) ? 8 : 6)
+            let r: CGFloat = mode == .bezier && k == min(max(0, anchorOf()), nodes - 1) ? 8 : 6
             let o = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
-            (k == selected ? NSColor.systemRed : NSColor.systemYellow).setFill()
+            NSColor.systemYellow.setFill()
             o.fill()
             NSColor.black.setStroke()
             o.lineWidth = 1
             o.stroke()
+            if isSel {
+                NSColor.white.setStroke()
+                let ring = NSBezierPath(ovalIn: o.bounds.insetBy(dx: -3.5, dy: -3.5))
+                ring.lineWidth = 2
+                ring.stroke()
+            }
         }
     }
 

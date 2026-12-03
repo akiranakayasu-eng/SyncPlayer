@@ -556,8 +556,11 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
     }
     for (k, q) in d.points.iter().enumerate() {
         let chosen = k == d.chosen && !d.always;
-        let fill = if chosen { Color32::from_rgb(255, 69, 58) } else if knob(k) { Color32::from_rgb(52, 204, 242) } else { yellow };
-        painter.circle(on(*q), if chosen { 6.0 } else if knob(k) { 3.0 } else { 4.0 }, fill, egui::Stroke::new(1.0, Color32::BLACK));
+        let fill = if knob(k) { Color32::from_rgb(52, 204, 242) } else { yellow };
+        let radius = if knob(k) { 3.0 } else if chosen { 6.0 } else { 4.0 };
+        painter.circle(on(*q), radius, fill, egui::Stroke::new(1.0, Color32::BLACK));
+        // the point the arrow keys move has a white ring (Akira 2026-12-03)
+        if chosen { painter.circle_stroke(on(*q), radius + 3.0, egui::Stroke::new(2.0, Color32::WHITE)); }
     }
     let nearest = |from: egui::Pos2| d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
         .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
