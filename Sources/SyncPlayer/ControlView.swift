@@ -908,6 +908,13 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
+                    // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
+                    // worked on the real Mac, per the trace; the number and the name did not start a drag).
+                    .onDrag {
+                        DnDLog.w("onDrag (row body) row=\(l.id) sort=\(String(describing: model.layerViewSort))")
+                        model.draggingLayer = l.id
+                        return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                    }
                     // Drop on the row: the upper half puts the dragged layer above it, the lower half below
                     // it, with a blue line where it will go. A movie dragged from Footage onto a row
                     // shows there as before. The row is grabbed by the grip at its left.
