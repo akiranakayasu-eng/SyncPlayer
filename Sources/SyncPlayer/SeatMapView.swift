@@ -60,8 +60,6 @@ struct SeatMapView: View {
     /// Every machine: this Mac first, then the followers the master hears.
     private func devices(ownErr: Double?) -> [Device] {
         let show = model.show
-        let one = show.seats.count <= 1
-        let firstSeat = show.seats.first?.name
         var out: [Device] = []
         var me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
                         err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
@@ -78,8 +76,9 @@ struct SeatMapView: View {
         /// Another machine: a version that differs (Macs only: Windows and iOS have their own numbers, the
         /// protocol number must match, not this one), its own problem, or an offset over the limit.
         func other(_ i: DeviceInfo) -> Device {
-            // A follower in a one-seat show does not name its seat: it is that seat.
-            let seat = i.seat ?? (one ? firstSeat : nil)
+            // A machine that names no seat has not chosen one: it is listed apart as "no seat chosen" and is not
+            // put in Seat A by default (Akira 2026-12-03: the Pi box landed in Seat A beside the Pro).
+            let seat = i.seat
             var d = Device(name: i.name, os: i.os, master: i.master == true, thisMac: false, err: i.err.map { abs($0) },
                            ver: i.ver, warn: i.warn, seat: seat, issue: nil)
             let isMac = i.os == nil || i.os == "mac"
@@ -461,7 +460,7 @@ struct SeatMapView: View {
                         Image(systemName: kindSymbol(d.os))
                         Text(d.name).lineLimit(1)
                         Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
-                             ?? L("Seat を言っていない（古い版か、別の展示）", "says no seat (old version or another show)"))
+                             ?? L("Seat 未選択（Seat を言っていない。古い版か、別の展示も）", "no seat chosen (names no seat: an old version or another show)"))
                             .foregroundColor(.secondary)
                         if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1) }
                     }
