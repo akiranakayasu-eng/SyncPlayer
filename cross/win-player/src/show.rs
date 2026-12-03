@@ -7,7 +7,96 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone)]
-pub struct Clip { pub id: String, pub path: String }
+pub struct Clip { pub id: String, pub path: String, pub cuts: Vec<Cut> }
+
+/// One point of a Cut's outline (fractions of the cut's own picture, 0,0 top left) with its Bezier
+/// handles (absolute, same space; None = a corner). Show.swift `CutPoint`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CutPoint { pub x: f64, pub y: f64, pub out: Option<(f64, f64)>, pub inn: Option<(f64, f64)> }
+
+/// A named part of a movie: a rectangle of its frame (fractions, 0,0 top left) and an optional
+/// closed outline inside it (docs/protocol.md "Cuts"). Show.swift `Cut`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cut { pub id: String, pub name: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shape: Vec<CutPoint>, pub invert: bool }
+
+impl Cut {
+    fn read(v: &Value) -> Option<Cut> {
+        let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
+        let w = n("w", 1.0).clamp(0.01, 1.0);
+        let h = n("h", 1.0).clamp(0.01, 1.0);
+        let pair = |p: &Value, a: &str, b: &str| Some((p.get(a)?.as_f64()?, p.get(b)?.as_f64()?));
+        let mut shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
+            Some(CutPoint { x: p.get("x")?.as_f64()?, y: p.get("y")?.as_f64()?, out: pair(p, "ox", "oy"), inn: pair(p, "ix", "iy") })
+        }).collect()).unwrap_or_default();
+        if shape.len() < 3 { shape.clear(); }
+        Some(Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
+            x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
+            shape, invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false) })
+    }
+    /// Width over height of the part for a movie of aspect `video`.
+    pub fn aspect_factor(&self) -> f64 { self.w / self.h }
+
+    /// The outline as a mask picture of the cut's aspect (RGBA, white inside, premultiplied like a
+    /// loaded mask), long side `size`. Curves are flattened; filled with 4×4 supersampling.
+    pub fn mask_picture(&self, video: f64, size: u32) -> (u32, u32, Vec<u8>) {
+        let a = (video * self.aspect_factor()).clamp(0.05, 20.0);
+        let (w, h) = if a >= 1.0 { (size, ((size as f64 / a) as u32).max(16)) } else { (((size as f64 * a) as u32).max(16), size) };
+        let poly = self.flatten(w as f64, h as f64);
+        let mut px = vec![0u8; (w * h * 4) as usize];
+        const SS: usize = 4;
+        for y in 0..h as usize {
+            let mut cover = vec![0u32; w as usize];
+            for sy in 0..SS {
+                let yy = y as f64 + (sy as f64 + 0.5) / SS as f64;
+                let mut xs: Vec<f64> = vec![];
+                for i in 0..poly.len() {
+                    let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+                    if (p.1 <= yy) != (q.1 <= yy) { xs.push(p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0)); }
+                }
+                xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                for pair in xs.chunks(2) {
+                    if pair.len() < 2 { break; }
+                    let (x0, x1) = (pair[0].max(0.0), pair[1].min(w as f64));
+                    if x1 <= x0 { continue; }
+                    let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w as usize));
+                    for xi in c0..c1 {
+                        let l = (xi as f64).max(x0); let r = ((xi + 1) as f64).min(x1);
+                        if r > l { cover[xi] += ((r - l) * SS as f64).round() as u32; }
+                    }
+                }
+            }
+            for xi in 0..w as usize {
+                let mut v = (cover[xi] as f64 / (SS * SS) as f64).clamp(0.0, 1.0);
+                if self.invert { v = 1.0 - v; }
+                let g = (v * 255.0).round() as u8;
+                let o = (y * w as usize + xi) * 4;
+                px[o] = g; px[o + 1] = g; px[o + 2] = g; px[o + 3] = 255;
+            }
+        }
+        (w, h, px)
+    }
+
+    /// The closed outline as a polygon in pixels (y down), curves cut into 24 straight steps.
+    fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
+        let mut out = vec![];
+        let n = self.shape.len();
+        for i in 0..n {
+            let (a, b) = (&self.shape[i], &self.shape[(i + 1) % n]);
+            let p0 = (a.x, a.y);
+            let p1 = a.out.unwrap_or(p0);
+            let p3 = (b.x, b.y);
+            let p2 = b.inn.unwrap_or(p3);
+            let steps = if a.out.is_some() || b.inn.is_some() { 24 } else { 1 };
+            for s in 0..steps {
+                let t = s as f64 / steps as f64; let u = 1.0 - t;
+                let x = u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
+                let y = u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
+                out.push((x * w, y * h));
+            }
+        }
+        out
+    }
+}
 
 /// DisplaySettings of the Mac (only what drawing needs).
 #[derive(Debug, Clone, PartialEq)]
@@ -73,6 +162,8 @@ pub struct Layer {
     /// "" in a hand-written file without ids (edit.rs gives it one when the show is first read).
     pub id: String, pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
     pub look: Look, pub mask: Option<String>, pub mask_invert: bool,
+    /// Shows only this Cut of its movie (None = the whole movie).
+    pub cut_id: Option<String>,
 }
 
 /// The Screen's edge blend (fractions of its width / height, and the gamma of the fade).
@@ -116,6 +207,7 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
                 look: Look::read(l.get("look")),
                 mask: l.get("mask").and_then(|v| v.as_str()).map(String::from),
                 mask_invert: l.get("maskInvert").and_then(|v| v.as_bool()).unwrap_or(false),
+                cut_id: l.get("cutID").and_then(|v| v.as_str()).map(String::from),
             })
         }).collect()).unwrap_or_default();
         // A hand-written file may have no ids: each layer still needs its own (to be chosen by).
@@ -147,7 +239,8 @@ impl ShowFile {
     pub fn parse(text: &str, path: &Path) -> Result<ShowFile, String> {
         let j: Value = serde_json::from_str(text).map_err(|e| format!("not a SyncPlayer show: {e}"))?;
         let clips: Vec<Clip> = j.get("clips").and_then(|c| c.as_array()).ok_or("no clips")?.iter().filter_map(|c| {
-            Some(Clip { id: c.get("id")?.as_str()?.to_string(), path: c.get("path")?.as_str()?.to_string() })
+            Some(Clip { id: c.get("id")?.as_str()?.to_string(), path: c.get("path")?.as_str()?.to_string(),
+                cuts: c.get("cuts").and_then(|k| k.as_array()).map(|a| a.iter().filter_map(Cut::read).collect()).unwrap_or_default() })
         }).collect();
         let mut seats: Vec<Seat> = j.get("seats").and_then(|s| s.as_array()).map(|ss| ss.iter().enumerate().map(|(k, s)| Seat {
             id: s.get("id").and_then(|v| v.as_str()).map(String::from).unwrap_or(format!("seat{k}")),
@@ -172,6 +265,12 @@ impl ShowFile {
 
     pub fn clip(&self, id: &str) -> Option<&Clip> { self.clips.iter().find(|c| c.id == id) }
 
+    /// The Cut a layer shows (None = the whole movie, or the Cut is gone).
+    pub fn cut(&self, l: &Layer) -> Option<&Cut> {
+        let k = l.cut_id.as_deref()?;
+        self.clip(&l.clip_id)?.cuts.iter().find(|c| c.id == k)
+    }
+
     /// Relative paths (a Collect Files folder) are next to the show; Mac absolute paths are looked
     /// up by file name next to the show and in its `movies` folder.
     pub fn clip_path(&self, id: &str) -> Option<PathBuf> { self.find(&self.clip(id)?.path) }
@@ -179,7 +278,7 @@ impl ShowFile {
     /// A file the show names (movie or mask): relative to the show, else by name next to it or in
     /// its `movies` / `masks` folder.
     pub fn find(&self, path: &str) -> Option<PathBuf> {
-        let c = Clip { id: String::new(), path: path.to_string() };
+        let c = Clip { id: String::new(), path: path.to_string(), cuts: vec![] };
         let name = c.path.rsplit(['/', '\\']).next().unwrap_or(&c.path).to_string();
         let mut cands = vec![];
         if !c.path.starts_with('/') { cands.push(self.folder.join(&c.path)); }
@@ -212,6 +311,30 @@ mod tests {
         assert_eq!(s.seats.len(), 1);
         assert_eq!(s.seats[0].outputs[0].layers[0].clip_id, "c1");
         assert_eq!(s.seats[0].outputs[0].layers[0].opacity, 1.0);
+    }
+    #[test]
+    fn reads_cuts_and_draws_the_outline() {
+        let s = ShowFile::parse(r#"{"version":3,"clips":[{"id":"c1","path":"a.mp4","cuts":[
+            {"id":"k1","name":"Sofa","x":0.5,"y":0.25,"w":0.5,"h":0.5,
+             "shape":[{"x":0,"y":0},{"x":1,"y":0},{"x":1,"y":1},{"x":0,"y":1}]}]}],
+            "seats":[{"id":"s1","name":"A","outputs":[{"name":"o","layers":[{"clipID":"c1","cutID":"k1"}]}]}]}"#,
+            Path::new("C:/t/s.syncshow")).unwrap();
+        let l = &s.seats[0].outputs[0].layers[0];
+        let c = s.cut(l).unwrap();
+        assert_eq!((c.name.as_str(), c.x, c.w), ("Sofa", 0.5, 0.5));
+        // a square covering the whole cut: white everywhere; a 16:9 movie, cut 0.5 x 0.5 = 16:9 part
+        let (w, h, px) = c.mask_picture(16.0 / 9.0, 64);
+        assert_eq!((w, h), (64, 36));
+        assert!(px.chunks(4).all(|p| p[0] > 250));
+    }
+    #[test]
+    fn a_triangle_covers_about_half() {
+        let c = Cut { id: "k".into(), name: "t".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false,
+            shape: vec![CutPoint { x: 0.0, y: 0.0, out: None, inn: None }, CutPoint { x: 1.0, y: 0.0, out: None, inn: None },
+                        CutPoint { x: 0.0, y: 1.0, out: None, inn: None }] };
+        let (_, _, px) = c.mask_picture(1.0, 100);
+        let on: f64 = px.chunks(4).map(|p| p[0] as f64 / 255.0).sum::<f64>() / (px.len() / 4) as f64;
+        assert!((on - 0.5).abs() < 0.03, "{on}");
     }
     #[test]
     fn reads_v3_seats() {

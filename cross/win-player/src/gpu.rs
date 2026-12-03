@@ -9,8 +9,9 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 const SHADER: &str = r#"
-struct U { crop: vec4f, blend: vec4f, p: vec4f, q: vec4f };
-// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, grid, 0, 0)
+struct U { crop: vec4f, blend: vec4f, p: vec4f, q: vec4f, r: vec4f };
+// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, grid, 0, 0),
+// r = a Cut's part of the movie frame (x, y, w, h from the top left; 0,0,1,1 = all)
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var mtex: texture_2d<f32>;
@@ -29,7 +30,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
 @fragment fn fmain(i: VOut) -> @location(0) vec4f {
     let uv = i.uv;
     let st = vec2f(uv.x, 1.0 - uv.y);
-    let c0 = textureSample(tex, s, st);
+    let c0 = textureSample(tex, s, u.r.xy + st * u.r.zw);
     let mk = textureSample(mtex, s, st);
     // crop: x=L y=R z=T w=B (uv y points up). Cropped parts show what is behind.
     if (uv.x < u.crop.x || uv.x > 1.0 - u.crop.y || uv.y > 1.0 - u.crop.z || uv.y < u.crop.w) { discard; }
@@ -73,12 +74,16 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
 struct Tex { tex: wgpu::Texture, view: wgpu::TextureView, w: u32, h: u32 }
 
 /// What to draw for one layer.
-pub struct LayerSpec { pub clip: usize, pub look: Look, pub opacity: f64, pub mask: Option<(u32, u32, Vec<u8>)>, pub mask_invert: bool }
+pub struct LayerSpec {
+    pub clip: usize, pub look: Look, pub opacity: f64, pub mask: Option<(u32, u32, Vec<u8>)>, pub mask_invert: bool,
+    /// The part of the movie frame this layer shows (x, y, w, h from the top left); [0, 0, 1, 1] = all.
+    pub region: [f32; 4],
+}
 
 struct LayerGpu {
     spec: LayerSpec,
     ubuf: wgpu::Buffer,
-    vbuf: Option<(wgpu::Buffer, (u32, u32, u32, u32))>, // key: view size, video size
+    vbuf: Option<(wgpu::Buffer, (u32, u32, u32, u32, u32))>, // key: view size, video size, cut shape
     bind: Option<(wgpu::BindGroup, u64)>,               // key: clip texture generation
     mask: Option<Tex>,
 }
@@ -146,11 +151,12 @@ fn upload(queue: &wgpu::Queue, t: &Tex, rgba: &[u8]) {
     );
 }
 
-fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32) -> [f32; 16] {
+fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32, region: [f32; 4]) -> [f32; 20] {
     [look.crop_l as f32, look.crop_r as f32, look.crop_t as f32, look.crop_b as f32,
      blend.l as f32, blend.r as f32, blend.t as f32, blend.b as f32,
      blend.gamma as f32, if has_tex { 1.0 } else { 0.0 }, opacity as f32, mask,
-     look.feather as f32, if look.show_grid { 1.0 } else { 0.0 }, 0.0, 0.0]
+     look.feather as f32, if look.show_grid { 1.0 } else { 0.0 }, 0.0, 0.0,
+     region[0], region[1], region[2], region[3]]
 }
 
 impl Gpu {
@@ -313,7 +319,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let made: Vec<LayerGpu> = layers.into_iter().map(|spec| {
             let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
             LayerGpu {
-                ubuf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: 64,
+                ubuf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: 80,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
                 spec, vbuf: None, bind: None, mask,
             }
@@ -361,7 +367,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let t = make_tex(&self.device, w, h, "overlay");
         upload(&self.queue, &t, &px);
         let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("u"),
-            contents: bytemuck::cast_slice(&uniforms(&Look::default(), &Blend::default(), true, 1.0, 0.0)),
+            contents: bytemuck::cast_slice(&uniforms(&Look::default(), &Blend::default(), true, 1.0, 0.0, [0.0, 0.0, 1.0, 1.0])),
             usage: wgpu::BufferUsages::UNIFORM });
         let bind = self.bind_group(&t.view, &self.blank.view, &ubuf);
         let vbuf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("overlay"),
@@ -411,9 +417,10 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         for k in 0..self.targets[n].layers.len() {
             let ci = self.targets[n].layers[k].spec.clip;
             let (tw, th, tgen) = match self.clips.get(ci) { Some(Some((t, g))) => (t.w, t.h, *g), _ => (0, 0, 0) };
-            let key = (vw, vh, tw, th);
+            let reg = self.targets[n].layers[k].spec.region;
+            let key = (vw, vh, tw, th, ((reg[2] / reg[3].max(0.001)) * 1000.0) as u32);
             if self.targets[n].layers[k].vbuf.as_ref().map(|v| v.1) != Some(key) {
-                let video = if th > 0 { tw as f64 / th as f64 } else { 0.0 };
+                let video = if th > 0 { tw as f64 / th as f64 * (reg[2] / reg[3].max(0.001)) as f64 } else { 0.0 };
                 let verts = warp::vertices(&self.targets[n].layers[k].spec.look, view_aspect, video);
                 let b = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("grid"), contents: bytemuck::cast_slice(&verts), usage: wgpu::BufferUsages::VERTEX });
@@ -421,7 +428,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
             }
             let l = &self.targets[n].layers[k];
             let mask_mode = if l.mask.is_some() { if l.spec.mask_invert { 2.0 } else { 1.0 } } else { 0.0 };
-            let u = uniforms(&l.spec.look, blend, tw > 0, l.spec.opacity, mask_mode);
+            let u = uniforms(&l.spec.look, blend, tw > 0, l.spec.opacity, mask_mode, l.spec.region);
             self.queue.write_buffer(&l.ubuf, 0, bytemuck::cast_slice(&u));
             if l.bind.as_ref().map(|b| b.1) != Some(tgen) {
                 let tv = self.clips.get(ci).and_then(|c| c.as_ref()).map(|c| &c.0.view).unwrap_or(&self.blank.view);

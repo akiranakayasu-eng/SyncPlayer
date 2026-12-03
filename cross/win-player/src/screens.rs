@@ -22,7 +22,9 @@ pub struct Screen {
     pub blend: Blend,
     pub layer_info: Vec<String>,
     /// Its layers, back first: (id, which clip, look), for editing their points.
-    pub looks: Vec<(String, Option<usize>, Look)>,
+    /// (layer id, clip index, look, a Cut's width over height: the layer's picture is the movie's
+    /// aspect times this).
+    pub looks: Vec<(String, Option<usize>, Look, f64)>,
 }
 
 /// A Screen's window.
