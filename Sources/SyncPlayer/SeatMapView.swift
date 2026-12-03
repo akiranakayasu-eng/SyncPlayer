@@ -366,8 +366,10 @@ struct SeatMapView: View {
     private func menu<V: View>(_ v: V, _ seat: Seat) -> some View {
         // No gaps between the cells (the grid spacing is 0, the cells carry the padding), so the selected row is
         // one continuous band (Akira 2026-12-03).
+        // maxHeight too: a cell shorter than its row (text beside the ⇄ / trash buttons) is stretched to the
+        // row's height, so the band has no gaps above or below it.
         v.padding(.horizontal, 7).padding(.vertical, 3)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
             .onTapGesture { selectedSeat = seat.id }
