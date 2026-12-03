@@ -50,8 +50,7 @@ pub fn judge(seats: &[SeatInfo], mut all: Vec<Machine>, own_version: &str, japan
     let off = |e: f64| if japanese { format!("ずれ {e:.1} ms") } else { format!("{e:.1} ms off") };
     for m in all.iter_mut() {
         m.err = m.err.map(f64::abs);
-        // A follower in a one-seat show does not name its seat: it is that seat.
-        if m.seat.is_none() && seats.len() == 1 { m.seat = Some(seats[0].name.clone()); }
+        // A machine that names no seat has not chosen one: it is listed apart, not put in the only seat.
         let big = m.err.filter(|e| *e > ERR_LIMIT);
         m.issue = if m.this_pc {
             m.warn.clone().or(if m.master { None } else { big.map(off) })
@@ -68,7 +67,7 @@ pub fn judge(seats: &[SeatInfo], mut all: Vec<Machine>, own_version: &str, japan
         let named: Vec<String> = all.iter().filter_map(|m| m.seat.clone()).collect();
         for m in all.iter_mut() {
             let twice = m.seat.as_ref().map(|s| named.iter().filter(|n| *n == s).count() > 1).unwrap_or(false);
-            if twice && m.issue.is_none() { m.issue = Some(t("同じ Seat が 2 台", "two in one seat")); }
+            if twice && m.issue.is_none() { m.issue = Some(t("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")); }
         }
     }
     all
@@ -295,8 +294,8 @@ fn loose(ui: &mut Ui, v: &MapView, t: &Theme) {
             let why = match &m.seat {
                 Some(s) if v.japanese => format!("Seat「{s}」は展示に無い"),
                 Some(s) => format!("seat \"{s}\" is not in this show"),
-                None if v.japanese => "Seat を言っていない（古い版か、別の展示）".into(),
-                None => "says no seat (old version or another show)".into(),
+                None if v.japanese => "Seat 未選択（Seat を言っていない。古い版か、別の展示も）".into(),
+                None => "no seat chosen (names no seat: an old version or another show)".into(),
             };
             ui.label(RichText::new(why).color(t.weak));
             if let Some(w) = &m.issue { ui.label(RichText::new(w).color(t.warn)); }
@@ -432,12 +431,12 @@ mod tests {
     fn what_needs_a_look_is_marked() {
         let j = judge(&seats(), sample(), "1.0", false);
         let issues: Vec<Option<&str>> = j.iter().map(|m| m.issue.as_deref()).collect();
-        assert_eq!(issues, [None, Some("two in one seat"), Some("two in one seat"), Some("version 0.9"), Some("2.5 ms off")]);
+        assert_eq!(issues, [None, Some("two in one seat (fine for a spare)"), Some("two in one seat (fine for a spare)"), Some("version 0.9"), Some("2.5 ms off")]);
         // Seats with a machine: A and B; the largest error counts its size, not its sign
         assert_eq!(summary(&seats(), &j), (2, Some(3.0), 4));
-        // a one-seat show: a follower that names no seat is in that seat
+        // a one-seat show: a follower that names no seat is not put in that seat (it has not chosen one)
         let one = &seats()[..1];
-        assert_eq!(judge(one, vec![machine("m", "mac", None, Some(0.1), "1")], "1.0", false)[0].seat.as_deref(), Some("A"));
+        assert_eq!(judge(one, vec![machine("m", "mac", None, Some(0.1), "1")], "1.0", false)[0].seat.as_deref(), None);
     }
 
     /// The words the window shows with this tab.
