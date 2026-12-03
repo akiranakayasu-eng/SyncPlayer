@@ -26,6 +26,18 @@ jobs:
         run: |
           lipo -info "$APP/Contents/MacOS/SyncPlayer"
           codesign --verify --verbose "$APP"
+      # The Preview's bottom bar drawn at several widths (light and dark), to look at without a Mac.
+      - name: Snapshot the bar
+        continue-on-error: true
+        run: |
+          "$APP/Contents/MacOS/SyncPlayer" --multi --snapshot-bar bar-snapshots || true
+          ls bar-snapshots || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bar-snapshots
+          path: bar-snapshots
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Zip
         run: ditto -c -k --keepParent "$APP" "$NAME.zip"
       - uses: actions/upload-artifact@v4

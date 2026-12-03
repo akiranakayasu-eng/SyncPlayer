@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 // SyncPlayer
 //   SyncPlayer [--master | --follower] [<movie> ...] [--show FILE.syncshow]
@@ -32,6 +33,8 @@ struct Options {
     var selectClip: Int?
     /// Start without the control window for this launch (S shows it). The Setup switch keeps it for this Mac.
     var hideControl = false
+    /// Test (CI): draw the Preview's bottom bar at several widths to PNG files in this folder, then quit.
+    var snapshotBar: String?
     var preset: String?
     /// The seat this Mac is, by name (else the one it remembers, else it asks).
     var seat: String?
@@ -66,6 +69,7 @@ struct Options {
             case "--quit-after": quitAfter = Double(next())
             case "--select-clip": selectClip = Int(next())
             case "--hide-control": hideControl = true
+            case "--snapshot-bar": snapshotBar = next()
             case "--multi": break   // handled at launch (main.swift), before the app starts
             case "--preset": preset = next()
             case "--seat": seat = next()
@@ -92,7 +96,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     init(opts: Options) { model = AppModel(opts: opts) }
     private var started = false
-    func applicationDidFinishLaunching(_ n: Notification) { model.start(); model.applyControlPort(); started = true }
+    func applicationDidFinishLaunching(_ n: Notification) {
+        model.start(); model.applyControlPort(); started = true
+        if let dir = model.opts.snapshotBar { snapshotBars(into: dir) }
+    }
+    /// --snapshot-bar DIR: the bar under the Preview as images at several widths, light and dark, for a PR to show.
+    private func snapshotBars(into dir: String) {
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for dark in [false, true] {
+            for w in [330, 420, 560, 760] as [CGFloat] {
+                let r = ImageRenderer(content: PreviewBar(model: model).padding(8).frame(width: w, alignment: .leading)
+                    .background(Color(nsColor: dark ? .black : .windowBackgroundColor))
+                    .environment(\.colorScheme, dark ? .dark : .light))
+                r.scale = 2
+                if let img = r.nsImage, let t = img.tiffRepresentation, let rep = NSBitmapImageRep(data: t),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("bar-\(Int(w))-\(dark ? "dark" : "light").png"))
+                }
+            }
+        }
+        exit(0)
+    }
     /// A .syncshow double-clicked in Finder (or dropped on the app): open it. At launch it is
     /// read instead of the last show.
     func application(_ sender: NSApplication, open urls: [URL]) {
