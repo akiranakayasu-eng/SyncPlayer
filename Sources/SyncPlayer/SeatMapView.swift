@@ -364,7 +364,9 @@ struct SeatMapView: View {
 
     /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
     private func menu<V: View>(_ v: V, _ seat: Seat) -> some View {
-        v.padding(.vertical, 2)
+        // No gaps between the cells (the grid spacing is 0, the cells carry the padding), so the selected row is
+        // one continuous band (Akira 2026-12-03).
+        v.padding(.horizontal, 7).padding(.vertical, 3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
@@ -374,12 +376,12 @@ struct SeatMapView: View {
 
     /// The row's two icon buttons, as on the card: make this Mac the seat, delete the seat.
     private func rowActions(_ seat: Seat) -> some View {
-        HStack(spacing: 4) {
+        menu(HStack(spacing: 4) {
             IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
                 .disabled(seat.id == model.show.seatID)
             IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
                 .disabled(!model.isMaster || model.show.seats.count < 2)
-        }
+        }, seat)
     }
 
     /// The Seat column: the name (double-click to rename in place) and the crown at its right.
@@ -391,6 +393,7 @@ struct SeatMapView: View {
                 .onExitCommand { renamingSeat = nil }
                 .onChange(of: renameFocused) { f in if !f && renamingSeat == seat.id { if FieldEsc.recent { renamingSeat = nil } else { finishRename(seat.id) } } }
                 .onAppear { renameFocused = true }
+                .padding(.horizontal, 7).padding(.vertical, 3)
         } else {
             menu(HStack(spacing: 4) {
                 Text(seat.name).foregroundColor(dim ? .secondary : .primary)
@@ -402,10 +405,10 @@ struct SeatMapView: View {
     }
 
     private func list(_ devs: [Device]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
-                    Text($0).foregroundColor(.secondary)
+                    Text($0).foregroundColor(.secondary).padding(.horizontal, 7).padding(.vertical, 3)
                 }
                 Color.clear.frame(width: 1, height: 1)
             }
@@ -432,7 +435,7 @@ struct SeatMapView: View {
                             .font(.system(size: 11, design: .monospaced)), seat)
                         menu(Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1), seat)
                         menu(Text("\(seat.outputs.count)"), seat)
-                        if ds.first?.id == d.id { rowActions(seat) } else { Color.clear.frame(width: 1, height: 1) }
+                        if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat) }
                     }
                 }
             }
