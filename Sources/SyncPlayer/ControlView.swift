@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// "1:23.5", "0:01:23" or "83.5" → seconds.
 func parseTime(_ text: String) -> Double? {
@@ -649,6 +650,8 @@ struct Sidebar: View {
     @State private var renamingLayer: String?
     /// The Layers row a layer is being dragged over (drawn with a blue line).
     @State private var layerDropTarget: String?
+    @State private var layerDropBelow = false
+    @State private var layerRowH: CGFloat = 24
 
     private func finishLayerRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
@@ -831,6 +834,18 @@ struct Sidebar: View {
                 // the order, like the tracks in Premiere.
                 ForEach(model.layersInListOrder, id: \.id) { l in
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
+                        // The grip: drag from here (or from the number) to change the order, top = front.
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
+                            .frame(width: 14, height: 22)
+                            .contentShape(Rectangle())
+                            .onDrag {
+                                model.draggingLayer = l.id
+                                return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                            }
+                            .help(model.layerViewSort == nil ? L("ここをつかんで上下にドラッグすると重ね順が変わる（上が手前）。青い線の所に入る", "Grab here and drag up or down to change the order (top = front); it goes where the blue line is")
+                                  : L("表示を並べ替えている間は入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                         // The layer's place from the front, kept with it when the view is sorted.
                         Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
                             .frame(minWidth: 16, alignment: .trailing)
@@ -870,27 +885,15 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
-                    // Drag a row to change the order (top = front). Done by hand with draggable +
-                    // dropDestination: List's own onMove did not start next to the row's drop target for
-                    // movies (Akira 2026-12-03). A movie dragged from Footage onto a row shows there.
-                    .draggable(LayerDrag.prefix + l.id)
-                    .overlay(alignment: .top) {
-                        if layerDropTarget == l.id { Rectangle().fill(Color.accentColor).frame(height: 2) }
+                    // Drop on the row: the upper half puts the dragged layer above it, the lower half below
+                    // it, with a blue line where it will go. A movie dragged from Footage onto a row
+                    // shows there as before. The row is grabbed by the grip at its left.
+                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
+                    .overlay(alignment: layerDropBelow ? .bottom : .top) {
+                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3) }
                     }
-                    .dropDestination(for: String.self, action: { ids, _ in
-                        guard let id = ids.first else { return false }
-                        if id.hasPrefix(ClipDrag.prefix) {
-                            model.setLayerClip(l.id, String(id.dropFirst(ClipDrag.prefix.count)))
-                            return true
-                        }
-                        if id.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
-                            model.moveLayer(String(id.dropFirst(LayerDrag.prefix.count)), toRowOf: l.id)
-                            return true
-                        }
-                        return false
-                    }, isTargeted: { on in
-                        if on { layerDropTarget = l.id } else if layerDropTarget == l.id { layerDropTarget = nil }
-                    })
+                    .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
+                                                                          target: $layerDropTarget, below: $layerDropBelow))
                     .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
                           : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                 }
@@ -1147,6 +1150,42 @@ struct HeightHandle: View {
 enum ClipDrag { static let prefix = "syncplayer-clip:" }
 /// A Layers row being dragged to change the front-to-back order.
 enum LayerDrag { static let prefix = "syncplayer-layer:" }
+
+/// Drop on a Layers row: shows the blue line above or below it (by the half of the row the pointer is
+/// in) and moves the dragged layer there; a movie from Footage replaces the row's movie.
+struct LayerRowDrop: DropDelegate {
+    let model: AppModel
+    let rowID: String
+    let rowHeight: CGFloat
+    @Binding var target: String?
+    @Binding var below: Bool
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
+    func dropEntered(info: DropInfo) { target = rowID; below = info.location.y > rowHeight / 2 }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        target = rowID; below = info.location.y > rowHeight / 2
+        return DropProposal(operation: model.draggingLayer != nil && model.layerViewSort != nil ? .forbidden : .move)
+    }
+    func dropExited(info: DropInfo) { if target == rowID { target = nil } }
+    func performDrop(info: DropInfo) -> Bool {
+        let isBelow = info.location.y > rowHeight / 2
+        target = nil
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        let row = rowID
+        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let text = obj as? String else { return }
+            DispatchQueue.main.async {
+                model.draggingLayer = nil
+                if text.hasPrefix(ClipDrag.prefix) {
+                    model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
+                } else if text.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
+                    model.moveLayer(String(text.dropFirst(LayerDrag.prefix.count)), toRowOf: row, below: isBelow)
+                }
+            }
+        }
+        return true
+    }
+}
 
 /// The row of small buttons under a list.
 struct ListBar<Content: View>: View {

@@ -1299,12 +1299,15 @@ final class AppModel: ObservableObject {
         if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
     }
 
-    /// Drop of a dragged Layers row: the layer takes the place of the row it was dropped on
-    /// (shown order, front first), so dragging up puts it above that row and down puts it below.
-    func moveLayer(_ id: String, toRowOf target: String) {
+    /// The Layers row being dragged (set when the grip is grabbed, cleared on drop).
+    @Published var draggingLayer: String?
+
+    /// Drop of a dragged Layers row: it goes above (below = false) or below the row it was dropped
+    /// on, in the shown order (front first).
+    func moveLayer(_ id: String, toRowOf target: String, below: Bool) {
         let shown = Array((selectedOutputConfig?.layers ?? []).reversed()).map(\.id)
-        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target), s != t else { return }
-        moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: t > s ? t + 1 : t)
+        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target) else { return }
+        moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: below ? t + 1 : t)
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
