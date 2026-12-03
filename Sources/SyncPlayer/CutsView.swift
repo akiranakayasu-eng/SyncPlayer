@@ -53,6 +53,20 @@ extension AppModel {
         }
     }
 
+    /// A new layer on the selected Screen that shows a Cut (named like it), in front; it becomes the selected layer.
+    func addLayer(clipID: String, cutID: String) {
+        guard let o = selectedOutputIndex, let cut = show.clip(clipID)?.cuts.first(where: { $0.id == cutID }) else {
+            notify(L("先に Screen を選んでください", "Select a Screen first"))
+            return
+        }
+        var l = Layer(clipID: clipID)
+        l.cutID = cutID
+        l.name = cut.name
+        show.outputs[o].layers.append(l)
+        selectedLayer = l.id
+        notify(L("レイヤーに追加: \(cut.name)", "Added as a layer: \(cut.name)"))
+    }
+
     /// Name of the Cut a layer shows ("" for the whole movie).
     func cutName(of l: Layer) -> String { show.cut(of: l)?.name ?? "" }
 }
@@ -76,13 +90,17 @@ struct CutsSection: View {
                 IconButton("plus", L("この映像から Cut（一部分を 1 つの映像として扱うもの）を足す", "Add a Cut: a part of this movie used like a movie of its own")) {
                     model.addCut(clipID: clipID)
                 }
+                IconButton("rectangle.stack.badge.plus", L("選んだ Cut を、選んでいる Screen の新しいレイヤーとして出す（Cut の行のダブルクリック、右クリックでも）", "Show the selected Cut as a new layer on the selected Screen (also: double-click a Cut, or right-click it)")) {
+                    if let c = selected { model.addLayer(clipID: clipID, cutID: c.id) }
+                }
+                .disabled(selected == nil)
                 IconButton("minus", L("選んだ Cut を消す（使っているレイヤーは映像全体に戻る）", "Delete the selected Cut (layers using it show the whole movie again)")) {
                     if let c = selected { model.removeCut(clipID: clipID, cutID: c.id) }
                 }
                 .disabled(selected == nil)
             }
             if cuts.isEmpty {
-                Text(L("＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。", "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves."))
+                Text(L("＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。Cut の行をダブルクリックか右クリックで、レイヤーとして出せる。", "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. Double-click a Cut (or right-click) to show it as a layer."))
                     .font(.caption).foregroundColor(.secondary)
             }
             ForEach(cuts) { c in
@@ -95,6 +113,11 @@ struct CutsSection: View {
                 }
                 .padding(.leading, 12).padding(.vertical, 1)
                 .selectedRow(model.selectedCut == c.id) { model.selectedCut = c.id }
+                .onTapGesture(count: 2) { model.selectedCut = c.id; model.addLayer(clipID: clipID, cutID: c.id) }
+                .contextMenu {
+                    Button(L("レイヤーに追加", "Add as Layer")) { model.addLayer(clipID: clipID, cutID: c.id) }
+                    Button(L("Cut を消す", "Delete Cut")) { model.removeCut(clipID: clipID, cutID: c.id) }
+                }
                 .background(RoundedRectangle(cornerRadius: 4).fill(model.selectedCut == c.id ? Color.accentColor.opacity(0.25) : Color.clear))
             }
             if let c = selected {
