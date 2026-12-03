@@ -189,6 +189,8 @@ pub enum Action {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Prefs {
     pub japanese: bool,
+    /// The preview's background: 0 black, 1 white, 2 transparency grid.
+    pub preview_bg: u8,
     /// 0 = as Windows, 1 = light, 2 = dark.
     pub theme: u8,
     pub hide_left: bool,
@@ -437,6 +439,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             }
             let at = e.zoom.picture(&f);
             let painter = ui.painter().with_clip_rect(rect);
+            paint_background(&painter, at, rect, p.preview_bg);
             painter.image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
             // how wide the picture is in pixels, so a zoomed one is drawn sharp
@@ -524,6 +527,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
+        background_button(ui, t, p);
         if bar_icon(ui, t, "\u{e57c}", v.hand, f.is_some(), l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). A left drag moves the preview")) { out.push(Action::ToggleHand); }
         if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
@@ -540,6 +544,42 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
 }
 
 /// A small switch under the preview, lit while on.
+/// What lies behind the layers on the preview (the Mac's menu): black, white or a transparency
+/// grid. Only the preview; the Screens stay black.
+fn paint_background(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, mode: u8) {
+    match mode {
+        1 => { painter.rect_filled(at, 0.0, Color32::WHITE); }
+        2 => {
+            // light squares, then the dark ones, only those that show
+            let cell = 8.0;
+            painter.rect_filled(at, 0.0, Color32::from_gray(204));
+            let seen = at.intersect(room);
+            if seen.width() <= 0.0 || seen.height() <= 0.0 { return; }
+            let (x0, y0) = (((seen.left() - at.left()) / cell).floor() as i32, ((seen.top() - at.top()) / cell).floor() as i32);
+            let (x1, y1) = (((seen.right() - at.left()) / cell).ceil() as i32, ((seen.bottom() - at.top()) / cell).ceil() as i32);
+            for j in y0..y1 {
+                for i in x0..x1 {
+                    if (i + j) % 2 != 0 { continue; }
+                    let r = egui::Rect::from_min_size(egui::pos2(at.left() + i as f32 * cell, at.top() + j as f32 * cell), egui::vec2(cell, cell)).intersect(seen);
+                    painter.rect_filled(r, 0.0, Color32::from_gray(140));
+                }
+            }
+        }
+        _ => { painter.rect_filled(at, 0.0, Color32::BLACK); }
+    }
+}
+
+/// The bar's background button: shows the one in use; a press goes to the next.
+fn background_button(ui: &mut Ui, t: &Theme, p: &mut Prefs) {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(21.0, 20.0), egui::Sense::click());
+    let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(13.0, 13.0));
+    let painter = ui.painter();
+    paint_background(painter, sq, sq, p.preview_bg);
+    painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.0, if r.hovered() { t.select } else { t.weak }), egui::StrokeKind::Outside);
+    let tip = l(p, "プレビューの背景: 黒 → 白 → 透明グリッド（Screen には出ない）", "Preview background: black, white, transparency grid (not on the Screens)");
+    if r.on_hover_text(tip).clicked() { p.preview_bg = (p.preview_bg + 1) % 3; }
+}
+
 fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &str) -> bool {
     let text = if on { icon(glyph, 14.0).color(t.select) } else { icon(glyph, 14.0) };
     ui.add_enabled(enabled, egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked()

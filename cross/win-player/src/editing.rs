@@ -329,6 +329,10 @@ impl App {
         let chosen = self.chosen_layer().map(|c| c.0);
         match self.top_layer_at(at) {
             Some((id, _)) if Some(&id) == chosen.as_ref() => self.gesture = Some(Gesture::Move { start: at, last: at }),
+            // another layer on top: just outside a corner of the chosen one, its own turn zone wins
+            Some(_) if !crate::zoom::on_layer(&look, aspect, video, at) && corners.iter().any(|c| dist(*c, at) < reach) => {
+                self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
+            }
             Some(_) => { self.pick_layer(at); self.gesture = Some(Gesture::Move { start: at, last: at }); }
             None if corners.iter().any(|c| dist(*c, at) < reach) => {
                 self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
