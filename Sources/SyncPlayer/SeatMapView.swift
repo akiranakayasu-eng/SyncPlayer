@@ -118,6 +118,23 @@ struct SeatMapView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(devs)
                 Divider()
+                // A follower cannot change the show's seats (the master's show replaces its own): say it
+                // here, where the buttons are, and offer the switch (Akira 2026-12-03: the buttons seemed dead).
+                if !model.isMaster {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill").foregroundColor(.orange)
+                        Text(L("この Mac はフォロワーです。Seat の追加・複製・名前・削除は、マスターにして行います。",
+                               "This Mac is a follower. Add, copy, rename and delete seats as the master."))
+                            .font(.caption)
+                        Spacer(minLength: 8)
+                        Button { model.setRoleByHand(master: true) } label: {
+                            Label(L("マスターにする", "Make master"), systemImage: "crown.fill").font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(BlenderButtonStyle())
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.15))
+                }
                 if !model.isMaster && model.masterDevices == nil {
                     Text(L("この Mac だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Mac の Seat Map で見る。",
                            "Showing this Mac only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat."))
