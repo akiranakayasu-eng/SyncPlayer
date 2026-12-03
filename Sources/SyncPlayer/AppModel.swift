@@ -1091,6 +1091,60 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A mesh point's offset and handles, for copy and paste in the right-click menu.
+    private var meshClipboard: (dx: Double, dy: Double, tan: [Double])?
+
+    /// The right-click menu in Mesh mode, after Adobe's point menus: what it does is in each title.
+    func makeMeshMenu(point k: Int?) -> NSMenu? {
+        guard let s0 = selectedLook else { return nil }
+        let menu = NSMenu()
+        func add(_ jp: String, _ en: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let i = MenuAction.item(L(jp, en), key: "", run); i.isEnabled = enabled; menu.addItem(i)
+        }
+        func edit(_ f: @escaping (inout DisplaySettings) -> Void) { guard var s = self.selectedLook else { return }; f(&s); self.updateLook(s) }
+        let n = s0.meshPointCount
+        if let k, k < n {
+            add("この点を元の位置に戻す", "Reset This Point") { edit { s in
+                var m = s.meshOffsets; m[k * 2] = 0; m[k * 2 + 1] = 0; s.mesh = m
+                if s.meshTangents != nil { s.meshTan = self.tangentsResettingPoint(s, k) } } }
+            add("この点のハンドルを自動に戻す", "Reset This Point's Handles", enabled: s0.meshTangents != nil) { edit { s in s.meshTan = self.tangentsResettingPoint(s, k) } }
+            menu.addItem(.separator())
+            add("この点をコピー（位置とハンドル）", "Copy Point (position and handles)") {
+                guard let s = self.selectedLook else { return }
+                let m = s.meshOffsets, T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                self.meshClipboard = (m[k * 2], m[k * 2 + 1], Array(T[(k * 4)..<(k * 4 + 4)]))
+            }
+            add("コピーした点を貼り付け", "Paste Point", enabled: meshClipboard != nil) { edit { s in
+                guard let c = self.meshClipboard else { return }
+                var m = s.meshOffsets; m[k * 2] = c.dx; m[k * 2 + 1] = c.dy; s.mesh = m
+                var T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                for t in 0..<4 { T[k * 4 + t] = c.tan[t] }
+                s.meshTan = T } }
+            menu.addItem(.separator())
+        }
+        add("全部のハンドルを自動に戻す", "Reset All Handles", enabled: s0.meshTangents != nil) { edit { $0.resetMeshTangents() } }
+        add("メッシュ全体を元に戻す", "Reset Whole Mesh") { edit { $0.resetMesh() } }
+        menu.addItem(.separator())
+        let sub = NSMenu()
+        for d in 2...8 {
+            let i = MenuAction.item("\(d)×\(d)", key: "") { edit { if $0.meshCols != d || $0.meshRows != d { $0.setMeshSize(d) } } }
+            i.state = (s0.meshCols == d && s0.meshRows == d) ? .on : .off
+            sub.addItem(i)
+        }
+        let parent = NSMenuItem(title: L("格子の分割数（点が戻る）", "Grid Divisions (resets points)"), action: nil, keyEquivalent: "")
+        parent.submenu = sub
+        menu.addItem(parent)
+        return menu
+    }
+
+    /// The handles with point k back to the automatic curve (the others as they are).
+    private func tangentsResettingPoint(_ s: DisplaySettings, _ k: Int) -> [Double] {
+        let auto = Warp.autoTangentArray(s, s.meshOffsets)
+        var T = s.meshTangents ?? auto
+        for t in 0..<4 { T[k * 4 + t] = auto[k * 4 + t] }
+        return T
+    }
+
     private func setupOverlay(_ ov: EditOverlay, outputID: @escaping () -> String?, viewAspect: @escaping () -> Double, preview: Bool = false) {
         ov.modeOf = { [weak self] in self?.editMode ?? .none }
         ov.selectedOf = { [weak self] in self?.selectedHandle ?? 0 }
@@ -1101,6 +1155,7 @@ final class AppModel: ObservableObject {
             if self.editMode == .bezier, k < (self.selectedLook?.meshPointCount ?? 0) { self.bezierAnchor = k }
         }
         ov.anchorOf = { [weak self] in self?.bezierAnchor ?? 0 }
+        ov.meshMenu = { [weak self] k in self?.makeMeshMenu(point: k) }
         ov.settings = { [weak self] in
             guard let self, let id = outputID(), id == self.selectedOutput else { return nil }
             return self.selectedLook

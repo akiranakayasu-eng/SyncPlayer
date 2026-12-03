@@ -12,6 +12,8 @@ final class EditOverlay: NSView {
     /// Bezier mode: the mesh point whose handles are shown (the last point picked).
     var anchorOf: () -> Int = { 0 }
     var select: (Int) -> Void = { _ in }
+    /// Mesh / Bezier mode, right click: the menu for the point under the pointer (nil = open ground).
+    var meshMenu: ((Int?) -> NSMenu?)?
     /// The selected layer's look, nil when this overlay's output has no selected layer.
     var settings: () -> DisplaySettings? = { nil }
     var aspects: () -> (view: Double, video: Double) = { (16.0 / 9.0, 16.0 / 9.0) }
@@ -278,6 +280,20 @@ final class EditOverlay: NSView {
     private func angle(from c: SIMD2<Double>, to p: NSPoint) -> Double {
         let v = toView(c)
         return atan2(Double(p.y - v.y), Double(p.x - v.x)) * 180 / .pi
+    }
+
+    override func rightMouseDown(with e: NSEvent) {
+        guard mode == .mesh || mode == .bezier, !handTool(), let make = meshMenu else { super.rightMouseDown(with: e); return }
+        let p = convert(e.locationInWindow, from: nil)
+        var best = -1, bestD = 18.0
+        let n = settings()?.meshPointCount ?? 0
+        for (k, h) in handles().enumerated() where k < n {
+            let v = toView(h)
+            let d = hypot(v.x - p.x, v.y - p.y)
+            if d < bestD { bestD = d; best = k }
+        }
+        if best >= 0 { select(best); needsDisplay = true }
+        if let menu = make(best >= 0 ? best : nil) { NSMenu.popUpContextMenu(menu, with: e, for: self) }
     }
 
     override func mouseDown(with e: NSEvent) {

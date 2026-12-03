@@ -161,6 +161,8 @@ pub enum Action {
     /// Corner / mesh editing on or off.
     EditMode(Mode),
     ChoosePoint(usize),
+    /// The right-click menu in Mesh mode (Akira 2026-12-03).
+    MeshOp(MeshOp),
     /// The preview, editing: a left drag begins on the picture at (x, y) (fractions, y up); the
     /// third number is 40 pixels as a fraction of the picture's height; true = scale (⌥ on a point).
     PressLayer(f64, f64, f64, bool),
@@ -225,9 +227,15 @@ pub struct Prefs {
     pub learned: u16,
 }
 
+/// What the right-click menu in Mesh mode asks for; a point is a mesh point's number.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize), PastePoint(usize), ResetHandles, ResetMesh, Size(u64) }
+
 /// Fields being typed or dragged, and folded sections.
 #[derive(Default)]
 pub struct Edit {
+    /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
+    menu_point: Option<usize>,
     time: Option<String>,
     looplen: Option<String>,
     focus_field: bool,
@@ -448,6 +456,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             let held = e.point.is_some();
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
+            if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, d, at, &r, p, e, out); }
             if let (Some(d), false) = (&v.editing, v.hand) { if e.gesturing { ui.ctx().set_cursor_icon(gesture_cursor(d, at, &r)); } else { cursor_over(ui, d, at, &r); } }
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
             // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
@@ -588,6 +597,40 @@ fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &
     ui.add_enabled(enabled, egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked()
 }
 
+
+/// Right click on the Mesh: a menu for the point under the pointer (or the open ground), after Adobe's
+/// point menus. Each item says what it does.
+fn mesh_menu(ui: &mut Ui, d: &Drawing, at: egui::Rect, r: &egui::Response, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let meshes = d.knobs_from.unwrap_or(d.points.len());
+    if r.secondary_clicked() {
+        e.menu_point = ui.input(|i| i.pointer.interact_pos()).and_then(|from|
+            d.points.iter().take(meshes).enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
+                .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0));
+        if let Some(k) = e.menu_point { out.push(Action::ChoosePoint(k)); }
+    }
+    let size = ((meshes as f64).sqrt().round() as u64).saturating_sub(1);
+    let point = e.menu_point;
+    r.context_menu(|ui| {
+        let mut op = |ui: &mut Ui, m: MeshOp| { out.push(Action::MeshOp(m)); ui.close(); };
+        if let Some(k) = point {
+            if ui.button(l(p, "この点を元の位置に戻す", "Reset This Point")).clicked() { op(ui, MeshOp::ResetPoint(k)); }
+            if ui.button(l(p, "この点のハンドルを自動に戻す", "Reset This Point's Handles")).clicked() { op(ui, MeshOp::ResetPointHandles(k)); }
+            ui.separator();
+            if ui.button(l(p, "この点をコピー（位置とハンドル）", "Copy Point (position and handles)")).clicked() { op(ui, MeshOp::CopyPoint(k)); }
+            if ui.add_enabled(crate::editing::mesh_clip_present(), egui::Button::new(l(p, "コピーした点を貼り付け", "Paste Point"))).clicked() { op(ui, MeshOp::PastePoint(k)); }
+            ui.separator();
+        }
+        if ui.button(l(p, "全部のハンドルを自動に戻す", "Reset All Handles")).clicked() { op(ui, MeshOp::ResetHandles); }
+        if ui.button(l(p, "メッシュ全体を元に戻す", "Reset Whole Mesh")).clicked() { op(ui, MeshOp::ResetMesh); }
+        ui.separator();
+        ui.menu_button(l(p, "格子の分割数（点が戻る）", "Grid Divisions (resets points)"), |ui| {
+            for k in 2..=8u64 {
+                if ui.selectable_label(k == size, format!("{k} × {k}")).clicked() && k != size { op(ui, MeshOp::Size(k)); }
+            }
+        });
+    });
+}
 
 /// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
 /// one red (EditOverlay.swift). A press takes the nearest point, a drag moves it.
