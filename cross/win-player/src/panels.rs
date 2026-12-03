@@ -441,13 +441,16 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
             crate::marks::labels(&painter, at, &v.labels);
             let held = e.point.is_some();
+            if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
+            if let (Some(d), false) = (&v.editing, v.hand) { if e.gesturing { ui.ctx().set_cursor_icon(gesture_cursor(d, at, &r)); } else { cursor_over(ui, d, at, &r); } }
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
             // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
             // layer (inside it), turns it (just outside a corner) or picks another; a press picks.
             if !held && e.point.is_none() {
                 let primary = r.dragged_by(egui::PointerButton::Primary);
                 if r.dragged_by(egui::PointerButton::Middle) || (v.hand && primary) {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
                 } else if !v.hand {
                     if r.drag_started_by(egui::PointerButton::Primary) && !e.gesturing {
@@ -464,7 +467,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         }
                     }
                     if r.clicked() {
-                        if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
+                        if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
                         }
@@ -574,6 +577,35 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
         if r.dragged() && step != egui::Vec2::ZERO { out.push(Action::MovePoint(k, ((step.x / at.width()) as f64, (-step.y / at.height()) as f64))); }
         if !ui.input(|i| i.pointer.primary_down()) { e.point = None; }
     }
+}
+
+/// The cursor over the preview while a layer can be dragged, like Illustrator's: a diagonal
+/// resize arrow over a corner point, the move cross inside the layer, a turn mark just outside a
+/// corner (egui has no curved arrow, so a crosshair stands for it).
+fn cursor_over(ui: &Ui, d: &Drawing, at: egui::Rect, r: &egui::Response) {
+    let Some(pos) = r.hover_pos() else { return };
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let corners: Vec<egui::Pos2> = d.points.iter().take(4).map(|q| on(*q)).collect();
+    if corners.len() < 4 { return; }
+    let mid = corners.iter().fold(egui::Vec2::ZERO, |s, c| s + c.to_vec2()) / 4.0;
+    if let Some(c) = corners.iter().find(|c| c.distance(pos) < 12.0) {
+        let v = *c - mid.to_pos2();
+        ui.ctx().set_cursor_icon(if v.x * v.y >= 0.0 { egui::CursorIcon::ResizeNwSe } else { egui::CursorIcon::ResizeNeSw });
+        return;
+    }
+    // inside: the corners taken round their middle
+    let mut ring = corners.clone();
+    ring.sort_by(|a, b| (a.y - mid.y).atan2(a.x - mid.x).total_cmp(&(b.y - mid.y).atan2(b.x - mid.x)));
+    let inside = (0..4).all(|i| { let (a, b) = (ring[i], ring[(i + 1) % 4]); (b.x - a.x) * (pos.y - a.y) - (b.y - a.y) * (pos.x - a.x) >= 0.0 })
+        || (0..4).all(|i| { let (a, b) = (ring[i], ring[(i + 1) % 4]); (b.x - a.x) * (pos.y - a.y) - (b.y - a.y) * (pos.x - a.x) <= 0.0 });
+    if inside { ui.ctx().set_cursor_icon(egui::CursorIcon::Move); }
+    else if corners.iter().any(|c| c.distance(pos) < 40.0) { ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair); }
+}
+
+/// While a drag is on the cursor keeps the look it began with: moving, or turning.
+fn gesture_cursor(d: &Drawing, at: egui::Rect, r: &egui::Response) -> egui::CursorIcon {
+    let _ = (d, at, r);
+    egui::CursorIcon::Move
 }
 
 /// A header band (A) or bar (B). `open`: draws the fold triangle; returns the press.
