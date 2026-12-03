@@ -6,14 +6,18 @@ import SwiftUI
 // whole movie; the movie is still decoded once. Added 2026-12-03 (Akira's request).
 
 extension AppModel {
-    /// A new Cut on a movie (the middle half of the frame); it becomes the selected one.
+    /// A new Cut on a movie (a quarter of the frame); it becomes the selected one.
     @discardableResult
     func addCut(clipID: String) -> String? {
         guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return nil }
         let taken = Set(show.clips.flatMap { $0.cuts.map(\.id) })
         var n = 1
         while taken.contains("k\(n)") { n += 1 }
-        let cut = Cut(id: "k\(n)", name: "Cut \(show.clips[ci].cuts.count + 1)", x: 0.25, y: 0.25, w: 0.5, h: 0.5)
+        // Each new Cut takes the next quarter of the frame (top left, top right, bottom left, bottom
+        // right, then again), so two Cuts never start out as the same picture.
+        let k = show.clips[ci].cuts.count % 4
+        let cut = Cut(id: "k\(n)", name: "Cut \(show.clips[ci].cuts.count + 1)",
+                      x: k % 2 == 0 ? 0 : 0.5, y: k < 2 ? 0 : 0.5, w: 0.5, h: 0.5)
         show.clips[ci].cuts.append(cut)
         selectedCut = cut.id
         return cut.id
