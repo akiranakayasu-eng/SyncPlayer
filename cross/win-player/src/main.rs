@@ -82,13 +82,13 @@ use winit::window::{Window, WindowId};
 const VERSION: &str = "0.1.0-win";
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool }
+    master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false };
+        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false, multi: false };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -104,6 +104,8 @@ fn parse_args() -> Result<Args, String> {
             "--audio" => out.audio = Some(true),
             "--follower" => out.follower = true,
             "--no-ask" => out.no_ask = true,
+            // A test launch that may run beside the real one (its own --beacon-port / --no-save / --local).
+            "--multi" => out.multi = true,
             "--mute" => out.audio = Some(false),
 
             "--dark" => out.dark = true,
@@ -1174,8 +1176,25 @@ impl App {
     }
 }
 
+/// Holds a file nobody else may open until this process ends (a crash frees it too). A second
+/// SyncPlayer cannot take it and says so (Akira 2026-12-03).
+#[cfg(windows)]
+fn single_instance() -> Option<std::fs::File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let path = std::env::temp_dir().join("SyncPlayer-win-player.lock");
+    match std::fs::OpenOptions::new().write(true).create(true).share_mode(0).open(&path) {
+        Ok(f) => Some(f),
+        Err(e) if e.raw_os_error() == Some(32) || e.raw_os_error() == Some(33) => fail("SyncPlayer is already running on this PC. Use that window (a test copy: start it with --multi)."),
+        Err(_) => None,
+    }
+}
+#[cfg(not(windows))]
+fn single_instance() -> Option<std::fs::File> { None }
+
 fn main() {
     let args = parse_args().unwrap_or_else(|e| fail(&e));
+    // One SyncPlayer per PC: the second one tells and quits (--multi, --local and a test beacon port are exempt).
+    let _single = if args.multi || args.local || args.beacon_port != BEACON_PORT { None } else { single_instance() };
     let mut app = App::new(args);
     if start_role(&app.args, &app.prefs) {
         app.become_master().unwrap_or_else(|e| fail(&e));
