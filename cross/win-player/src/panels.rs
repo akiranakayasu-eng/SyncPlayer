@@ -552,6 +552,7 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
     // points may lie outside the picture: the whole preview area takes the presses
     let painter = ui.painter().with_clip_rect(room);
     let yellow = Color32::from_rgb(255, 214, 10);
+    let knob = |k: usize| d.knobs_from.map(|n| k >= n).unwrap_or(false);
     for run in &d.lines {
         painter.add(egui::Shape::line(run.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.0, yellow)));
     }
@@ -560,7 +561,6 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
         let fill = if chosen { Color32::from_rgb(255, 69, 58) } else if knob(k) { Color32::from_rgb(52, 204, 242) } else { yellow };
         painter.circle(on(*q), if chosen { 6.0 } else if knob(k) { 3.0 } else { 4.0 }, fill, egui::Stroke::new(1.0, Color32::BLACK));
     }
-    let knob = |k: usize| d.knobs_from.map(|n| k >= n).unwrap_or(false);
     let nearest = |from: egui::Pos2| d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
         .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
     let pressed = ui.input(|i| i.pointer.primary_pressed());
