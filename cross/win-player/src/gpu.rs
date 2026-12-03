@@ -446,7 +446,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
             label: Some("layers"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view: target, depth_slice: None, resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                // the preview (no overlay) starts clear: its background is painted behind it by the control window
+                ops: wgpu::Operations { load: wgpu::LoadOp::Clear(if with_overlay { wgpu::Color::BLACK } else { wgpu::Color::TRANSPARENT }), store: wgpu::StoreOp::Store },
             })],
             depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
             ..Default::default()
