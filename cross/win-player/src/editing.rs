@@ -380,12 +380,15 @@ impl App {
     /// 0: while editing, the corners or the mesh as they were at first; else position, size, turn.
     pub fn reset_chosen(&mut self) {
         let Some((layer, _, _)) = self.chosen_layer() else { let t = self.tr("レイヤーを選んでください", "Select a layer"); return self.notify(t) };
-        self.change(match self.edit_mode {
+        // one mesh mode with handles: 0 puts back the points and the handles
+        if self.edit_mode == Mode::Bezier { self.change(Change::Mesh { layer: layer.clone(), mesh: vec![] }); }
+        let change = match self.edit_mode {
             Mode::Corners => Change::Corners { layer, corners: None },
             Mode::Mesh => Change::Mesh { layer, mesh: vec![] },
             Mode::Bezier => Change::MeshTan { layer, tan: vec![] },
             Mode::None => Change::ResetTransform { layer },
-        });
+        };
+        self.change(change);
     }
 
     /// + − (size) and [ ] (turn); with shift in larger steps.

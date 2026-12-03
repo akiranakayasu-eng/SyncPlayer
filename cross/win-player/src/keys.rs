@@ -45,8 +45,7 @@ pub const GROUPS: &[Group] = &[
     ] },
     Group { title: "Editing Warps", keys: &[
         ("E", "変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、Alt + 角の点で拡大縮小、Shift で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, Alt + point to scale, Shift for axis / 15°"),
-        ("W", "曲面メッシュ", "Mesh"),
-        ("B", "曲面の Bezier（点を押すとハンドル。0 でハンドルを自動に戻す）", "Mesh Bezier (pick a point to show its handles; 0 resets them)"),
+        ("W / B", "曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、ハンドルで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles to bend the curve; 0 resets points and handles"),
         ("Tab", "次の点", "Next point"),
         ("↑ ↓ ← →", "点を 1 px 動かす", "Move the point 1 px"),
         ("Shift + ↑ ↓ ← →", "点を 10 px 動かす", "Move the point 10 px"),

@@ -391,7 +391,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if !ui.input(|i| i.pointer.primary_down()) { p.left_width = r.response.rect.width().round().clamp(200.0, 520.0) as u16; }
     }
     if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(false).exact_size(300.0)
+        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(300.0).size_range(240.0..=600.0)
             .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -535,8 +535,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⌥ で拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (⌥: scale)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
-        if bar_icon(ui, t, "\u{ec8c}", editing == Some(Mode::Mesh), layer, l(p, "曲面メッシュ（W）", "Mesh (W)")) { out.push(Action::EditMode(Mode::Mesh)); p.right_tab = 0; }
-        if bar_icon(ui, t, "\u{e6ec}", editing == Some(Mode::Bezier), layer, l(p, "曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
         if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
@@ -572,10 +571,12 @@ fn paint_background(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, m
 /// The bar's background button: shows the one in use; a press goes to the next.
 fn background_button(ui: &mut Ui, t: &Theme, p: &mut Prefs) {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(21.0, 20.0), egui::Sense::click());
-    let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(13.0, 13.0));
+    let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
     let painter = ui.painter();
     paint_background(painter, sq, sq, p.preview_bg);
-    painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.0, if r.hovered() { t.select } else { t.weak }), egui::StrokeKind::Outside);
+    // black and white get an orange edge so they do not melt into the bar (Akira 2026-12-03)
+    let edge = if p.preview_bg <= 1 { Color32::from_rgb(255, 149, 0) } else if r.hovered() { t.select } else { t.weak };
+    painter.rect_stroke(sq, 0.0, egui::Stroke::new(if p.preview_bg <= 1 { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Outside);
     let tip = l(p, "プレビューの背景: 黒 → 白 → 透明グリッド（Screen には出ない）", "Preview background: black, white, transparency grid (not on the Screens)");
     if r.on_hover_text(tip).clicked() { p.preview_bg = (p.preview_bg + 1) % 3; }
 }
@@ -1595,7 +1596,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                 if ui.add_enabled(layer.pinned, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Corners { layer: layer.id.clone(), corners: None })); }
             });
             ui.horizontal(|ui| {
-                if ui.selectable_label(editing == Some(Mode::Mesh), l(p, "曲面を編集 (W)", "Edit Mesh (W)")).clicked() { out.push(Action::EditMode(Mode::Mesh)); }
+                if ui.selectable_label(matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), l(p, "曲面を編集 (W)", "Edit Mesh (W)")).clicked() { out.push(Action::EditMode(Mode::Bezier)); }
                 if ui.add_enabled(layer.curved, egui::Button::new(l(p, "戻す", "Reset"))).clicked() { out.push(Action::Edit(Change::Mesh { layer: layer.id.clone(), mesh: vec![] })); }
             });
             ui.horizontal(|ui| {

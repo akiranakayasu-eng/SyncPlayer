@@ -34,6 +34,7 @@ struct ControlView: View {
     @AppStorage("ui.hideLeft") private var hideLeft = false
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
+    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 320
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
     @AppStorage("ui.bottomTab") private var bottomTab = 0
@@ -100,9 +101,11 @@ struct ControlView: View {
                     }
                 }
                 }
+                // Drag the line to widen or narrow the right column (kept per Mac; Akira 2026-12-03).
+                if !hideRight { WidthHandle(width: $inspectorWidth, range: 260...600, inverted: true) }
                 // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
                 Inspector(model: model)
-                    .frame(width: hideRight ? 0 : 320)
+                    .frame(width: hideRight ? 0 : CGFloat(inspectorWidth))
                     .panelSurface()
                     .opacity(hideRight ? 0 : 1)
                     .allowsHitTesting(!hideRight)
@@ -863,6 +866,7 @@ struct Sidebar: View {
                             .frame(width: 14, height: 22)
                             .contentShape(Rectangle())
                             .onDrag {
+                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
                                 model.draggingLayer = l.id
                                 return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
                             }
@@ -907,6 +911,13 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
+                    // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
+                    // worked on the real Mac, per the trace; the number and the name did not start a drag).
+                    .onDrag {
+                        DnDLog.w("onDrag (row body) row=\(l.id) sort=\(String(describing: model.layerViewSort))")
+                        model.draggingLayer = l.id
+                        return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                    }
                     // Drop on the row: the upper half puts the dragged layer above it, the lower half below
                     // it, with a blue line where it will go. A movie dragged from Footage onto a row
                     // shows there as before. The row is grabbed by the grip at its left.
@@ -1105,6 +1116,8 @@ struct TransportButton: View {
 struct WidthHandle: View {
     @Binding var width: Double
     let range: ClosedRange<Double>
+    /// The column is on the right of the line: dragging left makes it wider.
+    var inverted = false
     @State private var start: Double?
     @State private var hover = false
     var body: some View {
@@ -1127,10 +1140,10 @@ struct WidthHandle: View {
                 .onChanged { g in
                     NSCursor.resizeLeftRight.set()
                     if start == nil { start = width }
-                    width = min(max((start ?? width) + g.translation.width, range.lowerBound), range.upperBound)
+                    width = min(max((start ?? width) + (inverted ? -g.translation.width : g.translation.width), range.lowerBound), range.upperBound)
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
-            .help(L("ドラッグして左の欄の幅を変える", "Drag to change the width of the left column"))
+            .help(L("ドラッグして欄の幅を変える", "Drag to change the width of the column"))
     }
 }
 
@@ -1175,6 +1188,17 @@ enum ClipDrag { static let prefix = "syncplayer-clip:" }
 /// A Layers row being dragged to change the front-to-back order.
 enum LayerDrag { static let prefix = "syncplayer-layer:" }
 
+/// A trace of the Layers drag and drop, written to ~/Library/Logs/SyncPlayer-dnd.log while the
+/// reorder is being tracked down (Akira 2026-12-03: it never worked on the real Mac).
+enum DnDLog {
+    private static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/SyncPlayer-dnd.log")
+    static func w(_ s: String) {
+        let line = "\(Date().timeIntervalSince1970) \(s)\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? Data(line.utf8).write(to: url) }
+    }
+}
+
 /// Drop on a Layers row: shows the blue line above or below it (by the half of the row the pointer is
 /// in) and moves the dragged layer there; a movie from Footage replaces the row's movie.
 struct LayerRowDrop: DropDelegate {
@@ -1184,8 +1208,12 @@ struct LayerRowDrop: DropDelegate {
     @Binding var target: String?
     @Binding var below: Bool
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
-    func dropEntered(info: DropInfo) { target = rowID; below = info.location.y > rowHeight / 2 }
+    func validateDrop(info: DropInfo) -> Bool {
+        let ok = info.hasItemsConforming(to: [.utf8PlainText])
+        DnDLog.w("validateDrop row=\(rowID) ok=\(ok)")
+        return ok
+    }
+    func dropEntered(info: DropInfo) { DnDLog.w("dropEntered row=\(rowID) y=\(info.location.y) h=\(rowHeight)"); target = rowID; below = info.location.y > rowHeight / 2 }
     func dropUpdated(info: DropInfo) -> DropProposal? {
         target = rowID; below = info.location.y > rowHeight / 2
         return DropProposal(operation: model.draggingLayer != nil && model.layerViewSort != nil ? .forbidden : .move)
@@ -1194,11 +1222,14 @@ struct LayerRowDrop: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let isBelow = info.location.y > rowHeight / 2
         target = nil
-        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        DnDLog.w("performDrop row=\(rowID) below=\(isBelow) providers=\(info.itemProviders(for: [.utf8PlainText]).count)")
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { DnDLog.w("performDrop: no provider"); model.draggingLayer = nil; return false }
         let row = rowID
-        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+        _ = item.loadObject(ofClass: NSString.self) { obj, err in
+            DnDLog.w("loadObject text=\(String(describing: obj)) err=\(String(describing: err))")
             guard let text = obj as? String else { return }
             DispatchQueue.main.async {
+                DnDLog.w("drop on main sort=\(String(describing: model.layerViewSort)) text=\(text)")
                 model.draggingLayer = nil
                 if text.hasPrefix(ClipDrag.prefix) {
                     model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
@@ -1401,8 +1432,8 @@ struct PreviewBar: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: model.previewBackground == 0 ? "square.fill" : model.previewBackground == 1 ? "square" : "checkerboard.rectangle")
-                    .font(.system(size: 12)).frame(width: 20, height: 18)
+                BackgroundSwatch(mode: model.previewBackground)
+                    .frame(width: 20, height: 18)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -1428,9 +1459,7 @@ struct PreviewBar: View {
             Divider().frame(height: 14)
             BarIcon("perspective", on: model.editMode == .corners, L("変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅", "Transform (E). Drag inside to move, outside a corner to rotate, a corner point to pin")) { model.toggleEdit(.corners) }
                 .disabled(model.selectedLook == nil)
-            BarIcon("squareshape.split.3x3", on: model.editMode == .mesh, L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
-                .disabled(model.selectedLook == nil)
-            BarIcon("point.topleft.down.to.point.bottomright.curvepath", on: model.editMode == .bezier, L("曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { model.toggleEdit(.bezier) }
+            BarIcon("squareshape.split.3x3", on: model.editMode == .mesh || model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
             Divider().frame(height: 14)
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
@@ -1460,6 +1489,31 @@ struct BarIcon: View {
         }
         .buttonStyle(BlenderButtonStyle(selected: on))
         .help(help)
+    }
+}
+
+/// The preview bar's background button: a square of what is in use (black, white, transparency
+/// grid), as large as the glyphs beside it. Black and white get an orange edge so they do not
+/// melt into the bar (Akira 2026-12-03).
+struct BackgroundSwatch: View {
+    let mode: Int
+    var body: some View {
+        let edge: Color = mode <= 1 ? .orange : Color.secondary
+        ZStack {
+            if mode == 2 {
+                Canvas { ctx, size in
+                    let cell = size.width / 3
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.8)))
+                    for j in 0..<3 { for i in 0..<3 where (i + j) % 2 == 1 {
+                        ctx.fill(Path(CGRect(x: CGFloat(i) * cell, y: CGFloat(j) * cell, width: cell, height: cell)), with: .color(Color(white: 0.55)))
+                    } }
+                }
+            } else {
+                Rectangle().fill(mode == 1 ? Color.white : Color.black)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .overlay(Rectangle().stroke(edge, lineWidth: mode <= 1 ? 1.5 : 1))
     }
 }
 
@@ -2124,8 +2178,7 @@ struct Inspector: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Button(model.editMode == .corners ? L("四隅の編集を終える", "Done") : L("四隅を動かす（E）", "Corner Pin (E)")) { model.toggleEdit(.corners) }
-                    Button(model.editMode == .mesh ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
-                    Button(model.editMode == .bezier ? L("Bezier を終える", "Done") : "Bezier（B）") { model.toggleEdit(.bezier) }
+                    Button(model.editMode == .mesh || model.editMode == .bezier ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.bezier) }
                 }
                 Stepper(L("メッシュの点 \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)", "Mesh Points \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)"),
                         onIncrement: { meshSize(+1) }, onDecrement: { meshSize(-1) })
