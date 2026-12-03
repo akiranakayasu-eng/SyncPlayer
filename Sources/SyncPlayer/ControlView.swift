@@ -1454,9 +1454,7 @@ struct PreviewBar: View {
             Divider().frame(height: 14)
             BarIcon("perspective", on: model.editMode == .corners, L("変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅", "Transform (E). Drag inside to move, outside a corner to rotate, a corner point to pin")) { model.toggleEdit(.corners) }
                 .disabled(model.selectedLook == nil)
-            BarIcon("squareshape.split.3x3", on: model.editMode == .mesh, L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
-                .disabled(model.selectedLook == nil)
-            BarIcon("point.topleft.down.to.point.bottomright.curvepath", on: model.editMode == .bezier, L("曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { model.toggleEdit(.bezier) }
+            BarIcon("squareshape.split.3x3", on: model.editMode == .mesh || model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
             Divider().frame(height: 14)
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
@@ -2175,8 +2173,7 @@ struct Inspector: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Button(model.editMode == .corners ? L("四隅の編集を終える", "Done") : L("四隅を動かす（E）", "Corner Pin (E)")) { model.toggleEdit(.corners) }
-                    Button(model.editMode == .mesh ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
-                    Button(model.editMode == .bezier ? L("Bezier を終える", "Done") : "Bezier（B）") { model.toggleEdit(.bezier) }
+                    Button(model.editMode == .mesh || model.editMode == .bezier ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.bezier) }
                 }
                 Stepper(L("メッシュの点 \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)", "Mesh Points \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)"),
                         onIncrement: { meshSize(+1) }, onDecrement: { meshSize(-1) })

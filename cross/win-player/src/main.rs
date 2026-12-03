@@ -1070,7 +1070,7 @@ impl App {
             // The chosen layer's points (AppModel.swift `key`): E corners, W mesh; while editing, Tab
             // and the arrows work on the points.
             Key::Character(c) if c.eq_ignore_ascii_case("e") && !repeat => self.set_edit_mode(handles::Mode::Corners),
-            Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Mesh),
+            Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Bezier),   // one mesh mode with handles
             Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => self.set_edit_mode(handles::Mode::Bezier),
             Key::Character(c) if c.eq_ignore_ascii_case("p") && !repeat => self.toggle_hand(),
             Key::Character(c) if c.eq_ignore_ascii_case("v") && !repeat => self.select_tool(),
