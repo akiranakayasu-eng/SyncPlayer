@@ -900,6 +900,11 @@ struct Sidebar: View {
                                 .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
                         }
                         Spacer(minLength: 2)
+                        // A layer that shows a Cut says so (the picture is only that part of the movie).
+                        if let k = model.show.cut(of: l) {
+                            Text("✂ " + k.name).font(.caption).foregroundColor(.accentColor)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
                         // A named layer also shows its movie (the movie is changed from the right-click menu).
                         if l.name != nil {
                             Text(model.clipName(l.clipID)).font(.caption).foregroundColor(.secondary)
