@@ -442,13 +442,22 @@ struct TopBar: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 // The master switch at the far left, the state to its right; seats are in the Seat Map
-                // (Akira 2026-12-03), opened by the button at the right.
+                // (Akira 2026-12-03): the tab under the preview, or ⇧⌘M.
+                // Open / Save / Collect at the far left (Akira 2026-12-03).
+                Button { model.openShow() } label: { Image(systemName: "folder") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
+                Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
+                Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
+                Divider().frame(height: 18)
                 RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
-                Spacer(minLength: 8)
-                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の追加・切り替え。この Mac は Seat「\(model.show.seat.name)」）⇧⌘M", "Open the Seat Map (add and switch seats). This Mac is seat “\(model.show.seat.name)” ⇧⌘M")) { model.showSeatMapWindow() }
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
@@ -473,16 +482,6 @@ struct TopBar: View {
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
-                Divider().frame(height: 18)
-                Button { model.openShow() } label: { Image(systemName: "folder") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
-                Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
-                Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
@@ -772,6 +771,11 @@ struct Sidebar: View {
         if !model.clipPicks.contains(id) { model.clipPicks = []; model.selectedClip = id }
     }
 
+    /// The layer's row is the selected one (or one of the picked ones).
+    private func layerRowSelected(_ id: String) -> Bool {
+        model.layerPicks.isEmpty ? model.selectedLayer == id : model.layerPicks.contains(id)
+    }
+
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
         if !many {
@@ -900,12 +904,21 @@ struct Sidebar: View {
                                 .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
                         }
                         Spacer(minLength: 2)
-                        // A named layer also shows its movie (the movie is changed from the right-click menu).
-                        if l.name != nil {
-                            Text(model.clipName(l.clipID)).font(.caption).foregroundColor(.secondary)
+                        // A layer that shows a Cut says so (the picture is only that part of the movie).
+                        if let k = model.show.cut(of: l) {
+                            // On the selected (orange) row the text takes the row's own light colour: the accent
+                            // colour would be orange on orange.
+                            Text("✂ " + k.name).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
                                 .lineLimit(1).truncationMode(.middle)
                         }
-                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID)
+                        // A named layer also shows its movie (the movie is changed from the right-click menu).
+                        if l.name != nil {
+                            Text(model.clipName(l.clipID)).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
                     }
                     .tag(Optional(l.id))
                     .background(ListMark(kind: .layers))
@@ -973,7 +986,8 @@ struct Sidebar: View {
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
-                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id)
+                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id,
+                                       selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
                         .tag(Optional(c.id))
@@ -1398,7 +1412,7 @@ struct PreviewBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        BarFlow(spacing: 2) {
             Menu {
                 Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
                 Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer() }
@@ -1420,7 +1434,7 @@ struct PreviewBar: View {
                 model.fitPreviewToLayer()
             }
             .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("grid", on: model.selectedLook?.showGrid == true, L("確認用の格子（G）", "Grid (G)")) {
                 model.lookBinding(\.showGrid, false).wrappedValue.toggle()
                 model.reveal("warp")
@@ -1458,20 +1472,50 @@ struct PreviewBar: View {
                 model.setInfoShown(!model.infoShownNow)
                 model.reveal("thisMac")
             }
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("perspective", on: model.editMode == .corners, L("変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅", "Transform (E). Drag inside to move, outside a corner to rotate, a corner point to pin")) { model.toggleEdit(.corners) }
                 .disabled(model.selectedLook == nil)
             BarIcon("squareshape.split.3x3", on: model.editMode == .mesh || model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
                 model.toggleFullscreen()
             }
             .disabled(model.selectedOutputConfig == nil)
-            Spacer(minLength: 0)
         }
         .padding(.top, 2)
     }
+}
+
+/// The preview bar wraps onto a second line when the preview is narrow, so no button is hidden
+/// (Akira 2026-12-03: the background button vanished at a narrow width).
+struct BarFlow: Layout {
+    var spacing: CGFloat = 2
+    var lineSpacing: CGFloat = 2
+    private func place(_ subviews: Subviews, width: CGFloat) -> (pts: [CGPoint], size: CGSize) {
+        var pts: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxW: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > width { x = 0; y += rowH + lineSpacing; rowH = 0 }
+            pts.append(CGPoint(x: x, y: y))
+            x += sz.width + spacing; rowH = max(rowH, sz.height); maxW = max(maxW, x - spacing)
+        }
+        return (pts, CGSize(width: maxW, height: y + rowH))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(subviews, width: proposal.width ?? .infinity).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let r = place(subviews, width: bounds.width)
+        for (v, pt) in zip(subviews, r.pts) {
+            v.place(at: CGPoint(x: bounds.minX + pt.x, y: bounds.minY + pt.y), proposal: .unspecified)
+        }
+    }
+}
+
+/// A thin vertical line between groups of bar buttons.
+struct BarSep: View {
+    var body: some View { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 14).padding(.horizontal, 2) }
 }
 
 /// A small icon switch under the preview: highlighted while on.
@@ -2260,13 +2304,15 @@ struct SettingsView: View {
 struct LengthText: View {
     let seconds: Double
     let loop: Bool
+    /// On a selected (orange) row: the row's own light text colour, not grey.
+    var selected = false
     var body: some View {
         HStack(spacing: 2) {
             if loop { Image(systemName: "repeat").font(.system(size: 9)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
         .font(.system(size: 10, design: .monospaced))
-        .foregroundColor(.secondary)
+        .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
     }
 }
