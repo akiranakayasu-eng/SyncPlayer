@@ -287,6 +287,16 @@ impl App {
         self.dirty = true;
     }
 
+    /// V: the selection (arrow) tool, the default; the hand tool off.
+    pub fn select_tool(&mut self) {
+        if !self.hand { return; }
+        self.hand = false;
+        self.gesture = None;
+        self.dirty = true;
+        let t = self.tr("選択ツール: 左ドラッグで素材を動かす", "Selection tool: a left drag moves a layer");
+        self.notify(t.to_string());
+    }
+
     /// P: the hand tool.
     pub fn toggle_hand(&mut self) {
         self.hand = !self.hand;

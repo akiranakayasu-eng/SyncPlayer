@@ -1065,6 +1065,7 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Mesh),
             Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => self.set_edit_mode(handles::Mode::Bezier),
             Key::Character(c) if c.eq_ignore_ascii_case("p") && !repeat => self.toggle_hand(),
+            Key::Character(c) if c.eq_ignore_ascii_case("v") && !repeat => self.select_tool(),
             Key::Named(NamedKey::Tab) if self.edit_mode != handles::Mode::None => self.next_point(if self.shift { -1 } else { 1 }),
             Key::Named(NamedKey::ArrowLeft) if self.edit_mode != handles::Mode::None => self.nudge(-1.0, 0.0),
             Key::Named(NamedKey::ArrowRight) if self.edit_mode != handles::Mode::None => self.nudge(1.0, 0.0),

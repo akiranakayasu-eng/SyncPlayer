@@ -348,6 +348,7 @@ impl App {
             Action::DragLayer(x, y, shift) => self.drag_layer((x, y), shift),
             Action::ReleaseLayer => self.gesture = None,
             Action::ToggleHand => self.toggle_hand(),
+            Action::SelectTool => self.select_tool(),
             Action::MovePoint(k, d) => { self.handle = k; self.move_point(k, d); }
             Action::ChooseMask(layer) => self.mask_dialog(layer),
             // The Screen window draws the chosen layer's points: another choice moves them.

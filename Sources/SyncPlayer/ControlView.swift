@@ -1330,6 +1330,9 @@ struct PreviewBar: View {
                 model.reveal("warp")
             }
             .disabled(model.selectedLook == nil)
+            BarIcon("cursorarrow", on: !model.handTool, L("選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) {
+                model.handTool = false
+            }
             BarIcon("hand.raised", on: model.handTool, L("手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). Left drag pans the preview")) {
                 model.handTool.toggle()
             }

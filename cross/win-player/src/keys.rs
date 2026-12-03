@@ -26,6 +26,7 @@ pub const GROUPS: &[Group] = &[
         ("I", "動作確認の文字", "Info text"),
         ("N", "PC 名とディスプレイの番号", "PC names and display numbers"),
         ("T", "レイヤー名とファイル名", "Layer and file names"),
+        ("V", "選択ツール（既定）: 左ドラッグで素材を動かす・回す（プレビューだけ）", "Selection tool (default): a left drag moves or turns a layer (preview only)"),
         ("P", "手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: a left drag moves the preview (preview only)"),
         ("Shift + Z", "プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer"),
         ("H  ?", "キー一覧（Screen に）", "Key list (on the screens)"),
