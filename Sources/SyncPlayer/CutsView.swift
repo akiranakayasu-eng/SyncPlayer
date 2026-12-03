@@ -113,7 +113,7 @@ struct CutsSection: View {
                     Text(c.name).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                     let n = usedBy(c.id)
-                    if n > 0 { Text("×\(n)").font(.caption2).foregroundColor(.secondary) }
+                    if n > 0 { Text("×\(n)").font(.caption2).opacity(0.7) }
                 }
                 .padding(.leading, 12).padding(.vertical, 1)
                 .selectedRow(model.selectedCut == c.id) { model.selectedCut = c.id }

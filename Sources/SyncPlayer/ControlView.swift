@@ -772,6 +772,11 @@ struct Sidebar: View {
         if !model.clipPicks.contains(id) { model.clipPicks = []; model.selectedClip = id }
     }
 
+    /// The layer's row is the selected one (or one of the picked ones).
+    private func layerRowSelected(_ id: String) -> Bool {
+        model.layerPicks.isEmpty ? model.selectedLayer == id : model.layerPicks.contains(id)
+    }
+
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
         if !many {
@@ -902,15 +907,19 @@ struct Sidebar: View {
                         Spacer(minLength: 2)
                         // A layer that shows a Cut says so (the picture is only that part of the movie).
                         if let k = model.show.cut(of: l) {
-                            Text("✂ " + k.name).font(.caption).foregroundColor(.accentColor)
+                            // On the selected (orange) row the text takes the row's own light colour: the accent
+                            // colour would be orange on orange.
+                            Text("✂ " + k.name).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
                                 .lineLimit(1).truncationMode(.middle)
                         }
                         // A named layer also shows its movie (the movie is changed from the right-click menu).
                         if l.name != nil {
-                            Text(model.clipName(l.clipID)).font(.caption).foregroundColor(.secondary)
+                            Text(model.clipName(l.clipID)).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .secondary)
                                 .lineLimit(1).truncationMode(.middle)
                         }
-                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID)
+                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
                     }
                     .tag(Optional(l.id))
                     .background(ListMark(kind: .layers))
@@ -978,7 +987,8 @@ struct Sidebar: View {
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
-                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id)
+                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id,
+                                       selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
                         .tag(Optional(c.id))
@@ -2295,13 +2305,15 @@ struct SettingsView: View {
 struct LengthText: View {
     let seconds: Double
     let loop: Bool
+    /// On a selected (orange) row: the row's own light text colour, not grey.
+    var selected = false
     var body: some View {
         HStack(spacing: 2) {
             if loop { Image(systemName: "repeat").font(.system(size: 9)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
         .font(.system(size: 10, design: .monospaced))
-        .foregroundColor(.secondary)
+        .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
     }
 }
