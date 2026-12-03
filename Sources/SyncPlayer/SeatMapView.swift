@@ -271,7 +271,6 @@ struct SeatMapView: View {
         let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
-                if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 if renamingSeat == seat.id {
                     TextField("", text: $renameText)
                         .font(.headline)
@@ -285,6 +284,7 @@ struct SeatMapView: View {
                         .onTapGesture(count: 2) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
                         .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
                 }
+                if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 Spacer()
                 Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
                 IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
@@ -360,6 +360,11 @@ struct SeatMapView: View {
 
     // MARK: list
 
+    /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
+    private func menu<V: View>(_ v: V, _ seat: Seat) -> some View {
+        v.contentShape(Rectangle()).contextMenu { seatMenu(seat) }
+    }
+
     private func list(_ devs: [Device]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
             GridRow {
@@ -372,26 +377,26 @@ struct SeatMapView: View {
                 let ds = devs.filter { $0.seat == seat.name }
                 if ds.isEmpty {
                     GridRow {
-                        Text(seat.name).foregroundColor(.secondary)
-                        HStack(spacing: 5) { dot(.gray); Text("—") }
-                        Text("—"); Text("—"); Text("—"); Text("—")
-                        Text("\(seat.outputs.count)")
+                        menu(Text(seat.name).foregroundColor(.secondary), seat)
+                        menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat)
+                        menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat)
+                        menu(Text("\(seat.outputs.count)"), seat)
                     }
                     .foregroundColor(.secondary)
                 }
                 ForEach(ds) { d in
                     GridRow {
-                        HStack(spacing: 4) {
-                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
+                        menu(HStack(spacing: 4) {
                             Text(seat.name)
-                        }
-                        HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }
-                        Text(kindName(d.os))
-                        Text(d.master ? "Master" : "Follower")
-                        Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
-                            .font(.system(size: 11, design: .monospaced))
-                        Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1)
-                        Text("\(seat.outputs.count)")
+                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
+                        }, seat)
+                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat)
+                        menu(Text(kindName(d.os)), seat)
+                        menu(Text(d.master ? "Master" : "Follower"), seat)
+                        menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
+                            .font(.system(size: 11, design: .monospaced)), seat)
+                        menu(Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1), seat)
+                        menu(Text("\(seat.outputs.count)"), seat)
                     }
                 }
             }
