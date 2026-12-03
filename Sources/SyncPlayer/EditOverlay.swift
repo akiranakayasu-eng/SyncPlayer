@@ -45,6 +45,87 @@ final class EditOverlay: NSView {
         if handTool() && panBy != nil { addCursorRect(bounds, cursor: .openHand) }
     }
 
+    // MARK: Cursors (like Illustrator's selection tool; Akira 2026-12-03)
+    // Over a corner point: a diagonal resize arrow (⌥: the same, it scales); inside the layer: the
+    // move cross; just outside a corner: the turn arrow; elsewhere the arrow.
+    private var tracking: NSTrackingArea?
+    private var lastMouse: NSPoint?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let t = tracking { removeTrackingArea(t) }
+        let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(t)
+        tracking = t
+    }
+    override func mouseMoved(with e: NSEvent) {
+        let p = convert(e.locationInWindow, from: nil)
+        lastMouse = p
+        if gesture == nil { cursor(at: p, option: e.modifierFlags.contains(.option)).set() }
+    }
+    override func mouseExited(with e: NSEvent) { lastMouse = nil; NSCursor.arrow.set() }
+    override func flagsChanged(with e: NSEvent) {
+        if gesture == nil, let p = lastMouse { cursor(at: p, option: e.modifierFlags.contains(.option)).set() }
+        super.flagsChanged(with: e)
+    }
+
+    private static var cache: [String: NSCursor] = [:]
+    /// A cursor from an SF Symbol (black with a white edge, so it reads on any picture).
+    private static func symbolCursor(_ name: String, fallback: NSCursor) -> NSCursor {
+        if let c = cache[name] { return c }
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 17, weight: .bold)) else { return fallback }
+        let size = NSSize(width: 24, height: 24)
+        let img = NSImage(size: size, flipped: false) { r in
+            let box = NSRect(x: (r.width - base.size.width) / 2, y: (r.height - base.size.height) / 2, width: base.size.width, height: base.size.height)
+            func tinted(_ c: NSColor) -> NSImage {
+                let t = NSImage(size: base.size, flipped: false) { b in
+                    base.draw(in: b); c.set(); b.fill(using: .sourceAtop); return true
+                }
+                return t
+            }
+            let white = tinted(.white), black = tinted(.black)
+            for d in [(-1.2, 0.0), (1.2, 0), (0, -1.2), (0, 1.2), (-0.9, -0.9), (0.9, 0.9), (-0.9, 0.9), (0.9, -0.9)] {
+                white.draw(in: box.offsetBy(dx: d.0, dy: d.1))
+            }
+            black.draw(in: box)
+            return true
+        }
+        let c = NSCursor(image: img, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+        cache[name] = c
+        return c
+    }
+    private static var move: NSCursor { symbolCursor("arrow.up.and.down.and.arrow.left.and.right", fallback: .arrow) }
+    private static var turn: NSCursor { symbolCursor("rotate.right", fallback: .crosshair) }
+    private static var diagNWSE: NSCursor { symbolCursor("arrow.up.left.and.arrow.down.right", fallback: .crosshair) }
+    private static var diagNESW: NSCursor { symbolCursor("arrow.up.right.and.arrow.down.left", fallback: .crosshair) }
+
+    private func cursor(at p: NSPoint, option: Bool) -> NSCursor {
+        if handTool() && panBy != nil { return .openHand }
+        guard mode != .none, bounds.width > 0, bounds.height > 0 else { return .arrow }
+        var best = -1, bestD = 18.0
+        let hs = handles()
+        for (k, h) in hs.enumerated() {
+            let v = toView(h), d = hypot(v.x - p.x, v.y - p.y)
+            if d < bestD { bestD = d; best = k }
+        }
+        if best >= 0 {
+            if mode == .corners || option, let c = layerCenter() {
+                let m = toView(c), v = toView(hs[best])
+                return (v.x - m.x) * (v.y - m.y) >= 0 ? Self.diagNESW : Self.diagNWSE
+            }
+            return .crosshair
+        }
+        guard let n = norm(p) else { return .arrow }
+        if let top = topIsSelected {
+            switch top(n) {
+            case true?, false?: return Self.move
+            case nil: return nearCorner(p) ? Self.turn : .arrow
+            }
+        }
+        if inside(n) { return Self.move }
+        return nearCorner(p) ? Self.turn : .arrow
+    }
+
     /// The preview shows the Transform frame (E) of the selected layer even when no mode is on, so a
     /// layer can be dragged right after it is selected (Akira 2026-12-03). The projectors' windows
     /// only show it while a mode is on.
@@ -255,8 +336,14 @@ final class EditOverlay: NSView {
     override func mouseDragged(with e: NSEvent) {
         guard bounds.width > 0, bounds.height > 0, let g = gesture else { return }
         let p = convert(e.locationInWindow, from: nil)
+        switch g {   // the cursor keeps the look of the gesture in progress
+        case .rotate: Self.turn.set()
+        case .move: Self.move.set()
+        default: break
+        }
         switch g {
         case .pan:
+            NSCursor.closedHand.set()
             panBy?(e.deltaX, -e.deltaY)
         case .point(let k):
             move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
@@ -291,8 +378,29 @@ final class EditOverlay: NSView {
         }
     }
 
+    /// The wheel button held down is the hand tool for as long as it is held (Akira 2026-12-03).
+    override func otherMouseDown(with e: NSEvent) {
+        guard e.buttonNumber == 2, panBy != nil else { super.otherMouseDown(with: e); return }
+        gesture = .pan
+        NSCursor.closedHand.set()
+    }
+    override func otherMouseDragged(with e: NSEvent) {
+        guard e.buttonNumber == 2, panBy != nil else { super.otherMouseDragged(with: e); return }
+        NSCursor.closedHand.set()
+        panBy?(e.deltaX, -e.deltaY)
+    }
+    override func otherMouseUp(with e: NSEvent) {
+        guard e.buttonNumber == 2, panBy != nil else { super.otherMouseUp(with: e); return }
+        gesture = nil
+        let p = convert(e.locationInWindow, from: nil)
+        cursor(at: p, option: e.modifierFlags.contains(.option)).set()
+    }
+
     override func mouseUp(with e: NSEvent) {
         gesture = nil
+        let p = convert(e.locationInWindow, from: nil)
+        lastMouse = p
+        cursor(at: p, option: e.modifierFlags.contains(.option)).set()
     }
 
     override func draw(_ dirtyRect: NSRect) {
