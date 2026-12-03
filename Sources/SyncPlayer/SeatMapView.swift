@@ -105,7 +105,7 @@ struct SeatMapView: View {
         let named = out.compactMap(\.seat)
         for i in out.indices {
             if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1, out[i].issue == nil {
-                out[i].issue = L("同じ Seat が 2 台", "two in one seat")
+                out[i].issue = L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")
             }
         }
         for i in out.indices { out[i].id = i }
