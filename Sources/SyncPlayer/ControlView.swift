@@ -1404,6 +1404,7 @@ struct ControlChip: View {
 /// with their keys (G grid, N names, I info, E corners, W mesh, F full screen).
 struct PreviewBar: View {
     @ObservedObject var model: AppModel
+    @State private var bgOpen = false
     private static let zooms: [Double] = [0.25, 0.5, 1, 2, 4]
 
     private var zoomText: String {
@@ -1442,21 +1443,33 @@ struct PreviewBar: View {
                 model.reveal("warp")
             }
             .disabled(model.selectedLook == nil)
-            Menu {
-                Picker(L("背景", "Background"), selection: $model.previewBackground) {
-                    Text(L("黒", "Black")).tag(0)
-                    Text(L("白", "White")).tag(1)
-                    Text(L("透明グリッド", "Transparency grid")).tag(2)
-                }
-                .pickerStyle(.inline)
-            } label: {
+            // A button with a popover, not a Menu: a Menu's label is drawn by AppKit and a drawn swatch
+            // (a rectangle with an edge) can be left blank there, so the button looked missing (Akira
+            // 2026-12-03, the fourth time he asked). The popover shows each colour as a swatch.
+            Button { bgOpen.toggle() } label: {
                 BackgroundSwatch(mode: model.previewBackground)
                     .frame(width: 20, height: 18)
             }
-            .menuStyle(.borderlessButton)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help(L("プレビューの背景（黒・白・透明グリッド）。Screen には出ない", "Preview background (black, white, transparency grid). Not shown on the Screens"))
+            .buttonStyle(BlenderButtonStyle(selected: bgOpen))
+            .help(L("背景色（黒・白・透明グリッド）。プレビューの絵の外側と透明な所の色。Screen には出ない", "Background colour (black, white, transparency grid): behind and around the picture in the preview. Not shown on the Screens"))
+            .popover(isPresented: $bgOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("プレビューの背景色", "Preview background")).font(.caption.bold()).foregroundColor(.secondary)
+                    ForEach([(0, L("黒", "Black")), (1, L("白", "White")), (2, L("透明グリッド", "Transparency grid"))], id: \.0) { m in
+                        Button { model.previewBackground = m.0; bgOpen = false } label: {
+                            HStack(spacing: 8) {
+                                BackgroundSwatch(mode: m.0).frame(width: 18, height: 18)
+                                Text(m.1)
+                                Spacer(minLength: 8)
+                                if model.previewBackground == m.0 { Image(systemName: "checkmark") }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10).frame(minWidth: 170)
+            }
             BarIcon("cursorarrow", on: !model.handTool, L("選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) {
                 model.handTool = false
             }
