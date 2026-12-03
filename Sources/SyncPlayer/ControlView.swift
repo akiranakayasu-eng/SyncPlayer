@@ -931,9 +931,10 @@ struct Sidebar: View {
                     Text(c.name).font(.caption.bold()).lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 0)
                 }
+                .headerBar()   // the same title bar as the other folds, so it reads as one (Akira 2026-12-03)
                 .contentShape(Rectangle())
-                .onTapGesture { clipDetailsOpen.toggle() }
-                .help(clipDetailsOpen ? L("クリックで閉じる", "Click to close") : L("クリックで開く", "Click to open"))
+                .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { clipDetailsOpen.toggle() } }
+                .help(clipDetailsOpen ? L("見出しを押すと閉じる（プレビューと情報）", "Click the title to close (preview and info)") : L("見出しを押すと開く", "Click the title to open"))
                 if clipDetailsOpen {
                 Group {
                     if model.showPlaying { ClipStill(path: c.path) }
@@ -1037,6 +1038,11 @@ struct WidthHandle: View {
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
             .onHover { hover = $0 }
+            // The cursor rect alone was reset by the neighbouring list / preview, so the arrow showed until
+            // a drag started. Set it on every pointer move over the line as well (Akira 2026-12-03).
+            .onContinuousHover { phase in
+                if case .active = phase { NSCursor.resizeLeftRight.set() }
+            }
             .background(CursorArea(cursor: .resizeLeftRight).allowsHitTesting(false))
             // Measured on the screen, not on the line itself: the line moves while dragged, which made it jitter (Akira 2026-11-26).
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
