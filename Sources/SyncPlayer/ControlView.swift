@@ -1398,7 +1398,7 @@ struct PreviewBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        BarFlow(spacing: 2) {
             Menu {
                 Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
                 Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer() }
@@ -1420,7 +1420,7 @@ struct PreviewBar: View {
                 model.fitPreviewToLayer()
             }
             .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("grid", on: model.selectedLook?.showGrid == true, L("確認用の格子（G）", "Grid (G)")) {
                 model.lookBinding(\.showGrid, false).wrappedValue.toggle()
                 model.reveal("warp")
@@ -1458,20 +1458,50 @@ struct PreviewBar: View {
                 model.setInfoShown(!model.infoShownNow)
                 model.reveal("thisMac")
             }
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("perspective", on: model.editMode == .corners, L("変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅", "Transform (E). Drag inside to move, outside a corner to rotate, a corner point to pin")) { model.toggleEdit(.corners) }
                 .disabled(model.selectedLook == nil)
             BarIcon("squareshape.split.3x3", on: model.editMode == .mesh || model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
                 model.toggleFullscreen()
             }
             .disabled(model.selectedOutputConfig == nil)
-            Spacer(minLength: 0)
         }
         .padding(.top, 2)
     }
+}
+
+/// The preview bar wraps onto a second line when the preview is narrow, so no button is hidden
+/// (Akira 2026-12-03: the background button vanished at a narrow width).
+struct BarFlow: Layout {
+    var spacing: CGFloat = 2
+    var lineSpacing: CGFloat = 2
+    private func place(_ subviews: Subviews, width: CGFloat) -> (pts: [CGPoint], size: CGSize) {
+        var pts: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxW: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > width { x = 0; y += rowH + lineSpacing; rowH = 0 }
+            pts.append(CGPoint(x: x, y: y))
+            x += sz.width + spacing; rowH = max(rowH, sz.height); maxW = max(maxW, x - spacing)
+        }
+        return (pts, CGSize(width: maxW, height: y + rowH))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(subviews, width: proposal.width ?? .infinity).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let r = place(subviews, width: bounds.width)
+        for (v, pt) in zip(subviews, r.pts) {
+            v.place(at: CGPoint(x: bounds.minX + pt.x, y: bounds.minY + pt.y), proposal: .unspecified)
+        }
+    }
+}
+
+/// A thin vertical line between groups of bar buttons.
+struct BarSep: View {
+    var body: some View { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 14).padding(.horizontal, 2) }
 }
 
 /// A small icon switch under the preview: highlighted while on.
