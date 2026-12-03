@@ -863,6 +863,7 @@ struct Sidebar: View {
                             .frame(width: 14, height: 22)
                             .contentShape(Rectangle())
                             .onDrag {
+                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
                                 model.draggingLayer = l.id
                                 return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
                             }
@@ -1175,6 +1176,17 @@ enum ClipDrag { static let prefix = "syncplayer-clip:" }
 /// A Layers row being dragged to change the front-to-back order.
 enum LayerDrag { static let prefix = "syncplayer-layer:" }
 
+/// A trace of the Layers drag and drop, written to ~/Library/Logs/SyncPlayer-dnd.log while the
+/// reorder is being tracked down (Akira 2026-12-03: it never worked on the real Mac).
+enum DnDLog {
+    private static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/SyncPlayer-dnd.log")
+    static func w(_ s: String) {
+        let line = "\(Date().timeIntervalSince1970) \(s)\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? Data(line.utf8).write(to: url) }
+    }
+}
+
 /// Drop on a Layers row: shows the blue line above or below it (by the half of the row the pointer is
 /// in) and moves the dragged layer there; a movie from Footage replaces the row's movie.
 struct LayerRowDrop: DropDelegate {
@@ -1184,8 +1196,12 @@ struct LayerRowDrop: DropDelegate {
     @Binding var target: String?
     @Binding var below: Bool
 
-    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
-    func dropEntered(info: DropInfo) { target = rowID; below = info.location.y > rowHeight / 2 }
+    func validateDrop(info: DropInfo) -> Bool {
+        let ok = info.hasItemsConforming(to: [.utf8PlainText])
+        DnDLog.w("validateDrop row=\(rowID) ok=\(ok)")
+        return ok
+    }
+    func dropEntered(info: DropInfo) { DnDLog.w("dropEntered row=\(rowID) y=\(info.location.y) h=\(rowHeight)"); target = rowID; below = info.location.y > rowHeight / 2 }
     func dropUpdated(info: DropInfo) -> DropProposal? {
         target = rowID; below = info.location.y > rowHeight / 2
         return DropProposal(operation: model.draggingLayer != nil && model.layerViewSort != nil ? .forbidden : .move)
@@ -1194,11 +1210,14 @@ struct LayerRowDrop: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         let isBelow = info.location.y > rowHeight / 2
         target = nil
-        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        DnDLog.w("performDrop row=\(rowID) below=\(isBelow) providers=\(info.itemProviders(for: [.utf8PlainText]).count)")
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { DnDLog.w("performDrop: no provider"); model.draggingLayer = nil; return false }
         let row = rowID
-        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+        _ = item.loadObject(ofClass: NSString.self) { obj, err in
+            DnDLog.w("loadObject text=\(String(describing: obj)) err=\(String(describing: err))")
             guard let text = obj as? String else { return }
             DispatchQueue.main.async {
+                DnDLog.w("drop on main sort=\(String(describing: model.layerViewSort)) text=\(text)")
                 model.draggingLayer = nil
                 if text.hasPrefix(ClipDrag.prefix) {
                     model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))

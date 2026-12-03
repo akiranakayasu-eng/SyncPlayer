@@ -1323,7 +1323,8 @@ final class AppModel: ObservableObject {
     /// on, in the shown order (front first).
     func moveLayer(_ id: String, toRowOf target: String, below: Bool) {
         let shown = Array((selectedOutputConfig?.layers ?? []).reversed()).map(\.id)
-        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target) else { return }
+        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target) else { DnDLog.w("moveLayer: id or target not found shown=\(shown) id=\(id) target=\(target)"); return }
+        DnDLog.w("moveLayer from=\(s) to=\(below ? t + 1 : t) shown=\(shown)")
         moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: below ? t + 1 : t)
     }
 
