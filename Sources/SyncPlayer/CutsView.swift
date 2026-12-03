@@ -191,6 +191,11 @@ struct CutShapeEditor: View {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
                     }
                     .disabled(c.shape.isEmpty)
+                    IconButton("arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", L("枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
+                        picked = nil
+                        model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
+                    }
+                    .disabled(c.shape.count < 3 || c.invert)
                     IconButton("square.dashed", L("形を消して長方形に戻す", "Clear the outline (back to the rectangle)")) {
                         picked = nil
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }

@@ -1423,7 +1423,9 @@ struct PreviewBar: View {
                         .disabled(z > (model.previewBox?.maxZoom ?? 4) + 0.001)
                 }
             } label: {
-                Text(zoomText).font(.caption.monospacedDigit())
+                // The same size as the glyphs beside it (12 pt), a little wider, one 18 pt line (Akira 2026-12-03).
+                Text(zoomText).font(.system(size: 12).monospacedDigit())
+                    .frame(minWidth: 52, minHeight: 18)
             }
             .menuStyle(.borderlessButton)
             .fixedSize()

@@ -511,6 +511,8 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         ui.spacing_mut().button_padding = egui::vec2(3.0, 2.0);
         let mut set: Option<Option<f32>> = None;
         ui.add_enabled_ui(f.is_some(), |ui| {
+            // A little wider and as tall as the icons beside it (Akira 2026-12-03).
+            ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
             ui.menu_button(format!("{}  {I_CARET_DOWN}", e.zoom.words(p.japanese)), |ui| {
                 if ui.button(l(p, "全体（画面に合わせる）", "Fit")).clicked() { set = Some(None); ui.close(); }
                 if ui.add_enabled(layer, egui::Button::new(l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit Selected Layer (Shift+Z)"))).clicked() { e.fit_layer = true; ui.close(); }

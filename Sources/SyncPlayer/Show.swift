@@ -88,6 +88,38 @@ struct Cut: Codable, Equatable, Identifiable {
     /// Shape of the cut's picture: width over height of the part, for a movie of aspect `video`.
     func aspect(video: Double) -> Double { video * w / h }
 
+    /// Shrink the rectangle to the box around the outline (curves included), so the layer's frame,
+    /// corners and mesh sit on the shape and not on the empty rectangle around it. The outline keeps
+    /// its place in the movie. Not for an inverted outline (its picture is the outside).
+    mutating func fitRectToShape() {
+        guard shape.count >= 3, !invert else { return }
+        var lox = 1.0, hix = 0.0, loy = 1.0, hiy = 0.0
+        func add(_ x: Double, _ y: Double) { lox = min(lox, x); hix = max(hix, x); loy = min(loy, y); hiy = max(hiy, y) }
+        for i in shape.indices {
+            let a = shape[i], b = shape[(i + 1) % shape.count]
+            let c1x = a.hasOut ? a.ox! : a.x, c1y = a.hasOut ? a.oy! : a.y
+            let c2x = b.hasIn ? b.ix! : b.x, c2y = b.hasIn ? b.iy! : b.y
+            for k in 0...24 {
+                let t = Double(k) / 24, u = 1 - t
+                let bx = u * u * u * a.x + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * b.x
+                let by = u * u * u * a.y + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * b.y
+                add(bx, by)
+            }
+        }
+        lox = max(0, lox); loy = max(0, loy); hix = min(1, hix); hiy = min(1, hiy)
+        let bw = hix - lox, bh = hiy - loy
+        guard bw > 0.01, bh > 0.01 else { return }
+        func mx(_ v: Double) -> Double { (v - lox) / bw }
+        func my(_ v: Double) -> Double { (v - loy) / bh }
+        for i in shape.indices {
+            shape[i].x = mx(shape[i].x); shape[i].y = my(shape[i].y)
+            if shape[i].hasOut { shape[i].ox = mx(shape[i].ox!); shape[i].oy = my(shape[i].oy!) }
+            if shape[i].hasIn { shape[i].ix = mx(shape[i].ix!); shape[i].iy = my(shape[i].iy!) }
+        }
+        x += lox * w; y += loy * h; w *= bw; h *= bh
+        clamp()
+    }
+
     /// Changes whenever the outline changes (so the mask picture is made again).
     var shapeKey: String {
         guard shape.count >= 3 else { return "" }
