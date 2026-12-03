@@ -1270,6 +1270,14 @@ final class AppModel: ObservableObject {
         if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
     }
 
+    /// Drop of a dragged Layers row: the layer takes the place of the row it was dropped on
+    /// (shown order, front first), so dragging up puts it above that row and down puts it below.
+    func moveLayer(_ id: String, toRowOf target: String) {
+        let shown = Array((selectedOutputConfig?.layers ?? []).reversed()).map(\.id)
+        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target), s != t else { return }
+        moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: t > s ? t + 1 : t)
+    }
+
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
     enum SortKey { case number, layerName, fileName, length }
 
