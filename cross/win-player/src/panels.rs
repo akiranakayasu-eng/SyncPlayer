@@ -505,7 +505,7 @@ fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
 /// Under the preview (ControlView.swift `PreviewBar` :1268): the zoom and the view switches.
 fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f: Option<Frame>, out: &mut Vec<Action>) {
     let layer = e.chosen_layer(v).is_some();
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         // all of them fit under the preview of the narrowest window (900 wide, both columns)
         ui.spacing_mut().item_spacing.x = 1.0;
         ui.spacing_mut().button_padding = egui::vec2(3.0, 2.0);
