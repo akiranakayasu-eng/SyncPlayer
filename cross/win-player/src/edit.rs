@@ -30,7 +30,7 @@ pub fn normalize(doc: &mut Value) -> Result<(), String> {
         let mut seat = Map::new();
         seat.insert("name".into(), json!("A"));
         seat.insert("outputs".into(), doc.get("outputs").cloned().unwrap_or(json!([])));
-        for k in ["audioClip", "audioOn"] { if let Some(v) = doc.get(k) { seat.insert(k.into(), v.clone()); } }
+        for k in ["audioClip", "audioOn", "audioVolume", "audioDevice"] { if let Some(v) = doc.get(k) { seat.insert(k.into(), v.clone()); } }
         doc["seats"] = Value::Array(vec![Value::Object(seat)]);
     }
     // Ids by place, so reading the same file twice gives the same ids.
@@ -145,6 +145,9 @@ pub enum Change {
     /// This seat plays sound, and whose (Show.swift audioOn, audioClip).
     AudioOn { seat: String, on: bool },
     AudioClip { seat: String, clip: String },
+    /// This seat's sound volume (0...1) and output device (name; None = the system's default).
+    AudioVolume { seat: String, volume: f64 },
+    AudioDevice { seat: String, device: Option<String> },
     /// New movies (paths as they go into the file); each also gets a layer on `screen`.
     AddClips { screen: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
@@ -413,6 +416,11 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             }
             return Err(gone());
         }
+        Change::AudioVolume { seat, volume } => seat_mut(doc, seat).ok_or_else(gone)?["audioVolume"] = json!(volume.clamp(0.0, 1.0)),
+        Change::AudioDevice { seat, device } => {
+            let s = seat_mut(doc, seat).ok_or_else(gone)?;
+            match device { Some(d) => s["audioDevice"] = json!(d), None => { s.as_object_mut().map(|o| o.remove("audioDevice")); } }
+        }
         Change::AudioOn { seat, on } => seat_mut(doc, seat).ok_or_else(gone)?["audioOn"] = json!(on),
         Change::AudioClip { seat, clip } => {
             if !has_clip(doc, clip) { return Err(gone()); }
@@ -476,7 +484,7 @@ pub fn for_file(doc: &Value, seat: &str) -> Value {
     d["version"] = json!(3);
     let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat).or_else(|| a.first())).cloned().unwrap_or(json!({}));
     d["outputs"] = mine.get("outputs").cloned().unwrap_or(json!([]));
-    for k in ["audioClip", "audioOn"] {
+    for k in ["audioClip", "audioOn", "audioVolume", "audioDevice"] {
         match mine.get(k) {
             Some(v) => d[k] = v.clone(),
             None => { d.as_object_mut().map(|o| o.remove(k)); }
@@ -791,6 +799,21 @@ mod tests {
         assert!(for_file(&d, "A").get("audioOn").is_none());
     }
     #[test]
+    fn a_seat_keeps_its_own_volume_and_output() {
+        let mut d = sample();
+        assert_eq!(seat_audio(&d, "B"), (1.0, None));
+        apply(&mut d, &Change::AudioVolume { seat: "B".into(), volume: 1.7 }).unwrap();
+        apply(&mut d, &Change::AudioDevice { seat: "B".into(), device: Some("HDMI".into()) }).unwrap();
+        assert_eq!(seat_audio(&d, "B"), (1.0, Some("HDMI".into())));
+        apply(&mut d, &Change::AudioVolume { seat: "B".into(), volume: 0.25 }).unwrap();
+        assert_eq!(seat_audio(&d, "B").0, 0.25);
+        assert_eq!(seat_audio(&d, "A"), (1.0, None), "another seat is not touched");
+        let f = for_file(&d, "B");
+        assert_eq!((f["audioVolume"].as_f64(), f["audioDevice"].as_str()), (Some(0.25), Some("HDMI")));
+        apply(&mut d, &Change::AudioDevice { seat: "B".into(), device: None }).unwrap();
+        assert_eq!(seat_audio(&d, "B").1, None);
+    }
+    #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {
         let mut d = sample();
         let screen = first_screen(&d, 1);
@@ -862,4 +885,11 @@ mod tests {
         assert!(!show.with_extension("syncshow.tmp").exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+}
+
+/// This seat's volume (0...1, default 1) and output device name, as the file has them.
+pub fn seat_audio(doc: &Value, seat: &str) -> (f64, Option<String>) {
+    let s = doc["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat));
+    (s.and_then(|s| s["audioVolume"].as_f64()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
+     s.and_then(|s| s["audioDevice"].as_str()).filter(|d| !d.is_empty()).map(String::from))
 }

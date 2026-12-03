@@ -113,6 +113,8 @@ struct Shared {
     error_ms: AtomicU32,
     delay_ms: AtomicU32,
     jumps: AtomicU32,
+    /// f32 bits: this seat's volume, 0...1.
+    volume: AtomicU32,
     /// The stream cannot go on (the output device was taken away or another became the default).
     lost: AtomicBool,
 }
@@ -134,6 +136,8 @@ pub struct Sound {
     loading: Option<Receiver<Result<Pcm, String>>>,
     /// Why nothing is heard although sound is on.
     pub problem: Option<Problem>,
+    /// The output device this seat wants, by name (None = the Windows default).
+    device: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -143,7 +147,14 @@ impl Sound {
     pub fn new(on: bool, start: Instant) -> Sound {
         let shared = Arc::new(Shared::default());
         shared.error_ms.store(f32::NAN.to_bits(), Ordering::Relaxed);
-        Sound { on, start, shared, stream: None, retry_at: 0.0, have: None, pcm: None, loading: None, problem: None }
+        shared.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
+        Sound { on, start, shared, stream: None, retry_at: 0.0, have: None, pcm: None, loading: None, problem: None, device: None }
+    }
+
+    /// The seat's volume (0...1) and output device (by name). A new device reopens the stream.
+    pub fn set_output(&mut self, volume: f64, device: Option<String>) {
+        self.shared.volume.store((volume.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
+        if device != self.device { self.device = device; self.stream = None; self.retry_at = 0.0; self.have = None; }
     }
 
     pub fn reading(&self) -> bool { self.loading.is_some() }
@@ -168,7 +179,7 @@ impl Sound {
         }
         if self.shared.lost.swap(false, Ordering::SeqCst) { self.stream = None; self.retry_at = now + 0.5; }
         if self.stream.is_none() && now >= self.retry_at {
-            match open(self.shared.clone(), self.start) {
+            match open(self.shared.clone(), self.start, self.device.as_deref()) {
                 Ok(s) => { self.stream = Some(s); if matches!(self.problem, Some(Problem::NoDevice(_))) { self.problem = None; } }
                 Err(e) => { self.retry_at = now + 3.0; self.problem = Some(Problem::NoDevice(e)); }
             }
@@ -199,8 +210,20 @@ impl Sound {
     }
 }
 
-fn open(shared: Arc<Shared>, start: Instant) -> Result<(cpal::Stream, u32), String> {
-    let device = cpal::default_host().default_output_device().ok_or("no output device")?;
+fn device_name(d: &cpal::Device) -> Option<String> {
+    d.description().ok().map(|d| d.name().to_string())
+}
+
+/// The names of the sound outputs of this PC (for the seat's output menu).
+pub fn output_names() -> Vec<String> {
+    cpal::default_host().output_devices().map(|it| it.filter_map(|d| device_name(&d)).collect()).unwrap_or_default()
+}
+
+fn open(shared: Arc<Shared>, start: Instant, want: Option<&str>) -> Result<(cpal::Stream, u32), String> {
+    let host = cpal::default_host();
+    // A device the seat names but this PC does not have: the default output (a show from another PC).
+    let named = want.and_then(|w| host.output_devices().ok().and_then(|mut it| it.find(|d| device_name(d).as_deref() == Some(w))));
+    let device = named.or_else(|| host.default_output_device()).ok_or("no output device")?;
     let config = device.default_output_config().map_err(|e| e.to_string())?;
     let stream = match config.sample_format() {
         cpal::SampleFormat::F32 => build::<f32>(&device, config.config(), shared, start),
@@ -233,6 +256,8 @@ fn build<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal::
             if pcm.rate == rate {
                 let want = feed.wanted(now + delay);
                 mixer.fill(&mut block, pcm, want, feed.span);
+                let vol = f32::from_bits(shared.volume.load(Ordering::Relaxed));
+                if vol < 1.0 { for f in block.iter_mut() { *f = (f.0 * vol, f.1 * vol); } }
                 sounding = want.is_some();
             }
         }
