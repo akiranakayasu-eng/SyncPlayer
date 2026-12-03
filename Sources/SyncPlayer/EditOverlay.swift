@@ -119,7 +119,8 @@ final class EditOverlay: NSView {
         guard let n = norm(p) else { return .arrow }
         if let top = topIsSelected {
             switch top(n) {
-            case true?, false?: return Self.move
+            case true?: return Self.move
+            case false?: return !inside(n) && nearCorner(p) ? Self.turn : Self.move
             case nil: return nearCorner(p) ? Self.turn : .arrow
             }
         }
@@ -316,7 +317,12 @@ final class EditOverlay: NSView {
         if let top = topIsSelected {
             switch top(n) {
             case true?: gesture = .move
-            case false?: pick?(n); gesture = .move
+            case false?:
+                // Another layer lies on top here. Just outside a corner of the selected one, though,
+                // the selected layer's own turn zone wins (as Illustrator's handles do).
+                if !inside(n), nearCorner(p), let s = settings() {
+                    gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
+                } else { pick?(n); gesture = .move }
             case nil:
                 if nearCorner(p), let s = settings() {
                     gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)

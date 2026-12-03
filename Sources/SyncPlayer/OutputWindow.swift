@@ -50,6 +50,15 @@ final class AspectBox: NSView {
     }
     required init?(coder: NSCoder) { fatalError() }
 
+    /// In the preview the whole panel takes the presses, not only the picture: a corner point (or
+    /// an empty click, which deselects) can lie outside the picture's edge, in the grey around it
+    /// (Akira 2026-12-03: "the places off the video size can't be touched").
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        guard hit === self, let pv = child as? PictureView, pv.overlay.pick != nil else { return hit }
+        return pv.overlay
+    }
+
     private var fitSize: CGSize {
         let b = bounds
         guard b.width > 0, b.height > 0, aspect > 0 else { return .zero }
