@@ -40,6 +40,7 @@ final class EditOverlay: NSView {
     }
     private var gesture: Gesture?
     private var downPoint = NSPoint.zero
+    private var dragged = false
 
     override func resetCursorRects() {
         if handTool() && panBy != nil { addCursorRect(bounds, cursor: .openHand) }
@@ -281,6 +282,7 @@ final class EditOverlay: NSView {
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         downPoint = p
+        dragged = false
         gesture = nil
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
@@ -336,6 +338,7 @@ final class EditOverlay: NSView {
     override func mouseDragged(with e: NSEvent) {
         guard bounds.width > 0, bounds.height > 0, let g = gesture else { return }
         let p = convert(e.locationInWindow, from: nil)
+        if hypot(p.x - downPoint.x, p.y - downPoint.y) > 2 { dragged = true }
         switch g {   // the cursor keeps the look of the gesture in progress
         case .rotate: Self.turn.set()
         case .move: Self.move.set()
@@ -397,6 +400,9 @@ final class EditOverlay: NSView {
     }
 
     override func mouseUp(with e: NSEvent) {
+        // A click (no drag) on empty space within reach of a corner only began a turn: it deselects
+        // like a click anywhere else on empty space (it was a dead zone before; Akira 2026-12-03).
+        if case .rotate? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
         gesture = nil
         let p = convert(e.locationInWindow, from: nil)
         lastMouse = p

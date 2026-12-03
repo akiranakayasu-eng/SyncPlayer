@@ -467,7 +467,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         }
                     }
                     if r.clicked() {
-                        if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
+                        if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
                         }
