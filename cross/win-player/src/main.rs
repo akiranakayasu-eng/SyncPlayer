@@ -297,6 +297,12 @@ struct App {
     edit_mode: handles::Mode,
     handle: usize,
     handle_drag: Option<(f64, f64)>,
+    /// Bezier mode: the mesh point whose handles show (the last one picked).
+    anchor: usize,
+    /// The hand tool (P): a left drag in the preview pans it; without it, a drag edits the layer (E).
+    hand: bool,
+    /// What a left drag on the preview's picture is doing while editing (move, turn, scale).
+    gesture: Option<editing::Gesture>,
     /// The pointer on the Screen window (pixels).
     pointer: (f64, f64),
     seat_name: String,
@@ -468,7 +474,7 @@ impl Loaded {
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
                     mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
-                    pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) }
+                    pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
@@ -549,7 +555,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, pointer: (0.0, 0.0),
         };
         app.follow_loop_clip();
         app
@@ -564,6 +570,7 @@ impl App {
         self.serial = l.serial;
         self.edit_mode = Default::default();
         self.handle_drag = None;
+        self.gesture = None;
         self.last_cycle = None;
         self.tick_err = 0.0;
         self.max_abs_err = 0.0;
@@ -1056,6 +1063,8 @@ impl App {
             // and the arrows work on the points.
             Key::Character(c) if c.eq_ignore_ascii_case("e") && !repeat => self.set_edit_mode(handles::Mode::Corners),
             Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Mesh),
+            Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => self.set_edit_mode(handles::Mode::Bezier),
+            Key::Character(c) if c.eq_ignore_ascii_case("p") && !repeat => self.toggle_hand(),
             Key::Named(NamedKey::Tab) if self.edit_mode != handles::Mode::None => self.next_point(if self.shift { -1 } else { 1 }),
             Key::Named(NamedKey::ArrowLeft) if self.edit_mode != handles::Mode::None => self.nudge(-1.0, 0.0),
             Key::Named(NamedKey::ArrowRight) if self.edit_mode != handles::Mode::None => self.nudge(1.0, 0.0),
@@ -1073,7 +1082,6 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("n") && !repeat => { self.show_ident = !self.show_ident; self.redraw_all(); }
             Key::Character(c) if c.eq_ignore_ascii_case("t") && !repeat => { self.show_labels = !self.show_labels; self.redraw_all(); }
             Key::Character(c) if (c.eq_ignore_ascii_case("h") || c.as_str() == "?") && !repeat => { self.show_help = !self.show_help; self.redraw_all(); }
-            Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => { self.prefs.show_selection = !self.prefs.show_selection; control::save_prefs(&self.prefs); }
             Key::Character(c) if c.eq_ignore_ascii_case("g") && !repeat => self.toggle_grid(),
             Key::Character(c) if c.eq_ignore_ascii_case("z") && self.shift && !repeat => if let Some(c) = &mut self.control { c.fit_layer(); },
             Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
@@ -1126,7 +1134,7 @@ impl App {
                 // While playing, a window nobody uses rests: no preview, words once a second, so the
                 // Screen keeps its time (AppModel.swift updateResting, :2277).
                 let after = self.prefs.rest_after as u64;
-                view.resting = after > 0 && view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(after);
+                view.resting = after > 0 && view.playing && view.editing.as_ref().map(|d| d.always).unwrap_or(true) && c.unused_for() > Duration::from_secs(after);
                 if !view.resting && c.visible() {
                     upload_frames(g, &self.clips, &mut self.uploaded);
                     // a zoomed picture is drawn as wide as it is shown, up to 4096

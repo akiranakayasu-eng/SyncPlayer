@@ -90,6 +90,8 @@ impl Control {
     pub fn focused(&self) -> bool { self.window.has_focus() }
 
     pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
+    /// Nothing chosen (an empty spot in the preview was pressed).
+    pub fn deselect_layer(&mut self) { self.edit.deselect(); }
 
     /// How wide the zoomed preview is shown, in pixels (0 = fitted).
     pub fn preview_px(&self) -> u32 { self.edit.preview_px }

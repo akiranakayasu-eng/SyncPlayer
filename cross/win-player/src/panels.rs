@@ -87,8 +87,9 @@ pub struct View {
     pub choose_seat: bool,
     /// The last pre-show check.
     pub checks: Option<Vec<crate::guide::Item>>,
-    /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
-    pub outline: Vec<Vec<(f32, f32)>>,
+    /// Over the preview: the layers' names (T).
+    /// The hand tool is on: a left drag in the preview pans it.
+    pub hand: bool,
     /// The chosen layer's box ([left, bottom, right, top]) and grid, T, and the Screen's display
     /// width in pixels (for 100 %).
     pub chosen_box: Option<[f32; 4]>,
@@ -160,6 +161,14 @@ pub enum Action {
     /// Corner / mesh editing on or off.
     EditMode(Mode),
     ChoosePoint(usize),
+    /// The preview, editing: a left drag begins on the picture at (x, y) (fractions, y up); the
+    /// third number is 40 pixels as a fraction of the picture's height; true = scale (⌥ on a point).
+    PressLayer(f64, f64, f64, bool),
+    /// The pointer is at (x, y) while that drag goes on; shift held.
+    DragLayer(f64, f64, bool),
+    ReleaseLayer,
+    /// The hand tool (P).
+    ToggleHand,
     /// A point moved by a fraction of the Screen (y up).
     MovePoint(usize, (f64, f64)),
     /// A mask image for this layer (the file dialog).
@@ -198,7 +207,7 @@ pub struct Prefs {
     /// This PC opens as master and plays; it starts without the control window.
     pub exhibit_master: bool,
     pub hide_control: bool,
-    /// The chosen layer's outline on the preview (B).
+    /// Kept in the file for the Mac's sake (the outline switch is gone from the preview).
     pub show_selection: bool,
     /// The status text on the Screens: hidden on windows, shown on full screens (I; the Mac's
     /// infoHidden / infoOnFull). Full screens start without it.
@@ -259,6 +268,8 @@ pub struct Edit {
     dragging: Option<(String, usize)>,
     /// The point held in the preview.
     point: Option<usize>,
+    /// A left drag on the picture (move, turn, scale) is going on; the editing gestures of the App.
+    gesturing: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -272,9 +283,14 @@ impl Edit {
 
     pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
 
+    /// Choose nothing, on purpose (an empty spot in the preview, a layer hidden): the chosen id is
+    /// the empty text, so the front layer is not taken instead (Akira 2026-12-03, like Illustrator).
+    pub fn deselect(&mut self) { (self.layer, self.layer_picks) = (Some(String::new()), Picked::default()); }
+
     /// The chosen layer of the shown Screen, else the front one.
     pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
         let layers = &v.shown()?.layers;
+        if self.layer.as_deref() == Some("") { return None; }
         layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
     }
 
@@ -423,24 +439,39 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
             // how wide the picture is in pixels, so a zoomed one is drawn sharp
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
-            for run in &v.outline {
-                let line: Vec<egui::Pos2> = run.iter().map(|q| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height())).collect();
-                painter.add(egui::Shape::line(line, egui::Stroke::new(1.0, t.select)));
-            }
             crate::marks::labels(&painter, at, &v.labels);
             let held = e.point.is_some();
             if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
-            // Not a point: a drag moves the picture, a press picks the layer under it.
+            // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
+            // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
+            // layer (inside it), turns it (just outside a corner) or picks another; a press picks.
             if !held && e.point.is_none() {
-                if r.dragged_by(egui::PointerButton::Primary) || r.dragged_by(egui::PointerButton::Middle) {
+                let primary = r.dragged_by(egui::PointerButton::Primary);
+                if r.dragged_by(egui::PointerButton::Middle) || (v.hand && primary) {
                     if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
-                } else if r.clicked() {
-                    if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
-                        let q = crate::zoom::fraction(at, pressed);
-                        out.push(Action::PickLayer(q.0, q.1));
+                } else if !v.hand {
+                    if r.drag_started_by(egui::PointerButton::Primary) && !e.gesturing {
+                        if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
+                            let q = crate::zoom::fraction(at, o);
+                            out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
+                            e.gesturing = true;
+                        }
+                    }
+                    if e.gesturing && primary {
+                        if let Some(pos) = r.interact_pointer_pos() {
+                            let q = crate::zoom::fraction(at, pos);
+                            out.push(Action::DragLayer(q.0, q.1, ui.input(|i| i.modifiers.shift)));
+                        }
+                    }
+                    if r.clicked() {
+                        if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
+                            let q = crate::zoom::fraction(at, pressed);
+                            out.push(Action::PickLayer(q.0, q.1));
+                        }
                     }
                 }
             }
+            if e.gesturing && !ui.input(|i| i.pointer.primary_down()) { e.gesturing = false; out.push(Action::ReleaseLayer); }
         }
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
@@ -480,21 +511,22 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
                     let can = f.map(|f| z <= f.max_level() + 0.001).unwrap_or(false);
                     if ui.add_enabled(can, egui::Button::new(format!("{:.0} %", z * 100.0))).clicked() { set = Some(Some(z)); ui.close(); }
                 }
-            }).response.on_hover_text(l(p, "拡大率。ホイールで拡大・縮小、ドラッグで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms, a drag moves. 100 % is the screen's own pixels"));
+            }).response.on_hover_text(l(p, "拡大率。ホイールで拡大・縮小、手のひらツール（P）かホイールのボタンで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms; the hand tool (P) or the middle button moves. 100 % is the screen's own pixels"));
         });
         if let (Some(level), Some(f)) = (set, f) { e.zoom.set(level, None, &f); }
         if bar_icon(ui, t, "\u{e0a2}", e.zoom.level.is_none(), true, l(p, "全体を表示", "Fit")) { e.zoom = Default::default(); }
         if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
-        if bar_icon(ui, t, "\u{e69a}", p.show_selection, true, l(p, "選んだレイヤーの枠（B）。プレビューだけに出る", "Selected layer outline (B). Preview only")) { p.show_selection = !p.show_selection; }
+        if bar_icon(ui, t, "\u{e57c}", v.hand, f.is_some(), l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). A left drag moves the preview")) { out.push(Action::ToggleHand); }
         if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
         ui.add_space(4.0);
-        let editing = v.editing.as_ref().map(|d| d.mode);
-        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "四隅を動かす（E）", "Corner pin (E)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⌥ で拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (⌥: scale)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{ec8c}", editing == Some(Mode::Mesh), layer, l(p, "曲面メッシュ（W）", "Mesh (W)")) { out.push(Action::EditMode(Mode::Mesh)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e6ec}", editing == Some(Mode::Bezier), layer, l(p, "曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
         if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
@@ -515,18 +547,27 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
     // points may lie outside the picture: the whole preview area takes the presses
     let painter = ui.painter().with_clip_rect(room);
     let yellow = Color32::from_rgb(255, 214, 10);
+    let knob = |k: usize| d.knobs_from.map(|n| k >= n).unwrap_or(false);
     for run in &d.lines {
         painter.add(egui::Shape::line(run.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.0, yellow)));
     }
     for (k, q) in d.points.iter().enumerate() {
-        let chosen = k == d.chosen;
-        painter.circle(on(*q), if chosen { 6.0 } else { 4.0 }, if chosen { Color32::from_rgb(255, 69, 58) } else { yellow }, egui::Stroke::new(1.0, Color32::BLACK));
+        let chosen = k == d.chosen && !d.always;
+        let fill = if chosen { Color32::from_rgb(255, 69, 58) } else if knob(k) { Color32::from_rgb(52, 204, 242) } else { yellow };
+        painter.circle(on(*q), if chosen { 6.0 } else if knob(k) { 3.0 } else { 4.0 }, fill, egui::Stroke::new(1.0, Color32::BLACK));
     }
     let nearest = |from: egui::Pos2| d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(from))).filter(|x| x.1 < 12.0)
         .min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
     let pressed = ui.input(|i| i.pointer.primary_pressed());
     if pressed && r.hovered() {
-        if let Some(k) = ui.input(|i| i.pointer.interact_pos()).and_then(nearest) { e.point = Some(k); out.push(Action::ChoosePoint(k)); }
+        if let Some(k) = ui.input(|i| i.pointer.interact_pos()).and_then(nearest) {
+            if ui.input(|i| i.modifiers.alt) && !knob(k) {
+                // ⌥ on a point scales the layer about its middle (a pin / mesh point otherwise)
+                let q = crate::zoom::fraction(at, on(d.points[k]));
+                out.push(Action::PressLayer(q.0, q.1, 0.0, true));
+                e.gesturing = true;
+            } else { e.point = Some(k); out.push(Action::ChoosePoint(k)); }
+        }
     }
     if let Some(k) = e.point {
         let step = r.drag_delta();
@@ -1468,7 +1509,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             }
         });
         section(ui, t, e, "warp", l(p, "四隅・曲面", "Corner Pin and Mesh"), |ui, _| {
-            let editing = v.editing.as_ref().map(|d| d.mode);
+            let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
             let mut grid = v.grid;
             if ui.checkbox(&mut grid, l(p, "確認用の格子（G）", "Grid (G)")).changed() { out.push(Action::ToggleGrid); }
             ui.horizontal(|ui| {

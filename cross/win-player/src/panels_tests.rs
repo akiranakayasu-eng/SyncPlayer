@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -518,6 +518,12 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
     u.frame(vec![]);
     let zoomed = u.edit.zoom.level.expect("zoomed in");
     assert!(zoomed > 0.2, "{zoomed}");
+    // without the hand tool a plain drag does not move the picture; with it, it does
+    u.drag(middle, middle + egui::vec2(60.0, 20.0));
+    assert!(u.take().is_empty());
+    assert!(u.edit.zoom.pan.x < 1.0, "{:?}", u.edit.zoom.pan);
+    u.view.hand = true;
+    u.frame(vec![]);
     u.drag(middle, middle + egui::vec2(60.0, 20.0));
     assert!(u.take().is_empty());
     assert!(u.edit.zoom.pan.x > 40.0, "{:?}", u.edit.zoom.pan);
@@ -812,7 +818,7 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     let mut u = Ui2::new();
     u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
     u.view.editing = Some(crate::editing::Drawing { mode: crate::handles::Mode::Corners, lines: vec![],
-        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0 });
+        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0, knobs_from: None, always: false });
     u.frame(vec![]);
     u.frame(vec![]);
     // the picture's corners: find them from what is drawn (the circles, in order)
@@ -824,4 +830,15 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     assert!(asked.contains(&Action::ChoosePoint(2)), "{asked:?}");
     let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
     assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
+}
+#[test]
+fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
+    let v = sample_view();
+    let mut e = Edit::default();
+    assert!(e.chosen_layer(&v).is_some(), "the front layer by default");
+    e.deselect();
+    assert!(e.chosen_layer(&v).is_none());
+    let id = v.shown().unwrap().layers[0].id.clone();
+    e.choose(id.clone());
+    assert_eq!(e.chosen_layer(&v).map(|l| l.id.clone()), Some(id));
 }

@@ -35,21 +35,34 @@ final class AppModel: ObservableObject {
     let status = StatusModel()
 
     @Published var show = Show() { didSet { showDidChange(oldValue) } }
-    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; fixSelection(); redrawOverlays() } } }
+    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; layerDeselected = false; fixSelection(); redrawOverlays() } } }
     @Published var selectedLayer: String? = nil {
         didSet {
             if selectedLayer != oldValue { selectedHandle = 0; redrawOverlays() }
+            if selectedLayer != nil { layerDeselected = false }
             // Chosen from the preview, L or a menu (not a click in the list): the ⌘/⇧ group and
             // the delete target no longer match what is shown (check 39).
             if !rowClicking && selectedLayer != oldValue { layerPicks = []; deleteTarget = nil; arrowTarget = nil }
         }
     }
     private var rowClicking = false
+    /// Nothing is selected on purpose (a click on empty space in the preview, or the selected layer
+    /// was hidden; Akira 2026-12-03): fixSelection does not pick the front layer again.
+    private var layerDeselected = false
+    /// Select nothing, like Illustrator's click on empty artboard / Deselect All.
+    func deselectLayers() {
+        layerDeselected = true
+        layerPicks = []
+        selectedLayer = nil
+        redrawOverlays()
+    }
     /// Several layers picked with ⌘ / ⇧ click (empty = just selectedLayer). Same for clips.
     @Published var layerPicks: Set<String> = []
     @Published var selectedClip: String? = nil
     @Published var clipPicks: Set<String> = []
-    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; redrawOverlays() } }
+    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; bezierAnchor = 0; redrawOverlays() } }
+    /// Bezier mode: the mesh point whose handles show.
+    var bezierAnchor = 0
     @Published var selectedHandle = 0 { didSet { redrawOverlays() } }
     @Published var isMaster = false
     @Published var audioOn = false
@@ -104,10 +117,14 @@ final class AppModel: ObservableObject {
     /// Layer name and file name, large, on every visible layer of the preview and the outputs
     /// (T, or the tag under the preview; this Mac only. Akira 2026-11-26).
     @Published var showLabels = false { didSet { redrawOverlays() } }
-    /// The selected layer's outline on the preview (B, on by default, kept per Mac; Akira 2026-11-26).
-    /// Only on the preview, so it never reaches the projectors.
-    @Published var showSelection = UserDefaults.standard.object(forKey: "ui.showSelection") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showSelection, forKey: "ui.showSelection"); redrawOverlays() }
+    /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
+    /// left drag edits the selected layer (E), like Illustrator's selection tool (Akira 2026-12-02;
+    /// B, the outline switch, is folded into E). Only on the preview.
+    @Published var handTool = false {
+        didSet {
+            redrawOverlays()
+            if let ov = preview?.overlay { ov.window?.invalidateCursorRects(for: ov) }
+        }
     }
     var showHelp = false
     /// Info text on windowed outputs (shown unless I hides it).
@@ -189,7 +206,8 @@ final class AppModel: ObservableObject {
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
-            KeyItem(key: "B", what: L("選んだレイヤーの枠（プレビュー）", "Selected layer outline (preview)")),
+            KeyItem(key: "B", what: L("曲面の Bezier 編集（点を押すとハンドル。0 でハンドルを自動に戻す）", "Mesh Bezier: pick a point to show its handles; 0 resets them to automatic")),
+            KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
@@ -204,7 +222,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("四隅の変形", "Corner pin")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⌥+角の点で拡大縮小、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⌥ on a point to scale, ⇧ for axis / 15°")),
             KeyItem(key: "W", what: L("曲面メッシュ", "Mesh")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
@@ -801,7 +819,10 @@ final class AppModel: ObservableObject {
             selectedOutput = show.outputs.first?.id
         }
         let layers = selectedOutputConfig?.layers ?? []
-        if selectedLayer == nil || !layers.contains(where: { $0.id == selectedLayer }) {
+        if let sel = selectedLayer, !layers.contains(where: { $0.id == sel }) {
+            // the selected layer is gone (deleted, other Screen): the front one, unless it was cleared on purpose
+            selectedLayer = layerDeselected ? nil : layers.last?.id
+        } else if selectedLayer == nil && !layerDeselected {
             selectedLayer = layers.last?.id
         }
         // The mesh may have fewer points now (size changed, show or seat changed).
@@ -932,7 +953,10 @@ final class AppModel: ObservableObject {
                 set: { v in
                     guard let o = self.selectedOutputIndex,
                           let l = self.show.outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
-                    self.show.outputs[o].layers[l].visible = v })
+                    self.show.outputs[o].layers[l].visible = v
+                    // A hidden layer cannot be the selection (Akira 2026-12-03).
+                    if !v && self.selectedLayer == layerID { self.deselectLayers() }
+                    else if !v { self.layerPicks.remove(layerID) } })
     }
 
     // MARK: outputs
@@ -1052,7 +1076,13 @@ final class AppModel: ObservableObject {
     private func setupOverlay(_ ov: EditOverlay, outputID: @escaping () -> String?, viewAspect: @escaping () -> Double, preview: Bool = false) {
         ov.modeOf = { [weak self] in self?.editMode ?? .none }
         ov.selectedOf = { [weak self] in self?.selectedHandle ?? 0 }
-        ov.select = { [weak self] k in self?.selectedHandle = k }
+        ov.select = { [weak self] k in
+            guard let self else { return }
+            self.selectedHandle = k
+            // Bezier mode keeps showing the handles of the last point picked, not of a handle end.
+            if self.editMode == .bezier, k < (self.selectedLook?.meshPointCount ?? 0) { self.bezierAnchor = k }
+        }
+        ov.anchorOf = { [weak self] in self?.bezierAnchor ?? 0 }
         ov.settings = { [weak self] in
             guard let self, let id = outputID(), id == self.selectedOutput else { return nil }
             return self.selectedLook
@@ -1066,12 +1096,10 @@ final class AppModel: ObservableObject {
         ov.onChange = { [weak self] s in self?.updateLook(s) }
         ov.showLabels = { [weak self] in self?.showLabels ?? false }
         if preview {
-            ov.outline = { [weak self, weak ov] in
-                guard let self, let ov, self.showSelection, let id = outputID(), id == self.selectedOutput,
-                      let i = self.selectedLayerIndex, self.show.outputs[i.o].id == id else { return nil }
-                let a = ov.aspects()
-                return (self.show.outputs[i.o].layers[i.l].look, a.view, a.video)
-            }
+            ov.handTool = { [weak self] in self?.handTool ?? false }
+            // The selected layer always has its frame and points here, so it can be dragged at once
+            // (Akira 2026-12-03; replaces the blue outline). Never on the projectors' windows.
+            ov.alwaysTransform = true
         }
         ov.labels = { [weak self] in
             guard let self, let id = outputID(), let o = self.show.outputs.first(where: { $0.id == id }) else { return [] }
@@ -1957,6 +1985,12 @@ final class AppModel: ObservableObject {
                      viewAspect: { [weak self] in self?.selectedOutputAspect ?? 16.0 / 9.0 }, preview: true)
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        // Which layer is on top where the pointer is (true = the selected one): the top one is picked
+        // and moved, not the selected one lying under it (Akira 2026-12-03).
+        pv.overlay.topIsSelected = { [weak self] p in
+            guard let self, let l = self.topLayer(at: p) else { return nil }
+            return l.id == self.selectedLayer
+        }
         let box = AspectBox(child: pv)
         previewBox = box
         pv.overlay.panBy = { [weak box] dx, dy in box?.panBy(dx, dy) }
@@ -1997,9 +2031,23 @@ final class AppModel: ObservableObject {
     }
 
     /// The frontmost visible layer of the selected output that shows a picture at window point p
-    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot keeps the selection.
+    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot deselects everything.
     func pickLayer(at p: SIMD2<Double>) {
-        guard let o = selectedOutputConfig else { return }
+        if let l = topLayer(at: p) {
+            if selectedLayer != l.id {
+                selectedLayer = l.id
+                notify(L("レイヤー: \(clipName(l.clipID))", "Layer: \(clipName(l.clipID))"))
+            }
+            return
+        }
+        // Nothing under the pointer: deselect everything (Akira 2026-12-03, like Illustrator).
+        if selectedLayer != nil || !layerPicks.isEmpty { deselectLayers() }
+    }
+
+    /// The frontmost visible layer of the selected output that shows a picture at window point p
+    /// (the layers are tried from the top of the stack down, along each one's own bent shape).
+    func topLayer(at p: SIMD2<Double>) -> Layer? {
+        guard let o = selectedOutputConfig else { return nil }
         let view = selectedOutputAspect
         for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
             let a = transport.frames[l.clipID]?.aspect ?? 0
@@ -2009,12 +2057,9 @@ final class AppModel: ObservableObject {
             guard let uv = Warp.Homography(q).unmap(back.x, back.y), (0...1).contains(uv.x), (0...1).contains(uv.y) else { continue }
             let s = l.look
             guard uv.x >= s.cropL, uv.x <= 1 - s.cropR, uv.y >= s.cropB, uv.y <= 1 - s.cropT else { continue }
-            if selectedLayer != l.id {
-                selectedLayer = l.id
-                notify(L("レイヤー: \(clipName(l.clipID))", "Layer: \(clipName(l.clipID))"))
-            }
-            return
+            return l
         }
+        return nil
     }
 
     /// The selected output's shape (its window), so the preview matches it.
@@ -2188,7 +2233,9 @@ final class AppModel: ObservableObject {
         // Editing shows its controls on the right: bring the right column back if hidden (check 46 L1).
         if editMode != .none { UserDefaults.standard.set(false, forKey: "ui.hideRight") }
         notify(editMode == .corners ? L("四隅の変形: 点をドラッグ、Tab で次、矢印で 1 px", "Corner pin: drag a point, Tab next, arrows 1 px")
-               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px") : L("変形の編集を終了", "Finished editing the warp"))
+               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px")
+               : editMode == .bezier ? L("Bezier: 点を押すとハンドルが出る。四角いハンドルをドラッグで曲げる", "Bezier: pick a point to show its handles; drag a square handle to bend the curve")
+               : L("変形の編集を終了", "Finished editing the warp"))
     }
 
     // MARK: keys
@@ -2387,15 +2434,16 @@ final class AppModel: ObservableObject {
         case "a": setAudio(!audioOn)
         case "n": showIdent.toggle()
         case "t": showLabels.toggle()
-        case "b": showSelection.toggle()
+        case "p": handTool.toggle()
         case "z": if shift { fitPreviewToLayer() } else { return false }
         case "q": NSApp.terminate(nil)
-        case "g", "e", "w", "+", "=", "-", "_", "[", "]", "0":
+        case "g", "e", "w", "b", "+", "=", "-", "_", "[", "]", "0":
             guard hasLayer else { notify(L("レイヤーを選んでください", "Select a layer")); return true }
             switch ch {
             case "g": s.showGrid.toggle()
             case "e": toggleEdit(.corners); return true
             case "w": toggleEdit(.mesh); return true
+            case "b": toggleEdit(.bezier); return true
             case "+", "=": s.scale *= shift ? 1.1 : 1.01
             case "-", "_": s.scale /= shift ? 1.1 : 1.01
             case "[": s.rotation += shift ? 5 : 0.5
@@ -2404,6 +2452,7 @@ final class AppModel: ObservableObject {
                 switch editMode {
                 case .corners: s.resetCorners()
                 case .mesh: s.resetMesh()
+                case .bezier: s.resetMeshTangents()
                 case .none: s.resetTransform()
                 }
             }
@@ -2567,7 +2616,7 @@ final class AppModel: ObservableObject {
             if editMode != .none { redrawOverlays() }
             // The outline is only on the preview: redraw just that one (the clip's aspect arrives
             // after it loads), not the outputs' overlays (check 61 M4).
-            else if showSelection { preview?.overlay.needsDisplay = true }
+            else { preview?.overlay.needsDisplay = true }
         }
     }
 
@@ -2811,7 +2860,7 @@ final class AppModel: ObservableObject {
     private func outputInfo() -> String {
         var s = roleLine() + clockLines()
         if editMode != .none, nudgeOverlay != nil {
-            s += L("\n編集: ", "\nEditing: ") + (editMode == .corners ? L("四隅", "corner pin") : L("曲面メッシュ", "mesh")) + L("  点 ", "  point ") + "\(selectedHandle + 1)/\(nudgeOverlay?.handleCount ?? 0)"
+            s += L("\n編集: ", "\nEditing: ") + (editMode == .corners ? L("四隅", "corner pin") : editMode == .bezier ? "Bezier" : L("曲面メッシュ", "mesh")) + L("  点 ", "  point ") + "\(selectedHandle + 1)/\(nudgeOverlay?.handleCount ?? 0)"
         }
         if hostNow() < messageUntil { s += "\n" + message }
         if showHelp { s += "\n" + AppModel.keyHelp }

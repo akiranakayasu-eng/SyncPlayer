@@ -221,7 +221,7 @@ impl App {
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs: self.outputs.clone(),
             clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
-            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.preview_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
@@ -229,7 +229,7 @@ impl App {
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
             show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
-            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), outline: self.chosen_outline(),
+            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), hand: self.hand,
             labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
@@ -343,7 +343,11 @@ impl App {
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
             Action::EditMode(m) => self.set_edit_mode(m),
-            Action::ChoosePoint(k) => { self.handle = k; self.dirty = true; }
+            Action::ChoosePoint(k) => self.choose_point(k),
+            Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
+            Action::DragLayer(x, y, shift) => self.drag_layer((x, y), shift),
+            Action::ReleaseLayer => self.gesture = None,
+            Action::ToggleHand => self.toggle_hand(),
             Action::MovePoint(k, d) => { self.handle = k; self.move_point(k, d); }
             Action::ChooseMask(layer) => self.mask_dialog(layer),
             // The Screen window draws the chosen layer's points: another choice moves them.
@@ -360,6 +364,14 @@ impl App {
                     _ => None,
                 };
                 let before = self.doc.clone();
+                // A hidden layer cannot stay chosen (Akira 2026-12-03).
+                let hid = match &c { Change::Visible { layer, on: false } => Some(layer.clone()), _ => None };
+                if let Some(hid) = hid {
+                    if self.chosen_layer().map(|l| l.0 == hid).unwrap_or(false) {
+                        if let Some(c) = &mut self.control { c.deselect_layer(); }
+                        self.gesture = None;
+                    }
+                }
                 self.change(c);
                 if let Some(t) = told { if self.doc != before { self.notify(t); } }
             }

@@ -1,7 +1,7 @@
 import AppKit
 import simd
 
-enum EditMode { case none, corners, mesh }
+enum EditMode { case none, corners, mesh, bezier }
 
 /// Transparent layer over a picture: shows and drags the corner-pin and mesh handles of the
 /// selected layer. Several overlays (the output window and the preview) share one state.
@@ -9,6 +9,8 @@ final class EditOverlay: NSView {
     /// Supplied by the controller.
     var modeOf: () -> EditMode = { .none }
     var selectedOf: () -> Int = { 0 }
+    /// Bezier mode: the mesh point whose handles are shown (the last point picked).
+    var anchorOf: () -> Int = { 0 }
     var select: (Int) -> Void = { _ in }
     /// The selected layer's look, nil when this overlay's output has no selected layer.
     var settings: () -> DisplaySettings? = { nil }
@@ -16,23 +18,47 @@ final class EditOverlay: NSView {
     var onChange: ((DisplaySettings) -> Void)?
     /// When not editing: a click picks the layer under it (normalized window point). Preview only.
     var pick: ((SIMD2<Double>) -> Void)?
-    /// When not editing: a left drag moves the picture (preview only, Akira 2026-11-26).
+    /// Moves the picture in the preview (preview only). A left drag does it only with the hand tool
+    /// (Akira 2026-12-02); otherwise a left drag moves, turns or scales the selected layer.
     var panBy: ((CGFloat, CGFloat) -> Void)?
+    /// The hand tool is on: a left drag pans the preview and nothing is picked or edited.
+    var handTool: () -> Bool = { false }
+    /// Preview only: which layer is on top at a point (normalized): nil = none, true = the selected
+    /// one, false = another. Without it (a Screen window) the inside of the selected layer moves it.
+    var topIsSelected: ((SIMD2<Double>) -> Bool?)?
     /// Layer and file names drawn on each visible layer (T): name, file, box (normalized).
     var showLabels: () -> Bool = { false }
     var labels: () -> [(name: String, file: String, box: CGRect)] = { [] }
-    /// The selected layer's outline (preview only, B; Akira 2026-11-26): its look and the aspects.
-    var outline: () -> (look: DisplaySettings, view: Double, video: Double)? = { nil }
-    private var dragging: Int?
-    private var downAt: NSPoint?
-    private var panning = false
+    /// What the left drag is doing, like Illustrator's selection tool: a point (corner pin / mesh),
+    /// the inside of the layer (move), just outside a corner (rotate), or ⌥ on a point (scale).
+    private enum Gesture {
+        case point(Int)
+        case move
+        case rotate(look: Double, last: Double, total: Double)
+        case scale(look: Double, dist0: Double)
+        case pan
+    }
+    private var gesture: Gesture?
+    private var downPoint = NSPoint.zero
 
-    var mode: EditMode { settings() == nil ? .none : modeOf() }
+    override func resetCursorRects() {
+        if handTool() && panBy != nil { addCursorRect(bounds, cursor: .openHand) }
+    }
+
+    /// The preview shows the Transform frame (E) of the selected layer even when no mode is on, so a
+    /// layer can be dragged right after it is selected (Akira 2026-12-03). The projectors' windows
+    /// only show it while a mode is on.
+    var alwaysTransform = false
+    var mode: EditMode {
+        guard settings() != nil else { return .none }
+        let m = modeOf()
+        return m == .none && alwaysTransform ? .corners : m
+    }
     var selected: Int { selectedOf() }
 
     override var isFlipped: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
-        mode == .none && pick == nil ? nil : super.hitTest(point)
+        mode == .none && pick == nil && !handTool() ? nil : super.hitTest(point)
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -49,12 +75,36 @@ final class EditOverlay: NSView {
         switch mode {
         case .none: return []
         case .corners: return (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
-        case .mesh:
+        case .mesh, .bezier:
             let H = Warp.Homography(q), m = s.meshOffsets
             var out: [SIMD2<Double>] = []
             for j in 0...s.meshRows { for i in 0...s.meshCols { out.append(P.map(Warp.meshNode(s, H, m, i, j))) } }
+            if mode == .bezier, let k = bezierKnobs(s, H, m, P) { out += k }
             return out
         }
+    }
+
+    /// Bezier mode: the picked point's handles, after the points: column + and row +, then their
+    /// mirrored ends (column −, row −). Each end is a third of the way along the curve's slope.
+    private func bezierKnobs(_ s: DisplaySettings, _ H: Warp.Homography, _ m: [Double], _ P: Warp.Place) -> [SIMD2<Double>]? {
+        let n = s.meshPointCount
+        let a = min(max(0, anchorOf()), n - 1)
+        let i = a % (s.meshCols + 1), j = a / (s.meshCols + 1)
+        guard let t = bezierSlope(s, H, m, i, j) else { return nil }
+        let node = P.map(Warp.meshNode(s, H, m, i, j))
+        let du = P.turn(t.u) / 3, dv = P.turn(t.v) / 3
+        return [node + du, node + dv, node - du, node - dv]
+    }
+
+    /// The curve's slope at point (i,j) per cell: the corner pin's own plus the handle (or the automatic one).
+    private func bezierSlope(_ s: DisplaySettings, _ H: Warp.Homography, _ m: [Double], _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>)? {
+        let b = Warp.baseTangents(s, H, i, j)
+        if let T = s.meshTangents {
+            let k = (j * (s.meshCols + 1) + i) * 4
+            return (b.u + SIMD2(T[k], T[k + 1]), b.v + SIMD2(T[k + 2], T[k + 3]))
+        }
+        let a = Warp.autoTangents(s, m, i, j)
+        return (b.u + a.u, b.v + a.v)
     }
 
     var handleCount: Int { handles().count }
@@ -71,9 +121,30 @@ final class EditOverlay: NSView {
             guard k >= 0, k < Q.count else { return }
             Q[k] += d
             s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
-        case .mesh:
+        case .mesh, .bezier:
             var m = s.meshOffsets
-            guard k >= 0, k * 2 + 1 < m.count else { return }
+            let n = s.meshPointCount
+            if mode == .bezier, k >= n {
+                // A handle end: put its end where it was dragged to (the other end mirrors it).
+                let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+                let H = Warp.Homography(q), P = Warp.Place(s, corners: q, viewAspect: a.view)
+                let anchor = min(max(0, anchorOf()), n - 1)
+                let i = anchor % (s.meshCols + 1), j = anchor / (s.meshCols + 1)
+                guard let t = bezierSlope(s, H, m, i, j) else { return }
+                let which = k - n, sign: Double = which < 2 ? 1 : -1, alongRows = which % 2 == 1
+                let cur = P.turn(alongRows ? t.v : t.u) / 3 * sign
+                let total = P.unturn(cur + d) * 3 * sign
+                let b = Warp.baseTangents(s, H, i, j)
+                var T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                let at = (j * (s.meshCols + 1) + i) * 4 + (alongRows ? 2 : 0)
+                let off = total - (alongRows ? b.v : b.u)
+                T[at] = off.x; T[at + 1] = off.y
+                s.meshTan = T
+                onChange?(s)
+                needsDisplay = true
+                return
+            }
+            guard k >= 0, k < n else { return }
             let e = Warp.place(s, viewAspect: a.view, videoAspect: a.video).unturn(d)
             m[k * 2] += e.x; m[k * 2 + 1] += e.y
             s.mesh = m
@@ -94,14 +165,49 @@ final class EditOverlay: NSView {
         select((selected + step + n) % n)
     }
 
+    private func norm(_ p: NSPoint) -> SIMD2<Double>? {
+        bounds.width > 0 && bounds.height > 0 ? SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height)) : nil
+    }
+
+    /// Where the selected layer sits: its place on the Screen, and whether a point (normalized) is on its picture.
+    private func layerCenter() -> SIMD2<Double>? {
+        guard let s = settings() else { return nil }
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let P = Warp.Place(s, corners: q, viewAspect: a.view)
+        return P.c + P.pos
+    }
+    private func inside(_ p: SIMD2<Double>) -> Bool {
+        guard let s = settings() else { return false }
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let back = Warp.Place(s, corners: q, viewAspect: a.view).unmap(p)
+        guard let uv = Warp.Homography(q).unmap(back.x, back.y) else { return false }
+        return (0...1).contains(uv.x) && (0...1).contains(uv.y)
+    }
+    /// Just outside a corner of the layer (within 40 px): a drag there turns the layer.
+    private func nearCorner(_ p: NSPoint) -> Bool {
+        guard let s = settings() else { return false }
+        let a = aspects()
+        let Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
+        return Q.contains { c in let v = toView(c); return hypot(v.x - p.x, v.y - p.y) < 40 }
+    }
+    private func angle(from c: SIMD2<Double>, to p: NSPoint) -> Double {
+        let v = toView(c)
+        return atan2(Double(p.y - v.y), Double(p.x - v.x)) * 180 / .pi
+    }
+
     override func mouseDown(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
+        downPoint = p
+        gesture = nil
+        // Hand tool: the drag pans the preview, nothing else.
+        if handTool(), panBy != nil { gesture = .pan; return }
         if mode == .none {
-            // A click picks the layer (on release, so a drag can move the picture instead).
-            if panBy == nil {
-                if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
-            } else {
-                downAt = e.locationInWindow; panning = false
+            // A press picks the layer (the frame appears) and, over it, starts moving it at once.
+            if let n = norm(p) {
+                pick?(n)
+                if settings() != nil, let top = topIsSelected, top(n) == true { gesture = .move }
             }
             return
         }
@@ -111,37 +217,86 @@ final class EditOverlay: NSView {
             let d = hypot(v.x - p.x, v.y - p.y)
             if d < bestD { bestD = d; best = k }
         }
-        if best >= 0 { dragging = best; select(best); return }
-        // Not on a point: a click on another layer selects it and keeps the same edit mode, so its
-        // points can be dragged next (Akira 2026-11-26).
-        if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
+        if best >= 0 {
+            select(best)
+            // ⌥ on a point scales the layer about its middle (a corner pin point otherwise).
+            if e.modifierFlags.contains(.option), let s = settings(), let c = layerCenter() {
+                let v = toView(c)
+                gesture = .scale(look: s.scale, dist0: max(1, Double(hypot(p.x - v.x, p.y - v.y))))
+            } else { gesture = .point(best) }
+            return
+        }
+        guard let n = norm(p) else { return }
+        // The layer on top where the pointer is decides (like Illustrator's selection tool): the
+        // selected one moves; another is selected and moved. Over no layer, just outside a corner of
+        // the selected one turns it; elsewhere clears the selection.
+        if let top = topIsSelected {
+            switch top(n) {
+            case true?: gesture = .move
+            case false?: pick?(n); gesture = .move
+            case nil:
+                if nearCorner(p), let s = settings() {
+                    gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
+                } else { pick?(n) }
+            }
+            return
+        }
+        // Inside the selected layer: move it. On another layer: select it and move that (like
+        // Illustrator's selection tool). Just outside a corner of the selected layer: turn it.
+        if inside(n) { gesture = .move; return }
+        if nearCorner(p), let s = settings() {
+            gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
+            return
+        }
+        pick?(n)
+        if inside(n) { gesture = .move }
     }
 
     override func mouseDragged(with e: NSEvent) {
-        if mode == .none, let d = downAt, let pan = panBy {
-            if !panning && hypot(e.locationInWindow.x - d.x, e.locationInWindow.y - d.y) > 3 { panning = true }
-            if panning { pan(e.deltaX, -e.deltaY) }
-            return
+        guard bounds.width > 0, bounds.height > 0, let g = gesture else { return }
+        let p = convert(e.locationInWindow, from: nil)
+        switch g {
+        case .pan:
+            panBy?(e.deltaX, -e.deltaY)
+        case .point(let k):
+            move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
+        case .move:
+            guard var s = settings() else { return }
+            var dx = Double(e.deltaX) / bounds.width, dy = Double(-e.deltaY) / bounds.height
+            // ⇧ keeps to the horizontal or vertical line from where the drag began.
+            if e.modifierFlags.contains(.shift) {
+                if abs(p.x - downPoint.x) >= abs(p.y - downPoint.y) { dy = 0 } else { dx = 0 }
+            }
+            s.posX += dx; s.posY += dy
+            onChange?(s)
+            needsDisplay = true
+        case .rotate(let look, let last, let total):
+            guard var s = settings(), let c = layerCenter() else { return }
+            let now = angle(from: c, to: p)
+            var d = now - last
+            if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+            let sum = total + d
+            gesture = .rotate(look: look, last: now, total: sum)
+            var r = look + sum
+            if e.modifierFlags.contains(.shift) { r = (r / 15).rounded() * 15 }   // ⇧: 15° steps
+            s.rotation = r
+            onChange?(s)
+            needsDisplay = true
+        case .scale(let look, let dist0):
+            guard var s = settings(), let c = layerCenter() else { return }
+            let v = toView(c)
+            s.scale = max(0.01, look * Double(hypot(p.x - v.x, p.y - v.y)) / dist0)
+            onChange?(s)
+            needsDisplay = true
         }
-        guard let k = dragging, bounds.width > 0, bounds.height > 0 else { return }
-        move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
     }
 
     override func mouseUp(with e: NSEvent) {
-        if let d = downAt {
-            downAt = nil
-            if !panning, mode == .none {
-                let p = convert(d, from: nil)
-                if bounds.width > 0, bounds.height > 0 { pick?(SIMD2(Double(p.x / bounds.width), Double(p.y / bounds.height))) }
-            }
-            panning = false
-        }
-        dragging = nil
+        gesture = nil
     }
 
     override func draw(_ dirtyRect: NSRect) {
         if showLabels() { drawLabels() }
-        if mode == .none, let o = outline() { drawOutline(o.look, view: o.view, video: o.video) }
         guard mode != .none, let s = settings() else { return }
         let a = aspects()
         let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
@@ -152,7 +307,7 @@ final class EditOverlay: NSView {
         let path = NSBezierPath()
         path.lineWidth = 1
         let steps = 32
-        let cols = mode == .mesh ? s.meshCols : 1, rows = mode == .mesh ? s.meshRows : 1
+        let cols = mode != .corners ? s.meshCols : 1, rows = mode != .corners ? s.meshRows : 1
         for i in 0...cols {
             let u = Double(i) / Double(cols)
             for t in 0...steps {
@@ -169,50 +324,37 @@ final class EditOverlay: NSView {
         }
         path.stroke()
 
-        for (k, h) in handles().enumerated() {
+        let hs = handles()
+        let nodes = mode == .bezier ? s.meshPointCount : hs.count
+        if mode == .bezier, hs.count == nodes + 4 {
+            // Handle lines through the picked point, like Illustrator's smooth point.
+            NSColor.systemCyan.setStroke()
+            let lines = NSBezierPath()
+            lines.lineWidth = 1
+            for e in [(nodes, nodes + 2), (nodes + 1, nodes + 3)] {
+                lines.move(to: toView(hs[e.0])); lines.line(to: toView(hs[e.1]))
+            }
+            lines.stroke()
+        }
+        for (k, h) in hs.enumerated() {
             let c = toView(h)
-            let r: CGFloat = k == selected ? 9 : 6
+            if k >= nodes {
+                let r: CGFloat = k == selected ? 6 : 4.5
+                let sq = NSBezierPath(rect: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
+                (k == selected ? NSColor.systemRed : NSColor.systemCyan).setFill()
+                sq.fill()
+                NSColor.black.setStroke()
+                sq.lineWidth = 1
+                sq.stroke()
+                continue
+            }
+            let r: CGFloat = k == selected ? 9 : (mode == .bezier && k == min(max(0, anchorOf()), nodes - 1) ? 8 : 6)
             let o = NSBezierPath(ovalIn: NSRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2))
             (k == selected ? NSColor.systemRed : NSColor.systemYellow).setFill()
             o.fill()
             NSColor.black.setStroke()
             o.lineWidth = 1
             o.stroke()
-        }
-    }
-
-    /// The selected layer's picture as it is drawn: the cropped movie through corners and mesh, then
-    /// moved by position, scale and rotation. Small squares at its corners, like
-    /// the layer bounds in After Effects. Cyan, so it is not the yellow of editing.
-    private func drawOutline(_ s: DisplaySettings, view: Double, video: Double) {
-        let poly = Warp.pictureOutline(s)
-        guard poly.count >= 3 else { return }
-        let q = Warp.corners(s, viewAspect: view, videoAspect: video)
-        let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: view)
-        let path = NSBezierPath()
-        let steps = 24   // each side bent by corners and mesh
-        for i in poly.indices {
-            let a = poly[i], c = poly[(i + 1) % poly.count]
-            for t in 0..<steps {
-                let p = a + (c - a) * (Double(t) / Double(steps))
-                let pt = toView(P.map(Warp.output(s, H, m, p.x, p.y)))
-                i == 0 && t == 0 ? path.move(to: pt) : path.line(to: pt)
-            }
-        }
-        path.close()
-        NSColor.black.withAlphaComponent(0.6).setStroke()
-        path.lineWidth = 3.5
-        path.stroke()
-        NSColor.systemCyan.setStroke()
-        path.lineWidth = 1.5
-        path.stroke()
-        for p in poly {
-            let c = toView(P.map(Warp.output(s, H, m, p.x, p.y)))
-            let r = NSRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)
-            NSColor.systemCyan.setFill()
-            r.fill()
-            NSColor.black.setStroke()
-            NSBezierPath(rect: r).stroke()
         }
     }
 
