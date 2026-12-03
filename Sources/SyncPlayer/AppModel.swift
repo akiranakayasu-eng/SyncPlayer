@@ -207,6 +207,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
             KeyItem(key: "B", what: L("曲面の Bezier 編集（点を押すとハンドル。0 でハンドルを自動に戻す）", "Mesh Bezier: pick a point to show its handles; 0 resets them to automatic")),
+            KeyItem(key: "V", what: L("選択ツール（既定）: 左ドラッグで素材を動かす・回す（プレビューだけ）", "Selection tool (default): left drag moves or turns a layer (preview only)")),
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
@@ -2435,6 +2436,7 @@ final class AppModel: ObservableObject {
         case "n": showIdent.toggle()
         case "t": showLabels.toggle()
         case "p": handTool.toggle()
+        case "v": handTool = false   // the selection (arrow) tool, the default
         case "z": if shift { fitPreviewToLayer() } else { return false }
         case "q": NSApp.terminate(nil)
         case "g", "e", "w", "b", "+", "=", "-", "_", "[", "]", "0":

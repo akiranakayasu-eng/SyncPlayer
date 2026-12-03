@@ -169,6 +169,8 @@ pub enum Action {
     ReleaseLayer,
     /// The hand tool (P).
     ToggleHand,
+    /// The selection (arrow) tool (V): the hand tool off.
+    SelectTool,
     /// A point moved by a fraction of the Screen (y up).
     MovePoint(usize, (f64, f64)),
     /// A mask image for this layer (the file dialog).
@@ -521,6 +523,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         if bar_icon(ui, t, "\u{e57c}", v.hand, f.is_some(), l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). A left drag moves the preview")) { out.push(Action::ToggleHand); }
         if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
