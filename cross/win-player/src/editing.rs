@@ -102,9 +102,9 @@ impl App {
     /// The names of a Screen's visible layers and where they lie, for a picture of this shape.
     pub fn layer_labels(&self, id: &str, aspect: f64) -> Vec<crate::marks::Label> {
         let (Some(screen), Some(output)) = (self.screens.iter().find(|s| s.id == id), self.outputs.iter().find(|o| o.id == id)) else { return vec![] };
-        screen.looks.iter().filter_map(|(layer, clip, look)| {
+        screen.looks.iter().filter_map(|(layer, clip, look, cut)| {
             let v = output.layers.iter().find(|l| &l.id == layer).filter(|l| l.visible)?;
-            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(0.0);
+            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(0.0);
             let at = crate::marks::box_of(&Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Mesh))?;
             Some(crate::marks::Label { name: v.name.clone(), file: v.clip.clone(), at })
         }).collect()
@@ -141,8 +141,8 @@ impl App {
         let screen = self.screens.get(self.screen_index())?;
         // `outputs` lists front first
         output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
-            screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look)| {
-                let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(16.0 / 9.0);
+            screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look, cut)| {
+                let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
                 crate::zoom::on_layer(look, aspect, video, at)
             }).unwrap_or(false)
         }).map(|l| (l.id.clone(), l.name.clone()))
@@ -181,10 +181,10 @@ impl App {
         let wanted = self.control.as_ref().and_then(|c| c.chosen_layer_id());
         if wanted.as_deref() == Some("") { return None; }   // nothing chosen on purpose
         let looks = &self.screens.get(self.screen_index())?.looks;
-        let (id, clip, look) = wanted.and_then(|w| looks.iter().find(|l| l.0 == w))
+        let (id, clip, look, cut) = wanted.and_then(|w| looks.iter().find(|l| l.0 == w))
             // back first in the file: the front layer is the last
             .or_else(|| looks.last())?;
-        let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(0.0);
+        let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(0.0);
         Some((id.clone(), look.clone(), video))
     }
 
