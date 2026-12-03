@@ -831,3 +831,14 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
     assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
 }
+#[test]
+fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
+    let v = sample_view();
+    let mut e = Edit::default();
+    assert!(e.chosen_layer(&v).is_some(), "the front layer by default");
+    e.deselect();
+    assert!(e.chosen_layer(&v).is_none());
+    let id = v.shown().unwrap().layers[0].id.clone();
+    e.choose(id.clone());
+    assert_eq!(e.chosen_layer(&v).map(|l| l.id.clone()), Some(id));
+}

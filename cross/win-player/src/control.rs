@@ -364,6 +364,14 @@ impl App {
                     _ => None,
                 };
                 let before = self.doc.clone();
+                // A hidden layer cannot stay chosen (Akira 2026-12-03).
+                let hid = match &c { Change::Visible { layer, on: false } => Some(layer.clone()), _ => None };
+                if let Some(hid) = hid {
+                    if self.chosen_layer().map(|l| l.0 == hid).unwrap_or(false) {
+                        if let Some(c) = &mut self.control { c.deselect_layer(); }
+                        self.gesture = None;
+                    }
+                }
                 self.change(c);
                 if let Some(t) = told { if self.doc != before { self.notify(t); } }
             }

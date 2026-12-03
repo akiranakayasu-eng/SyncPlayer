@@ -284,9 +284,14 @@ impl Edit {
 
     pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
 
+    /// Choose nothing, on purpose (an empty spot in the preview, a layer hidden): the chosen id is
+    /// the empty text, so the front layer is not taken instead (Akira 2026-12-03, like Illustrator).
+    pub fn deselect(&mut self) { (self.layer, self.layer_picks) = (Some(String::new()), Picked::default()); }
+
     /// The chosen layer of the shown Screen, else the front one.
     pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
         let layers = &v.shown()?.layers;
+        if self.layer.as_deref() == Some("") { return None; }
         layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
     }
 

@@ -130,7 +130,16 @@ impl App {
                 crate::zoom::on_layer(look, aspect, video, at)
             }).unwrap_or(false)
         }).map(|l| (l.id.clone(), l.name.clone()));
-        let Some((id, name)) = hit else { return };
+        // An empty spot: nothing stays chosen (Akira 2026-12-03, like Illustrator).
+        let Some((id, name)) = hit else {
+            if self.chosen_layer().is_some() {
+                if let Some(c) = &mut self.control { c.deselect_layer(); }
+                self.handle = 0;
+                self.gesture = None;
+                self.dirty = true;
+            }
+            return;
+        };
         if self.chosen_layer().map(|c| c.0 == id).unwrap_or(false) { return; }
         let Some(c) = &mut self.control else { return };
         c.choose_layer(id);
@@ -171,6 +180,7 @@ impl App {
     /// The chosen layer: the one chosen in the control window, else the front one.
     pub fn chosen_layer(&self) -> Option<(String, Look, f64)> {
         let wanted = self.control.as_ref().and_then(|c| c.chosen_layer_id());
+        if wanted.as_deref() == Some("") { return None; }   // nothing chosen on purpose
         let looks = &self.screens.get(self.screen_index())?.looks;
         let (id, clip, look) = wanted.and_then(|w| looks.iter().find(|l| l.0 == w))
             // back first in the file: the front layer is the last

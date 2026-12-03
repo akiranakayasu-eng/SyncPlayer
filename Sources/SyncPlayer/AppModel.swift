@@ -35,16 +35,27 @@ final class AppModel: ObservableObject {
     let status = StatusModel()
 
     @Published var show = Show() { didSet { showDidChange(oldValue) } }
-    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; fixSelection(); redrawOverlays() } } }
+    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; layerDeselected = false; fixSelection(); redrawOverlays() } } }
     @Published var selectedLayer: String? = nil {
         didSet {
             if selectedLayer != oldValue { selectedHandle = 0; redrawOverlays() }
+            if selectedLayer != nil { layerDeselected = false }
             // Chosen from the preview, L or a menu (not a click in the list): the ⌘/⇧ group and
             // the delete target no longer match what is shown (check 39).
             if !rowClicking && selectedLayer != oldValue { layerPicks = []; deleteTarget = nil; arrowTarget = nil }
         }
     }
     private var rowClicking = false
+    /// Nothing is selected on purpose (a click on empty space in the preview, or the selected layer
+    /// was hidden; Akira 2026-12-03): fixSelection does not pick the front layer again.
+    private var layerDeselected = false
+    /// Select nothing, like Illustrator's click on empty artboard / Deselect All.
+    func deselectLayers() {
+        layerDeselected = true
+        layerPicks = []
+        selectedLayer = nil
+        redrawOverlays()
+    }
     /// Several layers picked with ⌘ / ⇧ click (empty = just selectedLayer). Same for clips.
     @Published var layerPicks: Set<String> = []
     @Published var selectedClip: String? = nil
@@ -808,7 +819,10 @@ final class AppModel: ObservableObject {
             selectedOutput = show.outputs.first?.id
         }
         let layers = selectedOutputConfig?.layers ?? []
-        if selectedLayer == nil || !layers.contains(where: { $0.id == selectedLayer }) {
+        if let sel = selectedLayer, !layers.contains(where: { $0.id == sel }) {
+            // the selected layer is gone (deleted, other Screen): the front one, unless it was cleared on purpose
+            selectedLayer = layerDeselected ? nil : layers.last?.id
+        } else if selectedLayer == nil && !layerDeselected {
             selectedLayer = layers.last?.id
         }
         // The mesh may have fewer points now (size changed, show or seat changed).
@@ -939,7 +953,10 @@ final class AppModel: ObservableObject {
                 set: { v in
                     guard let o = self.selectedOutputIndex,
                           let l = self.show.outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
-                    self.show.outputs[o].layers[l].visible = v })
+                    self.show.outputs[o].layers[l].visible = v
+                    // A hidden layer cannot be the selection (Akira 2026-12-03).
+                    if !v && self.selectedLayer == layerID { self.deselectLayers() }
+                    else if !v { self.layerPicks.remove(layerID) } })
     }
 
     // MARK: outputs
@@ -2003,7 +2020,7 @@ final class AppModel: ObservableObject {
     }
 
     /// The frontmost visible layer of the selected output that shows a picture at window point p
-    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot keeps the selection.
+    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot deselects everything.
     func pickLayer(at p: SIMD2<Double>) {
         guard let o = selectedOutputConfig else { return }
         let view = selectedOutputAspect
@@ -2021,6 +2038,8 @@ final class AppModel: ObservableObject {
             }
             return
         }
+        // Nothing under the pointer: deselect everything (Akira 2026-12-03, like Illustrator).
+        if selectedLayer != nil || !layerPicks.isEmpty { deselectLayers() }
     }
 
     /// The selected output's shape (its window), so the preview matches it.
