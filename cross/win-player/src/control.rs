@@ -229,7 +229,7 @@ impl App {
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
             show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
-            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), outline: self.chosen_outline(),
+            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), outline: self.chosen_outline(), hand: self.hand,
             labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
@@ -343,7 +343,11 @@ impl App {
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
             Action::EditMode(m) => self.set_edit_mode(m),
-            Action::ChoosePoint(k) => { self.handle = k; self.dirty = true; }
+            Action::ChoosePoint(k) => self.choose_point(k),
+            Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
+            Action::DragLayer(x, y, shift) => self.drag_layer((x, y), shift),
+            Action::ReleaseLayer => self.gesture = None,
+            Action::ToggleHand => self.toggle_hand(),
             Action::MovePoint(k, d) => { self.handle = k; self.move_point(k, d); }
             Action::ChooseMask(layer) => self.mask_dialog(layer),
             // The Screen window draws the chosen layer's points: another choice moves them.

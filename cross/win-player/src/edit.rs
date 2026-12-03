@@ -127,6 +127,10 @@ pub enum Change {
     Corners { layer: String, corners: Option<[f64; 8]> },
     /// Mesh offsets; empty = flat again.
     Mesh { layer: String, mesh: Vec<f64> },
+    /// The layer's position on the Screen (fractions of its width / height), both at once so a drag is one undo step.
+    Position { layer: String, x: f64, y: f64 },
+    /// The Bezier handles of the mesh (empty = automatic).
+    MeshTan { layer: String, tan: Vec<f64> },
     /// Points per side minus one (2 to 8); the mesh starts flat.
     MeshSize { layer: String, points: u64 },
     ResetTransform { layer: String },
@@ -242,13 +246,27 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::Mesh { layer, mesh } => {
             if mesh.iter().any(|v| !v.is_finite()) { return Err("not a number".into()); }
-            look_mut(doc, layer).ok_or_else(gone)?["mesh"] = json!(mesh);
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            look["mesh"] = json!(mesh);
+            // Reset (empty) also takes the handles back to automatic, as Settings.swift resetMesh.
+            if mesh.is_empty() { look.as_object_mut().map(|o| o.remove("meshTan")); }
+        }
+        Change::Position { layer, x, y } => {
+            if !x.is_finite() || !y.is_finite() { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            (look["posX"], look["posY"]) = (json!(x.clamp(-4.0, 4.0)), json!(y.clamp(-4.0, 4.0)));
+        }
+        Change::MeshTan { layer, tan } => {
+            if tan.iter().any(|v| !v.is_finite()) { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            if tan.is_empty() { look.as_object_mut().map(|o| o.remove("meshTan")); } else { look["meshTan"] = json!(tan); }
         }
         Change::MeshSize { layer, points } => {
             // as Settings.swift setMeshSize: another size starts flat
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             let n = (*points).clamp(2, 8);
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
+            look.as_object_mut().map(|o| o.remove("meshTan"));
         }
         Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
         Change::AddSeat { id } => {
@@ -592,6 +610,8 @@ pub fn step_name(c: &Change) -> String {
         Change::Number { layer, field, .. } => format!("{field:?} {layer}"),
         Change::Corners { layer, corners: Some(_) } => format!("corners {layer}"),
         Change::Mesh { layer, mesh } if !mesh.is_empty() => format!("mesh {layer}"),
+        Change::MeshTan { layer, tan } if !tan.is_empty() => format!("meshtan {layer}"),
+        Change::Position { layer, .. } => format!("position {layer}"),
         Change::Blend { screen, edge, .. } => format!("{edge:?} {screen}"),
         _ => new_id(),
     }
