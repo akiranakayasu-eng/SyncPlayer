@@ -13,12 +13,24 @@ pub struct Drawing {
     pub lines: Vec<Vec<(f32, f32)>>,
     pub points: Vec<(f32, f32)>,
     pub chosen: usize,
+    /// Bezier mode: the points from this one on are handle ends (drawn in another colour).
+    pub knobs_from: Option<usize>,
+}
+
+/// What a left drag on the preview's picture is doing while editing (EditOverlay.swift `Gesture`):
+/// inside the layer it moves, just outside a corner it turns, ⌥ on a point scales.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Gesture {
+    Move { start: (f64, f64), last: (f64, f64) },
+    Rotate { look0: f64, last: f64, total: f64 },
+    Scale { look0: f64, dist0: f64 },
 }
 
 const LINE: [f32; 4] = [1.0, 0.84, 0.04, 0.85];
 const POINT: [f32; 4] = [1.0, 0.84, 0.04, 1.0];
 const CHOSEN: [f32; 4] = [1.0, 0.27, 0.23, 1.0];
 const EDGE: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
+const KNOB: [f32; 4] = [0.2, 0.8, 0.95, 1.0];
 
 /// Triangles for the Screen window (`size` in pixels): [x, y, r, g, b, a] with x, y as fractions.
 pub fn triangles(d: &Drawing, size: (f32, f32), scale: f32) -> Vec<[f32; 6]> {
@@ -40,9 +52,10 @@ pub fn triangles(d: &Drawing, size: (f32, f32), scale: f32) -> Vec<[f32; 6]> {
     }
     for (k, p) in d.points.iter().enumerate() {
         let chosen = k == d.chosen;
-        let r = if chosen { 9.0 } else { 6.0 } * scale;
+        let knob = d.knobs_from.map(|n| k >= n).unwrap_or(false);
+        let r = if chosen { 9.0 } else if knob { 4.5 } else { 6.0 } * scale;
         let c = (p.0 * w, p.1 * h);
-        for (radius, color) in [(r + scale, EDGE), (r, if chosen { CHOSEN } else { POINT })] {
+        for (radius, color) in [(r + scale, EDGE), (r, if chosen { CHOSEN } else if knob { KNOB } else { POINT })] {
             for i in 0..16 {
                 let at = |i: i32| { let a = i as f32 / 16.0 * std::f32::consts::TAU; (c.0 + radius * a.cos(), c.1 + radius * a.sin()) };
                 put(c.0, c.1, color);
@@ -89,16 +102,18 @@ impl App {
         screen.looks.iter().filter_map(|(layer, clip, look)| {
             let v = output.layers.iter().find(|l| &l.id == layer).filter(|l| l.visible)?;
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(0.0);
-            let at = crate::marks::box_of(&Geometry { look, view: aspect, video }.handles(Mode::Mesh))?;
+            let at = crate::marks::box_of(&Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Mesh))?;
             Some(crate::marks::Label { name: v.name.clone(), file: v.clip.clone(), at })
         }).collect()
     }
 
     /// The chosen layer's warped outline, for the preview (B).
     pub fn chosen_outline(&self) -> Vec<Vec<(f32, f32)>> {
-        if !self.prefs.show_selection || self.edit_mode != Mode::None { return vec![]; }
+        // The outline of the chosen layer shows whenever it is not being edited (the Mac's B, folded
+        // into E; Akira 2026-12-02).
+        if self.edit_mode != Mode::None { return vec![]; }
         let Some((_, look, video)) = self.chosen_layer() else { return vec![] };
-        Geometry { look: &look, view: self.view_aspect(), video }.lines(Mode::Corners).into_iter()
+        Geometry { look: &look, view: self.view_aspect(), video, anchor: 0 }.lines(Mode::Corners).into_iter()
             .map(|r| r.into_iter().map(|p| (p.0 as f32, p.1 as f32)).collect()).collect()
     }
 
@@ -128,7 +143,7 @@ impl App {
     /// The chosen layer's box on the Screen, and whether its grid is on.
     pub fn chosen_box(&self) -> (Option<[f32; 4]>, bool) {
         let Some((_, look, video)) = self.chosen_layer() else { return (None, false) };
-        let points = Geometry { look: &look, view: self.view_aspect(), video }.handles(Mode::Mesh);
+        let points = Geometry { look: &look, view: self.view_aspect(), video, anchor: 0 }.handles(Mode::Mesh);
         (crate::marks::box_of(&points), look.show_grid)
     }
 
@@ -172,20 +187,37 @@ impl App {
     pub fn edit_drawing(&self) -> Option<Drawing> {
         if self.edit_mode == Mode::None { return None; }
         let (_, look, video) = self.chosen_layer()?;
-        let g = Geometry { look: &look, view: self.view_aspect(), video };
+        let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
         let points: Vec<(f32, f32)> = g.handles(self.edit_mode).into_iter().map(f).collect();
         let chosen = self.handle.min(points.len().saturating_sub(1));
-        Some(Drawing { mode: self.edit_mode, lines: g.lines(self.edit_mode).into_iter().map(|r| r.into_iter().map(f).collect()).collect(), points, chosen })
+        let mut lines: Vec<Vec<(f32, f32)>> = g.lines(self.edit_mode).into_iter().map(|r| r.into_iter().map(f).collect()).collect();
+        let mut knobs_from = None;
+        if self.edit_mode == Mode::Bezier {
+            let n = (look.mesh_cols + 1) * (look.mesh_rows + 1);
+            if points.len() == n + 4 {
+                // the handle lines through the picked point, like Illustrator's smooth point
+                lines.push(vec![points[n], points[n + 2]]);
+                lines.push(vec![points[n + 1], points[n + 3]]);
+                knobs_from = Some(n);
+            }
+        }
+        Some(Drawing { mode: self.edit_mode, lines, points, chosen, knobs_from })
     }
 
     pub fn set_edit_mode(&mut self, mode: Mode) {
         if mode != Mode::None && self.chosen_layer().is_none() { let t = self.tr("レイヤーがありません", "No layer"); return self.notify(t); }
         self.edit_mode = if self.edit_mode == mode { Mode::None } else { mode };
         self.handle = 0;
+        self.anchor = 0;
         self.handle_drag = None;
+        self.gesture = None;
         if self.edit_mode != Mode::None {
-            let what = if self.edit_mode == Mode::Corners { self.tr("四隅の変形を編集中", "Editing the corner pin") } else { self.tr("曲面メッシュを編集中", "Editing the mesh") };
+            let what = match self.edit_mode {
+                Mode::Corners => self.tr("変形を編集中（素材の中をドラッグで移動、角の外で回転）", "Transform (drag inside to move, outside a corner to turn)"),
+                Mode::Bezier => self.tr("Bezier を編集中（点を押すとハンドルが出る）", "Editing the mesh with Bezier handles (pick a point to show them)"),
+                _ => self.tr("曲面メッシュを編集中", "Editing the mesh"),
+            };
             let how = self.tr("点をドラッグ、Tab で次の点、矢印で 1 px（Shift で 10 px）、Esc で終わる", "drag a point, Tab: next, arrows 1 px (Shift 10), Esc ends");
             self.notify(format!("{what}: {how}"));
         }
@@ -197,10 +229,11 @@ impl App {
     /// Point `k` moved by `d`, a fraction of the Screen (y up).
     pub fn move_point(&mut self, k: usize, d: (f64, f64)) {
         let Some((id, look, video)) = self.chosen_layer() else { return };
-        let g = Geometry { look: &look, view: self.view_aspect(), video };
+        let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         match g.moved(self.edit_mode, k, d) {
             Some(Moved::Corners(c)) => self.change(Change::Corners { layer: id, corners: Some(c) }),
             Some(Moved::Mesh(m)) => self.change(Change::Mesh { layer: id, mesh: m }),
+            Some(Moved::Tan(t)) => self.change(Change::MeshTan { layer: id, tan: t }),
             None => {}
         }
     }
@@ -216,7 +249,86 @@ impl App {
     pub fn next_point(&mut self, step: i64) {
         let Some(d) = self.edit_drawing() else { return };
         let n = d.points.len() as i64;
-        if n > 0 { self.handle = ((d.chosen as i64 + step + n) % n) as usize; self.dirty = true; }
+        if n > 0 { self.choose_point(((d.chosen as i64 + step + n) % n) as usize); }
+    }
+
+    /// Point `k` becomes the chosen one; in Bezier mode a mesh point (not a handle end) also gets its handles shown.
+    pub fn choose_point(&mut self, k: usize) {
+        self.handle = k;
+        if self.edit_mode == Mode::Bezier {
+            let n = self.chosen_layer().map(|c| (c.1.mesh_cols + 1) * (c.1.mesh_rows + 1)).unwrap_or(0);
+            if k < n { self.anchor = k; }
+        }
+        self.dirty = true;
+    }
+
+    /// P: the hand tool.
+    pub fn toggle_hand(&mut self) {
+        self.hand = !self.hand;
+        self.gesture = None;
+        self.dirty = true;
+        let t = if self.hand { self.tr("手のひらツール: 左ドラッグでプレビューを動かす", "Hand tool: a left drag moves the preview") } else { self.tr("手のひらツールを終えました", "Hand tool off") };
+        self.notify(t.to_string());
+    }
+
+    /// A left press on the preview's picture at `at` (fractions, y up) while editing: inside the
+    /// chosen layer it begins a move; on another layer that layer is chosen and moved; just outside
+    /// a corner (`reach`, a fraction of the picture's height) it begins a turn; `scale` (⌥ on a
+    /// point) begins a scale about the layer's middle. Like Illustrator's selection tool.
+    pub fn press_layer(&mut self, at: (f64, f64), reach: f64, scale: bool) {
+        self.gesture = None;
+        if self.edit_mode == Mode::None { return; }
+        let aspect = self.view_aspect();
+        let Some((_, look, video)) = self.chosen_layer() else { return };
+        let dist = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) * aspect).hypot(a.1 - b.1);
+        let corners = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.handles(Mode::Corners);
+        let middle = corners.iter().fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
+        if scale { self.gesture = Some(Gesture::Scale { look0: look.scale, dist0: dist(at, middle).max(1e-3) }); return; }
+        if crate::zoom::on_layer(&look, aspect, video, at) { self.gesture = Some(Gesture::Move { start: at, last: at }); return; }
+        if corners.iter().any(|c| dist(*c, at) < reach) {
+            self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
+            return;
+        }
+        self.pick_layer(at);
+        if let Some((_, look, video)) = self.chosen_layer() {
+            if crate::zoom::on_layer(&look, aspect, video, at) { self.gesture = Some(Gesture::Move { start: at, last: at }); }
+        }
+    }
+
+    /// The angle of `at` about `middle` in degrees, in the Screen's own proportions.
+    fn angle(middle: (f64, f64), at: (f64, f64), aspect: f64) -> f64 {
+        ((at.1 - middle.1).atan2((at.0 - middle.0) * aspect)).to_degrees()
+    }
+
+    /// The pointer moved while a gesture is held. ⇧: a move keeps to one axis, a turn to 15°.
+    pub fn drag_layer(&mut self, at: (f64, f64), shift: bool) {
+        let Some(g) = self.gesture else { return };
+        let Some((layer, look, video)) = self.chosen_layer() else { return };
+        let aspect = self.view_aspect();
+        let middle = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.handles(Mode::Corners)
+            .iter().fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
+        match g {
+            Gesture::Move { start, last } => {
+                let mut d = (at.0 - last.0, at.1 - last.1);
+                if shift { if ((at.0 - start.0) * aspect).abs() >= (at.1 - start.1).abs() { d.1 = 0.0 } else { d.0 = 0.0 } }
+                self.gesture = Some(Gesture::Move { start, last: at });
+                if d != (0.0, 0.0) { self.change(Change::Position { layer, x: look.pos_x + d.0, y: look.pos_y + d.1 }); }
+            }
+            Gesture::Rotate { look0, last, total } => {
+                let now = Self::angle(middle, at, aspect);
+                let mut d = now - last;
+                if d > 180.0 { d -= 360.0 } else if d < -180.0 { d += 360.0 }
+                let sum = total + d;
+                self.gesture = Some(Gesture::Rotate { look0, last: now, total: sum });
+                let mut r = look0 + sum;
+                if shift { r = (r / 15.0).round() * 15.0; }
+                self.change(Change::Number { layer, field: Field::Rotation, value: r });
+            }
+            Gesture::Scale { look0, dist0 } => {
+                let now = ((at.0 - middle.0) * aspect).hypot(at.1 - middle.1);
+                self.change(Change::Number { layer, field: Field::Scale, value: (look0 * now / dist0).max(0.01) });
+            }
+        }
     }
 
     /// 0: while editing, the corners or the mesh as they were at first; else position, size, turn.
@@ -225,6 +337,7 @@ impl App {
         self.change(match self.edit_mode {
             Mode::Corners => Change::Corners { layer, corners: None },
             Mode::Mesh => Change::Mesh { layer, mesh: vec![] },
+            Mode::Bezier => Change::MeshTan { layer, tan: vec![] },
             Mode::None => Change::ResetTransform { layer },
         });
     }
@@ -244,9 +357,9 @@ impl App {
         if self.edit_mode == Mode::None { return false; }
         let (Some(w), Some((_, look, video))) = (self.screen_window(), self.chosen_layer()) else { return false };
         let s = w.inner_size();
-        let g = Geometry { look: &look, view: self.view_aspect(), video };
+        let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         match g.hit(self.edit_mode, at, (s.width as f64, s.height as f64), 18.0 * w.scale_factor()) {
-            Some(k) => { self.handle = k; self.handle_drag = Some(at); self.dirty = true; true }
+            Some(k) => { self.choose_point(k); self.handle_drag = Some(at); true }
             None => false,
         }
     }
@@ -265,7 +378,7 @@ mod tests {
     use super::*;
     #[test]
     fn lines_and_points_become_triangles_inside_their_place() {
-        let d = Drawing { mode: Mode::Corners, lines: vec![vec![(0.0, 0.0), (1.0, 0.0)]], points: vec![(0.5, 0.5), (0.2, 0.2)], chosen: 0 };
+        let d = Drawing { mode: Mode::Corners, lines: vec![vec![(0.0, 0.0), (1.0, 0.0)]], points: vec![(0.5, 0.5), (0.2, 0.2)], chosen: 0, knobs_from: None };
         let t = triangles(&d, (1000.0, 500.0), 1.0);
         assert_eq!(t.len(), 6 + 2 * 2 * 16 * 3);
         // the chosen point is red and larger

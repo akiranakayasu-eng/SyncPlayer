@@ -19,6 +19,9 @@ pub struct Look {
     /// The check grid drawn on the layer (G).
     pub show_grid: bool,
     pub mesh_cols: usize, pub mesh_rows: usize, pub mesh: Vec<f64>,
+    /// Bezier handles of the mesh (Settings.swift `meshTan`): per point the slope along the columns
+    /// (x, y) and along the rows (x, y), per cell. Empty = the automatic Catmull-Rom smoothness.
+    pub mesh_tan: Vec<f64>,
     // edge blend of 0.3.4 and before (read only to build the Screen's blend)
     pub blend_l: f64, pub blend_r: f64, pub blend_t: f64, pub blend_b: f64, pub blend_gamma: f64,
 }
@@ -26,7 +29,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
-            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![],
+            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
 }
@@ -49,9 +52,14 @@ impl Look {
         s.mesh_cols = v.get("meshCols").and_then(|x| x.as_i64()).unwrap_or(4) as usize;
         s.mesh_rows = v.get("meshRows").and_then(|x| x.as_i64()).unwrap_or(4) as usize;
         s.mesh = v.get("mesh").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+        s.mesh_tan = v.get("meshTan").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         // Values from a hand-edited file: keep the mesh in the range the controls allow.
-        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; }
+        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; s.mesh_tan = vec![]; }
         s
+    }
+    /// The Bezier handles, only when they fit the mesh; None = automatic.
+    pub fn tangents(&self) -> Option<&[f64]> {
+        (self.mesh_tan.len() == (self.mesh_cols + 1) * (self.mesh_rows + 1) * 4).then_some(&self.mesh_tan[..])
     }
     /// Mesh offsets, always the right length (zeros when the stored list does not fit).
     pub fn mesh_offsets(&self) -> Vec<f64> {
