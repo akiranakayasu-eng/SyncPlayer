@@ -859,6 +859,14 @@ struct Sidebar: View {
                                 .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
                         }
                         Spacer(minLength: 2)
+                        // A handle to drag the row by: the whole row is draggable too, but the row's
+                        // click handling made that start only in a few places (Akira 2026-12-03).
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 11)).foregroundColor(.secondary)
+                            .frame(width: 22, height: 20)
+                            .contentShape(Rectangle())
+                            .draggable(LayerDrag.prefix + l.id)
+                            .help(L("つかんでドラッグすると順番を入れ替える（上が手前）", "Drag this handle to reorder (top = front)"))
                         // A named layer also shows its movie (the movie is changed from the right-click menu).
                         if l.name != nil {
                             Text(model.clipName(l.clipID)).font(.caption).foregroundColor(.secondary)
@@ -896,6 +904,13 @@ struct Sidebar: View {
                 }
             }
             .frame(height: listH(hLayers, model.selectedOutputConfig?.layers.count ?? 0, max: 12))
+            // Dropped on the empty space under the rows: to the back.
+            .dropDestination(for: String.self) { ids, _ in
+                guard let id = ids.first, id.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil,
+                      let last = model.selectedOutputConfig?.layers.first?.id else { return false }
+                model.moveLayer(String(id.dropFirst(LayerDrag.prefix.count)), toRowOf: last)
+                return true
+            }
             .scrollContentBackground(.hidden)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
             // Keep the row picked with ↑ ↓ in view.
@@ -1330,6 +1345,21 @@ struct PreviewBar: View {
                 model.reveal("warp")
             }
             .disabled(model.selectedLook == nil)
+            Menu {
+                Picker(L("背景", "Background"), selection: $model.previewBackground) {
+                    Text(L("黒", "Black")).tag(0)
+                    Text(L("白", "White")).tag(1)
+                    Text(L("透明グリッド", "Transparency grid")).tag(2)
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Image(systemName: model.previewBackground == 0 ? "square.fill" : model.previewBackground == 1 ? "square" : "checkerboard.rectangle")
+                    .font(.system(size: 12)).frame(width: 20, height: 18)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help(L("プレビューの背景（黒・白・透明グリッド）。Screen には出ない", "Preview background (black, white, transparency grid). Not shown on the Screens"))
             BarIcon("cursorarrow", on: !model.handTool, L("選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) {
                 model.handTool = false
             }

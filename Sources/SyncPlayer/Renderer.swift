@@ -90,6 +90,13 @@ final class GPU {
                           texture2d<float> chroma [[texture(1)]], texture2d<float> maskTex [[texture(2)]],
                           constant U& u [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
+        // The preview's background (pad2: 1 = white, 2 = transparency grid; gamma = a square's side in pixels).
+        if (u.pad2 > 0.5) {
+            if (u.pad2 < 1.5) return float4(1.0, 1.0, 1.0, 1.0);
+            float2 q = floor(in.position.xy / max(u.gamma, 1.0));
+            float v = fmod(q.x + q.y, 2.0) < 0.5 ? 0.80 : 0.55;
+            return float4(v, v, v, 1.0);
+        }
         float2 uv = in.uv;
         // crop: x=L y=R z=T w=B (uv y points up). Cropped parts show what is behind.
         if (uv.x < u.crop.x || uv.x > 1.0 - u.crop.y || uv.y > 1.0 - u.crop.z || uv.y < u.crop.w) {
@@ -366,6 +373,9 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
     private var drawCount = 0
     private var drawSince = CACurrentMediaTime()
 
+    /// The preview's background behind the layers: 0 black, 1 white, 2 transparency grid.
+    var background = 0
+    private var bgBuffer: (aspect: Double, buf: MTLBuffer)?
     private struct Key: Equatable { var look: DisplaySettings; var view: Double; var video: Double }
     private var buffers: [String: (key: Key, buf: MTLBuffer)] = [:]
 
@@ -403,6 +413,23 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
         let eb = blend() ?? EdgeBlend()
         var keep: [CVMetalTexture] = []
         enc.setRenderPipelineState(gpu.pipeline)
+        if background > 0 {
+            // A full-view quad first: the default look fills the view when the movie has the view's aspect.
+            if bgBuffer?.aspect != viewAspect, let b = gpu.vertices(DisplaySettings(), viewAspect: viewAspect, videoAspect: viewAspect) { bgBuffer = (viewAspect, b) }
+            if let bg = bgBuffer {
+                var u = [Float](repeating: 0, count: 16)
+                u[8] = Float(8 * (view.window?.backingScaleFactor ?? 2))   // gamma slot: a square's side in pixels
+                u[11] = 1                                                    // opacity
+                u[15] = Float(background)
+                enc.setVertexBuffer(bg.buf, offset: 0, index: 0)
+                enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
+                enc.setFragmentTexture(gpu.blank, index: 0)
+                enc.setFragmentTexture(gpu.blank, index: 1)
+                enc.setFragmentTexture(gpu.blank, index: 2)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: gpu.indexCount, indexType: .uint32,
+                                          indexBuffer: gpu.indexBuffer, indexBufferOffset: 0)
+            }
+        }
         for l in ls {
             let fs = frames(l.clipID)
             fs?.fetch(now: now)

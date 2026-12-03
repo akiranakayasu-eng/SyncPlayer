@@ -126,6 +126,14 @@ final class AppModel: ObservableObject {
             if let ov = preview?.overlay { ov.window?.invalidateCursorRects(for: ov) }
         }
     }
+    /// The preview's background behind the layers: 0 black, 1 white, 2 transparency grid (Akira
+    /// 2026-12-03). Only the preview; the Screens stay black. Kept between launches.
+    @Published var previewBackground = UserDefaults.standard.integer(forKey: "previewBackground") {
+        didSet {
+            preview?.renderer.background = previewBackground
+            UserDefaults.standard.set(previewBackground, forKey: "previewBackground")
+        }
+    }
     var showHelp = false
     /// Info text on windowed outputs (shown unless I hides it).
     var infoHidden = false
@@ -1979,6 +1987,7 @@ final class AppModel: ObservableObject {
         let pv = PictureView(fps: 30)
         guard let pv else { print("Metal is not available"); exit(1) }
         preview = pv
+        pv.renderer.background = previewBackground
         pv.renderer.layers = { [weak self] in self?.selectedOutputConfig?.layers ?? [] }
         pv.renderer.frames = { [weak self] clip in self?.transport.frames[clip] }
         pv.renderer.blend = { [weak self] in self?.selectedOutputConfig?.blend }
