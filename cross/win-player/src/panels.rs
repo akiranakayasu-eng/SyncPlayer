@@ -1341,8 +1341,15 @@ fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                let legend = l(p, "緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "green OK, orange check, red fix. After → is what to do");
-                ui.add(egui::Label::new(RichText::new(legend).small().color(weak(ui))).truncate());
+                // The same marks and colors as the rows (see status_list).
+                ui.spacing_mut().item_spacing.x = 3.0;
+                for (color, words) in [(t.good, l(p, "よい", "OK")), (t.warn, l(p, "見ておく", "check")), (t.bad, l(p, "直す", "fix"))] {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 12.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 4.0, color);
+                    ui.add(egui::Label::new(RichText::new(words).small().color(weak(ui))).truncate());
+                    ui.add_space(5.0);
+                }
+                ui.add(egui::Label::new(RichText::new(l(p, "→ のあとが対処", "After → is what to do")).small().color(weak(ui))).truncate());
             });
         });
     });

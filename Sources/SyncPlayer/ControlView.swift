@@ -74,9 +74,7 @@ struct ControlView: View {
                         HStack(spacing: 6) {
                             BlenderTabs(items: [(0, "Debug"), (1, "Seat Map")], selection: $bottomTab, spread: false)
                             if bottomTab == 0 {
-                            Text(L("緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "Green OK, orange check, red fix. After → is what to do"))
-                                .font(.caption).foregroundColor(.secondary)
-                                .lineLimit(1).truncationMode(.tail)
+                            DebugLegend()
                             }
                             Spacer(minLength: 4)
                             if bottomTab == 0 {
@@ -146,6 +144,53 @@ struct StatusText: View {
     }
 }
 
+/// The note above the rows: the same marks and colors as the rows themselves (Akira 2026-12-03).
+struct DebugLegend: View {
+    private func item(_ level: Int, _ words: String) -> some View {
+        HStack(spacing: 3) {
+            StatusMark(level: level)
+            Text(words)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 8) {
+            item(1, L("よい", "OK"))
+            item(2, L("見ておく", "check"))
+            item(3, L("直す", "fix"))
+            Text(L("→ のあとが対処", "After → is what to do"))
+        }
+        .font(.caption).foregroundColor(.secondary)
+        .lineLimit(1).truncationMode(.tail)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The mark and color of a row's level (1 good, 2 check, 3 fix, 0 plain).
+struct StatusMark: View {
+    let level: Int
+    var color: Color {
+        switch level {
+        case 1: return Color(nsColor: UIColors.ok)
+        case 2: return Color(nsColor: UIColors.warn)
+        case 3: return Color(nsColor: UIColors.bad)
+        default: return .secondary
+        }
+    }
+    var name: String {
+        switch level {
+        case 1: return "checkmark.circle.fill"
+        case 2: return "exclamationmark.triangle.fill"
+        case 3: return "xmark.octagon.fill"
+        default: return "circle"
+        }
+    }
+    var body: some View {
+        Image(systemName: name).foregroundColor(color)
+            .font(.system(size: 10)).frame(width: 14)
+            .opacity(level == 0 ? 0.35 : 1)
+    }
+}
+
 /// One row: a coloured mark, the line (wrapped by default), and below it what to do when something is wrong.
 struct StatusRow: View {
     let line: StatusLine
@@ -158,20 +203,10 @@ struct StatusRow: View {
         default: return .secondary
         }
     }
-    var mark: String {
-        switch line.level {
-        case 1: return "checkmark.circle.fill"
-        case 2: return "exclamationmark.triangle.fill"
-        case 3: return "xmark.octagon.fill"
-        default: return "circle"
-        }
-    }
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: mark).foregroundColor(color)
-                    .font(.system(size: 10)).frame(width: 14)
-                    .opacity(line.level == 0 ? 0.35 : 1)
+                StatusMark(level: line.level)
                 Text(line.text)
                     .font(.system(size: 11, weight: line.level >= 2 ? .semibold : .regular, design: .monospaced))
                     .foregroundColor(line.level == 3 ? Color(nsColor: UIColors.bad) : .primary)
