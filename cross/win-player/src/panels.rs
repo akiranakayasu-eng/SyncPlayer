@@ -1322,6 +1322,11 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // A drag moves the layer (not while the view is sorted: the list's order is then not
                     // front to back).
                     let r = r.interact(egui::Sense::click_and_drag());
+                    // A hand over the row where it can be grabbed (open; closed while dragging; Akira 2026-12-03).
+                    if e.layer_sort.is_none() && !renaming {
+                        if r.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing); }
+                        else if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
+                    }
                     if r.drag_started() && e.layer_sort.is_none() && !renaming { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
