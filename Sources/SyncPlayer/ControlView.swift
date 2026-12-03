@@ -1401,8 +1401,8 @@ struct PreviewBar: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Image(systemName: model.previewBackground == 0 ? "square.fill" : model.previewBackground == 1 ? "square" : "checkerboard.rectangle")
-                    .font(.system(size: 12)).frame(width: 20, height: 18)
+                BackgroundSwatch(mode: model.previewBackground)
+                    .frame(width: 20, height: 18)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -1460,6 +1460,31 @@ struct BarIcon: View {
         }
         .buttonStyle(BlenderButtonStyle(selected: on))
         .help(help)
+    }
+}
+
+/// The preview bar's background button: a square of what is in use (black, white, transparency
+/// grid), as large as the glyphs beside it. Black gets an orange edge so it does not melt into the
+/// bar (Akira 2026-12-03).
+struct BackgroundSwatch: View {
+    let mode: Int
+    var body: some View {
+        let edge: Color = mode == 0 ? .orange : Color.secondary
+        ZStack {
+            if mode == 2 {
+                Canvas { ctx, size in
+                    let cell = size.width / 3
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.8)))
+                    for j in 0..<3 { for i in 0..<3 where (i + j) % 2 == 1 {
+                        ctx.fill(Path(CGRect(x: CGFloat(i) * cell, y: CGFloat(j) * cell, width: cell, height: cell)), with: .color(Color(white: 0.55)))
+                    } }
+                }
+            } else {
+                Rectangle().fill(mode == 1 ? Color.white : Color.black)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .overlay(Rectangle().stroke(edge, lineWidth: mode == 0 ? 1.5 : 1))
     }
 }
 

@@ -572,10 +572,12 @@ fn paint_background(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, m
 /// The bar's background button: shows the one in use; a press goes to the next.
 fn background_button(ui: &mut Ui, t: &Theme, p: &mut Prefs) {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(21.0, 20.0), egui::Sense::click());
-    let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(13.0, 13.0));
+    let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
     let painter = ui.painter();
     paint_background(painter, sq, sq, p.preview_bg);
-    painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.0, if r.hovered() { t.select } else { t.weak }), egui::StrokeKind::Outside);
+    // black gets an orange edge so it does not melt into the bar (Akira 2026-12-03)
+    let edge = if p.preview_bg == 0 { Color32::from_rgb(255, 149, 0) } else if r.hovered() { t.select } else { t.weak };
+    painter.rect_stroke(sq, 0.0, egui::Stroke::new(if p.preview_bg == 0 { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Outside);
     let tip = l(p, "プレビューの背景: 黒 → 白 → 透明グリッド（Screen には出ない）", "Preview background: black, white, transparency grid (not on the Screens)");
     if r.on_hover_text(tip).clicked() { p.preview_bg = (p.preview_bg + 1) % 3; }
 }
