@@ -48,6 +48,8 @@ final class AppModel: ObservableObject {
     /// Several layers picked with ⌘ / ⇧ click (empty = just selectedLayer). Same for clips.
     @Published var layerPicks: Set<String> = []
     @Published var selectedClip: String? = nil
+    /// The Cut selected under the selected footage.
+    @Published var selectedCut: String? = nil
     @Published var clipPicks: Set<String> = []
     @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; redrawOverlays() } }
     @Published var selectedHandle = 0 { didSet { redrawOverlays() } }
@@ -86,11 +88,18 @@ final class AppModel: ObservableObject {
         box.focus(r)
     }
 
+    /// Width over height of the picture a layer places: its movie, or the part of it a Cut takes
+    /// (16:9 while the movie's size is not known yet).
+    func layerAspect(_ l: Layer) -> Double {
+        let a = transport.frames[l.clipID]?.aspect ?? 0
+        let video = a > 0 ? a : 16.0 / 9.0
+        return show.cut(of: l)?.aspect(video: video) ?? video
+    }
+
     /// Where a layer lands in its output (normalized, 0,0 bottom-left): the box around its corners and mesh.
     func layerBox(_ l: Layer, viewAspect: Double) -> CGRect? {
         let s = l.look
-        var video = 16.0 / 9.0
-        if let a = transport.frames[l.clipID]?.aspect, a > 0 { video = a }
+        let video = layerAspect(l)
         let q = Warp.corners(s, viewAspect: viewAspect, videoAspect: video)
         let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: viewAspect)
         var lo = SIMD2<Double>(.infinity, .infinity), hi = -lo
@@ -1039,6 +1048,7 @@ final class AppModel: ObservableObject {
         r.layers = { [weak self] in self?.show.outputs.first { $0.id == id }?.layers ?? [] }
         r.blend = { [weak self] in self?.show.outputs.first { $0.id == id }?.blend }
         r.frames = { [weak self] clip in self?.transport.frames[clip] }
+        r.cutOf = { [weak self] l in self?.show.cut(of: l) }
         setupOverlay(w.picture.overlay, outputID: { id }, viewAspect: { [weak w] in w?.viewAspect ?? 16.0 / 9.0 })
         w.onBecomeKey = { [weak self] in
             if self?.selectedOutput != id { self?.selectedOutput = id }
@@ -1059,8 +1069,7 @@ final class AppModel: ObservableObject {
         }
         ov.aspects = { [weak self] in
             var video = 16.0 / 9.0
-            if let self, let i = self.selectedLayerIndex,
-               let a = self.transport.frames[self.show.outputs[i.o].layers[i.l].clipID]?.aspect, a > 0 { video = a }
+            if let self, let i = self.selectedLayerIndex { video = self.layerAspect(self.show.outputs[i.o].layers[i.l]) }
             return (viewAspect(), video)
         }
         ov.onChange = { [weak self] s in self?.updateLook(s) }
@@ -1398,6 +1407,7 @@ final class AppModel: ObservableObject {
         for o in show.outputs.indices {
             if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].clipID != clipID {
                 show.outputs[o].layers[l].clipID = clipID
+                show.outputs[o].layers[l].cutID = nil
                 notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
             }
         }
@@ -1952,6 +1962,7 @@ final class AppModel: ObservableObject {
         preview = pv
         pv.renderer.layers = { [weak self] in self?.selectedOutputConfig?.layers ?? [] }
         pv.renderer.frames = { [weak self] clip in self?.transport.frames[clip] }
+        pv.renderer.cutOf = { [weak self] l in self?.show.cut(of: l) }
         pv.renderer.blend = { [weak self] in self?.selectedOutputConfig?.blend }
         setupOverlay(pv.overlay, outputID: { [weak self] in self?.selectedOutput },
                      viewAspect: { [weak self] in self?.selectedOutputAspect ?? 16.0 / 9.0 }, preview: true)
@@ -2002,8 +2013,7 @@ final class AppModel: ObservableObject {
         guard let o = selectedOutputConfig else { return }
         let view = selectedOutputAspect
         for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
-            let a = transport.frames[l.clipID]?.aspect ?? 0
-            let video = a > 0 ? a : 16.0 / 9.0
+            let video = layerAspect(l)
             let q = Warp.corners(l.look, viewAspect: view, videoAspect: video)
             let back = Warp.Place(l.look, corners: q, viewAspect: view).unmap(p)
             guard let uv = Warp.Homography(q).unmap(back.x, back.y), (0...1).contains(uv.x), (0...1).contains(uv.y) else { continue }

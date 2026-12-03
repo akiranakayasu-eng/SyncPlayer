@@ -283,11 +283,20 @@ struct SelectedLayerHeader: View {
                     Text(l.name ?? model.clipName(l.clipID))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)"))
+                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.cutName(of: l).isEmpty ? "" : " ・ ✂ " + model.cutName(of: l)))
                         .font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
+                if let cs = model.show.clip(l.clipID)?.cuts, !cs.isEmpty {
+                    Menu {
+                        Button(L("映像全体", "Whole clip")) { model.setLayerCut(l.id, nil) }
+                        Divider()
+                        ForEach(cs) { k in Button(k.name) { model.setLayerCut(l.id, k.id) } }
+                    } label: { Image(systemName: "scissors") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help(L("このレイヤーに出す Cut（映像の一部分）を選ぶ", "Choose the Cut (part of the clip) this layer shows"))
+                }
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.14)))
@@ -735,6 +744,19 @@ struct Sidebar: View {
                 Divider()
                 Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
             }
+            if let cs = model.show.clip(l.clipID)?.cuts, !cs.isEmpty {
+                Menu(L("Cut（映像の一部分）", "Cut (part of the clip)")) {
+                    Button { model.setLayerCut(l.id, nil) } label: {
+                        if l.cutID == nil { Label(L("映像全体", "Whole clip"), systemImage: "checkmark") } else { Text(L("映像全体", "Whole clip")) }
+                    }
+                    Divider()
+                    ForEach(cs) { k in
+                        Button { model.setLayerCut(l.id, k.id) } label: {
+                            if k.id == l.cutID { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
+                        }
+                    }
+                }
+            }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
             Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(l.clipID) }
                 .disabled(!model.isMaster)
@@ -985,6 +1007,8 @@ struct Sidebar: View {
                 } else {
                     Text(L("読み込み中…", "Reading…")).font(.caption).foregroundColor(.secondary)
                 }
+                CutsSection(model: model, clipID: id, path: c.path,
+                            frameAspect: (info.map { $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : 16.0 / 9.0 }) ?? 16.0 / 9.0)
                 // The source's folder, shortened; the full path on hover; a click opens it in Finder.
                 Button { model.revealClip(id) } label: {
                     Text(c.path).font(.caption2).foregroundColor(.secondary)
