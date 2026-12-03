@@ -29,8 +29,6 @@ final class EditOverlay: NSView {
     /// Layer and file names drawn on each visible layer (T): name, file, box (normalized).
     var showLabels: () -> Bool = { false }
     var labels: () -> [(name: String, file: String, box: CGRect)] = { [] }
-    /// The selected layer's outline (preview only, drawn when not editing): its look and the aspects.
-    var outline: () -> (look: DisplaySettings, view: Double, video: Double)? = { nil }
     /// What the left drag is doing, like Illustrator's selection tool: a point (corner pin / mesh),
     /// the inside of the layer (move), just outside a corner (rotate), or ⌥ on a point (scale).
     private enum Gesture {
@@ -47,7 +45,15 @@ final class EditOverlay: NSView {
         if handTool() && panBy != nil { addCursorRect(bounds, cursor: .openHand) }
     }
 
-    var mode: EditMode { settings() == nil ? .none : modeOf() }
+    /// The preview shows the Transform frame (E) of the selected layer even when no mode is on, so a
+    /// layer can be dragged right after it is selected (Akira 2026-12-03). The projectors' windows
+    /// only show it while a mode is on.
+    var alwaysTransform = false
+    var mode: EditMode {
+        guard settings() != nil else { return .none }
+        let m = modeOf()
+        return m == .none && alwaysTransform ? .corners : m
+    }
     var selected: Int { selectedOf() }
 
     override var isFlipped: Bool { false }
@@ -198,8 +204,11 @@ final class EditOverlay: NSView {
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
         if mode == .none {
-            // A click picks the layer.
-            if let n = norm(p) { pick?(n) }
+            // A press picks the layer (the frame appears) and, over it, starts moving it at once.
+            if let n = norm(p) {
+                pick?(n)
+                if settings() != nil, let top = topIsSelected, top(n) == true { gesture = .move }
+            }
             return
         }
         var best = -1, bestD = 18.0
@@ -288,7 +297,6 @@ final class EditOverlay: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if showLabels() { drawLabels() }
-        if mode == .none, let o = outline() { drawOutline(o.look, view: o.view, video: o.video) }
         guard mode != .none, let s = settings() else { return }
         let a = aspects()
         let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
@@ -347,41 +355,6 @@ final class EditOverlay: NSView {
             NSColor.black.setStroke()
             o.lineWidth = 1
             o.stroke()
-        }
-    }
-
-    /// The selected layer's picture as it is drawn: the cropped movie through corners and mesh, then
-    /// moved by position, scale and rotation. Small squares at its corners, like
-    /// the layer bounds in After Effects. Cyan, so it is not the yellow of editing.
-    private func drawOutline(_ s: DisplaySettings, view: Double, video: Double) {
-        let poly = Warp.pictureOutline(s)
-        guard poly.count >= 3 else { return }
-        let q = Warp.corners(s, viewAspect: view, videoAspect: video)
-        let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: view)
-        let path = NSBezierPath()
-        let steps = 24   // each side bent by corners and mesh
-        for i in poly.indices {
-            let a = poly[i], c = poly[(i + 1) % poly.count]
-            for t in 0..<steps {
-                let p = a + (c - a) * (Double(t) / Double(steps))
-                let pt = toView(P.map(Warp.output(s, H, m, p.x, p.y)))
-                i == 0 && t == 0 ? path.move(to: pt) : path.line(to: pt)
-            }
-        }
-        path.close()
-        NSColor.black.withAlphaComponent(0.6).setStroke()
-        path.lineWidth = 3.5
-        path.stroke()
-        NSColor.systemCyan.setStroke()
-        path.lineWidth = 1.5
-        path.stroke()
-        for p in poly {
-            let c = toView(P.map(Warp.output(s, H, m, p.x, p.y)))
-            let r = NSRect(x: c.x - 3, y: c.y - 3, width: 6, height: 6)
-            NSColor.systemCyan.setFill()
-            r.fill()
-            NSColor.black.setStroke()
-            NSBezierPath(rect: r).stroke()
         }
     }
 

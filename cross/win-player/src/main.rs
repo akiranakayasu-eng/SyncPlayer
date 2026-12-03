@@ -1134,7 +1134,7 @@ impl App {
                 // While playing, a window nobody uses rests: no preview, words once a second, so the
                 // Screen keeps its time (AppModel.swift updateResting, :2277).
                 let after = self.prefs.rest_after as u64;
-                view.resting = after > 0 && view.playing && view.editing.is_none() && c.unused_for() > Duration::from_secs(after);
+                view.resting = after > 0 && view.playing && view.editing.as_ref().map(|d| d.always).unwrap_or(true) && c.unused_for() > Duration::from_secs(after);
                 if !view.resting && c.visible() {
                     upload_frames(g, &self.clips, &mut self.uploaded);
                     // a zoomed picture is drawn as wide as it is shown, up to 4096

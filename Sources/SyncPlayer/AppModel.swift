@@ -1097,12 +1097,9 @@ final class AppModel: ObservableObject {
         ov.showLabels = { [weak self] in self?.showLabels ?? false }
         if preview {
             ov.handTool = { [weak self] in self?.handTool ?? false }
-            ov.outline = { [weak self, weak ov] in
-                guard let self, let ov, let id = outputID(), id == self.selectedOutput,
-                      let i = self.selectedLayerIndex, self.show.outputs[i.o].id == id else { return nil }
-                let a = ov.aspects()
-                return (self.show.outputs[i.o].layers[i.l].look, a.view, a.video)
-            }
+            // The selected layer always has its frame and points here, so it can be dragged at once
+            // (Akira 2026-12-03; replaces the blue outline). Never on the projectors' windows.
+            ov.alwaysTransform = true
         }
         ov.labels = { [weak self] in
             guard let self, let id = outputID(), let o = self.show.outputs.first(where: { $0.id == id }) else { return [] }

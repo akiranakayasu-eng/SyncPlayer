@@ -87,8 +87,7 @@ pub struct View {
     pub choose_seat: bool,
     /// The last pre-show check.
     pub checks: Option<Vec<crate::guide::Item>>,
-    /// Over the preview: the chosen layer's outline (B) and the layers' names (T).
-    pub outline: Vec<Vec<(f32, f32)>>,
+    /// Over the preview: the layers' names (T).
     /// The hand tool is on: a left drag in the preview pans it.
     pub hand: bool,
     /// The chosen layer's box ([left, bottom, right, top]) and grid, T, and the Screen's display
@@ -208,7 +207,7 @@ pub struct Prefs {
     /// This PC opens as master and plays; it starts without the control window.
     pub exhibit_master: bool,
     pub hide_control: bool,
-    /// The chosen layer's outline on the preview (B).
+    /// Kept in the file for the Mac's sake (the outline switch is gone from the preview).
     pub show_selection: bool,
     /// The status text on the Screens: hidden on windows, shown on full screens (I; the Mac's
     /// infoHidden / infoOnFull). Full screens start without it.
@@ -440,10 +439,6 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
             // how wide the picture is in pixels, so a zoomed one is drawn sharp
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
-            for run in &v.outline {
-                let line: Vec<egui::Pos2> = run.iter().map(|q| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height())).collect();
-                painter.add(egui::Shape::line(line, egui::Stroke::new(1.0, t.select)));
-            }
             crate::marks::labels(&painter, at, &v.labels);
             let held = e.point.is_some();
             if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
@@ -454,7 +449,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 let primary = r.dragged_by(egui::PointerButton::Primary);
                 if r.dragged_by(egui::PointerButton::Middle) || (v.hand && primary) {
                     if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
-                } else if !v.hand && v.editing.is_some() {
+                } else if !v.hand {
                     if r.drag_started_by(egui::PointerButton::Primary) && !e.gesturing {
                         if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
                             let q = crate::zoom::fraction(at, o);
@@ -473,11 +468,6 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
                         }
-                    }
-                } else if !v.hand && r.clicked() {
-                    if let Some(pressed) = r.interact_pointer_pos().filter(|q| at.contains(*q)) {
-                        let q = crate::zoom::fraction(at, pressed);
-                        out.push(Action::PickLayer(q.0, q.1));
                     }
                 }
             }
@@ -533,7 +523,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
         ui.add_space(4.0);
-        let editing = v.editing.as_ref().map(|d| d.mode);
+        let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⌥ で拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (⌥: scale)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{ec8c}", editing == Some(Mode::Mesh), layer, l(p, "曲面メッシュ（W）", "Mesh (W)")) { out.push(Action::EditMode(Mode::Mesh)); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{e6ec}", editing == Some(Mode::Bezier), layer, l(p, "曲面の Bezier（B）。点を押してハンドルで曲げる", "Mesh Bezier (B). Pick a point and bend with its handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
@@ -562,7 +552,7 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
         painter.add(egui::Shape::line(run.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.0, yellow)));
     }
     for (k, q) in d.points.iter().enumerate() {
-        let chosen = k == d.chosen;
+        let chosen = k == d.chosen && !d.always;
         let fill = if chosen { Color32::from_rgb(255, 69, 58) } else if knob(k) { Color32::from_rgb(52, 204, 242) } else { yellow };
         painter.circle(on(*q), if chosen { 6.0 } else if knob(k) { 3.0 } else { 4.0 }, fill, egui::Stroke::new(1.0, Color32::BLACK));
     }
@@ -1512,7 +1502,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             }
         });
         section(ui, t, e, "warp", l(p, "四隅・曲面", "Corner Pin and Mesh"), |ui, _| {
-            let editing = v.editing.as_ref().map(|d| d.mode);
+            let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
             let mut grid = v.grid;
             if ui.checkbox(&mut grid, l(p, "確認用の格子（G）", "Grid (G)")).changed() { out.push(Action::ToggleGrid); }
             ui.horizontal(|ui| {

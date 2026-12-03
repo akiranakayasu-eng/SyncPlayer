@@ -15,6 +15,9 @@ pub struct Drawing {
     pub chosen: usize,
     /// Bezier mode: the points from this one on are handle ends (drawn in another colour).
     pub knobs_from: Option<usize>,
+    /// The frame that is always on a chosen layer when no mode is on (the Mac's transform frame):
+    /// not an edit mode, so no icon lights and no point is marked as the chosen one.
+    pub always: bool,
 }
 
 /// What a left drag on the preview's picture is doing while editing (EditOverlay.swift `Gesture`):
@@ -107,16 +110,6 @@ impl App {
         }).collect()
     }
 
-    /// The chosen layer's warped outline, for the preview (B).
-    pub fn chosen_outline(&self) -> Vec<Vec<(f32, f32)>> {
-        // The outline of the chosen layer shows whenever it is not being edited (the Mac's B, folded
-        // into E; Akira 2026-12-02).
-        if self.edit_mode != Mode::None { return vec![]; }
-        let Some((_, look, video)) = self.chosen_layer() else { return vec![] };
-        Geometry { look: &look, view: self.view_aspect(), video, anchor: 0 }.lines(Mode::Corners).into_iter()
-            .map(|r| r.into_iter().map(|p| (p.0 as f32, p.1 as f32)).collect()).collect()
-    }
-
     /// A press on the picture at `at` (fractions of the Screen, y up): the frontmost visible layer
     /// there becomes the chosen one; an empty spot keeps the choice.
     pub fn pick_layer(&mut self, at: (f64, f64)) {
@@ -200,16 +193,32 @@ impl App {
         self.screen_window().map(|w| { let s = w.inner_size(); s.width.max(1) as f64 / s.height.max(1) as f64 }).unwrap_or(16.0 / 9.0)
     }
 
+    /// What the preview draws over the picture: the edit mode's points, or with none on, the
+    /// transform frame of the chosen layer (Akira 2026-12-03: the frame is always there).
+    pub fn preview_drawing(&self) -> Option<Drawing> {
+        self.drawing_in(self.mode_now(), self.edit_mode == Mode::None)
+    }
+
+    /// The edit mode in force on the preview: the one chosen, else the corners of a chosen layer.
+    pub fn mode_now(&self) -> Mode {
+        if self.edit_mode != Mode::None { self.edit_mode } else if self.chosen_layer().is_some() { Mode::Corners } else { Mode::None }
+    }
+
     pub fn edit_drawing(&self) -> Option<Drawing> {
         if self.edit_mode == Mode::None { return None; }
+        self.drawing_in(self.edit_mode, false)
+    }
+
+    fn drawing_in(&self, mode: Mode, always: bool) -> Option<Drawing> {
+        if mode == Mode::None { return None; }
         let (_, look, video) = self.chosen_layer()?;
         let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
-        let points: Vec<(f32, f32)> = g.handles(self.edit_mode).into_iter().map(f).collect();
+        let points: Vec<(f32, f32)> = g.handles(mode).into_iter().map(f).collect();
         let chosen = self.handle.min(points.len().saturating_sub(1));
-        let mut lines: Vec<Vec<(f32, f32)>> = g.lines(self.edit_mode).into_iter().map(|r| r.into_iter().map(f).collect()).collect();
+        let mut lines: Vec<Vec<(f32, f32)>> = g.lines(mode).into_iter().map(|r| r.into_iter().map(f).collect()).collect();
         let mut knobs_from = None;
-        if self.edit_mode == Mode::Bezier {
+        if mode == Mode::Bezier {
             let n = (look.mesh_cols + 1) * (look.mesh_rows + 1);
             if points.len() == n + 4 {
                 // the handle lines through the picked point, like Illustrator's smooth point
@@ -218,7 +227,7 @@ impl App {
                 knobs_from = Some(n);
             }
         }
-        Some(Drawing { mode: self.edit_mode, lines, points, chosen, knobs_from })
+        Some(Drawing { mode, lines, points, chosen, knobs_from, always })
     }
 
     pub fn set_edit_mode(&mut self, mode: Mode) {
@@ -246,7 +255,7 @@ impl App {
     pub fn move_point(&mut self, k: usize, d: (f64, f64)) {
         let Some((id, look, video)) = self.chosen_layer() else { return };
         let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
-        match g.moved(self.edit_mode, k, d) {
+        match g.moved(self.mode_now(), k, d) {
             Some(Moved::Corners(c)) => self.change(Change::Corners { layer: id, corners: Some(c) }),
             Some(Moved::Mesh(m)) => self.change(Change::Mesh { layer: id, mesh: m }),
             Some(Moved::Tan(t)) => self.change(Change::MeshTan { layer: id, tan: t }),
@@ -263,7 +272,7 @@ impl App {
     }
 
     pub fn next_point(&mut self, step: i64) {
-        let Some(d) = self.edit_drawing() else { return };
+        let Some(d) = self.preview_drawing() else { return };
         let n = d.points.len() as i64;
         if n > 0 { self.choose_point(((d.chosen as i64 + step + n) % n) as usize); }
     }
@@ -293,8 +302,12 @@ impl App {
     /// point) begins a scale about the layer's middle. Like Illustrator's selection tool.
     pub fn press_layer(&mut self, at: (f64, f64), reach: f64, scale: bool) {
         self.gesture = None;
-        if self.edit_mode == Mode::None { return; }
         let aspect = self.view_aspect();
+        // Nothing chosen: a press on a layer chooses it and begins to move it; elsewhere nothing.
+        if self.chosen_layer().is_none() {
+            if self.top_layer_at(at).is_some() { self.pick_layer(at); if self.chosen_layer().is_some() { self.gesture = Some(Gesture::Move { start: at, last: at }); } }
+            return;
+        }
         let Some((_, look, video)) = self.chosen_layer() else { return };
         let dist = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) * aspect).hypot(a.1 - b.1);
         let corners = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.handles(Mode::Corners);
@@ -397,7 +410,7 @@ mod tests {
     use super::*;
     #[test]
     fn lines_and_points_become_triangles_inside_their_place() {
-        let d = Drawing { mode: Mode::Corners, lines: vec![vec![(0.0, 0.0), (1.0, 0.0)]], points: vec![(0.5, 0.5), (0.2, 0.2)], chosen: 0, knobs_from: None };
+        let d = Drawing { mode: Mode::Corners, lines: vec![vec![(0.0, 0.0), (1.0, 0.0)]], points: vec![(0.5, 0.5), (0.2, 0.2)], chosen: 0, knobs_from: None, always: false };
         let t = triangles(&d, (1000.0, 500.0), 1.0);
         assert_eq!(t.len(), 6 + 2 * 2 * 16 * 3);
         // the chosen point is red and larger
