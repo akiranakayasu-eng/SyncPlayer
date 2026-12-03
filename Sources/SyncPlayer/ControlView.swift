@@ -34,6 +34,7 @@ struct ControlView: View {
     @AppStorage("ui.hideLeft") private var hideLeft = false
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
+    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 320
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
     @AppStorage("ui.bottomTab") private var bottomTab = 0
@@ -100,9 +101,11 @@ struct ControlView: View {
                     }
                 }
                 }
+                // Drag the line to widen or narrow the right column (kept per Mac; Akira 2026-12-03).
+                if !hideRight { WidthHandle(width: $inspectorWidth, range: 260...600, inverted: true) }
                 // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
                 Inspector(model: model)
-                    .frame(width: hideRight ? 0 : 320)
+                    .frame(width: hideRight ? 0 : CGFloat(inspectorWidth))
                     .panelSurface()
                     .opacity(hideRight ? 0 : 1)
                     .allowsHitTesting(!hideRight)
@@ -1113,6 +1116,8 @@ struct TransportButton: View {
 struct WidthHandle: View {
     @Binding var width: Double
     let range: ClosedRange<Double>
+    /// The column is on the right of the line: dragging left makes it wider.
+    var inverted = false
     @State private var start: Double?
     @State private var hover = false
     var body: some View {
@@ -1135,10 +1140,10 @@ struct WidthHandle: View {
                 .onChanged { g in
                     NSCursor.resizeLeftRight.set()
                     if start == nil { start = width }
-                    width = min(max((start ?? width) + g.translation.width, range.lowerBound), range.upperBound)
+                    width = min(max((start ?? width) + (inverted ? -g.translation.width : g.translation.width), range.lowerBound), range.upperBound)
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
-            .help(L("ドラッグして左の欄の幅を変える", "Drag to change the width of the left column"))
+            .help(L("ドラッグして欄の幅を変える", "Drag to change the width of the column"))
     }
 }
 
