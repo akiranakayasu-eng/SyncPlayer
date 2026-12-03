@@ -393,13 +393,14 @@ struct TopBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                // The seat at the far left; the state and the master switch in the middle (Akira 2026-11-26).
-                SeatChip(model: model)
-                ControlChip(model: model)
-                Spacer(minLength: 8)
-                StatusBadge(status: status)
+                // The master switch at the far left, the state to its right; seats are in the Seat Map
+                // (Akira 2026-12-03), opened by the button at the right.
                 RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
+                StatusBadge(status: status)
+                ControlChip(model: model)
+                Spacer(minLength: 8)
+                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の追加・切り替え。この Mac は Seat「\(model.show.seat.name)」）⇧⌘M", "Open the Seat Map (add and switch seats). This Mac is seat “\(model.show.seat.name)” ⇧⌘M")) { model.showSeatMapWindow() }
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
@@ -593,80 +594,6 @@ struct TopBar: View {
 
 /// Seats (a Mac and its projectors), opened from the seat chip in the top bar: set up once, so not
 /// always on screen (Akira 2026-11-25, left column plan 1). The one marked is this Mac.
-struct SeatsPanel: View {
-    @ObservedObject var model: AppModel
-    @State private var selectedSeat: String?
-    @State private var renamingSeat: String?
-    @State private var renameText = ""
-    @FocusState private var renameFocused: Bool
-
-    private func finishSeatRename(_ id: String) {
-        renamingSeat = nil
-        model.renameSeat(id, renameText)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-        SectionTitle("Seats", help: "seats")
-        List {
-            ForEach(Array(model.show.seats.enumerated()), id: \.element.id) { k, st in
-                HStack(spacing: 6) {
-                    SeatBadge(index: k, on: st.id == model.show.seatID)
-                    if renamingSeat == st.id {
-                        TextField("", text: $renameText)
-                            .focused($renameFocused)
-                            .onSubmit { finishSeatRename(st.id) }
-                            .onExitCommand { renamingSeat = nil }
-                            .onChange(of: renameFocused) { f in if !f && renamingSeat == st.id { if FieldEsc.recent { renamingSeat = nil } else { finishSeatRename(st.id) } } }
-                            .onAppear { renameFocused = true }
-                    } else {
-                        Text(st.name).lineLimit(1).truncationMode(.middle)
-                            .onTapGesture(count: 2) { renameText = st.name; renamingSeat = st.id }
-                            .simultaneousGesture(TapGesture().onEnded { selectedSeat = st.id })
-                            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    }
-                    Spacer(minLength: 4)
-                    if st.id == model.show.seatID {
-                        Text(L("この Mac", "This Mac")).font(.caption2.bold())
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentColor)).foregroundColor(.white)
-                    } else {
-                        let who = model.peers.filter { $0.seat == st.name }.map(\.name)
-                        Text(who.isEmpty ? (model.isMaster ? L("空き", "free") : "") : who.joined(separator: ", "))
-                            .font(.caption).foregroundColor(who.count > 1 ? .orange : .secondary).lineLimit(1)
-                    }
-                }
-                .selectedRow((selectedSeat ?? model.show.seatID) == st.id) { selectedSeat = st.id }
-                .contextMenu {
-                    Button(L("名前を変える", "Rename")) { renameText = st.name; renamingSeat = st.id }
-                    Button(L("複製", "Duplicate")) { model.duplicateSeat(st.id) }
-                    Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(st.id) }
-                        .disabled(st.id == model.show.seatID)
-                    Divider()
-                    Button(L("Seat を消す…", "Delete Seat…"), role: .destructive) { model.deleteSeat(st.id) }
-                        .disabled(model.show.seats.count < 2)
-                }
-            }
-        }
-        .frame(height: CGFloat(min(max(model.show.seats.count, 2), 8)) * 28 + 12)
-        .scrollContentBackground(.hidden)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-        let sel: Seat = selectedSeat.flatMap { id in model.show.seats.first { $0.id == id } } ?? model.show.seat
-        ListBar {
-            IconButton("plus", L("Seat を足す（Mac をもう 1 台使うとき）", "Add a seat (for another Mac)")) { model.addSeat() }
-            IconButton("plus.square.on.square", L("選んだ Seat を複製（Screen とレイヤーごと）", "Duplicate the selected seat (with its screens and layers)")) { model.duplicateSeat(sel.id) }
-            IconButton("minus", L("選んだ Seat を消す", "Delete the selected seat")) { model.deleteSeat(sel.id) }
-                .disabled(model.show.seats.count < 2)
-            Divider().frame(height: 14)
-            IconButton("arrow.left.arrow.right", L("この Mac を選んだ Seat にする（Screen・レイヤー・音がその Seat のものになる）", "Make this Mac the selected seat (its screens, layers and sound)")) { model.switchSeat(sel.id) }
-                .disabled(sel.id == model.show.seatID)
-        }
-        }
-        .padding(10)
-        .frame(width: 320)
-    }
-}
-
 struct Sidebar: View {
     @ObservedObject var model: AppModel
     // List heights set by dragging the line under each list (0 = as tall as its rows; kept per Mac).
