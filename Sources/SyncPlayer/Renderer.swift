@@ -473,10 +473,16 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
             let cutTex = (l.mask == nil) ? cut.flatMap { gpu.cutMask($0, video: fs?.aspect ?? 0) } : nil
             let maskTex = cutTex ?? l.mask.flatMap { gpu.mask($0) }
             let reg: [Float] = cut.map { [Float($0.x), Float($0.y), Float($0.w), Float($0.h)] } ?? [0, 0, 1, 1]
-            var u: [Float] = [Float(s.cropL), Float(s.cropR), Float(s.cropT), Float(s.cropB),
-                              Float(eb.l), Float(eb.r), Float(eb.t), Float(eb.b),
-                              Float(eb.gamma), s.showGrid ? 1 : 0, tex == nil ? 0 : 1, Float(l.opacity),
-                              chroma == nil ? 0 : (fs?.yuvMatrix ?? 0), maskTex == nil ? 0 : (cutTex != nil ? 1 : (l.maskInvert ? 2 : 1)), Float(s.feather), 0] + reg
+            let maskMode: Float = maskTex == nil ? 0 : (cutTex != nil ? 1 : (l.maskInvert ? 2 : 1))
+            let yuv: Float = chroma == nil ? 0 : (fs?.yuvMatrix ?? 0)
+            let hasTex: Float = tex == nil ? 0 : 1
+            let grid: Float = s.showGrid ? 1 : 0
+            var u = [Float](repeating: 0, count: 20)
+            u[0] = Float(s.cropL); u[1] = Float(s.cropR); u[2] = Float(s.cropT); u[3] = Float(s.cropB)
+            u[4] = Float(eb.l); u[5] = Float(eb.r); u[6] = Float(eb.t); u[7] = Float(eb.b)
+            u[8] = Float(eb.gamma); u[9] = grid; u[10] = hasTex; u[11] = Float(l.opacity)
+            u[12] = yuv; u[13] = maskMode; u[14] = Float(s.feather); u[15] = 0
+            u[16] = reg[0]; u[17] = reg[1]; u[18] = reg[2]; u[19] = reg[3]
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
             enc.setFragmentTexture(tex ?? gpu.blank, index: 0)
