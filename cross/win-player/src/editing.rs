@@ -120,16 +120,7 @@ impl App {
     /// A press on the picture at `at` (fractions of the Screen, y up): the frontmost visible layer
     /// there becomes the chosen one; an empty spot keeps the choice.
     pub fn pick_layer(&mut self, at: (f64, f64)) {
-        let aspect = self.view_aspect();
-        let Some(output) = self.outputs.get(self.screen_index()) else { return };
-        let Some(screen) = self.screens.get(self.screen_index()) else { return };
-        // `outputs` lists front first
-        let hit = output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
-            screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look)| {
-                let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(16.0 / 9.0);
-                crate::zoom::on_layer(look, aspect, video, at)
-            }).unwrap_or(false)
-        }).map(|l| (l.id.clone(), l.name.clone()));
+        let hit = self.top_layer_at(at);
         // An empty spot: nothing stays chosen (Akira 2026-12-03, like Illustrator).
         let Some((id, name)) = hit else {
             if self.chosen_layer().is_some() {
@@ -147,6 +138,21 @@ impl App {
         self.dirty = true;
         let t = format!("{}: {name}", self.tr("レイヤー", "Layer"));
         self.notify(t);
+    }
+
+    /// The layer on top (the stack is tried from the front down, along each one's own shape) where
+    /// `at` is (fractions of the Screen, y up): its id and name.
+    pub fn top_layer_at(&self, at: (f64, f64)) -> Option<(String, String)> {
+        let aspect = self.view_aspect();
+        let output = self.outputs.get(self.screen_index())?;
+        let screen = self.screens.get(self.screen_index())?;
+        // `outputs` lists front first
+        output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
+            screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look)| {
+                let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64).unwrap_or(16.0 / 9.0);
+                crate::zoom::on_layer(look, aspect, video, at)
+            }).unwrap_or(false)
+        }).map(|l| (l.id.clone(), l.name.clone()))
     }
 
     /// The chosen layer's box on the Screen, and whether its grid is on.
@@ -294,14 +300,17 @@ impl App {
         let corners = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.handles(Mode::Corners);
         let middle = corners.iter().fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
         if scale { self.gesture = Some(Gesture::Scale { look0: look.scale, dist0: dist(at, middle).max(1e-3) }); return; }
-        if crate::zoom::on_layer(&look, aspect, video, at) { self.gesture = Some(Gesture::Move { start: at, last: at }); return; }
-        if corners.iter().any(|c| dist(*c, at) < reach) {
-            self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
-            return;
-        }
-        self.pick_layer(at);
-        if let Some((_, look, video)) = self.chosen_layer() {
-            if crate::zoom::on_layer(&look, aspect, video, at) { self.gesture = Some(Gesture::Move { start: at, last: at }); }
+        // The layer on top where the pointer is decides: the chosen one moves; another is chosen and
+        // moved. Over no layer, just outside a corner of the chosen one turns it; elsewhere
+        // clears the choice.
+        let chosen = self.chosen_layer().map(|c| c.0);
+        match self.top_layer_at(at) {
+            Some((id, _)) if Some(&id) == chosen.as_ref() => self.gesture = Some(Gesture::Move { start: at, last: at }),
+            Some(_) => { self.pick_layer(at); self.gesture = Some(Gesture::Move { start: at, last: at }); }
+            None if corners.iter().any(|c| dist(*c, at) < reach) => {
+                self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
+            }
+            None => self.pick_layer(at),
         }
     }
 

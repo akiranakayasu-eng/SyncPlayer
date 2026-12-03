@@ -23,6 +23,9 @@ final class EditOverlay: NSView {
     var panBy: ((CGFloat, CGFloat) -> Void)?
     /// The hand tool is on: a left drag pans the preview and nothing is picked or edited.
     var handTool: () -> Bool = { false }
+    /// Preview only: which layer is on top at a point (normalized): nil = none, true = the selected
+    /// one, false = another. Without it (a Screen window) the inside of the selected layer moves it.
+    var topIsSelected: ((SIMD2<Double>) -> Bool?)?
     /// Layer and file names drawn on each visible layer (T): name, file, box (normalized).
     var showLabels: () -> Bool = { false }
     var labels: () -> [(name: String, file: String, box: CGRect)] = { [] }
@@ -215,6 +218,20 @@ final class EditOverlay: NSView {
             return
         }
         guard let n = norm(p) else { return }
+        // The layer on top where the pointer is decides (like Illustrator's selection tool): the
+        // selected one moves; another is selected and moved. Over no layer, just outside a corner of
+        // the selected one turns it; elsewhere clears the selection.
+        if let top = topIsSelected {
+            switch top(n) {
+            case true?: gesture = .move
+            case false?: pick?(n); gesture = .move
+            case nil:
+                if nearCorner(p), let s = settings() {
+                    gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
+                } else { pick?(n) }
+            }
+            return
+        }
         // Inside the selected layer: move it. On another layer: select it and move that (like
         // Illustrator's selection tool). Just outside a corner of the selected layer: turn it.
         if inside(n) { gesture = .move; return }

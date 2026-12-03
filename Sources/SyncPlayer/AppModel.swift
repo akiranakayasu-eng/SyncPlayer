@@ -1980,6 +1980,12 @@ final class AppModel: ObservableObject {
                      viewAspect: { [weak self] in self?.selectedOutputAspect ?? 16.0 / 9.0 }, preview: true)
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        // Which layer is on top where the pointer is (true = the selected one): the top one is picked
+        // and moved, not the selected one lying under it (Akira 2026-12-03).
+        pv.overlay.topIsSelected = { [weak self] p in
+            guard let self, let l = self.topLayer(at: p) else { return nil }
+            return l.id == self.selectedLayer
+        }
         let box = AspectBox(child: pv)
         previewBox = box
         pv.overlay.panBy = { [weak box] dx, dy in box?.panBy(dx, dy) }
@@ -2022,7 +2028,21 @@ final class AppModel: ObservableObject {
     /// The frontmost visible layer of the selected output that shows a picture at window point p
     /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot deselects everything.
     func pickLayer(at p: SIMD2<Double>) {
-        guard let o = selectedOutputConfig else { return }
+        if let l = topLayer(at: p) {
+            if selectedLayer != l.id {
+                selectedLayer = l.id
+                notify(L("レイヤー: \(clipName(l.clipID))", "Layer: \(clipName(l.clipID))"))
+            }
+            return
+        }
+        // Nothing under the pointer: deselect everything (Akira 2026-12-03, like Illustrator).
+        if selectedLayer != nil || !layerPicks.isEmpty { deselectLayers() }
+    }
+
+    /// The frontmost visible layer of the selected output that shows a picture at window point p
+    /// (the layers are tried from the top of the stack down, along each one's own bent shape).
+    func topLayer(at p: SIMD2<Double>) -> Layer? {
+        guard let o = selectedOutputConfig else { return nil }
         let view = selectedOutputAspect
         for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
             let a = transport.frames[l.clipID]?.aspect ?? 0
@@ -2032,14 +2052,9 @@ final class AppModel: ObservableObject {
             guard let uv = Warp.Homography(q).unmap(back.x, back.y), (0...1).contains(uv.x), (0...1).contains(uv.y) else { continue }
             let s = l.look
             guard uv.x >= s.cropL, uv.x <= 1 - s.cropR, uv.y >= s.cropB, uv.y <= 1 - s.cropT else { continue }
-            if selectedLayer != l.id {
-                selectedLayer = l.id
-                notify(L("レイヤー: \(clipName(l.clipID))", "Layer: \(clipName(l.clipID))"))
-            }
-            return
+            return l
         }
-        // Nothing under the pointer: deselect everything (Akira 2026-12-03, like Illustrator).
-        if selectedLayer != nil || !layerPicks.isEmpty { deselectLayers() }
+        return nil
     }
 
     /// The selected output's shape (its window), so the preview matches it.
