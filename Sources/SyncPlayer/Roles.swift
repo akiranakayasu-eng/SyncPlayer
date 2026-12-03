@@ -12,6 +12,8 @@ final class Master {
     private let sock: UDPSocket          // clock answers + beacon sending
     private let listen: UDPSocket        // hears other masters' beacons
     private var targets: [sockaddr_in]
+    private var ifaceTargets: [sockaddr_in] = []   // only touched on sendQueue
+    private var ifaceAt = -100.0
     private(set) var schedule: Schedule
     private var timer: Timer?
     var onDemote: (() -> Void)?
@@ -165,7 +167,16 @@ final class Master {
         if !ver.isEmpty { m.ver = ver }
         let data = m.encoded()
         let targets = self.targets, sock = self.sock
-        sendQueue.async { for t in targets { sock.send(data, to: t) } }
+        sendQueue.async { [weak self] in
+            guard let self else { return }
+            // Re-read the interfaces every few seconds: a cable or Internet Sharing can come and go.
+            let now = hostNow()
+            if now - self.ifaceAt > 5 {
+                self.ifaceAt = now
+                self.ifaceTargets = UDPSocket.interfaceBroadcasts().map { UDPSocket.address($0, Ports.beacon) }
+            }
+            for t in targets + self.ifaceTargets { sock.send(data, to: t) }
+        }
     }
 
     /// Keep the common loop length up to date (the longest clip on any Mac, or the show's fixed
