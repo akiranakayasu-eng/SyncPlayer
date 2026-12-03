@@ -35,6 +35,9 @@ Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorH
 ## Show file
 `.syncshow` JSON, version 3 (see `Show.swift`); movie and mask paths may be relative to the show file (a "Collect Files" folder). Followers only read it.
 
+### Cuts (added 2026-12-03, Mac only so far, still protocol 1)
+`clips[].cuts` (optional, array): `{ "id", "name", "x", "y", "w", "h", "shape"?, "invert"? }`. The rectangle `x,y,w,h` is a fraction of the movie frame (0,0 = top left). `shape` (optional, at least 3 points, closed): `{ "x", "y", "ox"?, "oy"?, "ix"?, "iy"? }` in fractions of the cut's own rectangle; `ox,oy` / `ix,iy` are the Bezier handles out of / into the point (absolute, same space; absent = straight side). A layer with `cutID` shows only that cut, fitted like a movie of the cut's aspect (movie aspect × w / h): the picture is that rectangle, the outline is its mask (inside shows; `invert` swaps), and the layer's own crop / feather / warp apply to the cut's picture. One decoder per movie as before. Followers that do not know cuts show the whole movie.
+
 ## Show sharing (added 2026-12-01, still protocol 1)
 The master hands its show (seats, screens, layers; not the footage) to every follower, so a seat added on the master appears on every follower without copying files. Decided by Akira 2026-12-01.
 

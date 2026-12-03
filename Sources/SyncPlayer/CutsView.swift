@@ -1,0 +1,362 @@
+import AVFoundation
+import SwiftUI
+
+// Cuts: named parts of one movie ("virtual footage"). A Cut is a rectangle of the movie frame and,
+// inside it, an outline made of corners and Bezier curves. A layer can show a Cut instead of the
+// whole movie; the movie is still decoded once. Added 2026-12-03 (Akira's request).
+
+extension AppModel {
+    /// A new Cut on a movie (the middle half of the frame); it becomes the selected one.
+    @discardableResult
+    func addCut(clipID: String) -> String? {
+        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return nil }
+        let taken = Set(show.clips.flatMap { $0.cuts.map(\.id) })
+        var n = 1
+        while taken.contains("k\(n)") { n += 1 }
+        let cut = Cut(id: "k\(n)", name: "Cut \(show.clips[ci].cuts.count + 1)", x: 0.25, y: 0.25, w: 0.5, h: 0.5)
+        show.clips[ci].cuts.append(cut)
+        selectedCut = cut.id
+        return cut.id
+    }
+
+    func updateCut(clipID: String, cutID: String, _ change: (inout Cut) -> Void) {
+        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }),
+              let k = show.clips[ci].cuts.firstIndex(where: { $0.id == cutID }) else { return }
+        var cut = show.clips[ci].cuts[k]
+        change(&cut)
+        cut.clamp()
+        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut }
+    }
+
+    /// Delete a Cut; layers that showed it show the whole movie again.
+    func removeCut(clipID: String, cutID: String) {
+        var s = show
+        guard let ci = s.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        s.clips[ci].cuts.removeAll { $0.id == cutID }
+        for k in s.seats.indices {
+            for o in s.seats[k].outputs.indices {
+                for l in s.seats[k].outputs[o].layers.indices where s.seats[k].outputs[o].layers[l].cutID == cutID {
+                    s.seats[k].outputs[o].layers[l].cutID = nil
+                }
+            }
+        }
+        show = s
+        if selectedCut == cutID { selectedCut = nil }
+    }
+
+    /// Show a Cut of the layer's movie on a layer (nil = the whole movie).
+    func setLayerCut(_ layerID: String, _ cutID: String?) {
+        for o in show.outputs.indices {
+            if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].cutID != cutID {
+                show.outputs[o].layers[l].cutID = cutID
+            }
+        }
+    }
+
+    /// Name of the Cut a layer shows ("" for the whole movie).
+    func cutName(of l: Layer) -> String { show.cut(of: l)?.name ?? "" }
+}
+
+/// The Cuts of the selected footage: a list, the rectangle's numbers and the outline editor.
+struct CutsSection: View {
+    @ObservedObject var model: AppModel
+    let clipID: String
+    let path: String
+    let frameAspect: Double   // width / height of the movie frame (16/9 when not known)
+
+    private var cuts: [Cut] { model.show.clip(clipID)?.cuts ?? [] }
+    private var selected: Cut? { cuts.first { $0.id == model.selectedCut } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 4) {
+                Image(systemName: "scissors").font(.system(size: 10)).foregroundColor(.secondary)
+                Text("Cuts").font(.caption.bold())
+                Spacer(minLength: 0)
+                IconButton("plus", L("この映像から Cut（一部分を 1 つの映像として扱うもの）を足す", "Add a Cut: a part of this movie used like a movie of its own")) {
+                    model.addCut(clipID: clipID)
+                }
+                IconButton("minus", L("選んだ Cut を消す（使っているレイヤーは映像全体に戻る）", "Delete the selected Cut (layers using it show the whole movie again)")) {
+                    if let c = selected { model.removeCut(clipID: clipID, cutID: c.id) }
+                }
+                .disabled(selected == nil)
+            }
+            if cuts.isEmpty {
+                Text(L("＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。", "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves."))
+                    .font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(cuts) { c in
+                HStack(spacing: 4) {
+                    Image(systemName: "scissors").font(.system(size: 9)).foregroundColor(.secondary)
+                    Text(c.name).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    let n = usedBy(c.id)
+                    if n > 0 { Text("×\(n)").font(.caption2).foregroundColor(.secondary) }
+                }
+                .padding(.leading, 12).padding(.vertical, 1)
+                .selectedRow(model.selectedCut == c.id) { model.selectedCut = c.id }
+                .background(RoundedRectangle(cornerRadius: 4).fill(model.selectedCut == c.id ? Color.accentColor.opacity(0.25) : Color.clear))
+            }
+            if let c = selected {
+                TextField("Name", text: Binding(
+                    get: { c.name },
+                    set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0.name = v } }))
+                    .textFieldStyle(.roundedBorder).controlSize(.small)
+                rectRow("X", c, \.x, 0...1)
+                rectRow("Y", c, \.y, 0...1)
+                rectRow("W", c, \.w, 0.01...1, def: 1)
+                rectRow("H", c, \.h, 0.01...1, def: 1)
+                CutShapeEditor(model: model, clipID: clipID, cutID: c.id, path: path, frameAspect: frameAspect)
+            }
+        }
+        .onAppear { if selected == nil { model.selectedCut = cuts.first?.id } }
+    }
+
+    private func usedBy(_ cutID: String) -> Int {
+        model.show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { $0.cutID == cutID }.count }
+    }
+
+    private func rectRow(_ label: String, _ c: Cut, _ key: WritableKeyPath<Cut, Double>, _ range: ClosedRange<Double>, def: Double = 0) -> some View {
+        SliderRow(label: label,
+                  value: Binding(get: { c[keyPath: key] },
+                                 set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0[keyPath: key] = v } }),
+                  range: range, defaultValue: def, unit: ValueText.percent,
+                  help: L("この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)"))
+    }
+}
+
+/// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
+/// corner, click and drag for a curve. Arrow tool: drag points and handles.
+struct CutShapeEditor: View {
+    @ObservedObject var model: AppModel
+    let clipID: String
+    let cutID: String
+    let path: String
+    let frameAspect: Double
+
+    enum Tool { case move, pen }
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int) }
+
+    @State private var tool: Tool = .pen
+    @State private var picked: Int? = nil
+    @State private var drag: Drag? = nil
+    @State private var start: Cut? = nil
+    @State private var still: NSImage? = nil
+
+    private var cut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
+
+    var body: some View {
+        if let c = cut {
+            let aspect = max(0.2, min(5, frameAspect * c.w / c.h))
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
+                    toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
+                    Spacer(minLength: 0)
+                    IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
+                        .disabled(picked == nil)
+                    IconButton("minus.circle", L("選んだ点を消す", "Delete the selected point")) { deletePoint() }
+                        .disabled(picked == nil)
+                    IconButton("circle.lefthalf.filled", L("内と外を入れ替える", "Swap inside and outside")) {
+                        model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
+                    }
+                    .disabled(c.shape.isEmpty)
+                    IconButton("square.dashed", L("形を消して長方形に戻す", "Clear the outline (back to the rectangle)")) {
+                        picked = nil
+                        model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
+                    }
+                    .disabled(c.shape.isEmpty)
+                }
+                GeometryReader { g in
+                    Canvas { ctx, size in paint(ctx, size, c) }
+                        .frame(width: g.size.width, height: g.size.height)
+                        .contentShape(Rectangle())
+                        .gesture(DragGesture(minimumDistance: 0)
+                            .onChanged { v in change(v, g.size) }
+                            .onEnded { _ in drag = nil; start = nil })
+                }
+                .aspectRatio(aspect, contentMode: .fit)
+                .frame(maxHeight: 260)
+                .background(Color.black)
+                .clipShape(RoundedRectangle(cornerRadius: 4))
+                Text(c.shape.count < 3
+                     ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
+                     : L("\(c.shape.count) 点。ハンドルで曲線、点を選んで ⟲ で角と曲線を切り替え", "\(c.shape.count) points. Drag handles for curves"))
+                    .font(.caption2).foregroundColor(.secondary)
+            }
+            .task(id: path) { await loadStill() }
+        }
+    }
+
+    private func toolButton(_ icon: String, _ t: Tool, _ help: String) -> some View {
+        Button { tool = t } label: { Image(systemName: icon).frame(width: 18, height: 14) }
+            .buttonStyle(BlenderButtonStyle())
+            .overlay(RoundedRectangle(cornerRadius: 4).stroke(tool == t ? Color.accentColor : Color.clear, lineWidth: 1.5))
+            .help(help)
+    }
+
+    private func loadStill() async {
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: 1280, height: 1280)
+        if let cg = try? await g.image(at: CMTime(seconds: 0.5, preferredTimescale: 600)).image {
+            still = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        }
+    }
+
+    // MARK: drawing
+
+    private func curve(_ pts: [CutPoint], _ size: CGSize) -> Path {
+        var p = Path()
+        guard pts.count >= 2 else { return p }
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * size.width, y: y * size.height) }
+        p.move(to: P(pts[0].x, pts[0].y))
+        for i in pts.indices {
+            let a = pts[i], b = pts[(i + 1) % pts.count]
+            p.addCurve(to: P(b.x, b.y),
+                       control1: a.hasOut ? P(a.ox!, a.oy!) : P(a.x, a.y),
+                       control2: b.hasIn ? P(b.ix!, b.iy!) : P(b.x, b.y))
+        }
+        p.closeSubpath()
+        return p
+    }
+
+    private func paint(_ ctx: GraphicsContext, _ size: CGSize, _ c: Cut) {
+        let full = CGRect(origin: .zero, size: size)
+        // The part of the movie this Cut takes, filling the box.
+        if let img = still {
+            let r = CGRect(x: -c.x * size.width / c.w, y: -c.y * size.height / c.h,
+                           width: size.width / c.w, height: size.height / c.h)
+            ctx.draw(Image(nsImage: img), in: r)
+        }
+        if c.shape.count >= 3 {
+            let shape = curve(c.shape, size)
+            var outside = Path(); outside.addRect(full); outside.addPath(shape)
+            // Outside dimmed (inside dimmed when swapped).
+            ctx.fill(c.invert ? shape : outside, with: .color(.black.opacity(0.6)), style: FillStyle(eoFill: !c.invert))
+            ctx.stroke(shape, with: .color(.white), lineWidth: 1.5)
+            ctx.stroke(shape, with: .color(.black.opacity(0.5)), style: StrokeStyle(lineWidth: 0.5))
+        } else if c.shape.count == 2 {
+            ctx.stroke(curve(c.shape, size), with: .color(.white), lineWidth: 1.5)
+        }
+        for (i, p) in c.shape.enumerated() {
+            let pt = CGPoint(x: p.x * size.width, y: p.y * size.height)
+            if picked == i {
+                for h in [(p.ox, p.oy), (p.ix, p.iy)] {
+                    guard let hx = h.0, let hy = h.1 else { continue }
+                    let hp = CGPoint(x: hx * size.width, y: hy * size.height)
+                    var line = Path(); line.move(to: pt); line.addLine(to: hp)
+                    ctx.stroke(line, with: .color(.cyan), lineWidth: 1)
+                    ctx.fill(Path(ellipseIn: CGRect(x: hp.x - 3.5, y: hp.y - 3.5, width: 7, height: 7)), with: .color(.cyan))
+                }
+            }
+            let box = CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)
+            ctx.fill(Path(box), with: .color(picked == i ? .cyan : .white))
+            ctx.stroke(Path(box), with: .color(.black), lineWidth: 1)
+        }
+    }
+
+    // MARK: editing
+
+    private func unit(_ p: CGPoint, _ size: CGSize) -> (x: Double, y: Double) {
+        (min(1, max(0, Double(p.x / max(1, size.width)))), min(1, max(0, Double(p.y / max(1, size.height)))))
+    }
+
+    /// What is under a point of the box (handles of the selected point first).
+    private func hit(_ c: Cut, _ at: CGPoint, _ size: CGSize) -> Drag? {
+        func near(_ x: Double, _ y: Double) -> Bool {
+            hypot(x * size.width - at.x, y * size.height - at.y) <= 8
+        }
+        if let k = picked, k < c.shape.count {
+            let p = c.shape[k]
+            if let x = p.ox, let y = p.oy, near(x, y) { return .out(k) }
+            if let x = p.ix, let y = p.iy, near(x, y) { return .inn(k) }
+        }
+        for i in c.shape.indices.reversed() where near(c.shape[i].x, c.shape[i].y) { return .point(i) }
+        return nil
+    }
+
+    private func change(_ v: DragGesture.Value, _ size: CGSize) {
+        guard let c = cut else { return }
+        if drag == nil {
+            if let h = hit(c, v.startLocation, size) {
+                drag = h
+                if case .point(let i) = h { picked = i }
+            } else if tool == .pen {
+                let u = unit(v.startLocation, size)
+                model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
+                let i = (cut?.shape.count ?? 1) - 1
+                picked = i
+                drag = .pen(i)
+            } else {
+                picked = nil
+                return
+            }
+            start = cut
+        }
+        guard let d = drag, let s = start else { return }
+        let dx = Double(v.translation.width / max(1, size.width)), dy = Double(v.translation.height / max(1, size.height))
+        let u = unit(v.location, size)
+        model.updateCut(clipID: clipID, cutID: cutID) { cut in
+            switch d {
+            case .point(let i):
+                guard i < s.shape.count, i < cut.shape.count else { return }
+                var p = s.shape[i]
+                p.x = min(1, max(0, p.x + dx)); p.y = min(1, max(0, p.y + dy))
+                if let a = s.shape[i].ox, let b = s.shape[i].oy { p.ox = a + (p.x - s.shape[i].x); p.oy = b + (p.y - s.shape[i].y) }
+                if let a = s.shape[i].ix, let b = s.shape[i].iy { p.ix = a + (p.x - s.shape[i].x); p.iy = b + (p.y - s.shape[i].y) }
+                cut.shape[i] = p
+            case .out(let i):
+                guard i < cut.shape.count else { return }
+                cut.shape[i].ox = u.x; cut.shape[i].oy = u.y
+                // Smooth: the other handle mirrors it (hold option for a sharp corner).
+                if !NSEvent.modifierFlags.contains(.option) {
+                    let p = cut.shape[i]
+                    cut.shape[i].ix = 2 * p.x - u.x; cut.shape[i].iy = 2 * p.y - u.y
+                }
+            case .inn(let i):
+                guard i < cut.shape.count else { return }
+                cut.shape[i].ix = u.x; cut.shape[i].iy = u.y
+                if !NSEvent.modifierFlags.contains(.option) {
+                    let p = cut.shape[i]
+                    cut.shape[i].ox = 2 * p.x - u.x; cut.shape[i].oy = 2 * p.y - u.y
+                }
+            case .pen(let i):
+                guard i < cut.shape.count else { return }
+                // Dragging out of a new point pulls its curve handles out (Adobe pen).
+                if abs(dx) + abs(dy) > 0.01 {
+                    let p = cut.shape[i]
+                    cut.shape[i].ox = u.x; cut.shape[i].oy = u.y
+                    cut.shape[i].ix = 2 * p.x - u.x; cut.shape[i].iy = 2 * p.y - u.y
+                }
+            }
+        }
+    }
+
+    private func toggleSmooth() {
+        guard let i = picked else { return }
+        model.updateCut(clipID: clipID, cutID: cutID) { cut in
+            guard i < cut.shape.count, cut.shape.count >= 3 else { return }
+            let n = cut.shape.count
+            let p = cut.shape[i]
+            if p.hasOut || p.hasIn {
+                cut.shape[i].ox = nil; cut.shape[i].oy = nil; cut.shape[i].ix = nil; cut.shape[i].iy = nil
+            } else {
+                let a = cut.shape[(i + n - 1) % n], b = cut.shape[(i + 1) % n]
+                let dx = (b.x - a.x) / 6, dy = (b.y - a.y) / 6
+                cut.shape[i].ox = p.x + dx; cut.shape[i].oy = p.y + dy
+                cut.shape[i].ix = p.x - dx; cut.shape[i].iy = p.y - dy
+            }
+        }
+    }
+
+    private func deletePoint() {
+        guard let i = picked else { return }
+        picked = nil
+        model.updateCut(clipID: clipID, cutID: cutID) { cut in
+            guard i < cut.shape.count else { return }
+            cut.shape.remove(at: i)
+            if cut.shape.count < 3 { cut.shape = [] }   // fewer than 3 points is no outline
+        }
+    }
+}

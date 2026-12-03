@@ -6,7 +6,95 @@ import UniformTypeIdentifiers
 struct Clip: Codable, Equatable, Identifiable {
     var id: String
     var path: String
+    /// Named parts cut out of this movie ("virtual footage"). The movie is still decoded once.
+    var cuts: [Cut] = []
     var name: String { (path as NSString).lastPathComponent }
+
+    init(id: String, path: String, cuts: [Cut] = []) {
+        self.id = id; self.path = path; self.cuts = cuts
+    }
+
+    enum CodingKeys: String, CodingKey { case id, path, cuts }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        path = try c.decode(String.self, forKey: .path)
+        cuts = try c.decodeIfPresent([Cut].self, forKey: .cuts) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(path, forKey: .path)
+        if !cuts.isEmpty { try c.encode(cuts, forKey: .cuts) }   // files without cuts stay as before
+    }
+}
+
+/// One point of a Cut's outline. x, y are fractions of the cut's own picture (0,0 top-left).
+/// ox, oy / ix, iy are the Bezier handles going out of / coming into the point (absolute, same
+/// space); nil = a corner (a straight side on that end).
+struct CutPoint: Codable, Equatable {
+    var x: Double
+    var y: Double
+    var ox: Double?
+    var oy: Double?
+    var ix: Double?
+    var iy: Double?
+
+    init(_ x: Double, _ y: Double) { self.x = x; self.y = y }
+    var hasOut: Bool { ox != nil && oy != nil }
+    var hasIn: Bool { ix != nil && iy != nil }
+}
+
+/// A named part of a movie: a rectangle of its frame and, optionally, a polygon / Bezier outline
+/// inside it. A layer that uses a Cut shows only that part, as if it were a movie of its own.
+struct Cut: Codable, Equatable, Identifiable {
+    var id: String
+    var name: String
+    /// The rectangle, as fractions of the movie frame (0,0 top-left).
+    var x = 0.0, y = 0.0, w = 1.0, h = 1.0
+    /// The outline inside the rectangle (closed, at least 3 points). Empty = the whole rectangle.
+    var shape: [CutPoint] = []
+    /// Swap inside and outside of the outline.
+    var invert = false
+
+    init(id: String, name: String, x: Double = 0, y: Double = 0, w: Double = 1, h: Double = 1) {
+        self.id = id; self.name = name; self.x = x; self.y = y; self.w = w; self.h = h
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, x, y, w, h, shape, invert }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Cut"
+        x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0
+        y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
+        w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 1
+        h = try c.decodeIfPresent(Double.self, forKey: .h) ?? 1
+        shape = try c.decodeIfPresent([CutPoint].self, forKey: .shape) ?? []
+        invert = try c.decodeIfPresent(Bool.self, forKey: .invert) ?? false
+        clamp()
+        if shape.count < 3 { shape = [] }
+    }
+
+    /// Keep the rectangle inside the frame and not smaller than 1 %.
+    mutating func clamp() {
+        w = min(1, max(0.01, w)); h = min(1, max(0.01, h))
+        x = min(1 - w, max(0, x)); y = min(1 - h, max(0, y))
+    }
+
+    /// Shape of the cut's picture: width over height of the part, for a movie of aspect `video`.
+    func aspect(video: Double) -> Double { video * w / h }
+
+    /// Changes whenever the outline changes (so the mask picture is made again).
+    var shapeKey: String {
+        guard shape.count >= 3 else { return "" }
+        var s = invert ? "i" : "n"
+        for p in shape { s += String(format: ";%.4f,%.4f,%.4f,%.4f,%.4f,%.4f", p.x, p.y, p.ox ?? -9, p.oy ?? -9, p.ix ?? -9, p.iy ?? -9) }
+        return s
+    }
 }
 
 /// One picture on an output: which clip, and how it is placed (transform, crop, blend, warp).
@@ -24,6 +112,8 @@ struct Layer: Codable, Equatable, Identifiable {
     var maskInvert = false
     /// The layer's own name (nil = shown by its movie's name).
     var name: String?
+    /// Shows only this Cut of the movie (nil = the whole movie).
+    var cutID: String?
 
     init(clipID: String, look: DisplaySettings = DisplaySettings()) {
         self.clipID = clipID
@@ -40,6 +130,7 @@ struct Layer: Codable, Equatable, Identifiable {
         mask = try c.decodeIfPresent(String.self, forKey: .mask)
         maskInvert = try c.decodeIfPresent(Bool.self, forKey: .maskInvert) ?? false
         name = try c.decodeIfPresent(String.self, forKey: .name)
+        cutID = try c.decodeIfPresent(String.self, forKey: .cutID)
     }
 }
 
@@ -287,6 +378,12 @@ struct Show: Codable, Equatable {
     }
 
     func clip(_ id: String) -> Clip? { clips.first { $0.id == id } }
+
+    /// The Cut a layer shows (nil = the whole movie, or the Cut is gone).
+    func cut(of l: Layer) -> Cut? {
+        guard let k = l.cutID else { return nil }
+        return clip(l.clipID)?.cuts.first { $0.id == k }
+    }
 
     /// Movie names, as the master announces them (followers warn when theirs differ).
     /// Kept under ~400 bytes so the announcement fits one packet; long lists become a count,
