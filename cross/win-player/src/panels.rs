@@ -391,7 +391,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if !ui.input(|i| i.pointer.primary_down()) { p.left_width = r.response.rect.width().round().clamp(200.0, 520.0) as u16; }
     }
     if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(false).exact_size(300.0)
+        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(300.0).size_range(240.0..=600.0)
             .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
