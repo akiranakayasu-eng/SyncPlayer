@@ -372,6 +372,16 @@ struct SeatMapView: View {
             .contextMenu { seatMenu(seat) }
     }
 
+    /// The row's two icon buttons, as on the card: make this Mac the seat, delete the seat.
+    private func rowActions(_ seat: Seat) -> some View {
+        HStack(spacing: 4) {
+            IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
+                .disabled(seat.id == model.show.seatID)
+            IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
+                .disabled(!model.isMaster || model.show.seats.count < 2)
+        }
+    }
+
     /// The Seat column: the name (double-click to rename in place) and the crown at its right.
     @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool) -> some View {
         if renamingSeat == seat.id {
@@ -397,6 +407,7 @@ struct SeatMapView: View {
                 ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
                     Text($0).foregroundColor(.secondary)
                 }
+                Color.clear.frame(width: 1, height: 1)
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(model.show.seats) { seat in
@@ -407,6 +418,7 @@ struct SeatMapView: View {
                         menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat)
                         menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat)
                         menu(Text("\(seat.outputs.count)"), seat)
+                        rowActions(seat)
                     }
                     .foregroundColor(.secondary)
                 }
@@ -420,6 +432,7 @@ struct SeatMapView: View {
                             .font(.system(size: 11, design: .monospaced)), seat)
                         menu(Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1), seat)
                         menu(Text("\(seat.outputs.count)"), seat)
+                        if ds.first?.id == d.id { rowActions(seat) } else { Color.clear.frame(width: 1, height: 1) }
                     }
                 }
             }
