@@ -98,10 +98,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var started = false
     func applicationDidFinishLaunching(_ n: Notification) {
         model.start(); model.applyControlPort(); started = true
-        if let dir = model.opts.snapshotBar { snapshotBars(into: dir) }
+        if let dir = model.opts.snapshotBar { MainActor.assumeIsolated { snapshotBars(into: dir) } }
     }
     /// --snapshot-bar DIR: the bar under the Preview as images at several widths, light and dark, for a PR to show.
-    private func snapshotBars(into dir: String) {
+    @MainActor private func snapshotBars(into dir: String) {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         for dark in [false, true] {
             for w in [330, 420, 560, 760] as [CGFloat] {
