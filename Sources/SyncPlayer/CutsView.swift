@@ -53,6 +53,9 @@ extension AppModel {
         for o in show.outputs.indices {
             if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].cutID != cutID {
                 show.outputs[o].layers[l].cutID = cutID
+                // Corners and mesh were set for the old picture: start again from the new shape's frame.
+                show.outputs[o].layers[l].look.corners = nil
+                show.outputs[o].layers[l].look.resetMesh()
             }
         }
     }
