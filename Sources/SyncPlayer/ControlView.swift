@@ -1464,12 +1464,12 @@ struct BarIcon: View {
 }
 
 /// The preview bar's background button: a square of what is in use (black, white, transparency
-/// grid), as large as the glyphs beside it. Black gets an orange edge so it does not melt into the
-/// bar (Akira 2026-12-03).
+/// grid), as large as the glyphs beside it. Black and white get an orange edge so they do not
+/// melt into the bar (Akira 2026-12-03).
 struct BackgroundSwatch: View {
     let mode: Int
     var body: some View {
-        let edge: Color = mode == 0 ? .orange : Color.secondary
+        let edge: Color = mode <= 1 ? .orange : Color.secondary
         ZStack {
             if mode == 2 {
                 Canvas { ctx, size in
@@ -1484,7 +1484,7 @@ struct BackgroundSwatch: View {
             }
         }
         .frame(width: 14, height: 14)
-        .overlay(Rectangle().stroke(edge, lineWidth: mode == 0 ? 1.5 : 1))
+        .overlay(Rectangle().stroke(edge, lineWidth: mode <= 1 ? 1.5 : 1))
     }
 }
 

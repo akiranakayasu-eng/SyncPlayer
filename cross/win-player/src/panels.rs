@@ -575,9 +575,9 @@ fn background_button(ui: &mut Ui, t: &Theme, p: &mut Prefs) {
     let sq = egui::Rect::from_center_size(rect.center(), egui::vec2(15.0, 15.0));
     let painter = ui.painter();
     paint_background(painter, sq, sq, p.preview_bg);
-    // black gets an orange edge so it does not melt into the bar (Akira 2026-12-03)
-    let edge = if p.preview_bg == 0 { Color32::from_rgb(255, 149, 0) } else if r.hovered() { t.select } else { t.weak };
-    painter.rect_stroke(sq, 0.0, egui::Stroke::new(if p.preview_bg == 0 { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Outside);
+    // black and white get an orange edge so they do not melt into the bar (Akira 2026-12-03)
+    let edge = if p.preview_bg <= 1 { Color32::from_rgb(255, 149, 0) } else if r.hovered() { t.select } else { t.weak };
+    painter.rect_stroke(sq, 0.0, egui::Stroke::new(if p.preview_bg <= 1 { 1.5 } else { 1.0 }, edge), egui::StrokeKind::Outside);
     let tip = l(p, "プレビューの背景: 黒 → 白 → 透明グリッド（Screen には出ない）", "Preview background: black, white, transparency grid (not on the Screens)");
     if r.on_hover_text(tip).clicked() { p.preview_bg = (p.preview_bg + 1) % 3; }
 }
