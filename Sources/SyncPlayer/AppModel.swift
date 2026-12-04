@@ -149,6 +149,14 @@ final class AppModel: ObservableObject {
             if let ov = preview?.overlay { ov.window?.invalidateCursorRects(for: ov) }
         }
     }
+    /// The Cut-path mode of the preview: the selected layer's Cut paths are drawn on the picture and their points
+    /// and handles are dragged there (Akira 2026-12-05).
+    @Published var cutPathMode = false { didSet { redrawOverlays() } }
+    /// Whether the selected layer shows a Cut that has a path to edit.
+    var selectedLayerHasCutPath: Bool {
+        guard let i = selectedLayerIndex, let c = show.cut(of: show.outputs[i.o].layers[i.l]) else { return false }
+        return !c.shape.isEmpty || !c.more.isEmpty
+    }
     /// The preview's background behind the layers: 0 black, 1 white, 2 transparency grid (Akira
     /// 2026-12-03). Only the preview; the Screens stay black. Kept between launches.
     @Published var previewBackground = UserDefaults.standard.integer(forKey: "previewBackground") {
@@ -1398,6 +1406,7 @@ final class AppModel: ObservableObject {
     func redrawOverlays() {
         for w in outputs.values { w.picture.overlay.needsDisplay = true }
         preview?.overlay.needsDisplay = true
+        preview?.cutOverlay.needsDisplay = true
     }
 
     func addOutput() {
@@ -1909,11 +1918,14 @@ final class AppModel: ObservableObject {
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
     func setLayerClip(_ layerID: String, _ clipID: String) {
         guard show.clip(clipID) != nil else { return }
-        // The layer keeps its Cut: it is copied onto the new movie (Akira 2026-12-04).
+        // Only the source changes; every property stays. The Cut belongs to the movie (Akira 2026-12-04).
+        let hadCut = show.seats.flatMap(\.outputs).flatMap(\.layers).first(where: { $0.id == layerID })?.cutID != nil
         var s = show
         guard s.replaceLayerClip(layerID, with: clipID), s != show else { return }
         show = s
-        notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
+        let lostCut = hadCut && s.clip(clipID)?.cuts.isEmpty == true
+        notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))")
+               + (lostCut ? L("（この映像には Cut が無いので、Cut なしに戻しました）", " (this clip has no Cut, so the layer is back to no Cut)") : ""))
     }
 
     /// Add movies from files and show the first one on a layer.
@@ -2481,6 +2493,17 @@ final class AppModel: ObservableObject {
         pv.renderer.blend = { [weak self] in self?.selectedOutputConfig?.blend }
         setupOverlay(pv.overlay, outputID: { [weak self] in self?.selectedOutput },
                      viewAspect: { [weak self] in self?.selectedOutputAspect ?? 16.0 / 9.0 }, preview: true)
+        // The Cut paths of the selected layer on the preview itself.
+        pv.cutOverlay.isOn = { [weak self] in self?.cutPathMode ?? false }
+        pv.cutOverlay.context = { [weak self] in
+            guard let self, let i = self.selectedLayerIndex, self.show.outputs[i.o].id == self.selectedOutput else { return nil }
+            let l = self.show.outputs[i.o].layers[i.l]
+            guard let c = self.show.cut(of: l), !c.shape.isEmpty || !c.more.isEmpty, let clip = self.show.clips.first(where: { $0.id == l.clipID }) else { return nil }
+            return CutPathOverlay.Context(clipID: clip.id, cut: c, look: l.look, viewAspect: self.selectedOutputAspect, videoAspect: self.layerAspect(l))
+        }
+        pv.cutOverlay.edit = { [weak self] clip, cut, change in self?.updateCut(clipID: clip, cutID: cut, change) }
+        pv.cutOverlay.setDelete = { [weak self] f in self?.cutPointDelete = f }
+        pv.cutOverlay.stamp = { [weak self] in self?.cutEditorClickAt = Date() }
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
         // Which layer is on top where the pointer is (true = the selected one): the top one is picked
