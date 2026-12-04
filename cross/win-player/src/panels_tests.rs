@@ -20,14 +20,14 @@ pub struct Ui2 {
 }
 
 pub fn sample_view() -> View {
-    let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+    let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
-    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+    let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
-        clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
+        outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
+        footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),

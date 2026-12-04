@@ -318,6 +318,7 @@ struct SeatMapView: View {
                     .font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
                     if let s = d.issue {
                         Text("⚠︎ " + s).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                            .warningHelp(s).help(L("押すと、何が起きたかと直し方が出る", "Click to see what happened and how to fix it"))
                     }
                 }
             }
@@ -434,7 +435,7 @@ struct SeatMapView: View {
                         menu(Text(d.master ? "Master" : "Follower"), seat)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
                             .font(.system(size: 11, design: .monospaced)), seat)
-                        menu(Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1), seat)
+                        menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat)
                         menu(Text("\(seat.outputs.count)"), seat)
                         if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat) }
                     }
@@ -462,7 +463,7 @@ struct SeatMapView: View {
                         Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
                              ?? L("Seat 未選択（Seat を言っていない。古い版か、別の展示も）", "no seat chosen (names no seat: an old version or another show)"))
                             .foregroundColor(.secondary)
-                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1) }
+                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) }
                     }
                     .font(.caption)
                 }

@@ -376,6 +376,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
+        .modifier(WarnIf(text: status.tone == 2 ? status.headlineFull : nil))
         .help(L("\(status.headlineFull)\n（この Mac がいま何をしているか。緑はそろって再生中、灰色は停止中、橙は確かめること。映像ごとの数字は真ん中の下の「詳しい状態」。「マスター待ち」が続くときは、同じネットワークにつながっているか、マスターの Mac で SyncPlayer が開いているか、初めて開いたときのローカルネットワークの許可を確かめる）", "\(status.headlineFull)\n(What this Mac is doing. Green: playing in sync, grey: stopped, orange: needs a look. Per-clip numbers are in Status below the preview. If it keeps waiting for the master, check the network, that SyncPlayer is open on the master, and the Local Network permission.)"))
     }
 }
@@ -659,6 +660,8 @@ struct Sidebar: View {
 
     @State private var renamingOutput: String?
     @State private var renamingLayer: String?
+    @State private var folderRenaming: String?
+    @State private var folderText = ""
     /// The Layers row a layer is being dragged over (drawn with a blue line).
     @State private var layerDropTarget: String?
     @State private var layerDropBelow = false
@@ -724,6 +727,15 @@ struct Sidebar: View {
 
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
+        if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(folders) { f in
+                    Button(f.name) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: f.id) }
+                }
+                Divider()
+                Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+            }
+        }
         if !many {
             Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
             Menu(L("映像を替える", "Replace Clip")) {
@@ -763,49 +775,8 @@ struct Sidebar: View {
         }
     }
 
-    @ViewBuilder private func clipMenu(_ c: Clip) -> some View {
-        let many = model.clipPicks.contains(c.id) && model.clipPicks.count > 1
-        if !many {
-            Button(L("差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
-            if let lid = model.selectedLayer {
-                Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
-            }
-            Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(c.id) }
-                .disabled(!model.isMaster)
-            Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
-            Divider()
-        }
-        Button(many ? L("映像 \(model.clipPicks.count) 本をショーから外す…", "Remove \(model.clipPicks.count) Clips from Show…") : L("ショーから外す…", "Remove from Show…"), role: .destructive) {
-            clipTarget(c.id); model.removeSelectedClips()
-        }
-    }
-
-    var body: some View {
-        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
-        // as their rows (they do not scroll themselves), so the wheel moves this column.
-        ScrollView {
-        VStack(alignment: .leading, spacing: 6) {
-            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
-            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
-            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Layers"),
-                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab, reorderKey: "left")
-            .padding(.bottom, 2)
-            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
-            if leftTab == 0 {
-            FoldSection("Layers", key: "layers", help: "layers") {
-            // Column names: click Name or Duration to sort what the list shows, like Finder's list
-            // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
-            ScrollViewReader { proxy in
-            List {
-                // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
-                // the order, like the tracks in Premiere.
-                ForEach(model.layersInListOrder, id: \.id) { l in
+    /// One layer's row of the Layers list.
+    @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
                         // The grip: drag from here (or from the number) to change the order, top = front.
                         Image(systemName: "line.3.horizontal")
@@ -864,6 +835,7 @@ struct Sidebar: View {
                         }
                         LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
                     }
+                    .padding(.leading, inFolder ? 16 : 0)
                     .tag(Optional(l.id))
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
@@ -888,9 +860,152 @@ struct Sidebar: View {
                                                                           target: $layerDropTarget, below: $layerDropBelow))
                     .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
                           : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
+    }
+
+    /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
+    @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 14, height: 22)
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
+            Button { model.toggleLayerFolderVisible(f.id) } label: {
+                Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
+                    .foregroundColor(allHidden && count > 0 ? .secondary : .primary).frame(width: 18)
+            }
+            .buttonStyle(.borderless)
+            .help(L("フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once (each layer's own eye stays)"))
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .onSubmit { model.renameLayerFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 2)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } }
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中のレイヤーは外に出る）", "Delete Folder (layers move out)"), role: .destructive) { model.deleteLayerFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、レイヤーの行をドラッグして入れる。フォルダの中のレイヤーは重ね順でひとかたまり。右クリックで消す（レイヤーは残る）", "Folder: click to open or close, double-click to rename, drag layer rows onto it. Its layers stay together in the stack. Right-click to delete (layers stay)"))
+        .onDrop(of: [.utf8PlainText], isTargeted: nil) { providers in
+            guard let item = providers.first else { return false }
+            _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+                guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+                let id = String(text.dropFirst(LayerDrag.prefix.count))
+                DispatchQueue.main.async {
+                    model.draggingLayer = nil
+                    let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
+                    model.moveLayers(ids, toFolder: f.id)
                 }
             }
-            .frame(height: listH(hLayers, model.selectedOutputConfig?.layers.count ?? 0, max: 12))
+            return true
+        }
+    }
+
+    /// A movie (or the picked ones) dropped on a folder, a movie or the list.
+    private func dropClips(_ items: [String], into folder: String?) -> Bool {
+        var ids = Set(items.compactMap { $0.hasPrefix(ClipDrag.prefix) ? String($0.dropFirst(ClipDrag.prefix.count)) : nil })
+        guard !ids.isEmpty else { return false }
+        if ids.count == 1, let one = ids.first, model.clipPicks.contains(one) { ids = model.clipPicks }
+        model.moveClips(ids, toFolder: folder)
+        return true
+    }
+
+    /// A Footage folder's row: open / close, the name (double-click to rename), the movie count.
+    @ViewBuilder private func footageFolderRow(_ f: Folder, count: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 10)
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary)
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .onSubmit { model.renameFootageFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 4)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if folderRenaming != f.id { model.toggleFootageFolder(f.id) } }
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleFootageFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中の映像は外に出る）", "Delete Folder (clips move out)"), role: .destructive) { model.deleteFootageFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、映像をドラッグして入れる。右クリックで消す（中身はショーに残る）", "Folder: click to open or close, double-click to rename, drag clips onto it. Right-click to delete (clips stay in the show)"))
+        .dropDestination(for: String.self) { items, _ in dropClips(items, into: f.id) }
+    }
+
+    @ViewBuilder private func clipMenu(_ c: Clip) -> some View {
+        let many = model.clipPicks.contains(c.id) && model.clipPicks.count > 1
+        if !many {
+            Button(L("差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
+            if let lid = model.selectedLayer {
+                Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
+            }
+            Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
+            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(c.id) }
+                .disabled(!model.isMaster)
+            Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
+            Divider()
+        }
+        if !model.show.footageFolders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(model.show.footageFolders) { f in
+                    Button(f.name) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: f.id) }
+                }
+                Divider()
+                Button(L("フォルダから出す", "Take Out of Folder")) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: nil) }
+            }
+        }
+        Button(many ? L("映像 \(model.clipPicks.count) 本をショーから外す…", "Remove \(model.clipPicks.count) Clips from Show…") : L("ショーから外す…", "Remove from Show…"), role: .destructive) {
+            clipTarget(c.id); model.removeSelectedClips()
+        }
+    }
+
+    var body: some View {
+        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
+        // as their rows (they do not scroll themselves), so the wheel moves this column.
+        ScrollView {
+        VStack(alignment: .leading, spacing: 6) {
+            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
+            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
+            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
+            BlenderTabs(items: [(0, "Layers"),
+                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
+                        selection: $leftTab, reorderKey: "left")
+            .padding(.bottom, 2)
+            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
+            if leftTab == 0 {
+            FoldSection("Layers", key: "layers", help: "layers") {
+            // Column names: click Name or Duration to sort what the list shows, like Finder's list
+            // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
+            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
+                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
+                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
+            ScrollViewReader { proxy in
+            List {
+                // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
+                // the order, like the tracks in Premiere.
+                ForEach(model.layerRows) { row in
+                    switch row {
+                    case .folder(let f, let n, let hidden): layerFolderRow(f, count: n, allHidden: hidden)
+                    case .layer(let l, let inFolder): layerRowView(l, inFolder: inFolder)
+                    }
+                }
+            }
+            .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
             // Keep the row picked with ↑ ↓ in view.
@@ -899,6 +1014,10 @@ struct Sidebar: View {
             // One row of small icon buttons under the list, like the + − bar under macOS lists.
             ListBar {
                 IconButton("plus", L("レイヤーを足す", "Add a layer")) { model.addLayer() }
+                IconButton("folder.badge.plus", L("フォルダを作る（選んだレイヤーはその中へ）。レイヤーの行をドラッグして入れる。Footage のフォルダとは別", "New folder (picked layers go in). Drag layer rows onto it. Separate from the Footage folders")) {
+                    let picks = model.layerPicks.isEmpty ? Set([model.selectedLayer].compactMap { $0 }) : model.layerPicks
+                    folderRenaming = model.newLayerFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                }
                 IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
@@ -907,7 +1026,7 @@ struct Sidebar: View {
                 IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
             }
 
-            HeightHandle(height: $hLayers, auto: listHeight(model.selectedOutputConfig?.layers.count ?? 0, max: 12))
+            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
             // The selected layer's movie, as under Footage (Akira 2026-11-26).
             if let i = model.selectedLayerIndex, model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) != nil {
                 clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
@@ -923,10 +1042,15 @@ struct Sidebar: View {
                                      "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"))
                 ScrollViewReader { proxy in
                 List {
-                    ForEach(model.clipsInListOrder) { c in
+                    ForEach(model.footageRows) { row in
+                    switch row {
+                    case .folder(let f, let n):
+                        footageFolderRow(f, count: n)
+                    case .clip(let c, let inFolder):
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
                                 Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
+                                    .warningHelp("can't open")
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
@@ -934,24 +1058,34 @@ struct Sidebar: View {
                                        selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
+                        .padding(.leading, inFolder ? 16 : 0)
                         .tag(Optional(c.id))
                         .background(ListMark(kind: .clips))
                         .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
                         .contextMenu { clipMenu(c) }
-                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several"))
+                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる。フォルダへドラッグして入れる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several. Drag onto a folder to put it in"))
                         .draggable(ClipDrag.prefix + c.id)
+                        // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
+                        .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
+                    }
                     }
                 }
-                .frame(height: listH(hClips, model.show.clips.count, max: 6))
+                // Dropped on the empty part of the list: out of any folder.
+                .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
+                .frame(height: listH(hClips, model.footageRows.count, max: 6))
                 .scrollContentBackground(.hidden)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
                 .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
                 }
                 ListBar {
                     IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
+                    IconButton("folder.badge.plus", L("フォルダを作る（選んだ映像はその中へ）。映像をドラッグして入れる。Layers のフォルダとは別", "New folder (picked clips go in). Drag clips onto it. Separate from the Layers folders")) {
+                        let picks = model.clipPicks.isEmpty ? Set([model.selectedClip].compactMap { $0 }) : model.clipPicks
+                        folderRenaming = model.newFootageFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                    }
                     HelpButton(anchor: "clips")
                 }
-                HeightHandle(height: $hClips, auto: listHeight(model.show.clips.count, max: 6))
+                HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
                 if let id = model.selectedClip { clipDetails(id) }
                 }
             }
@@ -1712,7 +1846,7 @@ struct FoldLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title).font(.system(size: 12, weight: .semibold))
-            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red) }
+            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red).warningHelp("can't read mask") }
             Spacer()
             if let h = help { HelpButton(anchor: h, shown: hover) }
         }
@@ -2024,6 +2158,7 @@ struct Inspector: View {
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
+                                .modifier(WarnIf(text: clash ? "same seat" : nil))
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
                                 .font(.system(size: 11, design: .monospaced))
@@ -2031,6 +2166,7 @@ struct Inspector: View {
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)
+                                .modifier(WarnIf(text: other ? (p.ver == "?" ? "old version" : "another version \(p.ver)") : p.warn))
                         }
                     }
                 }
@@ -2080,7 +2216,7 @@ struct Inspector: View {
         FoldSection("Checks and Troubleshooting", key: "trouble", help: "trouble") {
         if model.netBlocked {
             Text(L("⚠︎ この Mac からネットワークに届いていない。ローカルネットワークの許可が切れているか、ネットワークにつながっていない。", "⚠︎ This Mac can't reach the network. Local Network permission is off, or it isn't connected."))
-                .font(.caption).foregroundColor(.orange)
+                .font(.caption).foregroundColor(.orange).warningHelp("can't reach the network")
             Button(L("ローカルネットワークの設定を開く", "Open Local Network Settings")) { model.openLocalNetworkSettings() }
         }
         Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: $model.showIdent)

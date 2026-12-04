@@ -3,9 +3,20 @@ import UniformTypeIdentifiers
 
 /// A movie file used by the show. All clips play on one shared timeline (same schedule);
 /// each loops by its own length.
+/// A folder in the Footage or the Layers list (Akira 2026-12-04). Footage and Layers folders are
+/// separate: they are not linked. One level only (no folder inside a folder).
+struct Folder: Codable, Equatable, Identifiable {
+    var id = UUID().uuidString
+    var name: String
+    /// Shown open (its items listed) or closed.
+    var open = true
+}
+
 struct Clip: Codable, Equatable, Identifiable {
     var id: String
     var path: String
+    /// The Footage folder this movie is in (nil = not in a folder).
+    var folder: String?
     /// Named parts cut out of this movie ("virtual footage"). The movie is still decoded once.
     var cuts: [Cut] = []
     var name: String { (path as NSString).lastPathComponent }
@@ -14,12 +25,13 @@ struct Clip: Codable, Equatable, Identifiable {
         self.id = id; self.path = path; self.cuts = cuts
     }
 
-    enum CodingKeys: String, CodingKey { case id, path, cuts }
+    enum CodingKeys: String, CodingKey { case id, path, cuts, folder }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         path = try c.decode(String.self, forKey: .path)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
         cuts = try c.decodeIfPresent([Cut].self, forKey: .cuts) ?? []
     }
 
@@ -28,6 +40,7 @@ struct Clip: Codable, Equatable, Identifiable {
         try c.encode(id, forKey: .id)
         try c.encode(path, forKey: .path)
         if !cuts.isEmpty { try c.encode(cuts, forKey: .cuts) }   // files without cuts stay as before
+        try c.encodeIfPresent(folder, forKey: .folder)
     }
 }
 
@@ -146,6 +159,8 @@ struct Layer: Codable, Equatable, Identifiable {
     var name: String?
     /// Shows only this Cut of the movie (nil = the whole movie).
     var cutID: String?
+    /// The Layers folder (of its Screen) this layer is in (nil = not in a folder).
+    var folder: String?
 
     init(clipID: String, look: DisplaySettings = DisplaySettings()) {
         self.clipID = clipID
@@ -163,6 +178,7 @@ struct Layer: Codable, Equatable, Identifiable {
         maskInvert = try c.decodeIfPresent(Bool.self, forKey: .maskInvert) ?? false
         name = try c.decodeIfPresent(String.self, forKey: .name)
         cutID = try c.decodeIfPresent(String.self, forKey: .cutID)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
     }
 }
 
@@ -194,6 +210,9 @@ struct OutputConfig: Codable, Equatable, Identifiable {
     var screen = 0
     var fullscreen = false
     var layers: [Layer] = []
+    /// The Layers folders of this Screen (a layer's `folder` is one of these ids). Separate from the
+    /// Footage folders. The layers of a folder always sit together in the stack.
+    var layerFolders: [Folder] = []
     var blend = EdgeBlend()
 
     init(name: String, screen: Int = 0, fullscreen: Bool = false, layers: [Layer] = []) {
@@ -220,6 +239,10 @@ struct OutputConfig: Codable, Equatable, Identifiable {
         screen = try c.decodeIfPresent(Int.self, forKey: .screen) ?? 0
         fullscreen = try c.decodeIfPresent(Bool.self, forKey: .fullscreen) ?? false
         layers = try c.decodeIfPresent([Layer].self, forKey: .layers) ?? []
+        layerFolders = try c.decodeIfPresent([Folder].self, forKey: .layerFolders) ?? []
+        let fids = Set(layerFolders.map(\.id))
+        for i in layers.indices { if let f = layers[i].folder, !fids.contains(f) { layers[i].folder = nil } }
+        regroupLayers()
         if let b = try c.decodeIfPresent(EdgeBlend.self, forKey: .blend) {
             blend = b
         } else {
@@ -232,6 +255,22 @@ struct OutputConfig: Codable, Equatable, Identifiable {
             if let g = looks.first(where: { $0.blendL + $0.blendR + $0.blendT + $0.blendB > 0 })?.blendGamma { blend.gamma = g }
         }
         blend.gamma = min(4, max(0.5, blend.gamma))
+    }
+}
+
+extension OutputConfig {
+    /// Keeps the layers of each folder together in the stack: a folder's layers sit where its
+    /// frontmost one is, in their own order; the others do not move.
+    mutating func regroupLayers() {
+        guard !layerFolders.isEmpty, layers.contains(where: { $0.folder != nil }) else { return }
+        var out: [Layer] = []
+        var done = Set<String>()
+        for l in layers.reversed() {   // front first
+            guard let f = l.folder else { out.append(l); continue }
+            if done.insert(f).inserted { out += layers.reversed().filter { $0.folder == f } }
+        }
+        let regrouped = Array(out.reversed())
+        if regrouped.map(\.id) != layers.map(\.id) { layers = regrouped }
     }
 }
 
@@ -292,6 +331,8 @@ struct Show: Codable, Equatable {
     /// Identifies the exhibition, so each Mac can remember its seat in it (also after copying the file).
     var id = UUID().uuidString
     var clips: [Clip] = []
+    /// Footage folders (a clip's `folder` is one of these ids).
+    var footageFolders: [Folder] = []
     var seats: [Seat] = [Seat(name: "A")]
     /// The seat this Mac is (not saved in the file).
     var seatID = ""
@@ -351,7 +392,7 @@ struct Show: Codable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case version, id, clips, seats, loopTogether, loopLength, loopClip
+        case version, id, clips, footageFolders, seats, loopTogether, loopLength, loopClip
         case outputs, audioClip, audioOn   // this seat's, also written so older versions can open the file
     }
 
@@ -360,6 +401,10 @@ struct Show: Codable, Equatable {
         version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         clips = try c.decode([Clip].self, forKey: .clips)          // required: tells a show from an old preset
+        footageFolders = try c.decodeIfPresent([Folder].self, forKey: .footageFolders) ?? []
+        // A clip in a folder that is gone (hand-edited file) is not in a folder.
+        let fids = Set(footageFolders.map(\.id))
+        for i in clips.indices { if let f = clips[i].folder, !fids.contains(f) { clips[i].folder = nil } }
         if let ss = try c.decodeIfPresent([Seat].self, forKey: .seats), !ss.isEmpty {
             seats = ss
         } else {
@@ -385,6 +430,7 @@ struct Show: Codable, Equatable {
         try c.encode(3, forKey: .version)
         try c.encode(id, forKey: .id)
         try c.encode(clips, forKey: .clips)
+        if !footageFolders.isEmpty { try c.encode(footageFolders, forKey: .footageFolders) }
         try c.encode(seats, forKey: .seats)
         try c.encode(loopTogether, forKey: .loopTogether)
         try c.encode(loopLength, forKey: .loopLength)

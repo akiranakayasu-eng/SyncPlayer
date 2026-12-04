@@ -41,7 +41,9 @@ mod devices;
 mod edit;
 mod editing;
 mod font;
+mod folders;
 mod fonts;
+mod getfootage;
 mod gpu;
 mod guide;
 mod handles;
@@ -330,6 +332,7 @@ struct App {
     master: Option<master::Master>,
     /// Handing the show to followers / taking the master's (sharing.rs).
     sharing: sharing::Sharing,
+    footage: getfootage::Footage,
     /// The master's list of every machine (devices.rs).
     devlist: devices::DevList,
     /// After stepping down: the schedule (this PC's clock) that goes on until the new master's
@@ -473,7 +476,7 @@ impl Loaded {
         let mut seen = std::collections::HashSet::new();
         missing.retain(|m| seen.insert(m.clone()));
 
-        let outputs = seat.outputs.iter().map(|o| panels::OutputView { id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
+        let outputs = seat.outputs.iter().map(|o| panels::OutputView { folders: vec![], id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
             display: place(&o.id).0, full: place(&o.id).1,
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
@@ -482,11 +485,11 @@ impl Loaded {
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
                     pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation,
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
-                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert,
+                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, folder: None,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
-        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
+        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
             info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None } })).collect();
@@ -561,7 +564,7 @@ impl App {
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
-            beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), devlist: Default::default(), hold: None,
+            beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
@@ -779,6 +782,7 @@ impl App {
             (self.f.schedule.clone(), off)
         } else { (None, 0.0) };
 
+        let mut seam = false;
         self.shown = sched.as_ref().map(|s| (s.clone(), offset));
         self.follow_sound(sched.as_ref(), offset, now);
         match &sched {
@@ -790,13 +794,14 @@ impl App {
                 let span = s.cycle.filter(|c| *c > 0.0).unwrap_or(self.longest());
                 if span > 0.0 {
                     let idx = (tl / span).floor() as i64;
-                    if let Some(l) = self.last_cycle { if idx > l { self.loops += 1; } }
+                    if let Some(l) = self.last_cycle { if idx > l { self.loops += 1; seam = true; } }
                     self.last_cycle = Some(idx);
                 }
                 if now >= self.next_log { self.next_log = now + 1.0; self.write_log(now, s); }
             }
             None => { for c in self.clips.iter_mut() { if c.idle(now) { self.dirty = true; } } self.tick_err = 0.0; }
         }
+        self.footage_tick(now, seam);
 
         if now >= self.next_status {
             self.next_status = now + 0.25;
@@ -883,6 +888,7 @@ impl App {
             else if let Some(m) = self.sound.meter() { st.push(format!("sound err {:+.1} ms  out {:.0} ms  jumps {}", m.error_ms, m.delay_ms, m.jumps)); }
         }
         st.extend(self.missing.iter().map(|m| format!("! {m}")));
+        st.extend(self.footage.status());
         if self.status != st {
             for w in &self.wins {
                 let name = if self.screens.len() > 1 { self.screens.iter().find(|s| s.id == w.id).map(|s| format!("{} — ", s.name)).unwrap_or_default() } else { String::new() };

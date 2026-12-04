@@ -213,14 +213,17 @@ impl App {
         let now = self.host();
         let peers = self.peers(now);
         let (headline, tone) = self.headline(now, peers.len());
+        let mut outputs = self.outputs.clone();
+        crate::folders::decorate_outputs(&self.doc, &mut outputs);
+        let mut clips: Vec<crate::panels::ClipView> = self.clip_views.iter().map(|(_, v)| v.clone()).collect();
+        let footage_folders = crate::folders::decorate_clips(&self.doc, &mut clips);
         View {
             seats: self.seats.clone(), seat_index: self.seats.iter().position(|s| s == &self.seat_name).unwrap_or(0),
             headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local,
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
-            outputs: self.outputs.clone(),
-            clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
+            outputs, clips, footage_folders,
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.preview_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
