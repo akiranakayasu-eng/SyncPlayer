@@ -692,7 +692,11 @@ struct Sidebar: View {
         return layers.count - (layers.firstIndex { $0.id == id } ?? 0)
     }
 
+    /// The # column's x range in the window, so a click there does not select (the number cannot be edited;
+    /// Akira 2026-12-04).
+    @State private var numberColumn: ClosedRange<CGFloat>?
     private func clickLayer(_ id: String) {
+        if let r = numberColumn, let w = NSApp.keyWindow, r.contains(w.mouseLocationOutsideOfEventStream.x) { return }
         let order = model.layersInListOrder.map(\.id)
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
@@ -767,6 +771,9 @@ struct Sidebar: View {
                         // The layer's place from the front, kept with it when the view is sorted.
                         Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
                             .frame(minWidth: 16, alignment: .trailing)
+                            .background(GeometryReader { g in
+                                Color.clear.onAppear { let f = g.frame(in: .global); numberColumn = (f.minX - 4)...(f.maxX + 2) }
+                            })
                         // An eye, like Adobe's layer panels (Akira 2026-11-25).
                         let vis = model.visibleBinding(l.id)
                         Button { vis.wrappedValue.toggle() } label: {
