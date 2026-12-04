@@ -290,6 +290,8 @@ pub enum Change {
     /// A new Screen for the seat, with a layer showing the show's first movie (AppModel.swift :1126).
     AddScreen { seat: String, id: String, name: String, display: u64 },
     RemoveScreen { screen: String },
+    /// A Screen, with its layers and adjustments, goes to another seat (that seat's id) (Mac #133).
+    MoveScreen { screen: String, seat: String },
     ScreenDisplay { screen: String, display: u64 },
     ScreenFull { screen: String, on: bool },
     DuplicateLayer { layer: String, id: String },
@@ -635,6 +637,17 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 return Ok(());
             }
             return Err(gone());
+        }
+        Change::MoveScreen { screen, seat } => {
+            let seats = list_mut(doc, "seats");
+            let to = seats.iter().position(|s| text(s, "id") == seat).ok_or_else(gone)?;
+            let from = (0..seats.len()).find(|&k| list_mut(&mut seats[k], "outputs").iter().any(|o| text(o, "id") == screen)).ok_or_else(gone)?;
+            if from == to { return Ok(()); }
+            let outputs = list_mut(&mut seats[from], "outputs");
+            if outputs.len() < 2 { return Err("a seat needs at least one Screen".into()); }
+            let k = outputs.iter().position(|o| text(o, "id") == screen).ok_or_else(gone)?;
+            let moved = outputs.remove(k);
+            list_mut(&mut seats[to], "outputs").push(moved);
         }
         Change::ScreenDisplay { screen, display } => {
             screen_mut(doc, screen).ok_or_else(gone)?["screen"] = json!(display);
@@ -1150,6 +1163,23 @@ mod tests {
         apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
         assert_eq!((d.get("loopClip"), d["loopLength"].as_f64(), d["clips"].as_array().map(|a| a.len())), (None, Some(4.0), Some(2)));
     }    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
+    #[test]
+    fn a_screen_moves_to_another_seat_with_its_layers() {
+        let mut d = sample();
+        let (b, a) = (first_screen(&d, 1), text(&d["seats"][0], "id").to_string());
+        let to_a = Change::MoveScreen { screen: b.clone(), seat: a.clone() };
+        assert!(apply(&mut d, &to_a).is_err(), "a seat keeps one Screen");
+        apply(&mut d, &Change::AddScreen { seat: "B".into(), id: "two".into(), name: "Screen 2".into(), display: 1 }).unwrap();
+        let moved = d["seats"][1]["outputs"][0].clone();
+        apply(&mut d, &to_a).unwrap();
+        assert_eq!((d["seats"][0]["outputs"].as_array().unwrap().len(), d["seats"][1]["outputs"].as_array().unwrap().len()), (2, 1));
+        assert_eq!(d["seats"][0]["outputs"][1], moved, "as it was, at the end");
+        assert_eq!(d["seats"][1]["outputs"][0]["id"], "two");
+        let before = d.clone();
+        apply(&mut d, &to_a).unwrap();
+        assert_eq!(d, before, "already there");
+        assert!(apply(&mut d, &Change::MoveScreen { screen: "two".into(), seat: "gone".into() }).is_err());
+    }
     #[test]
     fn screens_are_added_moved_and_removed_with_one_full_to_a_display() {
         let mut d = sample();

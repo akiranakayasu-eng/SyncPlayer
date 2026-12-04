@@ -190,6 +190,28 @@ mod tests {
         assert!(safe_copy(b"not a show").is_err());
     }
 
+    /// A Screen moved to another seat on the master (Mac #133): the seat that arrives with it shows
+    /// as many Screens as it has now, by their ids (the windows follow those, screens.rs).
+    #[test]
+    fn a_seat_that_gains_or_loses_a_screen_shows_that_many() {
+        let screen = |id: &str| serde_json::json!({ "id": id, "name": id, "layers": [] });
+        let show = |a: &[&str], b: &[&str]| serde_json::json!({ "id": "S", "clips": [ { "id": "c", "path": "not-there.mp4" } ], "seats": [
+            { "id": "1", "name": "A", "outputs": a.iter().map(|i| screen(i)).collect::<Vec<_>>() },
+            { "id": "2", "name": "B", "outputs": b.iter().map(|i| screen(i)).collect::<Vec<_>>() } ] });
+        let shown = |doc: serde_json::Value| {
+            let l = Loaded::build(PathBuf::from("x.syncshow"), doc, Some("B"), 640, 360).unwrap();
+            let ids: Vec<String> = l.screens.iter().map(|s| s.id.clone()).collect();
+            assert_eq!(l.layers.iter().map(|x| x.0.clone()).collect::<Vec<_>>(), ids);
+            ids
+        };
+        assert_eq!(shown(show(&["w", "x", "y"], &["z"])), ["z"]);
+        let mut doc = show(&["w", "x", "y"], &["z"]);
+        crate::edit::apply(&mut doc, &crate::edit::Change::MoveScreen { screen: "y".into(), seat: "2".into() }).unwrap();
+        assert_eq!(shown(doc.clone()), ["z", "y"]);
+        crate::edit::apply(&mut doc, &crate::edit::Change::MoveScreen { screen: "z".into(), seat: "1".into() }).unwrap();
+        assert_eq!(shown(doc), ["y"]);
+    }
+
     #[test]
     fn the_seat_stays_when_the_same_show_comes_back() {
         let now = serde_json::json!({ "id": "S" });
