@@ -1405,6 +1405,7 @@ struct ControlChip: View {
 struct PreviewBar: View {
     @ObservedObject var model: AppModel
     @State private var bgOpen = false
+    @State private var zoomOpen = false
     private static let zooms: [Double] = [0.25, 0.5, 1, 2, 4]
 
     private var zoomText: String {
@@ -1414,22 +1415,31 @@ struct PreviewBar: View {
 
     var body: some View {
         BarFlow(spacing: 2) {
-            Menu {
-                Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
-                Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer() }
-                    .disabled(model.selectedLook == nil)
-                Divider()
-                ForEach(PreviewBar.zooms, id: \.self) { z in
-                    Button("\(Int(z * 100)) %") { model.setPreviewZoom(z) }
-                        .disabled(z > (model.previewBox?.maxZoom ?? 4) + 0.001)
+            // A button with a popover (like the background button), not a Menu: a borderless Menu draws its
+            // text itself and it sat higher than the icons beside it (Akira 2026-12-04).
+            Button { zoomOpen.toggle() } label: {
+                HStack(spacing: 3) {
+                    Text(zoomText).font(.system(size: 12).monospacedDigit())
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
-            } label: {
-                // The same size as the glyphs beside it (12 pt), a little wider, one 18 pt line (Akira 2026-12-03).
-                Text(zoomText).font(.system(size: 12).monospacedDigit())
-                    .frame(minWidth: 52, minHeight: 18)
+                .foregroundColor(Color(nsColor: UIColors.select))
+                .frame(minWidth: 52, minHeight: 18)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .buttonStyle(BlenderButtonStyle(selected: zoomOpen))
+            .popover(isPresented: $zoomOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil); zoomOpen = false }
+                    Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer(); zoomOpen = false }
+                        .disabled(model.selectedLook == nil)
+                    Divider()
+                    ForEach(PreviewBar.zooms, id: \.self) { z in
+                        Button("\(Int(z * 100)) %") { model.setPreviewZoom(z); zoomOpen = false }
+                            .disabled(z > (model.previewBox?.maxZoom ?? 4) + 0.001)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(10).frame(minWidth: 190, alignment: .leading)
+            }
             .help(L("拡大率。ホイールで拡大・縮小、ドラッグかホイールのボタンを押したままのドラッグで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms; drag (or drag with the wheel button) to move. 100 % is the screen's own pixels"))
             BarIcon("arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", on: model.previewZoom == nil,
                     L("全体を表示（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
