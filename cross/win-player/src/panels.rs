@@ -1073,36 +1073,53 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
     section(ui, t, e, "details", &c.name, |ui, _| {
-        let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
-        ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
-        match &v.still {
-            Some((of, tex, [w, h])) if of == id && *w > 0.0 && *h > 0.0 => {
-                let k = (rect.width() / w).min(rect.height() / h);
-                let at = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
-                ui.painter().image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        // Three tabs (Akira 2026-12-04; the Mac's clipDetailTab): 0 Preview, 1 Info, 2 Cuts.
+        let tab_id = egui::Id::new("clip_detail_tab");
+        let mut tab: u8 = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
+        tabs(ui, &mut tab, &["Preview", "Info", "Cuts"]);
+        ui.data_mut(|d| d.insert_temp(tab_id, tab));
+        match tab {
+            1 => {
+                if let Some((w, h, fps, vfr)) = c.info {
+                    property(ui, t, l(p, "大きさ", "Size (px)"), format!("{w} × {h}"));
+                    property(ui, t, l(p, "コマ数/秒", "Frame rate"), if vfr { format!("{fps:.3} fps (VFR)") } else { format!("{fps:.3} fps") });
+                    property(ui, t, l(p, "長さ", "Duration"), time_string(c.length));
+                } else {
+                    ui.label(RichText::new(l(p, "読み込み中…", "Reading…")).small().color(weak(ui)));
+                }
+                ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
+            }
+            2 => {
+                ui.label(RichText::new(l(p, "Cut（映像の一部分を 1 つの映像として扱うもの）は、Mac で作る・形を描く。Windows は、入っている Cut をレイヤーに出して再生する。", "Cuts (a part of a movie used like a movie of its own) are made and shaped on the Mac. Windows plays the Cuts a show has."))
+                    .small().color(weak(ui)));
             }
             _ => {
-                let words = if c.broken { l(p, "開けません", "can't open") } else { l(p, "読み込み中…", "Reading…") };
-                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(t.small), Color32::from_gray(170));
+                let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
+                match &v.still {
+                    Some((of, tex, [w, h])) if of == id && *w > 0.0 && *h > 0.0 => {
+                        let k = (rect.width() / w).min(rect.height() / h);
+                        let at = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
+                        ui.painter().image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    _ => {
+                        let words = if c.broken { l(p, "開けません", "can't open") } else { l(p, "読み込み中…", "Reading…") };
+                        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(t.small), Color32::from_gray(170));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("Size").color(weak(ui)));
+                    let mut percent = p.preview_size * 100.0;
+                    ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(40.0);
+                    if ui.add(egui::Slider::new(&mut percent, 30.0..=100.0).show_value(false)).changed() { p.preview_size = percent.round() / 100.0; }
+                    ui.label(RichText::new(format!("{:.0} %", p.preview_size * 100.0)).monospace());
+                    if ui.add_enabled((p.preview_size - 0.5).abs() > 0.001, egui::Button::new(icon(I_RESET, 12.0))).on_hover_text(l(p, "50 % に戻す", "Back to 50 %")).clicked() {
+                        p.preview_size = 0.5;
+                    }
+                });
             }
         }
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Size").color(weak(ui)));
-            let mut percent = p.preview_size * 100.0;
-            ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(40.0);
-            if ui.add(egui::Slider::new(&mut percent, 30.0..=100.0).show_value(false)).changed() { p.preview_size = percent.round() / 100.0; }
-            ui.label(RichText::new(format!("{:.0} %", p.preview_size * 100.0)).monospace());
-            if ui.add_enabled((p.preview_size - 0.5).abs() > 0.001, egui::Button::new(icon(I_RESET, 12.0))).on_hover_text(l(p, "50 % に戻す", "Back to 50 %")).clicked() {
-                p.preview_size = 0.5;
-            }
-        });
-        if let Some((w, h, fps, vfr)) = c.info {
-            property(ui, t, l(p, "大きさ", "Size (px)"), format!("{w} × {h}"));
-            property(ui, t, l(p, "コマ数/秒", "Frame rate"), if vfr { format!("{fps:.3} fps (VFR)") } else { format!("{fps:.3} fps") });
-            property(ui, t, l(p, "長さ", "Duration"), time_string(c.length));
-        }
-        ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
     });
 }
 
