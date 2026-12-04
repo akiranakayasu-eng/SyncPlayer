@@ -1290,19 +1290,37 @@ fn the_cut_editor_plays_zooms_and_pans() {
     let moved = points(&u);
     assert!((moved[0].x - after[0].x - 15.0).abs() < 0.5 && (moved[0].y - after[0].y - 10.0).abs() < 0.5, "{moved:?} {after:?}");
     assert!(edits(&u.take()).is_empty());
-    // the wheel with Ctrl zooms about the pointer; without it, it moves the view
+    // Mac #144: a mouse wheel zooms about the pointer, with no key held
+    let wheel = |unit, y: f32, modifiers| Event::MouseWheel { unit, delta: egui::vec2(0.0, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
     u.time_passes();
     let level = u.edit.cuts.zoomed();
     u.frame(vec![Event::PointerMoved(from)]);
-    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Modifiers::COMMAND, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
-    for _ in 0..20 { u.frame(vec![]); }
+    u.frame(vec![wheel(egui::MouseWheelUnit::Line, 1.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
+    // a touchpad's two-finger scroll moves the zoomed view, and does not zoom
+    let (level, pan) = (u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, -30.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.pan.y < pan.y && u.edit.cuts.zoomed() == level, "{:?} {pan:?}", u.edit.cuts.pan);
+    // with Ctrl the touchpad zooms
+    u.modifiers = Modifiers::COMMAND;
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, 60.0, Modifiers::COMMAND)]);
+    for _ in 0..5 { u.frame(vec![]); }
     assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
     u.modifiers = Modifiers::NONE;
+    // the wheel pressed in and dragged moves the view; the Cut is not changed
     u.time_passes();
+    u.take();
     let pan = u.edit.cuts.pan;
-    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
-    for _ in 0..20 { u.frame(vec![]); }
-    assert!(u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    let middle = |at, pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Middle, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![middle(from, true)]);
+    for k in 1..=10 { u.frame(vec![Event::PointerMoved(from + egui::vec2(-2.0, -1.0) * k as f32)]); }
+    u.frame(vec![middle(from + egui::vec2(-20.0, -10.0), false)]);
+    u.frame(vec![]);
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
     // reset shows all of it again
     u.time_passes();
     let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");

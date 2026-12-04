@@ -89,6 +89,19 @@ fn clamp_pan(pan: egui::Vec2, zoom: f32, window: egui::Vec2) -> egui::Vec2 {
     vec2(pan.x.clamp(window.x * (1.0 - zoom), 0.0), pan.y.clamp(window.y * (1.0 - zoom), 0.0))
 }
 
+/// How much one wheel event zooms the Cut window, or None when it moves the view instead (Mac #144):
+/// a mouse wheel (counted in lines or pages) always zooms, a touchpad (counted in points) only with
+/// Ctrl or Alt held.
+pub fn wheel_zoom(unit: egui::MouseWheelUnit, delta: egui::Vec2, ctrl_alt: bool) -> Option<f32> {
+    let amount = if delta.y != 0.0 { delta.y } else { delta.x };
+    if amount == 0.0 { return None; }
+    match unit {
+        egui::MouseWheelUnit::Point if ctrl_alt => Some((amount / 200.0).exp()),
+        egui::MouseWheelUnit::Point => None,
+        _ => Some(1.2f32.powf(amount.clamp(-3.0, 3.0))),
+    }
+}
+
 fn set(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
 
 #[allow(clippy::too_many_arguments)]
@@ -192,8 +205,8 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         if tool(ui, if v.playing { I_PAUSE } else { I_PLAY }, v.is_master, l(p, "再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
             out.push(Action::TogglePlay);
         }
-        if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（Ctrl+スクロール・ピンチでも）", "Zoom out (also Ctrl+scroll or pinch)")) { zoom_by = Some(1.0 / 1.5); }
-        if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（Ctrl+スクロール・ピンチでも）。スクロールか Ctrl+ドラッグで見る所を動かす", "Zoom in (also Ctrl+scroll or pinch). Scroll or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
+        if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（マウスのホイール・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
+        if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（マウスのホイール・ピンチでも）。ホイールを押してドラッグ、2 本指のスクロール、Ctrl+ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Drag with the wheel pressed, scroll with two fingers, or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
         if tool(ui, I_RESET, s.zoomed() > 1.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) {
             (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
         }
@@ -203,17 +216,30 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     if size.y > 260.0 { size = vec2(260.0 * aspect, 260.0); }
     let (window, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     if let Some(by) = zoom_by { s.set_zoom(s.zoomed() * by, window.size() / 2.0, window.size()); }
-    // the wheel over the picture: Ctrl (or Alt) and a pinch zoom, else it moves a zoomed view
+    // Over the picture (Mac #144): a mouse wheel zooms about the pointer; a touchpad's two-finger
+    // scroll moves a zoomed view, and zooms with Ctrl (or Alt); a pinch zooms.
     if let Some(over) = r.hover_pos() {
-        let (pinch, scroll, ctrl_alt) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.modifiers.alt || i.modifiers.command));
-        let by = if pinch != 1.0 { pinch } else if ctrl_alt { ((scroll.x + scroll.y) / 200.0).exp() } else { 1.0 };
-        if by != 1.0 {
-            s.set_zoom(s.zoomed() * by, over - window.min, window.size());
-        } else if s.zoomed() > 1.001 && scroll != egui::Vec2::ZERO {
-            s.pan = clamp_pan(s.pan + scroll, s.zoomed(), window.size());
+        let (pinch, events) = ui.input(|i| (i.zoom_delta(), i.events.clone()));
+        let mut taken = false;
+        if pinch != 1.0 { s.set_zoom(s.zoomed() * pinch, over - window.min, window.size()); taken = true; }
+        for ev in events {
+            let egui::Event::MouseWheel { unit, delta, modifiers, .. } = ev else { continue };
+            if let Some(by) = wheel_zoom(unit, delta, modifiers.command || modifiers.alt) {
+                s.set_zoom(s.zoomed() * by, over - window.min, window.size());
+                taken = true;
+            } else if s.zoomed() > 1.001 && delta != egui::Vec2::ZERO {
+                s.pan = clamp_pan(s.pan + delta, s.zoomed(), window.size());
+                taken = true;
+            }
         }
         // taken here: the column does not scroll with it
-        if by != 1.0 || s.zoomed() > 1.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
+        if taken || s.zoomed() > 1.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
+    }
+    // the wheel pressed in (the middle button) and dragged moves the view (Mac #144)
+    if r.dragged_by(egui::PointerButton::Middle) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        let moved = r.drag_delta();
+        if moved != egui::Vec2::ZERO { s.pan = clamp_pan(s.pan + moved, s.zoomed(), window.size()); }
     }
     s.pan = clamp_pan(s.pan, s.zoomed(), window.size());
     // the whole picture, `zoom` times the window: points are measured on it
@@ -638,6 +664,17 @@ pub fn delete_points(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mouse_wheel_zooms_and_a_touchpad_moves() {
+        use egui::MouseWheelUnit::{Line, Page, Point};
+        assert!(wheel_zoom(Line, vec2(0.0, 1.0), false).unwrap() > 1.0);
+        assert!(wheel_zoom(Line, vec2(0.0, -1.0), false).unwrap() < 1.0);
+        assert!(wheel_zoom(Page, vec2(0.0, 1.0), false).is_some());
+        assert_eq!(wheel_zoom(Point, vec2(0.0, 30.0), false), None);
+        assert!(wheel_zoom(Point, vec2(0.0, 30.0), true).unwrap() > 1.0);
+        assert_eq!(wheel_zoom(Line, vec2(0.0, 0.0), false), None);
+    }
 
     fn square() -> Cut {
         let p = |x, y| CutPoint { x, y, out: None, inn: None };
