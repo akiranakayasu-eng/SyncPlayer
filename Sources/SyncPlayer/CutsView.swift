@@ -154,7 +154,25 @@ struct CutShapeEditor: View {
     @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
     @State private var monitors = CutViewMonitors()
 
-    private var cut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
+    @State private var ap = 0                              // the path being edited (0 = the first one)
+
+    /// The Cut as stored (every path).
+    private var baseCut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
+    /// The Cut as the editor works on it: the active path is its `shape`.
+    private var cut: Cut? { baseCut.map { $0.viewing(min(ap, $0.pathCount - 1)) } }
+
+    /// Changes the active path (and the Cut's own numbers) in the stored Cut.
+    private func upd(_ f: (inout Cut) -> Void) {
+        let i = ap
+        model.updateCut(clipID: clipID, cutID: cutID) { full in
+            let k = min(i, full.pathCount - 1)
+            var v = full.viewing(k)
+            f(&v)
+            full.setPath(k, CutPath(points: v.shape, open: v.shapeOpen))
+            full.x = v.x; full.y = v.y; full.w = v.w; full.h = v.h
+            full.invert = v.invert; full.name = v.name
+        }
+    }
 
     var body: some View {
         if let c = cut {
@@ -222,25 +240,24 @@ struct CutShapeEditor: View {
                         .padding(10).frame(minWidth: 170)
                     }
                     IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
-                        .disabled(c.shape.count < 3)
+                        .disabled(c.shape.count < 2)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
                         .disabled(picks.isEmpty)
                     IconButton("minus.circle", L("選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（⌘Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (⌘Z brings it back)")) { deletePoint() }
                         .disabled(picks.isEmpty)
                     IconButton("circle.lefthalf.filled", L("内と外を入れ替える", "Swap inside and outside")) {
-                        model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
+                        upd { $0.invert.toggle() }
                     }
-                    .disabled(c.shape.isEmpty)
+                    .disabled(baseCut?.closedPaths.isEmpty ?? true)
                     IconButton("crop", L("枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
                         pick(nil)
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
                     }
-                    .disabled(c.shape.count < 3 || c.invert)
-                    IconButton("square.dashed", L("形（パス）を全部消して長方形に戻す（⌘Z で戻せる）", "Delete the whole outline (back to the rectangle; ⌘Z brings it back)")) {
-                        pick(nil)
-                        model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
+                    .disabled((baseCut?.closedPaths.isEmpty ?? true) || c.invert)
+                    IconButton("square.dashed", L("パス（形）を全部消して長方形に戻す（⌘Z で戻せる）", "Delete every path (back to the rectangle; ⌘Z brings it back)")) {
+                        deleteAllPaths()
                     }
-                    .disabled(c.shape.isEmpty)
+                    .disabled(c.shape.isEmpty && (baseCut?.more.isEmpty ?? true))
                 }
                 GeometryReader { g in
                     // The picture lives in a box `zoom` times the window; only the window's part is drawn (the canvas is
@@ -302,20 +319,26 @@ struct CutShapeEditor: View {
                             }
                         }
                         .overlay(CutContextMenu { p in contextItems(at: CGPoint(x: p.x - o.width, y: p.y - o.height), sz) })
+                        // The pointer's shape over the view: the hand tool's open hand everywhere, a rotate arrow just outside a
+                        // corner of the box around several picked points, a resize arrow on each handle. Cursor rects of views laid
+                        // over the picture, so they change by hovering alone (not only while dragging); the later layer wins.
+                        .overlay(CutCursorRects(rects: handOn ? [(CGRect(origin: .zero, size: g.size), CutCursorKind.hand)] : []))
+                        .overlay(CutCursorRects(rects: rotateCursorRects(c, sz, o)))
+                        .overlay(CutCursorRects(rects: scaleCursorRects(c, sz, o)))
                 }
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxHeight: 260)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 4))
-                Text(c.shape.count < 3
-                     ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
+                Text(baseCut?.closedPaths.isEmpty ?? true
+                     ? L("ペンで点を打ち、最初の点をクリックすると閉じて形（クローズパス）になる。開いたままの線（オープンパス）は切り抜きに使わない。閉じたあとにペンで別の所をクリックすると、別のパスを描ける", "Click points with the pen, then click the first point to close the path. An open path is not used for the cut. After closing, click elsewhere with the pen to draw another path")
                      : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・⌘A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press ⌘A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
             .task(id: path) { await followPlayback() }
-            .onAppear { if (cut?.shape.count ?? 0) >= 3 { tool = .move }; installMonitors() }
-            .onChange(of: cutID) { _ in zoom = 1; pan = .zero }
+            .onAppear { if baseCut?.closedPaths.isEmpty == false { tool = .move }; installMonitors() }
+            .onChange(of: cutID) { _ in zoom = 1; pan = .zero; ap = 0 }
             .onChange(of: picks) { _ in syncDeleteKey() }
             .onDisappear { model.cutPointDelete = nil; monitors.remove() }
         }
@@ -357,10 +380,10 @@ struct CutShapeEditor: View {
 
     /// The spot of the outline's line nearest p (within 7 px), as segment, t and the spot in the box.
     private func lineHit(at p: CGPoint, _ size: CGSize) -> (seg: Int, t: Double, at: CGPoint)? {
-        guard let c = cut, c.shape.count >= 3 else { return nil }
+        guard let c = cut, c.shape.count >= 2 else { return nil }
         var best: (seg: Int, t: Double, at: CGPoint)?, bestD = 7.0
         let steps = 32
-        for seg in c.shape.indices {
+        for seg in 0..<(c.shape.count - (c.shapeOpen ? 1 : 0)) {
             for k in 1..<steps {
                 let t = Double(k) / Double(steps)
                 guard let q = c.segmentPoint(seg, t) else { continue }
@@ -374,13 +397,13 @@ struct CutShapeEditor: View {
 
     private func addPoint(_ seg: Int, _ t: Double) {
         var k: Int?
-        model.updateCut(clipID: clipID, cutID: cutID) { k = $0.insertPoint(onSegment: seg, at: t) }
+        upd { k = $0.insertPoint(onSegment: seg, at: t) }
         if let k = k { pick(k) }
     }
 
     private func addPointAfterPicked() {
-        guard let c = cut, c.shape.count >= 3 else { return }
-        addPoint(picked ?? c.shape.count - 1, 0.5)
+        guard let c = cut, c.shape.count >= 2 else { return }
+        addPoint(min(picked ?? c.shape.count - 1, c.shape.count - (c.shapeOpen ? 2 : 1)), 0.5)
     }
 
     /// The right-click menu (title, enabled, action). Its point is the spot that was clicked.
@@ -393,15 +416,31 @@ struct CutShapeEditor: View {
             (L("この頂点を削除", "Delete This Point"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; deletePoint() }),
             (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; toggleSmooth() }),
             (L("すべての点を選ぶ", "Select All Points"), has, { selectAll() }),
-            (L("パス（形）を全部削除", "Delete the Whole Outline"), has, {
-                pick(nil)
-                model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
-                model.notify(L("形を消しました（⌘Z で戻せます）", "Outline deleted (⌘Z brings it back)"))
-            }),
-            (L("内と外を入れ替える", "Swap Inside and Outside"), has, {
-                model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
+            (L("このパスを削除", "Delete This Path"), has, { deleteActivePath() }),
+            (L("パス（形）を全部削除", "Delete Every Path"), has, { deleteAllPaths() }),
+            (L("内と外を入れ替える", "Swap Inside and Outside"), baseCut?.closedPaths.isEmpty == false, {
+                upd { $0.invert.toggle() }
             }),
         ]
+    }
+
+    private func deleteAllPaths() {
+        pick(nil)
+        ap = 0
+        model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.shapeOpen = false; $0.more = []; $0.invert = false }
+        model.notify(L("パスを全部消しました（⌘Z で戻せます）", "Every path deleted (⌘Z brings it back)"))
+    }
+
+    private func deleteActivePath() {
+        let i = ap
+        pick(nil)
+        ap = 0
+        model.updateCut(clipID: clipID, cutID: cutID) { full in
+            if i == 0 { full.shape = []; full.shapeOpen = false }
+            else if i - 1 < full.more.count { full.more.remove(at: i - 1) }
+            full.normalizePaths()
+        }
+        model.notify(L("このパスを消しました（⌘Z で戻せます）", "This path deleted (⌘Z brings it back)"))
     }
 
     private func toolButton(_ icon: String, _ t: Tool, _ help: String) -> some View {
@@ -449,18 +488,18 @@ struct CutShapeEditor: View {
 
     // MARK: drawing
 
-    private func curve(_ pts: [CutPoint], _ size: CGSize) -> Path {
+    private func curve(_ pts: [CutPoint], _ size: CGSize, open: Bool = false) -> Path {
         var p = Path()
         guard pts.count >= 2 else { return p }
         func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * size.width, y: y * size.height) }
         p.move(to: P(pts[0].x, pts[0].y))
-        for i in pts.indices {
+        for i in 0..<(pts.count - (open ? 1 : 0)) {
             let a = pts[i], b = pts[(i + 1) % pts.count]
             p.addCurve(to: P(b.x, b.y),
                        control1: a.hasOut ? P(a.ox!, a.oy!) : P(a.x, a.y),
                        control2: b.hasIn ? P(b.ix!, b.iy!) : P(b.x, b.y))
         }
-        p.closeSubpath()
+        if !open { p.closeSubpath() }
         return p
     }
 
@@ -487,15 +526,40 @@ struct CutShapeEditor: View {
                            width: size.width / c.w, height: size.height / c.h)
             ctx.draw(Image(nsImage: img), in: r)
         }
-        if c.shape.count >= 3 {
-            let shape = curve(c.shape, size)
-            var outside = Path(); outside.addRect(full); outside.addPath(shape)
-            // Outside dimmed (inside dimmed when swapped).
-            ctx.fill(c.invert ? shape : outside, with: .color(.black.opacity(0.6)), style: FillStyle(eoFill: !c.invert))
-            ctx.stroke(shape, with: .color(.white), lineWidth: 1.5)
+        // Every closed path cuts: outside all of them is dimmed (inside, when swapped). Open paths are only lines.
+        if let b = baseCut {
+            let closed = b.closedPaths.map { curve($0, size) }
+            if !closed.isEmpty {
+                if c.invert {
+                    for sh in closed { ctx.fill(sh, with: .color(.black.opacity(0.6))) }
+                } else {
+                    ctx.drawLayer { l in
+                        l.fill(Path(full), with: .color(.black.opacity(0.6)))
+                        l.blendMode = .destinationOut
+                        for sh in closed { l.fill(sh, with: .color(.black)) }
+                    }
+                }
+            }
+            for k in 0..<b.pathCount where k != min(ap, b.pathCount - 1) {     // the other paths: thin lines and small anchors (click one to edit it)
+                let q = b.path(k)
+                guard q.points.count >= 2 else { continue }
+                let ln = curve(q.points, size, open: q.open)
+                ctx.stroke(ln, with: .color(q.open ? .yellow.opacity(0.8) : .white.opacity(0.85)), lineWidth: 1)
+                for pt in q.points {
+                    let r = CGRect(x: pt.x * size.width - 2.5, y: pt.y * size.height - 2.5, width: 5, height: 5)
+                    ctx.fill(Path(r), with: .color(.white.opacity(0.8)))
+                    ctx.stroke(Path(r), with: .color(.black), lineWidth: 0.5)
+                }
+            }
+        }
+        if c.shape.count >= 2 {
+            let shape = curve(c.shape, size, open: c.shapeOpen)
+            ctx.stroke(shape, with: .color(c.shapeOpen ? .yellow : .white), lineWidth: 1.5)
             ctx.stroke(shape, with: .color(.black.opacity(0.5)), style: StrokeStyle(lineWidth: 0.5))
-        } else if c.shape.count == 2 {
-            ctx.stroke(curve(c.shape, size), with: .color(.white), lineWidth: 1.5)
+        }
+        if tool == .pen, c.shapeOpen, c.shape.count >= 3 {      // the first point closes the path
+            let f = CGPoint(x: c.shape[0].x * size.width, y: c.shape[0].y * size.height)
+            ctx.stroke(Path(ellipseIn: CGRect(x: f.x - 8, y: f.y - 8, width: 16, height: 16)), with: .color(.green), lineWidth: 2)
         }
         for (i, p) in c.shape.enumerated() {
             let pt = CGPoint(x: p.x * size.width, y: p.y * size.height)
@@ -534,7 +598,7 @@ struct CutShapeEditor: View {
             var plus = Path(); plus.move(to: CGPoint(x: h.at.x - 3.5, y: h.at.y)); plus.addLine(to: CGPoint(x: h.at.x + 3.5, y: h.at.y))
             plus.move(to: CGPoint(x: h.at.x, y: h.at.y - 3.5)); plus.addLine(to: CGPoint(x: h.at.x, y: h.at.y + 3.5))
             ctx.stroke(plus, with: .color(.black), lineWidth: 1.5)
-        } else if tool == .pen, c.shape.count >= 3, let k = hoverPoint, k < c.shape.count {
+        } else if tool == .pen, c.shape.count >= 3, !(c.shapeOpen && hoverPoint == 0), let k = hoverPoint, k < c.shape.count {
             let pt = CGPoint(x: c.shape[k].x * size.width, y: c.shape[k].y * size.height)
             let r = CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)
             ctx.fill(Path(ellipseIn: r), with: .color(.red.opacity(0.85)))
@@ -544,6 +608,20 @@ struct CutShapeEditor: View {
     }
 
     // MARK: transform box of several picked points
+
+    /// Rotate zones: a square around each corner of the box (the handle's own square is covered by the scale layer).
+    private func rotateCursorRects(_ c: Cut, _ size: CGSize, _ o: CGSize) -> [(CGRect, CutCursorKind)] {
+        guard !handOn, picks.count >= 2, marquee == nil, let b = xformBox(c, size) else { return [] }
+        let hs = xformHandles(b)
+        return [0, 2, 4, 6].map { (CGRect(x: hs[$0].x + o.width - 22, y: hs[$0].y + o.height - 22, width: 44, height: 44), .rotate) }
+    }
+
+    /// Resize arrows on the 8 handles (the corner ones slanted, the side ones straight).
+    private func scaleCursorRects(_ c: Cut, _ size: CGSize, _ o: CGSize) -> [(CGRect, CutCursorKind)] {
+        guard !handOn, picks.count >= 2, marquee == nil, let b = xformBox(c, size) else { return [] }
+        let kinds: [CutCursorKind] = [.nwse, .ud, .nesw, .lr, .nwse, .ud, .nesw, .lr]
+        return xformHandles(b).enumerated().map { (CGRect(x: $0.element.x + o.width - 7, y: $0.element.y + o.height - 7, width: 14, height: 14), kinds[$0.offset]) }
+    }
 
     /// The box (in the editor's pixels) around the picked points' anchors; nil when it is flat.
     private func xformBox(_ c: Cut, _ size: CGSize) -> CGRect? {
@@ -691,6 +769,28 @@ struct CutShapeEditor: View {
         return nil
     }
 
+    /// A point of a path other than the one being edited, under `at`: (path, point).
+    private func otherPathPoint(at: CGPoint, _ size: CGSize) -> (Int, Int)? {
+        guard let b = baseCut else { return nil }
+        let cur = min(ap, b.pathCount - 1)
+        for j in 0..<b.pathCount where j != cur {
+            let pts = b.path(j).points
+            for i in pts.indices.reversed() where hypot(pts[i].x * size.width - at.x, pts[i].y * size.height - at.y) <= 8 { return (j, i) }
+        }
+        return nil
+    }
+
+    /// The closed path (its index) whose inside is under `at`; the one being edited is looked at first.
+    private func closedPathContaining(_ at: CGPoint, _ size: CGSize) -> Int? {
+        guard let b = baseCut else { return nil }
+        let cur = min(ap, b.pathCount - 1)
+        for j in [cur] + (0..<b.pathCount).filter({ $0 != cur }) {
+            let q = b.path(j)
+            if !q.open, q.points.count >= 3, curve(q.points, size).contains(at) { return j }
+        }
+        return nil
+    }
+
     private func change(_ v: DV, _ size: CGSize) {
         guard let c = cut else { return }
         if drag == nil, handOn || NSEvent.modifierFlags.contains(.command) {   // ⌘ + drag moves the view (Space plays here)
@@ -706,7 +806,14 @@ struct CutShapeEditor: View {
         if drag == nil {
             model.cutEditorClickAt = Date()
             let shift = NSEvent.modifierFlags.contains(.shift)
-            if let h = (picks.count >= 2 ? xformHit(c, v.startLocation, size) : nil) ?? hit(c, v.startLocation, size) {
+            if tool == .pen, c.shapeOpen, c.shape.count >= 3,
+               hypot(c.shape[0].x * size.width - v.startLocation.x, c.shape[0].y * size.height - v.startLocation.y) <= 8 {
+                // The pen on the first point of an open path closes it (Illustrator). The path is a shape from now on.
+                upd { $0.shapeOpen = false }
+                pick(nil)
+                drag = .idle
+                model.notify(L("パスを閉じました。ペンで別の所をクリックすると、別のパスを描けます", "Path closed. Click elsewhere with the pen to draw another path"))
+            } else if let h = (picks.count >= 2 ? xformHit(c, v.startLocation, size) : nil) ?? hit(c, v.startLocation, size) {
                 drag = h
                 if case .point(let i) = h {
                     if shift {
@@ -717,20 +824,34 @@ struct CutShapeEditor: View {
                         tapReduce = i
                     } else {
                         pick(i)
-                        if tool == .pen, c.shape.count >= 3 { penTap = i }   // a plain click with the pen deletes it
+                        if tool == .pen, c.isClosed || c.shapeOpen { penTap = i }   // a plain click with the pen deletes it
                     }
                 }
             } else if let l = lineHit(at: v.startLocation, size) {
                 // A click on the line adds a point there (pen or arrow); dragging it right away moves it.
                 addPoint(l.seg, l.t)
                 if let i = picked { drag = .point(i) }
-            } else if c.shape.count >= 3, curve(c.shape, size).contains(v.startLocation) {
-                // Dragging inside the outline moves the whole shape (a plain click there does nothing).
+            } else if let o = otherPathPoint(at: v.startLocation, size) {
+                // A point of another path: that path becomes the one being edited, and the point is picked.
+                ap = o.0
+                pick(o.1)
+                drag = .point(o.1)
+            } else if let j = closedPathContaining(v.startLocation, size) {
+                // Dragging inside a closed path moves that whole path (a plain click there does nothing).
+                if j != ap { ap = j }
                 if !shift { pick(nil) }
                 drag = .shape
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
-                model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
+                if c.shapeOpen {
+                    upd { $0.shape.append(CutPoint(u.x, u.y)) }          // goes on with the open path
+                } else if c.shape.isEmpty {
+                    upd { $0.shape = [CutPoint(u.x, u.y)]; $0.shapeOpen = true }   // the first path starts open
+                } else {
+                    // The path being edited is closed: a new path starts here (open, until its first point is clicked).
+                    model.updateCut(clipID: clipID, cutID: cutID) { $0.more.append(CutPath(points: [CutPoint(u.x, u.y)], open: true)) }
+                    ap = (baseCut?.pathCount ?? 1) - 1
+                }
                 let i = (cut?.shape.count ?? 1) - 1
                 pick(i)
                 drag = .pen(i)
@@ -755,7 +876,7 @@ struct CutShapeEditor: View {
             if inBox != picks { picks = inBox; picked = inBox.sorted().last }
             return
         }
-        model.updateCut(clipID: clipID, cutID: cutID) { cut in
+        upd { cut in
             switch d {
             case .point(let i):
                 guard i < s.shape.count, i < cut.shape.count else { return }
@@ -836,8 +957,8 @@ struct CutShapeEditor: View {
     private func toggleSmooth() {
         let ids = picks.sorted()
         guard !ids.isEmpty else { return }
-        model.updateCut(clipID: clipID, cutID: cutID) { cut in
-            guard cut.shape.count >= 3 else { return }
+        upd { cut in
+            guard cut.shape.count >= 2 else { return }
             let n = cut.shape.count
             // All picked points go the way the first one needs: curves become corners, or corners become curves.
             let toCorner = ids.first.map { $0 < n && (cut.shape[$0].hasOut || cut.shape[$0].hasIn) } ?? false
@@ -846,7 +967,9 @@ struct CutShapeEditor: View {
                 if toCorner {
                     cut.shape[i].ox = nil; cut.shape[i].oy = nil; cut.shape[i].ix = nil; cut.shape[i].iy = nil
                 } else {
-                    let a = cut.shape[(i + n - 1) % n], b = cut.shape[(i + 1) % n]
+                    // (an open path has no side before its first point or after its last one)
+                    let a = cut.shapeOpen ? cut.shape[max(0, i - 1)] : cut.shape[(i + n - 1) % n]
+                    let b = cut.shapeOpen ? cut.shape[min(n - 1, i + 1)] : cut.shape[(i + 1) % n]
                     let dx = (b.x - a.x) / 6, dy = (b.y - a.y) / 6
                     cut.shape[i].ox = p.x + dx; cut.shape[i].oy = p.y + dy
                     cut.shape[i].ix = p.x - dx; cut.shape[i].iy = p.y - dy
@@ -859,11 +982,18 @@ struct CutShapeEditor: View {
         let ids = picks.sorted(by: >)
         guard !ids.isEmpty else { return }
         pick(nil)
-        model.updateCut(clipID: clipID, cutID: cutID) { cut in
-            for i in ids where i < cut.shape.count { cut.shape.remove(at: i) }
-            if cut.shape.count < 3 { cut.shape = [] }   // fewer than 3 points is no outline
+        let i0 = ap
+        var gone = false
+        model.updateCut(clipID: clipID, cutID: cutID) { full in
+            let k = min(i0, full.pathCount - 1)
+            var q = full.path(k)
+            for i in ids where i < q.points.count { q.points.remove(at: i) }
+            if !q.open && q.points.count < 3 { q.points = []; gone = true }   // fewer than 3 points is no closed path
+            if q.open && q.points.isEmpty { gone = true }
+            full.setPath(k, q)
+            full.normalizePaths()
         }
-        if (cut?.shape.isEmpty ?? true) { model.notify(L("点が 3 つ未満になったので、形は消えました（⌘Z で戻せます）", "Fewer than 3 points: the outline is gone (⌘Z brings it back)")) }
+        if gone { ap = 0; model.notify(L("点が足りなくなったので、そのパスは消えました（⌘Z で戻せます）", "Not enough points left: that path is gone (⌘Z brings it back)")) }
     }
 }
 
@@ -918,5 +1048,60 @@ extension View {
     /// A double-click on this view, alongside its own click (the hand tool's double-click fits the view: the preview and the Cut editor).
     func onDoubleClick(perform: @escaping () -> Void) -> some View {
         simultaneousGesture(TapGesture(count: 2).onEnded { perform() })
+    }
+}
+
+
+/// The pointer shapes of the Cut editor's transform box and hand tool.
+enum CutCursorKind: Int { case lr, ud, nwse, nesw, rotate, hand }
+
+/// Cursor rects laid over the editor (a view that takes no clicks), so the pointer changes by hovering alone.
+struct CutCursorRects: NSViewRepresentable {
+    let rects: [(CGRect, CutCursorKind)]
+
+    func makeNSView(context: Context) -> RectsView { RectsView() }
+    func updateNSView(_ v: RectsView, context: Context) { v.set(rects) }
+
+    /// A symbol drawn as a pointer: white with a black edge, so it shows on any picture.
+    static func symbolCursor(_ name: String) -> NSCursor {
+        let size = NSSize(width: 22, height: 22)
+        guard let sym = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return .crosshair }
+        func tinted(_ c: NSColor) -> NSImage {
+            sym.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .bold).applying(.init(paletteColors: [c]))) ?? sym
+        }
+        let white = tinted(.white), black = tinted(.black)
+        let img = NSImage(size: size, flipped: false) { r in
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                black.draw(in: r.offsetBy(dx: dx, dy: dy).insetBy(dx: 2, dy: 2))
+            }
+            white.draw(in: r.insetBy(dx: 2, dy: 2))
+            return true
+        }
+        return NSCursor(image: img, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }
+
+    static let cache: [CutCursorKind: NSCursor] = [
+        .lr: .resizeLeftRight, .ud: .resizeUpDown, .hand: .openHand,
+        .nwse: symbolCursor("arrow.up.left.and.arrow.down.right"),
+        .nesw: symbolCursor("arrow.up.right.and.arrow.down.left"),
+        .rotate: symbolCursor("arrow.clockwise"),
+    ]
+
+    final class RectsView: NSView {
+        private var current: [(CGRect, CutCursorKind)] = []
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        func set(_ r: [(CGRect, CutCursorKind)]) {
+            guard r.count != current.count || zip(r, current).contains(where: { $0.0.0 != $0.1.0 || $0.0.1 != $0.1.1 }) else { return }
+            current = r
+            window?.invalidateCursorRects(for: self)
+        }
+        override func resetCursorRects() {
+            for (r, k) in current {
+                let q = r.intersection(bounds)
+                if !q.isNull, !q.isEmpty, let c = CutCursorRects.cache[k] { addCursorRect(q, cursor: c) }
+            }
+        }
+        override func viewDidMoveToWindow() { window?.invalidateCursorRects(for: self) }
     }
 }

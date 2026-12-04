@@ -234,9 +234,11 @@ final class GPU {
             ctx.setShouldAntialias(true)
             ctx.setFillColor(CGColor(red: cut.invert ? 1 : 0, green: cut.invert ? 1 : 0, blue: cut.invert ? 1 : 0, alpha: 1))
             ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
-            ctx.addPath(GPU.outline(cut.shape, w: Double(w), h: Double(h)))
             ctx.setFillColor(CGColor(red: cut.invert ? 0 : 1, green: cut.invert ? 0 : 1, blue: cut.invert ? 0 : 1, alpha: 1))
-            ctx.fillPath()
+            for pts in cut.closedPaths {   // every closed path shows (their union); open paths do not cut
+                ctx.addPath(GPU.outline(pts, w: Double(w), h: Double(h)))
+                ctx.fillPath()
+            }
             if let data = ctx.data {
                 let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
                 td.usage = .shaderRead
