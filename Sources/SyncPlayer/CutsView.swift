@@ -110,7 +110,7 @@ struct CutShapeEditor: View {
     let frameAspect: Double
 
     enum Tool { case move, pen }
-    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, idle }
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, pan, idle }
 
     @State private var tool: Tool = .pen
     @State private var picked: Int? = nil           // the point whose handles show (the last one picked)
@@ -125,6 +125,15 @@ struct CutShapeEditor: View {
     @State private var hoverLine: (seg: Int, t: Double, at: CGPoint)? = nil
     @State private var hoverPoint: Int? = nil
     @State private var penTap: Int? = nil     // pen tool pressed on this point: a plain click deletes it
+    // View zoom and pan (Illustrator): the picture is drawn in a box `zoom` times the window, shifted by `pan`.
+    @State private var zoom: CGFloat = 1
+    @State private var pan: CGSize = .zero
+    @State private var pinchBase: CGFloat? = nil
+    @State private var panBase: CGSize = .zero
+    @State private var mouseBase: CGPoint = .zero
+    @State private var boxSize: CGSize = .zero            // the visible window
+    @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
+    @State private var monitors = CutViewMonitors()
 
     private var cut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
 
@@ -135,7 +144,14 @@ struct CutShapeEditor: View {
                 HStack(spacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
+                    CutPlayButton(model: model, status: model.status)
                     Spacer(minLength: 0)
+                    IconButton("minus.magnifyingglass", L("縮小（⌥+スクロール・ピンチでも）", "Zoom out (also ⌥+scroll or pinch)")) { zoomBy(1 / 1.5) }
+                        .disabled(zoom <= 1.001)
+                    IconButton("plus.magnifyingglass", L("拡大（⌥+スクロール・ピンチでも）。スクロールかスペース+ドラッグで見る所を動かす", "Zoom in (also ⌥+scroll or pinch). Scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
+                        .disabled(zoom >= 16)
+                    IconButton("arrow.counterclockwise", L("表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) { zoom = 1; pan = .zero }
+                        .disabled(zoom == 1 && pan == .zero)
                     IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
                         .disabled(c.shape.count < 3)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
@@ -158,27 +174,39 @@ struct CutShapeEditor: View {
                     .disabled(c.shape.isEmpty)
                 }
                 GeometryReader { g in
+                    let sz = CGSize(width: g.size.width * zoom, height: g.size.height * zoom)
                     Canvas { ctx, size in paint(ctx, size, c) }
-                        .frame(width: g.size.width, height: g.size.height)
+                        .frame(width: sz.width, height: sz.height)
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
-                            .onChanged { v in change(v, g.size) }
+                            .onChanged { v in change(v, sz) }
                             .onEnded { v in
                                 let still = hypot(v.translation.width, v.translation.height) < 3
                                 if let k = penTap, still { pick(k); deletePoint() }
                                 else if let k = tapReduce, still { pick(k) }
                                 penTap = nil; tapReduce = nil; marquee = nil; drag = nil; start = nil
                             })
+                        .simultaneousGesture(MagnificationGesture()
+                            .onChanged { m in
+                                if pinchBase == nil { pinchBase = zoom }
+                                setZoom((pinchBase ?? 1) * m, anchor: CGPoint(x: g.size.width / 2, y: g.size.height / 2), box: g.size)
+                            }
+                            .onEnded { _ in pinchBase = nil })
                         .onContinuousHover { phase in
                             switch phase {
                             case .active(let p):
-                                hoverPoint = pointIndex(at: p, g.size)
-                                hoverLine = hoverPoint == nil ? lineHit(at: p, g.size) : nil
+                                boxSize = g.size
+                                hoverBox = CGPoint(x: p.x + pan.width, y: p.y + pan.height)
+                                hoverPoint = pointIndex(at: p, sz)
+                                hoverLine = hoverPoint == nil ? lineHit(at: p, sz) : nil
                             case .ended:
-                                hoverPoint = nil; hoverLine = nil
+                                hoverPoint = nil; hoverLine = nil; hoverBox = nil
                             }
                         }
-                        .overlay(CutContextMenu { p in contextItems(at: p, g.size) })
+                        .overlay(CutContextMenu { p in contextItems(at: p, sz) })
+                        .offset(clampPan(pan, g.size))
+                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
+                        .clipped()
                 }
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxHeight: 260)
@@ -190,9 +218,11 @@ struct CutShapeEditor: View {
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
-            .onAppear { if (cut?.shape.count ?? 0) >= 3 { tool = .move } }
+            .task(id: path) { await followPlayback() }
+            .onAppear { if (cut?.shape.count ?? 0) >= 3 { tool = .move }; installMonitors() }
+            .onChange(of: cutID) { _ in zoom = 1; pan = .zero }
             .onChange(of: picks) { _ in syncDeleteKey() }
-            .onDisappear { model.cutPointDelete = nil }
+            .onDisappear { model.cutPointDelete = nil; monitors.remove() }
         }
     }
 
@@ -286,6 +316,29 @@ struct CutShapeEditor: View {
             .help(help)
     }
 
+    /// The picture follows the playing position (the clip wraps by its own length), so the shape is seen on moving video.
+    private func followPlayback() async {
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let dur = ((try? await asset.load(.duration))?.seconds) ?? 0
+        guard dur > 0.05 else { return }
+        let g = AVAssetImageGenerator(asset: asset)
+        g.appliesPreferredTrackTransform = true
+        g.maximumSize = CGSize(width: 960, height: 960)
+        g.requestedTimeToleranceBefore = CMTime(seconds: 0.08, preferredTimescale: 600)
+        g.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
+        var last = -1.0
+        while !Task.isCancelled {
+            let pos = model.status.position
+            let t = max(0, pos.truncatingRemainder(dividingBy: dur))
+            if pos > 0.01, abs(t - last) > 0.03,
+               let cg = try? await g.image(at: CMTime(seconds: min(t, dur - 0.05), preferredTimescale: 600)).image {
+                still = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+                last = t
+            }
+            try? await Task.sleep(nanoseconds: 120_000_000)
+        }
+    }
+
     private func loadStill() async {
         let g = AVAssetImageGenerator(asset: AVURLAsset(url: URL(fileURLWithPath: path)))
         g.appliesPreferredTrackTransform = true
@@ -366,6 +419,43 @@ struct CutShapeEditor: View {
         }
     }
 
+    // MARK: view zoom and pan
+
+    /// The pan kept so the picture always covers the window.
+    private func clampPan(_ p: CGSize, _ box: CGSize) -> CGSize {
+        CGSize(width: min(0, max(box.width - box.width * zoom, p.width)),
+               height: min(0, max(box.height - box.height * zoom, p.height)))
+    }
+
+    /// Zoom to `z` keeping the spot under `anchor` (a point of the visible window) where it is.
+    private func setZoom(_ z: CGFloat, anchor: CGPoint, box: CGSize) {
+        let nz = min(16, max(1, z))
+        let cx = (anchor.x - pan.width) / zoom, cy = (anchor.y - pan.height) / zoom
+        zoom = nz
+        pan = clampPan(CGSize(width: anchor.x - cx * nz, height: anchor.y - cy * nz), box)
+    }
+
+    private func zoomBy(_ f: CGFloat) {
+        guard boxSize.width > 0 else { return }
+        setZoom(zoom * f, anchor: hoverBox ?? CGPoint(x: boxSize.width / 2, y: boxSize.height / 2), box: boxSize)
+    }
+
+    /// Scroll (two fingers or wheel) moves the view; ⌥ or ⌘ + scroll zooms; ⌘ + drag also moves it.
+    private func installMonitors() {
+        monitors.remove()
+        let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
+            guard let at = hoverBox, boxSize.width > 0, NSApp.keyWindow === model.control else { return e }
+            if e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
+                let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 20
+                setZoom(zoom * exp(d), anchor: at, box: boxSize)
+            } else if zoom > 1.001 {
+                pan = clampPan(CGSize(width: pan.width + e.scrollingDeltaX, height: pan.height + e.scrollingDeltaY), boxSize)
+            } else { return e }
+            return nil
+        }
+        if let scroll = scroll { monitors.tokens.append(scroll) }
+    }
+
     // MARK: editing
 
     private func unit(_ p: CGPoint, _ size: CGSize) -> (x: Double, y: Double) {
@@ -388,6 +478,16 @@ struct CutShapeEditor: View {
 
     private func change(_ v: DragGesture.Value, _ size: CGSize) {
         guard let c = cut else { return }
+        if drag == nil, NSEvent.modifierFlags.contains(.command) {   // ⌘ + drag moves the view (Space plays here)
+            model.cutEditorClickAt = Date()
+            drag = .pan; panBase = pan; mouseBase = NSEvent.mouseLocation
+        }
+        if case .pan? = drag {
+            let m = NSEvent.mouseLocation
+            let box = CGSize(width: size.width / zoom, height: size.height / zoom)
+            pan = clampPan(CGSize(width: panBase.width + (m.x - mouseBase.x), height: panBase.height - (m.y - mouseBase.y)), box)
+            return
+        }
         if drag == nil {
             model.cutEditorClickAt = Date()
             let shift = NSEvent.modifierFlags.contains(.shift)
@@ -502,7 +602,7 @@ struct CutShapeEditor: View {
                     if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
                     cut.shape[i] = p
                 }
-            case .marquee, .idle:
+            case .marquee, .idle, .pan:
                 return
             case .pen(let i):
                 guard i < cut.shape.count else { return }
@@ -585,5 +685,27 @@ struct CutContextMenu: NSViewRepresentable {
             }
             return m
         }
+    }
+}
+
+
+/// The event monitors of one editor (removed when it goes away).
+final class CutViewMonitors {
+    var tokens: [Any] = []
+    func remove() { for t in tokens { NSEvent.removeMonitor(t) }; tokens = [] }
+    deinit { remove() }
+}
+
+
+/// Play / stop in the Cut editor (the same as Space; only the master plays).
+struct CutPlayButton: View {
+    let model: AppModel
+    @ObservedObject var status: StatusModel
+    var body: some View {
+        IconButton(status.playing ? "pause.fill" : "play.fill",
+                   L("再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
+            model.master?.togglePlay()
+        }
+        .disabled(model.master == nil)
     }
 }
