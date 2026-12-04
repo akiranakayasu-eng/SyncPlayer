@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Right column (Windows):** Properties is never narrower than 380, so its tools are not cut at the left (Mac #154).
 - **Preview (Windows):** right-click a layer to choose it and open its menu: Clear Properties (position/size/rotation, corner pin, mesh, all), Hide/Show, Duplicate, Bring Forward/Send Backward, Delete Layer (the movie stays in Footage); the same items end the mesh editing menu (Mac #152). The Cut editor zooms out to 50 % and the picture can be moved inside the window; like the preview it shows the zoom (as "View 200 %", only how the editor shows the picture; the Scale tooltip says it is a different thing), has a hand tool (double-click to show all, the preview's hand too) and the preview's background switch, and no magnifier buttons. Its "fit the frame to the shape" button now shows a crop mark.
 - **Footage (Windows):** shown as the store of every movie of the show (a heading and one line: import, info, distribution; what plays, and editing, is in Layers). Its rows' menu no longer has the sound and loop items (Layers rows keep them), as on the Mac (#150).
 - **Layers (Windows):** every eye stands in one column at the left, in a folder or not (only the name is indented), as on the Mac (#146). The # column and its numbers are hidden, as on the Mac (the order itself is unchanged). Dragging a column line now follows the pointer from where it was pressed, so widths no longer flicker while dragged.
@@ -41,6 +42,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 右の Properties 欄を 380 より狭くしない**（Mac の #154 と同じ）: 道具の列より狭くなって左が切れることが無いようにした。
 - **Windows: Preview でレイヤーを右クリックするとメニュー、Cut の編集ウィンドウは 50% まで縮小**（2026-12-04、Mac の #152 などと同じ）: 右クリックでそのレイヤーを選び、「プロパティをクリア」（位置・大きさ・回転／四隅／メッシュ／変形すべて）、隠す・見せる、複製、手前へ・奥へ、レイヤーを消す（Footage の映像は残る）。メッシュ編集中のメニューの末尾にも同じ項目。Cut の編集ウィンドウは 50% まで縮小でき、縮小中は絵を窓の中で動かせる。Preview と同じく拡大率の表示（「表示 200 %」。編集窓の見え方だけで、Properties の「大きさ」とは別とホバーで説明）・手のひらツール（ダブルクリックで全体を表示。Preview の手のひらも同じ）・背景の切り替え（Preview と同じ設定）を足し、虫眼鏡の＋−は外した。「枠を形にぴったり合わせる」のアイコンを切り抜きの図にした。CI の自動試験で確認。
 - **Windows: Footage を「全素材の置き場」にした**（2026-12-04、Mac の #150 と同じ）: 見出しと説明 1 行（取り込み・情報・配布。再生の配置と編集は Layers）、タブのツールチップに本数。Footage の行の右クリックから「この映像の音を出す」「ループの長さをこの映像に合わせる」を外した（Layers には残る）。CI の自動試験で確認。
 - **Windows: Layers の目玉を左端の 1 列にそろえた（Mac の #146 と同じ。フォルダの中は名前だけ下げる）・# の欄と番号を隠した・幅のドラッグのちらつきを防いだ**（2026-12-04、Mac の #140・#141 と同じ）: Layers とフォルダの行に番号が出なくなった（並び順は変えていない）。列の線のドラッグは、押した位置からの画面上の移動量で幅を決め、変わらないときは書き直さない。パネルの境界・下の一覧の高さも、変わったときだけ覚える。CI の自動試験で確認（実機でのドラッグはまだ）。

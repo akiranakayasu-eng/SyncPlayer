@@ -480,7 +480,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
     }
     if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(300.0).size_range(240.0..=600.0)
+        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(RIGHT_LEAST).size_range(RIGHT_LEAST..=640.0)
             .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -612,6 +612,9 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
 }
 
 const BAR_HEIGHT: f32 = 26.0;
+/// The right column (Properties) is never narrower than its rows of tools, so nothing is cut at the
+/// left (Mac #154, 380 pt).
+pub(crate) const RIGHT_LEAST: f32 = 380.0;
 
 /// The wheel zooms about the pointer; a touchpad's two-finger scroll moves, a pinch zooms.
 fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
