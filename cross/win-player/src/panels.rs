@@ -1446,34 +1446,36 @@ pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String
     if cancelled { None } else { done }
 }
 
+/// The seat whose Screens the list shows (Mac #148/#173): another one is shown and edited here,
+/// written to that seat; this PC still plays its own. On the row of + and −, so it takes no room.
+fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    if v.seat_rows.len() < 2 { return; }
+    let other = v.view_seat.is_some();
+    let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own.clone());
+    ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong(), |ui| {
+        for (k, seat) in v.seat_rows.iter().enumerate() {
+            let mine = k == v.seat_index;
+            let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
+            let words = if mine { format!("Seat「{}」{}", seat.name, l(p, "（この PC）", " (this PC)")) } else { format!("Seat「{}」", seat.name) };
+            if ui.selectable_label(on, words).clicked() {
+                if !on { e.layer = None; out.push(Action::ViewSeat((!mine).then(|| seat.id.clone()))); }
+                ui.close();
+            }
+        }
+    }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
+        "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
+    if other {
+        ui.label(RichText::new(l(p, "別の Seat を編集中", "editing another seat")).small().strong().color(Color32::from_rgb(0xF0, 0x8C, 0x00)));
+        if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
+    }
+}
+
 /// The seat's Screens (ControlView.swift :668): choose, rename (double click), add, delete, and
 /// where the chosen one goes.
 fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let chosen = v.shown().map(|o| o.id.clone());
     let other = v.view_seat.is_some();
-    // another seat's Screens: shown and edited here, this PC still plays its own (Mac #148/#173)
-    if v.seat_rows.len() > 1 {
-        ui.horizontal(|ui| {
-            let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
-            let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own.clone());
-            ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong(), |ui| {
-                for (k, seat) in v.seat_rows.iter().enumerate() {
-                    let mine = k == v.seat_index;
-                    let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
-                    let words = if mine { format!("Seat「{}」{}", seat.name, l(p, "（この PC）", " (this PC)")) } else { format!("Seat「{}」", seat.name) };
-                    if ui.selectable_label(on, words).clicked() {
-                        if !on { e.layer = None; out.push(Action::ViewSeat((!mine).then(|| seat.id.clone()))); }
-                        ui.close();
-                    }
-                }
-            }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
-                "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
-            if other {
-                ui.label(RichText::new(l(p, "別の Seat を編集中", "editing another seat")).small().strong().color(Color32::from_rgb(0xF0, 0x8C, 0x00)));
-                if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
-            }
-        });
-    }
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
@@ -1517,7 +1519,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         });
     }
     // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173)
-    if other { return; }
+    if other { ui.horizontal(|ui| seat_chooser(ui, v, p, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
@@ -1531,6 +1533,8 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す…", "Delete the chosen screen")) {
             if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
         }
+        ui.add_space(8.0);
+        seat_chooser(ui, v, p, e, out);
     });
     let Some(o) = v.shown() else { return };
     let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
