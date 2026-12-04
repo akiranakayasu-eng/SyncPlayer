@@ -1291,10 +1291,11 @@ fn the_cut_editor_plays_zooms_and_pans() {
     let before = points(&u);
     let wide = before[1].x - before[0].x;
     u.time_passes();
-    let zoom_in = right(&u, cuts::I_ZOOM_IN);
-    u.click(zoom_in);
+    // no magnifier buttons now (Mac): the zoom is shown as in the preview
+    u.edit.cuts.zoom = 1.5;
     u.frame(vec![]);
-    assert!((u.edit.cuts.zoomed() - 1.5).abs() < 1e-3);
+    u.frame(vec![]);
+    assert!(!u.find_all("150 %").is_empty(), "the zoom is shown");
     let after = points(&u);
     assert!((after[1].x - after[0].x - wide * 1.5).abs() < 0.5, "{after:?}");
     // Ctrl and a drag move the view: the points go with it, the Cut is not changed
@@ -1339,9 +1340,32 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(edits(&u.take()).is_empty());
     // reset shows all of it again
     u.time_passes();
-    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");
+    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_HAND).y).abs() < 30.0).next().expect("reset the view");
     u.click(reset);
     assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
+    // the hand: a left drag moves the view and changes nothing; a double press shows all again
+    u.edit.cuts.zoom = 2.0;
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    u.click(hand);
+    assert!(u.edit.cuts.hand);
+    u.time_passes();
+    u.take();
+    let pan = u.edit.cuts.pan;
+    let on = points(&u)[0] + egui::vec2(5.0, 5.0);
+    u.drag(on, on + egui::vec2(-12.0, -6.0));
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    double(&mut u, hand);
+    assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO && u.edit.cuts.hand, "{} {:?}", u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.edit.cuts.hand = false;
+    // the background switch is the preview's setting
+    let bg = u.prefs.preview_bg;
+    u.edit.cuts.next_background = true;
+    u.frame(vec![]);
+    assert_eq!(u.prefs.preview_bg, (bg + 1) % 3);
     // a follower plays the window too, and sends nothing
     u.view.is_master = false;
     u.time_passes();

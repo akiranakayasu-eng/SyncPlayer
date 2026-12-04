@@ -497,6 +497,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
+    if std::mem::take(&mut e.cuts.next_background) { p.preview_bg = (p.preview_bg + 1) % 3; }
     // which sections are folded is kept (the Mac's ui.fold.*)
     let mut folded: Vec<String> = e.folded.iter().filter(|s| **s != "cut").map(|s| s.to_string()).collect();
     if !e.folded.contains("cut") { folded.push(CUT_OPEN.to_string()); }
@@ -653,7 +654,12 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         background_button(ui, t, p);
-        if bar_icon(ui, t, "\u{e57c}", v.hand, f.is_some(), l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). A left drag moves the preview")) { out.push(Action::ToggleHand); }
+        // the hand: a press picks it, a double press shows all (the first press is taken back; Mac, Akira 2026-12-04)
+        let text = if v.hand { icon("\u{e57c}", 14.0).color(t.select) } else { icon("\u{e57c}", 14.0) };
+        let hand = ui.add_enabled(f.is_some(), egui::Button::new(text).frame(v.hand).min_size(egui::vec2(21.0, 20.0)))
+            .on_hover_text(l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす。ダブルクリックで全体を表示", "Hand tool (P). A left drag moves the preview. Double-click to fit"));
+        if hand.double_clicked() { e.zoom = Default::default(); out.push(Action::ToggleHand); }
+        else if hand.clicked() { out.push(Action::ToggleHand); }
         if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }

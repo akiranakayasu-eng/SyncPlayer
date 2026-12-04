@@ -14,10 +14,10 @@ const I_WAND: &str = "\u{e6b6}";
 const I_ADD_POINT: &str = "\u{e3d6}";
 const I_POINT_OFF: &str = "\u{e32c}";
 const I_SWAP_IN_OUT: &str = "\u{e18c}";
-const I_FIT: &str = "\u{e09a}";
+/// The crop mark: not the preview's "fit" arrows, which mean something else (Mac, Akira 2026-12-04).
+const I_FIT: &str = "\u{e1d4}";
 const I_CLEAR: &str = "\u{e69a}";
-const I_ZOOM_OUT: &str = "\u{e30e}";
-pub(super) const I_ZOOM_IN: &str = "\u{e310}";
+pub(super) const I_HAND: &str = "\u{e57c}";
 const I_LINK: &str = "\u{e2e2}";
 const MAX_ZOOM: f32 = 16.0;
 /// Zoomed out down to half the window (Mac, Akira 2026-12-04); the picture can then be moved inside it.
@@ -70,6 +70,10 @@ pub struct CutUi {
     pub own_at: Option<f64>,
     pub own_playing: bool,
     own_tick: Option<std::time::Instant>,
+    /// The hand tool: a left drag moves the view instead of editing.
+    pub hand: bool,
+    /// The background switch was pressed: the preview's setting goes to the next one (taken by `draw`).
+    pub next_background: bool,
 }
 
 impl CutUi {
@@ -200,7 +204,6 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
     s.picks.retain(|&i| i < cut.shape.len());
-    let mut zoom_by = None;
     ui.horizontal_wrapped(|ui| {
         for (tool_, glyph, tip) in [(Tool::Move, I_CURSOR, l(p, "矢印: 点とハンドルをドラッグで動かす。空きをドラッグした枠で点を選ぶ", "Arrow: drag points and handles; drag a box on empty space to pick points")),
             (Tool::Pen, I_PEN, l(p, "ペン: クリックで角、ドラッグで曲線の点を足す。点をクリックすると消える（Alt でハンドルを片方だけ）", "Pen: click for a corner, drag for a curve point, click a point to delete it (Alt moves one handle)"))] {
@@ -241,8 +244,21 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             s.follow_show();
         }
         if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-        if tool(ui, I_ZOOM_OUT, s.zoomed() > MIN_ZOOM + 0.001, l(p, "縮小（50% まで。マウスのホイール・ピンチでも）", "Zoom out (down to 50 %; also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
-        if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（マウスのホイール・ピンチでも）。ホイールを押してドラッグ、2 本指のスクロール、Ctrl+ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Drag with the wheel pressed, scroll with two fingers, or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
+        // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
+        ui.label(RichText::new(format!("{:.0} %", s.zoomed() * 100.0)).small().monospace()).on_hover_text(l(p,
+            "拡大率（50%〜1600%）。ホイールで拡大・縮小、手のひらツールかホイールのボタンで動かす", "Zoom (50 %–1600 %). The wheel zooms; the hand tool or the middle button moves"));
+        let text = if s.hand { icon(I_HAND, 13.0).color(t.select) } else { icon(I_HAND, 13.0) };
+        let hand = ui.add(egui::Button::new(text).frame(s.hand).min_size(vec2(24.0, 20.0)))
+            .on_hover_text(l(p, "手のひらツール。左ドラッグで見る所を動かす。ダブルクリックで全体を表示", "Hand tool. A left drag moves the view. Double-click to show all"));
+        if hand.double_clicked() { s.hand = !s.hand; (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO); }
+        else if hand.clicked() { s.hand = !s.hand; }
+        let (sq, r) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
+        let sq = Rect::from_center_size(sq.center(), vec2(12.0, 12.0));
+        super::paint_background(ui.painter(), sq, sq, p.preview_bg);
+        ui.painter().rect_stroke(sq, 0.0, Stroke::new(1.0, if r.hovered() { t.select } else { t.weak }), egui::StrokeKind::Outside);
+        let now = [l(p, "黒", "black"), l(p, "白", "white"), l(p, "透明グリッド", "transparency grid")][(p.preview_bg as usize).min(2)];
+        let tip = if p.japanese { format!("背景: {now}（押すと切り替え。プレビューと同じ設定）") } else { format!("Background: {now} (click to switch; the same as the preview)") };
+        if r.on_hover_text(tip).clicked() { s.next_background = true; }
         if tool(ui, I_RESET, (s.zoomed() - 1.0).abs() > 0.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（100%、移動もやめる）", "Reset the view (100 %, no pan)")) {
             (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
         }
@@ -251,7 +267,6 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     let mut size = vec2(ui.available_width(), ui.available_width() / aspect);
     if size.y > 260.0 { size = vec2(260.0 * aspect, 260.0); }
     let (window, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-    if let Some(by) = zoom_by { s.set_zoom(s.zoomed() * by, window.size() / 2.0, window.size()); }
     // Over the picture (Mac #144): a mouse wheel zooms about the pointer; a touchpad's two-finger
     // scroll moves a zoomed view, and zooms with Ctrl (or Alt); a pinch zooms.
     if let Some(over) = r.hover_pos() {
@@ -293,7 +308,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             s.pressed_here = true;
             (s.pen_tap, s.tap_reduce, s.tap_toggle) = (None, None, None);
             let mut start = cut.clone();
-            let grip = if ctrl {
+            let grip = if ctrl || s.hand {
                 s.pan_from = s.pan;
                 Grip::Pan
             } else if let Some(grip) = xform_hit(cut, &s.picks, pointer, area) {
