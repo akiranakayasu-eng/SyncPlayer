@@ -100,6 +100,7 @@ impl App {
         if self.master.is_some() || self.args.local { return; }
         let Some(sh) = sh else { return };
         self.sharing.last_heard = Some(sh.rev.clone());
+        self.footage.addr = Some(SocketAddr::new(ip, sh.port));
         if self.sharing.have.as_deref() == Some(sh.rev.as_str()) || self.sharing.fetching.is_some() || now < self.sharing.next_fetch { return; }
         if let Some((rev, until)) = &self.sharing.failed { if *rev == sh.rev && now < *until { return; } }
         self.sharing.next_fetch = now + 1.0; // at most once a second
@@ -133,7 +134,7 @@ impl App {
                 // the seat is remembered under the same path as the opened show has
                 let path = real(&path);
                 if self.sharing.own_folder.is_none() && !is_received(&self.path) { self.sharing.own_folder = self.path.parent().map(PathBuf::from); }
-                crate::show::set_footage_folders(self.sharing.own_folder.iter().cloned().collect());
+                crate::show::set_footage_folders(crate::getfootage::folders(self.sharing.own_folder.as_ref()));
                 // the seat chosen for this copy before, else the one this PC is in now
                 let keep = if crate::memory::seat_for(&path).is_none() { seat_to_keep(&self.doc, &self.seat_name, &b) } else { None };
                 if let (Some(s), false) = (&keep, self.args.local) { crate::memory::remember(&path, s); }
