@@ -201,6 +201,10 @@ pub struct Prefs {
     pub hide_right: bool,
     pub left_tab: u8,
     pub right_tab: u8,
+    /// The tab under the preview: 0 = Screens, 1 = Debug (the Mac also has Seat Map there).
+    pub bottom_tab: u8,
+    /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
+    pub tab_order: String,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
     /// The Seat Map as a list, not cards.
@@ -411,7 +415,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if !p.hide_status {
             let max = (ui.available_height() - 200.0).max(80.0);
             let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
-                .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, out));
+                .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, e, out));
             if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
@@ -1014,15 +1018,65 @@ fn time_field(ui: &mut Ui, t: &Theme, edit: &mut Option<String>, focus: &mut boo
     TimeOut::None
 }
 
-fn tabs(ui: &mut Ui, current: &mut u8, names: &[&str]) {
+/// The order of a tab row (indices into its names), kept in `Prefs::tab_order` as "key:2,0,1;key2:…".
+fn tab_order(saved: &str, key: &str, n: usize) -> Vec<usize> {
+    let mut o: Vec<usize> = Vec::new();
+    let head = format!("{key}:");
+    if let Some(s) = saved.split(';').find_map(|s| s.strip_prefix(head.as_str())) {
+        for k in s.split(',').filter_map(|x| x.parse::<usize>().ok()) { if k < n && !o.contains(&k) { o.push(k); } }
+    }
+    for k in 0..n { if !o.contains(&k) { o.push(k); } }
+    o
+}
+
+fn set_tab_order(saved: &mut String, key: &str, order: &[usize]) {
+    let head = format!("{key}:");
+    let mut parts: Vec<String> = saved.split(';').filter(|s| !s.is_empty() && !s.starts_with(head.as_str())).map(String::from).collect();
+    parts.push(format!("{key}:{}", order.iter().map(|k| k.to_string()).collect::<Vec<_>>().join(",")));
+    *saved = parts.join(";");
+}
+
+/// Where a tab dropped at `x` goes: before the first other tab whose middle is to the right of it.
+fn drop_slot(order: &[usize], rects: &[egui::Rect], from: usize, x: f32) -> usize {
+    order.iter().enumerate().filter(|(_, k)| **k != from).filter(|(slot, _)| rects[*slot].center().x < x).count()
+}
+
+/// A row of tabs; drag a tab title sideways to change the order (kept per PC; Akira 2026-12-04).
+/// `current` and the order use the names' own numbers, so the order can change under a chosen tab.
+fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str]) {
+    let order = tab_order(order_saved, key, names.len());
     ui.add_space(2.0);
+    let mut rects = vec![egui::Rect::NOTHING; order.len()];
+    let mut moved: Option<(usize, f32)> = None;
+    let mut dragging: Option<(usize, f32)> = None;
     ui.columns(names.len(), |cols| {
-        for (k, name) in names.iter().enumerate() {
-            cols[k].vertical_centered_justified(|ui| {
-                if ui.selectable_label(*current == k as u8, *name).clicked() { *current = k as u8; }
+        for (slot, &k) in order.iter().enumerate() {
+            cols[slot].vertical_centered_justified(|ui| {
+                let r = ui.selectable_label(*current == k as u8, names[k]);
+                if r.clicked() { *current = k as u8; }
+                rects[slot] = r.rect;
+                let d = ui.interact(r.rect, r.id.with("tab drag"), egui::Sense::drag());
+                if d.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    if let Some(at) = d.interact_pointer_pos() { dragging = Some((k, at.x)); }
+                }
+                if d.drag_stopped() { if let Some(at) = d.interact_pointer_pos() { moved = Some((k, at.x)); } }
             });
         }
     });
+    if let Some((k, x)) = dragging {
+        let slot = drop_slot(&order, &rects, k, x);
+        let others: Vec<&egui::Rect> = order.iter().enumerate().filter(|(_, o)| **o != k).map(|(s, _)| &rects[s]).collect();
+        let line_x = if slot < others.len() { others[slot].left() - 1.0 } else { others.last().map(|r| r.right() + 1.0).unwrap_or(0.0) };
+        let r = rects.iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
+        ui.painter().line_segment([egui::pos2(line_x, r.top()), egui::pos2(line_x, r.bottom())], egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
+    }
+    if let Some((k, x)) = moved {
+        let slot = drop_slot(&order, &rects, k, x);
+        let mut next: Vec<usize> = order.iter().copied().filter(|o| *o != k).collect();
+        next.insert(slot.min(next.len()), k);
+        if next != order { set_tab_order(order_saved, key, &next); }
+    }
     ui.add_space(2.0);
 }
 
@@ -1337,10 +1391,9 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 
 fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let broken = v.clips.iter().any(|c| c.broken);
-    tabs(ui, &mut p.left_tab, &["Screens", if broken { "Footage ⚠" } else { "Footage" }]);
+    tabs(ui, &mut p.tab_order, "left", &mut p.left_tab, &["Layers", if broken { "Footage ⚠" } else { "Footage" }]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
-            section(ui, t, e, "screens", "Screens", |ui, e| screen_list(ui, v, p, t, e, out));
             section(ui, t, e, "layers", "Layers", |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
@@ -1660,7 +1713,13 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     if ui.button(words).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
 }
 
-fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+fn status(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    // Screens and Debug as tabs under the preview (Akira 2026-12-04; the Seat Map is its own window here).
+    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Debug"]);
+    if p.bottom_tab == 0 {
+        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out));
+        return;
+    }
     header_bar(ui, t, None, l(p, "Status（映像ごと）", "Status (per clip)"));
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1914,7 +1973,7 @@ fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
 }
 
 fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs(ui, &mut p.right_tab, &["Properties", "Setup", "Guide"]);
+    tabs(ui, &mut p.tab_order, "right", &mut p.right_tab, &["Properties", "Setup", "Guide"]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
         1 => {
             section(ui, t, e, "check", "Pre-show Check", |ui, _| crate::guide::check_list(ui, v, p, out));
