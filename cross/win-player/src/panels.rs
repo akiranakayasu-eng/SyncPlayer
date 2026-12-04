@@ -473,7 +473,11 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         let r = egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(p.left_width as f32).size_range(200.0..=520.0)
             .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
         // the width and the status' height are kept once the mouse is let go
-        if !ui.input(|i| i.pointer.primary_down()) { p.left_width = r.response.rect.width().round().clamp(200.0, 520.0) as u16; }
+        if !ui.input(|i| i.pointer.primary_down()) {
+            // written only when it changed (Mac #141: no writes for nothing)
+            let w = r.response.rect.width().round().clamp(200.0, 520.0) as u16;
+            if w != p.left_width { p.left_width = w; }
+        }
     }
     if !p.hide_right {
         egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(300.0).size_range(240.0..=600.0)
@@ -484,7 +488,10 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
             let max = (ui.available_height() - 200.0).max(80.0);
             let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
                 .frame(area(&t, 6)).show(ui, |ui| bottom(ui, v, p, &t, e, out));
-            if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
+            if !ui.input(|i| i.pointer.primary_down()) {
+                let h = r.response.rect.height().round().clamp(70.0, 2000.0) as u16;
+                if h != p.status_height { p.status_height = h; }
+            }
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
@@ -1177,17 +1184,6 @@ fn length_text(ui: &mut Ui, seconds: f64, width: f32, followed: bool, japanese: 
 /// The Mac's Color(0.42, 0.85, 1.0).
 pub(super) const LOOP_CYAN: Color32 = Color32::from_rgb(107, 217, 255);
 pub(super) const I_REPEAT: &str = "\u{e3f6}";
-/// The # column of the Layers list (ControlView.swift numberW).
-const NUMBER_W: f32 = 30.0;
-
-/// A number in the # column, right aligned. Returns the column's range, left and right.
-fn number_cell(ui: &mut Ui, text: &str, color: Color32) -> egui::Rangef {
-    ui.allocate_ui_with_layout(egui::vec2(NUMBER_W, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        ui.set_min_width(NUMBER_W);
-        ui.add(egui::Label::new(RichText::new(text).monospace().small().color(color)).selectable(false));
-    }).response.rect.x_range()
-}
-
 /// The row menu's switch: the loop length follows this clip, with a check mark while it does.
 fn loop_switch(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, clip: &str) {
     let words = l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length");
@@ -1212,7 +1208,6 @@ fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui
 /// (ascending, descending, off). Without one (Layers, which shows a # too) they are plain words:
 /// that list is the stack itself, front first (as the Mac's, Akira 2026-12-04).
 fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option<Sort>>, duration: &mut f32, width: f32) {
-    let with_number = sort.is_none();
     let head = |ui: &mut Ui, sort: &mut Option<&mut Option<Sort>>, name: &str, key: SortKey| {
         let Some(sort) = sort else {
             ui.add(egui::Label::new(RichText::new(name).small().strong().color(t.weak)).selectable(false));
@@ -1227,14 +1222,8 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     };
     ui.horizontal(|ui| {
         ui.add_space(4.0);
-        if with_number {
-            // over the rows' number column, then the room their eye takes
-            ui.allocate_ui_with_layout(egui::vec2(NUMBER_W, 16.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.set_min_width(NUMBER_W);
-                ui.add(egui::Label::new(RichText::new("#").small().strong().color(t.weak)).selectable(false));
-            });
-            ui.add_space(18.0);
-        }
+        // no # column (Mac #140): Layers' own order is kept, only not numbered
+        if sort.is_none() { ui.add_space(18.0); }
         head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
@@ -1572,9 +1561,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 p.layer_col = column;
                 let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
-                // Front first, numbered from the front (1 = frontmost), a folder's layers 1.1, 1.2, …
-                let of: Vec<Option<String>> = o.layers.iter().map(|l| l.folder.clone()).collect();
-                let (layer_numbers, folder_numbers) = crate::folders::numbers(&of, &o.folders);
+                // Front first; the rows carry no numbers (Mac #140), the order itself is unchanged.
                 let mut rows: Vec<(egui::Rect, String)> = vec![];
                 let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
                 let order = layer_order(v, e);
@@ -1586,7 +1573,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             let f = &o.folders[fi];
                             let members: Vec<&LayerView> = o.layers.iter().filter(|l| l.folder.as_deref() == Some(f.id.as_str())).collect();
                             let all_hidden = count > 0 && members.iter().all(|l| !l.visible);
-                            if let Some(rect) = folder_row(ui, p, t, e, out, Some(&o.id), f, count, Some(all_hidden), Some(&folder_numbers[fi])) { folder_rects.push((rect, f.id.clone())); }
+                            if let Some(rect) = folder_row(ui, p, t, e, out, Some(&o.id), f, count, Some(all_hidden)) { folder_rects.push((rect, f.id.clone())); }
                             continue;
                         }
                         crate::folders::Step::Item(k, inside) => (k, inside),
@@ -1595,15 +1582,14 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
-                    let mut number = egui::Rangef::NOTHING;
                     let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
                     // It shows a Cut: the picture is only that part of the movie.
                     let cut = shows_cut(v, layer);
                     let r = row(ui, t, lit, |ui| {
-                        if inside { ui.add_space(14.0); }
-                        number = number_cell(ui, &layer_numbers[k], weak(ui));
+                        // the eye first, in one column whatever the folder (Mac #146); only the name is indented
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
+                        if inside { ui.add_space(14.0); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
@@ -1640,10 +1626,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
-                    // a press on the number chooses nothing (Mac #120)
-                    let on_number = r.interact_pointer_pos().is_some_and(|at| at.x >= number.min - 4.0 && at.x <= number.max + 2.0);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
-                    else if r.clicked() && !on_number {
+                    else if r.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
                         if next.focus != chosen { out.push(Action::Chosen); }
@@ -1658,7 +1642,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         }
                         e.last_list = Some(List::Layers);
                     }
-                    if r.double_clicked() && !on_eye && !on_number && !renaming {
+                    if r.double_clicked() && !on_eye && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
                     }
                     let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
@@ -1732,7 +1716,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let (k, inside) = match step {
                         crate::folders::Step::Folder(fi, count) => {
                             let f = &v.footage_folders[fi];
-                            if let Some(rect) = folder_row(ui, p, t, e, out, None, f, count, None, None) { folder_rects.push((rect, f.id.clone())); }
+                            if let Some(rect) = folder_row(ui, p, t, e, out, None, f, count, None) { folder_rects.push((rect, f.id.clone())); }
                             continue;
                         }
                         crate::folders::Step::Item(k, inside) => (k, inside),
@@ -1793,19 +1777,19 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
 /// its layers; in Footage a press opens or closes it. A double click renames, the right-click menu
 /// deletes it (its items stay). Returns its rectangle, the place to let a dragged item go.
 #[allow(clippy::too_many_arguments)]
-fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, f: &crate::folders::FolderView, count: usize, all_hidden: Option<bool>, number: Option<&str>) -> Option<egui::Rect> {
+fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, f: &crate::folders::FolderView, count: usize, all_hidden: Option<bool>) -> Option<egui::Rect> {
     let renaming = e.folder_renaming.as_ref().map(|r| r.0 == f.id).unwrap_or(false);
     let mut eye = egui::Rect::NOTHING;
     let mut caret = egui::Rect::NOTHING;
     let mut typed: Option<Option<String>> = None;
     let chosen = screen.is_some() && e.folder_chosen() == Some(f.id.as_str());
     let r = row(ui, t, chosen, |ui| {
-        if let Some(number) = number { number_cell(ui, number, weak(ui)); }
-        caret =ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
-        ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
+        // Layers: the eye in the same column as the layers' eyes, then the caret and the folder (Mac #146)
         if let Some(hidden) = all_hidden {
             eye = ui.add(egui::Label::new(icon(if hidden { I_EYE_OFF } else { I_EYE }, 14.0)).selectable(false)).rect.expand(3.0);
         }
+        caret = ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
+        ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(RichText::new(count.to_string()).small().color(weak(ui)));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
