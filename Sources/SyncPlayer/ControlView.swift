@@ -2374,7 +2374,7 @@ struct Inspector: View {
                 SliderRow(label: L("縦の位置", "Position Y"), value: model.lookBinding(\.posY, 0), range: -1...1, defaultValue: 0, unit: ValueText.signedPercent,
                           help: L("Screen の高さに対する割合。＋で上へ", "Fraction of the Screen's height. + is up"))
                 SliderRow(label: L("大きさ", "Scale"), value: model.lookBinding(\.scale, 1), range: 0.1...4, defaultValue: 1, unit: ValueText.percent,
-                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく", "Scales the layer about the middle of its corners"))
+                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく（Screen に映る大きさが変わる）。Cut の編集窓の「表示 ％」は編集窓の見え方だけで、これとは別", "Scales the layer about the middle of its corners (changes its size on the Screens). The Cut editor's \"View %\" only changes how that window is viewed and is separate from this"))
                 SliderRow(label: L("回転", "Rotation"), value: model.lookBinding(\.rotation, 0), range: -180...180, defaultValue: 0, unit: ValueText.degrees)
                 Button(L("位置・大きさ・回転を戻す（0）", "Reset Transform (0)")) {
                     guard var s = model.selectedLook else { return }
