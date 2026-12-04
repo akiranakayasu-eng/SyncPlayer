@@ -602,7 +602,7 @@ struct CutShapeEditor: View {
                     if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
                     cut.shape[i] = p
                 }
-            case .marquee, .idle:
+            case .marquee, .idle, .pan:
                 return
             case .pen(let i):
                 guard i < cut.shape.count else { return }
