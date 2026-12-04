@@ -245,8 +245,12 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         }
         if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
-        ui.label(RichText::new(format!("{:.0} %", s.zoomed() * 100.0)).small().monospace()).on_hover_text(l(p,
-            "拡大率（50%〜1600%）。ホイールで拡大・縮小、手のひらツールかホイールのボタンで動かす", "Zoom (50 %–1600 %). The wheel zooms; the hand tool or the middle button moves"));
+        // "View": only how the editor shows the picture, not the Cut nor the layer's Scale (Mac #156)
+        let z = s.zoomed();
+        let words = if (z - 1.0).abs() < 0.001 { l(p, "表示 全体", "View: all").to_string() } else if p.japanese { format!("表示 {:.0} %", z * 100.0) } else { format!("View {:.0} %", z * 100.0) };
+        ui.label(RichText::new(words).small()).on_hover_text(l(p,
+            "編集窓の見え方だけ。Cut の形や Layers の大きさ（Scale）は変わらない。ホイールで拡大・縮小（50%〜1600%）、手のひらツールかホイールのボタンで動かす",
+            "Only how this editor shows the picture. The Cut's shape and the layer's Scale do not change. The wheel zooms (50 %–1600 %); the hand tool or the middle button moves"));
         let text = if s.hand { icon(I_HAND, 13.0).color(t.select) } else { icon(I_HAND, 13.0) };
         let hand = ui.add(egui::Button::new(text).frame(s.hand).min_size(vec2(24.0, 20.0)))
             .on_hover_text(l(p, "手のひらツール。左ドラッグで見る所を動かす。ダブルクリックで全体を表示", "Hand tool. A left drag moves the view. Double-click to show all"));

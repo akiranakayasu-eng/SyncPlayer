@@ -1295,7 +1295,7 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.edit.cuts.zoom = 1.5;
     u.frame(vec![]);
     u.frame(vec![]);
-    assert!(!u.find_all("150 %").is_empty(), "the zoom is shown");
+    assert!(!u.find_all("View 150 %").is_empty(), "the view zoom is shown");
     let after = points(&u);
     assert!((after[1].x - after[0].x - wide * 1.5).abs() < 0.5, "{after:?}");
     // Ctrl and a drag move the view: the points go with it, the Cut is not changed
