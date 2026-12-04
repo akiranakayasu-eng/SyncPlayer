@@ -199,8 +199,8 @@ struct CutShapeEditor: View {
                     }
                         .frame(width: g.size.width, height: g.size.height)
                         .contentShape(Rectangle())
-                        .onAppear { boxSize = g.size }           // the zoom buttons need the window's size before the pointer enters it
-                        .onChange(of: g.size) { boxSize = $0 }
+                        .onAppear { if boxSize != g.size { boxSize = g.size } }           // the zoom buttons need the window's size before the pointer enters it
+                        .onChange(of: g.size) { if boxSize != $0 { boxSize = $0 } }
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in change(dv(v), sz) }
                             .onEnded { v0 in
@@ -224,13 +224,20 @@ struct CutShapeEditor: View {
                         .onContinuousHover { phase in
                             switch phase {
                             case .active(let p):
-                                boxSize = g.size
-                                hoverBox = p
+                                // Set a state only when it really changed: a state set again (even to the same value) makes
+                                // SwiftUI build the view again, which asks for a hover update, which sets it again... the main
+                                // thread sat at 100 % while the pointer was over the editor (Pro sample 2026-12-04 22:13).
+                                if boxSize != g.size { boxSize = g.size }
+                                if hoverBox != p { hoverBox = p }
                                 let pc = CGPoint(x: p.x - o.width, y: p.y - o.height)
-                                hoverPoint = pointIndex(at: pc, sz)
-                                hoverLine = hoverPoint == nil ? lineHit(at: pc, sz) : nil
+                                let hp = pointIndex(at: pc, sz)
+                                if hoverPoint != hp { hoverPoint = hp }
+                                let hl = hp == nil ? lineHit(at: pc, sz) : nil
+                                if hl?.seg != hoverLine?.seg || hl?.t != hoverLine?.t || hl?.at != hoverLine?.at { hoverLine = hl }
                             case .ended:
-                                hoverPoint = nil; hoverLine = nil; hoverBox = nil
+                                if hoverPoint != nil { hoverPoint = nil }
+                                if hoverLine != nil { hoverLine = nil }
+                                if hoverBox != nil { hoverBox = nil }
                             }
                         }
                         .overlay(CutContextMenu { p in contextItems(at: CGPoint(x: p.x - o.width, y: p.y - o.height), sz) })
