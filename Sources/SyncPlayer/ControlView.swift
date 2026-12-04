@@ -1028,7 +1028,7 @@ struct Sidebar: View {
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
-                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id,
+                            LengthText(seconds: model.clipLength(c.id), loop: false,   // the loop mark is shown on Layers only (Akira 2026-12-05)
                                    selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id), colKey: "clips")
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
