@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Lists and the right column (Windows):** a click on the empty part under the Layers or Footage rows chooses nothing; hiding a layer with its eye keeps it chosen; the right column (Properties) can be made as narrow as 260, its Cut tools wrapping and its sliders shrinking (it still starts at 380) (Mac #176).
+- **Replace Clip (Windows):** pointing at a movie in the "Replace Clip" list plays it small and silent beside the list. Replacing changes only the source: position, size, rotation, corners, mesh, opacity and a given name stay; the Cut is the one exception (it belongs to the movie), so a movie without a Cut leaves the layer with none, said in one line (Mac #168).
 - **Cut frame reset (Windows):** next to "fit the frame to the shape" the Cut editor has "put the frame back to the whole movie" (dashed rectangle; also in the right-click menu). The frame goes back to 0, 0, 1, 1 and every path's points and handles keep their place in the movie; it is off when the frame already is the whole movie (Mac #169).
 - **Cut paths on the preview (Windows):** a scissors switch under the preview shows the chosen layer's Cut paths on the picture (closed white, open yellow) through its position, rotation, corners and mesh; points and handles are dragged there (the point stays under the pointer, found back through the mesh by Newton's method), Shift picks several, Delete removes the picked points (a closed path under 3 points goes), a click on the line adds a point. Other presses are the preview's own (choosing, moving, turning layers, the hand). New paths are still drawn with the Cut editor's pen (Mac #167).
 - **Deleting layers (Windows):** when no other layer uses the movie any more, its Cut goes with the layer (key, right-click and button alike), so a layer made from that movie again starts with the whole movie and default properties; Ctrl+Z brings the layer and the Cut back together. The confirmation says so (as on the Mac).
@@ -50,6 +51,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: 一覧の空白のクリックで選択を外す・目玉で隠しても選択は残す・右の列を 260 まで狭くできる**（Mac の #176 と同じ）: Layers と Footage の行のない所をクリックすると何も選ばない。目玉でレイヤーを隠しても、そのレイヤーの選択は残る。Properties の列は 260 まで狭くでき、Cut のツールは折り返し、スライダーは縮む（開いたときの幅は 380 のまま）。
+- **Windows: 「映像を替える」で映像名に重ねると小さく無音で再生し、替えてもプロパティはそのまま**（Mac の #168 と同じ）: 一覧の横に重ねた映像が小さく映る。替えるのはソースだけで、位置・大きさ・回転・四隅・メッシュ・不透明度・自分で付けた名前は残る。例外は Cut だけで、新しい映像に Cut が無ければ Cut なしに戻し、一行で知らせる（前は Cut を新しい映像へ写していた）。
 - **Windows: Cut の枠を映像全体に戻せるようにした**（Mac の #169 と同じ）: Cut 編集窓の「枠を形にぴったり合わせる」の隣に「枠を映像全体に戻す」（点線の四角）を足し、右クリックにも同じ項目を入れた。枠を 0, 0, 1, 1 に戻し、全パスの点とハンドルは映像の中の同じ場所に残る。枠がすでに全体なら押せない。
 - **Windows: Preview の上で Cut のパスを直接直す**（Mac の #167 と同じ）: Preview の下のはさみのボタンで、選んだレイヤーの Cut のパス（閉じた形は白、開いた線は黄）を、位置・回転・四隅・メッシュを通した形で絵の上に出す。点とハンドルをドラッグで動かす（メッシュのときも点がポインタの下に来るよう逆算する）。Shift で複数選ぶ、Delete で選んだ点を消す（閉じたパスは 3 点未満で消える）、線の上をクリックで点を足す。そのほかの押し方はいつもの Preview の操作。新しいパスは Cut の編集窓のペンで描く。
 - **Windows: レイヤーを消すと、ほかのレイヤーが使っていない映像の Cut も消える**（Mac と同じ）: キー・右クリック・ボタンのどれで消しても同じ。もう一度 Footage から入れたレイヤーは Cut なし・既定のプロパティで始まる。Ctrl+Z でレイヤーと Cut が一緒に戻る。確認の文にも書いた。

@@ -1110,9 +1110,8 @@ final class AppModel: ObservableObject {
                     guard let o = self.editOutputIndex,
                           let l = self.editOutputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
                     self.editOutputs[o].layers[l].visible = v
-                    // A hidden layer cannot be the selection (Akira 2026-12-03).
-                    if !v && self.selectedLayer == layerID { self.deselectLayers() }
-                    else if !v { self.layerPicks.remove(layerID) } })
+                    // Hiding a layer keeps the selection (Akira 2026-12-05; the eye column never changes it).
+                })
     }
 
     // MARK: outputs
