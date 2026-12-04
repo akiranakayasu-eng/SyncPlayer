@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⌥+角の点で拡大縮小、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⌥ on a point to scale, ⇧ for axis / 15°")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⇧ または ⌥ +角の点で縦横比を保って全体を拡大縮小（中心から）、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⇧ or ⌥ on a point to scale everything with the aspect kept (about the middle), ⇧ for axis / 15°")),
             KeyItem(key: "W / B", what: L("曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、四角いハンドルをドラッグで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles, drag a square one to bend the curve; 0 resets points and handles")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
@@ -1346,6 +1346,12 @@ final class AppModel: ObservableObject {
               let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
         show.outputs[o2].layers.removeAll { ids.contains($0.id) }
         layerPicks = []
+        // The loop followed this layer's clip and no layer shows it any more: stop following, keep
+        // the length as a typed one (nothing of the setting is left behind in the show).
+        if let lc = show.loopClip, gone.contains(where: { $0.clipID == lc }),
+           !show.seats.contains(where: { $0.outputs.contains { $0.layers.contains { $0.clipID == lc } } }) {
+            var s = show; s.loopClip = nil; show = s
+        }
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
@@ -1430,6 +1436,32 @@ final class AppModel: ObservableObject {
         // Dropped among a folder's layers: it joins that folder; dropped elsewhere it is out of folders.
         let tf = selectedOutputConfig?.layers.first { $0.id == target }?.folder
         moveLayers([id], toFolder: tf)
+    }
+
+    /// A dragged folder: all its layers move together to above (or below) the row dropped on. Dropped
+    /// on a layer of another folder it goes above / below that whole folder (never inside it).
+    func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
+        guard let c = selectedOutputConfig else { return }
+        let shown = Array(c.layers.reversed())
+        guard let t = shown.first(where: { $0.id == target }) else { return }
+        if t.folder == fid { return }
+        var block = shown.filter { $0.folder == fid }
+        guard !block.isEmpty else { return }
+        var rest = shown.filter { $0.folder != fid }
+        var at: Int
+        if let tf = t.folder {
+            let idx = rest.indices.filter { rest[$0].folder == tf }
+            at = below ? (idx.last ?? 0) + 1 : (idx.first ?? 0)
+        } else {
+            let i = rest.firstIndex { $0.id == target } ?? 0
+            at = below ? i + 1 : i
+        }
+        at = min(max(at, 0), rest.count)
+        rest.insert(contentsOf: block, at: at)
+        block = []
+        guard let o = selectedOutputIndex else { return }
+        let layers = Array(rest.reversed())
+        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
@@ -1599,6 +1631,15 @@ final class AppModel: ObservableObject {
         if s != show { show = s }
         notify(id == nil ? L("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip")
                          : L("ループの長さ: 「\(clipName(id!))」に合わせる", "Loop length: follows “\(clipName(id!))”"))
+    }
+
+    /// Turns "the loop follows this clip" on or off from a menu. Off keeps the current length as a
+    /// typed one.
+    func toggleLoopToClip(_ id: String) {
+        if show.loopClip == id {
+            var s = show; s.loopClip = nil; show = s
+            notify(L("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)"))
+        } else { loopToClip(id) }
     }
 
     /// Keeps loopLength equal to the followed clip's length once that is known.

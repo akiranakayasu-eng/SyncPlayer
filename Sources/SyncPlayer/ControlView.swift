@@ -720,6 +720,9 @@ struct Sidebar: View {
 
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
+        if l.folder != nil {
+            Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+        }
         if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
             Menu(L("フォルダへ入れる", "Move to Folder")) {
                 ForEach(folders) { f in
@@ -741,7 +744,10 @@ struct Sidebar: View {
                 Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
             }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(l.clipID) }
+            Button { model.toggleLoopToClip(l.clipID) } label: {
+                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
+                if model.show.loopClip == l.clipID { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
                 .disabled(!model.isMaster)
             Button(l.visible ? L("隠す", "Hide") : L("見せる", "Show")) { model.visibleBinding(l.id).wrappedValue.toggle() }
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
@@ -758,19 +764,6 @@ struct Sidebar: View {
     /// One layer's row of the Layers list.
     @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
-                        // The grip: drag from here (or from the number) to change the order, top = front.
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
-                            .frame(width: 14, height: 22)
-                            .contentShape(Rectangle())
-                            .onDrag {
-                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
-                                model.draggingLayer = l.id
-                                return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
-                            }
-                            .help(model.layerViewSort == nil ? L("ここをつかんで上下にドラッグすると重ね順が変わる（上が手前）。青い線の所に入る", "Grab here and drag up or down to change the order (top = front); it goes where the blue line is")
-                                  : L("表示を並べ替えている間は入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                         // The layer's place from the front, kept with it when the view is sorted.
                         Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
                             .frame(minWidth: 16, alignment: .trailing)
@@ -834,7 +827,7 @@ struct Sidebar: View {
                     // shows there as before. The row is grabbed by the grip at its left.
                     .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
                     .overlay(alignment: layerDropBelow ? .bottom : .top) {
-                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3) }
+                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
                     }
                     .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
                                                                           target: $layerDropTarget, below: $layerDropBelow))
@@ -845,8 +838,12 @@ struct Sidebar: View {
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
-                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 14, height: 22)
+            Button { model.toggleLayerFolder(f.id) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                    .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(f.open ? L("閉じる", "Close") : L("開く", "Open"))
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
             Button { model.toggleLayerFolderVisible(f.id) } label: {
                 Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
@@ -866,7 +863,11 @@ struct Sidebar: View {
             Text("\(count)").font(.caption).foregroundColor(.secondary)
         }
         .contentShape(Rectangle())
-        .onTapGesture { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } }
+        .onDrag {   // the whole folder row is grabbed: the folder moves with its layers
+            model.draggingLayer = "folder:" + f.id
+            return NSItemProvider(object: (LayerDrag.prefix + "folder:" + f.id) as NSString)
+        }
+        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } })
         .contextMenu {
             Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
             Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
@@ -881,6 +882,12 @@ struct Sidebar: View {
                 let id = String(text.dropFirst(LayerDrag.prefix.count))
                 DispatchQueue.main.async {
                     model.draggingLayer = nil
+                    if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
+                        if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f.id }) {
+                            model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
+                        }
+                        return
+                    }
                     let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
                     model.moveLayers(ids, toFolder: f.id)
                 }
@@ -935,7 +942,10 @@ struct Sidebar: View {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
             Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(c.id) }
+            Button { model.toggleLoopToClip(c.id) } label: {
+                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
+                if model.show.loopClip == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
                 .disabled(!model.isMaster)
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
@@ -984,7 +994,12 @@ struct Sidebar: View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
+<<<<<<< HEAD
             layersHeader
+=======
+            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+                         help: "", sortable: false)
+>>>>>>> origin/main
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -1323,7 +1338,9 @@ struct LayerRowDrop: DropDelegate {
                 if text.hasPrefix(ClipDrag.prefix) {
                     model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
                 } else if text.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
-                    model.moveLayer(String(text.dropFirst(LayerDrag.prefix.count)), toRowOf: row, below: isBelow)
+                    let id = String(text.dropFirst(LayerDrag.prefix.count))
+                    if id.hasPrefix("folder:") { model.moveFolder(String(id.dropFirst(7)), toRowOf: row, below: isBelow) }
+                    else { model.moveLayer(id, toRowOf: row, below: isBelow) }
                 }
             }
         }
@@ -2340,6 +2357,11 @@ struct Inspector: View {
                        isOn: Binding(get: { model.selectedLook?.meshFitOn ?? false }, set: { model.setMeshFit($0) }))
                     .disabled(model.selectedLayerShapeCut == nil && !(model.selectedLook?.meshFitOn ?? false))
                     .help(L("形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
+                if let look = model.selectedLook, look.meshFitOn, let cut = model.selectedLayerShapeCut,
+                   MeshFit.trouble(cut, nodes: look.meshFit, cols: look.meshCols, rows: look.meshRows) > 0 {
+                    Text(L("⚠︎ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。", "⚠︎ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers."))
+                        .font(.caption).foregroundColor(.orange)
+                }
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
                 Text(L("レイヤーの 4 つの角と曲面の点を、Screen の上で動かす。点はプレビューか Screen の窓でドラッグ。Tab で次の点、矢印で 1 px（shift で 10 px）。", "Moves the layer's corners and mesh points on the Screen. Drag points in the preview or a screen. Tab: next point, arrows: 1 px (shift: 10 px)."))
                     .font(.caption).foregroundColor(.secondary)
@@ -2420,13 +2442,19 @@ struct LengthText: View {
     var body: some View {
         let w = colKey == "layers" ? layersW : clipsW
         HStack(spacing: 2) {
-            if loop { Image(systemName: "repeat").font(.system(size: 9)) }
+            if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
+<<<<<<< HEAD
         .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
         .font(.system(size: 10, design: .monospaced))
         .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
+=======
+        .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
+        .foregroundColor(loop && !selected ? Color.cyan : selected ? Color(nsColor: UIColors.selectText) : .secondary)
+        .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
+>>>>>>> origin/main
     }
 }
 
@@ -2442,6 +2470,7 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
+<<<<<<< HEAD
     /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
     var colKey = "layers"
     static let durationDefault: CGFloat = 64
@@ -2449,9 +2478,15 @@ struct ColumnHeader: View {
     @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
     private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
+=======
+    /// false: plain column names (Layers: the order is the stack, set by dragging rows).
+    var sortable = true
+>>>>>>> origin/main
     var body: some View {
         HStack(spacing: spacing) {
-            if let w = numberWidth {
+            if let w = numberWidth, !sortable {
+                Text("#").frame(width: w, alignment: .trailing).foregroundColor(.secondary)
+            } else if let w = numberWidth {
                 // # ascending (1 on top) is the list's own order (nil), so a press turns it round
                 // from there, and from any other column goes back to it.
                 let up: Bool? = sort == nil ? true : (sort?.key == .number ? false : nil)
@@ -2482,9 +2517,12 @@ struct ColumnHeader: View {
         .padding(.horizontal, 10)
         .padding(.bottom, -2)
     }
-    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> some View {
+    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> AnyView {
+        if !sortable {
+            return AnyView(Text(title).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: alignment))
+        }
         let up: Bool? = sort?.key == key ? sort?.ascending : nil
-        return Button { sort = AppModel.nextSort(sort, key) } label: {
+        return AnyView(Button { sort = AppModel.nextSort(sort, key) } label: {
             HStack(spacing: 2) {
                 Text(title)
                 if let up { Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)) }
@@ -2494,7 +2532,7 @@ struct ColumnHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(help))
     }
 }
 
