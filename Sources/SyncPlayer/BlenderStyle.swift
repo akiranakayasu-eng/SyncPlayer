@@ -270,3 +270,21 @@ struct ColumnTitle: View {
             }
     }
 }
+
+
+/// A checkbox whose whole row (the box and its words) turns it on and off, not only the square
+/// (Akira 2026-12-05). Used for every checkbox in the app; switches and button-style toggles keep their own style.
+struct CheckLabelToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: configuration.isOn ? "checkmark.square.fill" : "square")
+                    .foregroundColor(configuration.isOn ? Color.accentColor : Color.secondary)
+                configuration.label
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
