@@ -2371,6 +2371,11 @@ final class AppModel: ObservableObject {
     /// What the delete key removes: set when a row of a left list is clicked (seat, output, layer,
     /// clip). Each removal asks first. Cleared after use.
     var deleteTarget: (() -> Void)?
+    /// The Cut outline editor's selected point: Delete / Backspace remove it while that editor was the
+    /// last thing clicked (set by CutShapeEditor; a click anywhere else makes it stale).
+    var cutPointDelete: (() -> Void)?
+    var cutEditorClickAt = Date.distantPast
+    var lastClickAt = Date.distantPast
     /// What ↑ ↓ move through, set with deleteTarget when a layer or footage row is clicked and
     /// cleared with it (Akira 2026-11-26: pick a row, then move with the arrow keys).
     var arrowTarget: ((Int) -> Void)?
@@ -2437,6 +2442,7 @@ final class AppModel: ObservableObject {
             // A click outside the left lists (preview, tabs, output windows) forgets what delete
             // would remove, so delete never removes something picked long ago (check 39).
             AppModel.undoHold = false   // a leftover drag's undo hold ends with the next click (check 47 L3)
+            self?.lastClickAt = Date()
             if let self, self.deleteTarget != nil || self.arrowTarget != nil {
                 var v: NSView? = nil
                 if let w = e.window, let cv = w.contentView {
@@ -2510,6 +2516,11 @@ final class AppModel: ObservableObject {
 
         switch e.keyCode {
         case 51, 117:                                                   // delete, forward delete
+            // A point of a Cut outline picked in the Footage panel's editor goes first (undoable, no question).
+            if !shift, let del = cutPointDelete, cutEditorClickAt >= lastClickAt, NSApp.keyWindow === control {
+                del()
+                return true
+            }
             // Deletes the row last clicked in the left lists (seat, output, layer, clip), asking first.
             // Only in the control window, and only until something outside the lists is clicked.
             guard let del = deleteTarget, !shift, NSApp.keyWindow === control else { return false }
