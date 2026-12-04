@@ -22,14 +22,14 @@ pub struct Ui2 {
 
 pub fn sample_view() -> View {
     let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -663,10 +663,11 @@ fn a_property_goes_back_by_its_mark_or_a_double_click_on_its_name() {
     u.time_passes();
     // marks of rows at their first value do nothing; scale's goes back to 100 %
     let marks = resets(&u);
-    u.click(marks[2]);
+    // opacity, position x and y, then scale
+    u.click(marks[3]);
     assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Scale, value: 1.0 }]);
     u.time_passes();
-    u.click(marks[0]);
+    u.click(marks[1]);
     assert!(edits(&u.take()).is_empty(), "already at its first value");
     u.time_passes();
     let name = *u.find_all("Rotation").iter().find(|p| p.x > 900.0).expect("the rotation's name");
@@ -787,9 +788,8 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
 fn dragging_a_property_changes_the_chosen_layer() {
     let mut u = Ui2::new();
     for round in 0..2 {
-        // opacity shows "100 %" below the scale's "100 %"
-        // the lower "100" of the right column is the opacity (the upper one is the scale)
-        let at = *u.find_all("100").iter().filter(|p| p.x > 900.0).last().expect("the opacity field");
+        // the upper "100" of the right column is the opacity (under it, the scale)
+        let at = *u.find_all("100").iter().find(|p| p.x > 900.0).expect("the opacity field");
         u.drag(at, at - egui::vec2(60.0, 0.0));
         let c = edits(&u.take());
         assert!(!c.is_empty(), "round {round}");
@@ -1004,24 +1004,144 @@ fn a_rows_loop_item_is_a_switch() {
     }
 }
 
-/// The three tabs of a movie's details: the Cuts are inside the third one (no section of their own),
-/// the chosen tab is kept, and a drag changes the order without opening another.
+/// A movie's details have Preview and Info; its Cut is a section of the layer's Properties, between
+/// Opacity and the transform, closed at first (Mac #123). A drag changes the tabs' order.
 #[test]
-fn the_cuts_of_a_movie_are_in_its_third_tab() {
+fn the_cut_of_a_layer_is_in_its_properties() {
     let mut u = Ui2::new();
-    u.height = 900.0;
+    u.height = 1400.0;
+    u.prefs.clip_tab = 2; // kept from the version with a Cuts tab
+    for _ in 0..3 { u.frame(vec![]); }
+    assert!(u.find_all("Cuts").is_empty() && u.find_all("Preview").len() == 1);
+    assert_eq!(u.prefs.clip_tab, 0, "falls back to Preview");
+    let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|p| p.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Cut"), right(&u, "Transform"));
+    assert!(opacity.y < cut.y && cut.y < transform.y);
+    assert!(u.find_all(I_SCISSORS).is_empty(), "closed at first");
+    u.click(cut);
     u.frame(vec![]);
-    u.frame(vec![]);
-    assert!(u.find_all(I_SCISSORS).is_empty() && u.find_all("Cuts").len() == 1, "no Cuts section under the details");
-    let at = u.find("Cuts"); u.click(at);
-    assert_eq!(u.prefs.clip_tab, 2);
-    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut list's own row is there");
-    let (cuts, preview) = (u.find("Cuts"), u.find("Preview"));
-    u.drag(cuts, preview - egui::vec2(20.0, 0.0));
-    assert!(u.find("Cuts").x < u.find("Preview").x, "{}", u.prefs.tab_order);
-    assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (2, "clipdetail:2,0,1"));
+    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut's own row is there");
+    assert!(u.prefs.folded.iter().any(|f| f == "cut:open"), "{:?}", u.prefs.folded);
+    // + makes the Cut of the layer's movie
+    u.take();
+    let plus = *u.find_all(I_PLUS).iter().find(|p| p.x > 900.0).expect("+");
+    u.click(plus);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddCut { clip, .. }] if clip == "c1"));
+    let (info, preview) = (u.find("Info"), u.find("Preview"));
+    u.time_passes();
+    u.drag(info, preview - egui::vec2(20.0, 0.0));
+    assert!(u.find("Info").x < u.find("Preview").x, "{}", u.prefs.tab_order);
+    assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (0, "clipdetail:1,0"));
 }
 
+/// The Cut editor's buttons for playing and for the view, and zoom and pan over the picture (Mac #121).
+#[test]
+fn the_cut_editor_plays_zooms_and_pans() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.3, 0.3), p(0.7, 0.3), p(0.7, 0.7), p(0.3, 0.7)] }];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.edit.folded.remove("cut");
+    for _ in 0..3 { u.frame(vec![]); }
+    let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|q| q.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    let play = right(&u, I_PLAY);
+    u.take();
+    u.click(play);
+    assert_eq!(u.take(), vec![Action::TogglePlay]);
+    let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
+    let before = points(&u);
+    let wide = before[1].x - before[0].x;
+    u.time_passes();
+    let zoom_in = right(&u, cuts::I_ZOOM_IN);
+    u.click(zoom_in);
+    u.frame(vec![]);
+    assert!((u.edit.cuts.zoomed() - 1.5).abs() < 1e-3);
+    let after = points(&u);
+    assert!((after[1].x - after[0].x - wide * 1.5).abs() < 0.5, "{after:?}");
+    // Ctrl and a drag move the view: the points go with it, the Cut is not changed
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    u.take();
+    let from = after[0] + egui::vec2(20.0, 20.0);
+    u.drag(from, from + egui::vec2(15.0, 10.0));
+    let moved = points(&u);
+    assert!((moved[0].x - after[0].x - 15.0).abs() < 0.5 && (moved[0].y - after[0].y - 10.0).abs() < 0.5, "{moved:?} {after:?}");
+    assert!(edits(&u.take()).is_empty());
+    // the wheel with Ctrl zooms about the pointer; without it, it moves the view
+    u.time_passes();
+    let level = u.edit.cuts.zoomed();
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Modifiers::COMMAND, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+    for _ in 0..20 { u.frame(vec![]); }
+    assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
+    u.modifiers = Modifiers::NONE;
+    u.time_passes();
+    let pan = u.edit.cuts.pan;
+    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
+    for _ in 0..20 { u.frame(vec![]); }
+    assert!(u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    // reset shows all of it again
+    u.time_passes();
+    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");
+    u.click(reset);
+    assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
+    // a follower cannot play
+    u.view.is_master = false;
+    u.time_passes();
+    u.take();
+    let play = right(&u, I_PLAY);
+    u.click(play);
+    assert!(u.take().is_empty());
+}
+
+/// The layer menu and Corner Pin and Mesh have the same switch for the mesh to follow the Cut's shape.
+#[test]
+fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    u.time_passes();
+    let words = "Mesh Follows the Cut's Shape";
+    let ask = |u: &mut Ui2| {
+        u.time_passes();
+        let row = in_list(u, "bravo.mp4");
+        u.right_click(row);
+        u.take();
+        let item = *u.find_all(words).iter().chain(u.find_all(&format!("✓ {words}")).iter()).find(|q| q.x < 700.0).expect("the menu's item");
+        assert!(item.y > u.find("Duplicate").y && item.y < u.find("Bring Forward").y);
+        u.click(item);
+        let got = edits(&u.take());
+        for pressed in [true, false] { u.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]); }
+        got
+    };
+    let on = vec![Change::MeshFit { layer: "l1".into(), on: true }];
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let mut cut = Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![] };
+    // no Cut, no outline, swapped inside out: nothing to follow
+    assert!(ask(&mut u).is_empty());
+    u.view.outputs[0].layers[0].cut = Some("k1".into());
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert!(ask(&mut u).is_empty());
+    cut.shape = vec![p(0.1, 0.1), p(0.9, 0.1), p(0.5, 0.9)];
+    cut.invert = true;
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert!(ask(&mut u).is_empty());
+    cut.invert = false;
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert_eq!(ask(&mut u), on);
+    // on: ticked, and can be turned off even with nothing left to follow
+    u.view.outputs[0].layers[0].mesh_fit_on = true;
+    u.view.outputs[0].layers[0].cut = None;
+    assert_eq!(ask(&mut u), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
+    // the same switch in Properties
+    u.time_passes();
+    let switch = *u.find_all(words).iter().find(|q| q.x > 900.0).expect("the switch");
+    u.click(switch);
+    assert_eq!(edits(&u.take()), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
+    assert!(u.find_all("notch is too deep").is_empty());
+}
 /// A layer with a Cut is marked with the scissors only: its row and its header have one name.
 #[test]
 fn a_layer_with_a_cut_is_only_marked() {
@@ -1178,7 +1298,7 @@ fn the_cut_outline_is_edited_with_several_points() {
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
     u.edit.clip = Some(u.view.clips[0].id.clone());
-    u.prefs.clip_tab = 2;
+    u.edit.folded.remove("cut");
     u.prefs.left_tab = 1;
     u.frame(vec![]);
     u.frame(vec![]);
@@ -1257,7 +1377,7 @@ fn the_cut_outline_has_the_menu_and_the_add_point_button() {
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
     u.edit.clip = Some(u.view.clips[0].id.clone());
-    u.prefs.clip_tab = 2;
+    u.edit.folded.remove("cut");
     u.prefs.left_tab = 1;
     u.frame(vec![]);
     u.frame(vec![]);

@@ -229,7 +229,7 @@ impl App {
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs, clips, footage_folders,
-            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.preview_drawing(),
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, editing: self.preview_drawing(),
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),

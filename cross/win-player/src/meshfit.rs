@@ -110,6 +110,28 @@ pub fn nodes(cut: &Cut, cols: usize, rows: usize) -> Option<Vec<f64>> {
     Some(g.iter().flat_map(|p| [p.0.clamp(0.0, 1.0), p.1.clamp(0.0, 1.0)]).collect())
 }
 
+/// How many inside points fall outside the outline plus how many mesh cells are folded over (0: the
+/// lattice follows the shape cleanly; MeshFit.swift `trouble`, a deep notch cannot).
+pub fn trouble(cut: &Cut, nodes: &[f64], cols: usize, rows: usize) -> usize {
+    let (w, h) = (cols + 1, rows + 1);
+    let poly = outline(cut);
+    if nodes.len() != w * h * 2 || poly.len() < 3 { return 0; }
+    let at = |i: usize, j: usize| (nodes[(j * w + i) * 2], nodes[(j * w + i) * 2 + 1]);
+    let inside = |p: P| (0..poly.len()).filter(|&i| {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0
+    }).count() % 2 == 1;
+    let cross = |p: P, q: P, r: P| (q.0 - p.0) * (r.1 - p.1) - (q.1 - p.1) * (r.0 - p.0);
+    let mut bad = (1..rows).flat_map(|j| (1..cols).map(move |i| (i, j))).filter(|&(i, j)| !inside(at(i, j))).count();
+    for j in 0..rows {
+        for i in 0..cols {
+            let (a, b, c, d) = (at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1));
+            bad += usize::from(cross(a, b, d) <= 0.0 || cross(c, d, b) <= 0.0);
+        }
+    }
+    bad
+}
+
 /// Every layer whose switch is on gets the lattice of its Cut's outline as it is now (an empty one
 /// when there is nothing to follow). A lattice that is already the same is left as written.
 pub fn refresh(doc: &mut Value) {
@@ -163,6 +185,15 @@ mod tests {
         assert!(nodes(&k, 4, 4).is_some_and(|n| n.len() == 50 && n.iter().all(|v| (0.0..=1.0).contains(v))));
         k.invert = true;
         assert!(nodes(&k, 4, 4).is_none());
+    }
+
+    #[test]
+    fn a_deep_notch_is_reported() {
+        let square = cut(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+        assert_eq!(trouble(&square, &nodes(&square, 4, 4).unwrap(), 4, 4), 0);
+        let u = cut(&[(0.0, 0.0), (0.2, 0.0), (0.2, 0.9), (0.8, 0.9), (0.8, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+        assert!(trouble(&u, &nodes(&u, 4, 4).unwrap(), 4, 4) > 0);
+        assert_eq!(trouble(&u, &[], 4, 4), 0);
     }
 
     #[test]

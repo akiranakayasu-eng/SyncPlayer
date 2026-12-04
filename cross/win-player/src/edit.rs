@@ -294,6 +294,8 @@ pub enum Change {
     MeshSize { layer: String, points: u64 },
     ResetTransform { layer: String },
     Grid { layer: String, on: bool },
+    /// The mesh follows the Cut's outline, or not (its points' moves start again).
+    MeshFit { layer: String, on: bool },
     /// A new seat with one empty Screen, named by the first free letter (AppModel.swift addSeat).
     AddSeat { id: String },
     /// A copy of a seat (its Screens and layers) as a start for a similar place.
@@ -482,6 +484,14 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             let n = (*points).clamp(2, 8);
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
             look.as_object_mut().map(|o| { o.remove("meshTan"); o.remove("meshFit"); });
+        }
+        // MeshFit.swift setMeshFit: the points' moves start again; the lattice is made after the edit (meshfit::refresh)
+        Change::MeshFit { layer, on } => {
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            if look["meshFitOn"].as_bool().unwrap_or(false) != *on {
+                (look["meshFitOn"], look["mesh"]) = (json!(on), json!([]));
+                look.as_object_mut().map(|o| { o.remove("meshTan"); if !on { o.remove("meshFit"); } });
+            }
         }
         Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
         Change::AddSeat { id } => {
@@ -1059,6 +1069,15 @@ mod tests {
             "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k", "look": { "meshFitOn": true, "meshCols": 2, "meshRows": 2, "meshFit": [] } }] }] }] });
         let fit = |d: &Value| d["seats"][0]["outputs"][0]["layers"][0]["look"]["meshFit"].as_array().unwrap().iter().filter_map(Value::as_f64).collect::<Vec<_>>();
         apply(&mut d, &Change::MeshSize { layer: "l1".into(), points: 3 }).unwrap();
+        assert_eq!(fit(&d).len(), 32);
+        // the switch: off drops the lattice and the points' moves, on makes it again
+        d["seats"][0]["outputs"][0]["layers"][0]["look"]["mesh"] = json!([0.1]);
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: true }).unwrap();
+        assert_eq!(d["seats"][0]["outputs"][0]["layers"][0]["look"]["mesh"], json!([0.1]), "already on: nothing changes");
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: false }).unwrap();
+        let look = &d["seats"][0]["outputs"][0]["layers"][0]["look"];
+        assert!(look["meshFitOn"] == json!(false) && look.get("meshFit").is_none() && look["mesh"] == json!([]), "{look}");
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: true }).unwrap();
         assert_eq!(fit(&d).len(), 32);
         let mut k = crate::show::Cut::read(&d["clips"][0]["cuts"][0]).unwrap();
         for p in &mut k.shape { p.x *= 0.5; }
