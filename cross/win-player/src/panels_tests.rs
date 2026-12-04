@@ -933,8 +933,10 @@ fn the_seat_list_columns_are_dragged_and_reset() {
 /// The Layers rows' menu item for the loop: a switch with a check mark (toggleLoopToClip).
 #[test]
 fn a_rows_loop_item_is_a_switch() {
-    for followed in [None, Some("c2")] {
+    // the last one: not the master, and it can still be turned off
+    for (followed, master) in [(None, true), (Some("c2"), true), (Some("c2"), false)] {
         let mut u = Ui2::new();
+        u.view.is_master = master;
         u.view.loop_clip = followed.map(String::from);
         u.frame(vec![]);
         let at = u.find("alpha.mp4"); // layer 2 (clip c2)

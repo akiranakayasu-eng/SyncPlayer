@@ -1119,7 +1119,8 @@ fn loop_switch(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, clip: &s
     let words = l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length");
     let on = v.loop_clip.as_deref() == Some(clip);
     let words = if on { format!("{I_CHECK} {words}") } else { words.to_string() };
-    if ui.add_enabled(v.is_master, egui::Button::new(words)).clicked() { out.push(Action::ToggleLoopToClip(clip.to_string())); ui.close(); }
+    // turning it off always works; only the master turns it on
+    if ui.add_enabled(v.is_master || on, egui::Button::new(words)).clicked() { out.push(Action::ToggleLoopToClip(clip.to_string())); ui.close(); }
 }
 
 /// A list row with the chosen one filled, text in the matching ink. Returns the whole row's presses.
