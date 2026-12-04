@@ -20,7 +20,7 @@ pub struct CutPoint { pub x: f64, pub y: f64, pub out: Option<(f64, f64)>, pub i
 pub struct Cut { pub id: String, pub name: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shape: Vec<CutPoint>, pub invert: bool }
 
 impl Cut {
-    fn read(v: &Value) -> Option<Cut> {
+    pub(crate) fn read(v: &Value) -> Option<Cut> {
         let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
         let w = n("w", 1.0).clamp(0.01, 1.0);
         let h = n("h", 1.0).clamp(0.01, 1.0);

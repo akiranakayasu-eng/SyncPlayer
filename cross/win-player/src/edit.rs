@@ -347,6 +347,13 @@ fn new_layer(id: &str, clip: &str) -> Value { json!({ "id": id, "clipID": clip, 
 
 /// Applies one change. Err: it cannot be done (the show is left as it was).
 pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
+    apply_change(doc, c)?;
+    // a mesh that follows its Cut's shape is made again when what it follows changed (AppModel.showDidChange)
+    crate::meshfit::refresh(doc);
+    Ok(())
+}
+
+fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
     let gone = || "that layer or clip is no longer in the show".to_string();
     let has_clip = |doc: &Value, id: &str| doc["clips"].as_array().map(|a| a.iter().any(|c| text(c, "id") == id)).unwrap_or(false);
     match c {
@@ -906,6 +913,22 @@ mod tests {
         apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k1".into() }).unwrap();
         assert!(d["clips"][0].get("cuts").is_none());
     }
+    #[test]
+    fn a_shape_following_mesh_follows_edits_made_here() {
+        let mut d = json!({ "clips": [{ "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k", "x": 0, "y": 0, "w": 1, "h": 1,
+                "shape": [{ "x": 0, "y": 0 }, { "x": 1, "y": 0 }, { "x": 1, "y": 1 }, { "x": 0, "y": 1 }] }] }],
+            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k", "look": { "meshFitOn": true, "meshCols": 2, "meshRows": 2, "meshFit": [] } }] }] }] });
+        let fit = |d: &Value| d["seats"][0]["outputs"][0]["layers"][0]["look"]["meshFit"].as_array().unwrap().iter().filter_map(Value::as_f64).collect::<Vec<_>>();
+        apply(&mut d, &Change::MeshSize { layer: "l1".into(), points: 3 }).unwrap();
+        assert_eq!(fit(&d).len(), 32);
+        let mut k = crate::show::Cut::read(&d["clips"][0]["cuts"][0]).unwrap();
+        for p in &mut k.shape { p.x *= 0.5; }
+        apply(&mut d, &Change::SetCut { clip: "c1".into(), cut: Box::new(k) }).unwrap();
+        assert!(fit(&d).iter().step_by(2).all(|u| *u <= 0.5 + 1e-9) && fit(&d)[6] > 0.49);
+        apply(&mut d, &Change::SetLayerCut { layer: "l1".into(), cut: None }).unwrap();
+        assert!(fit(&d).is_empty());
+    }
+
     #[test]
     fn replacing_a_layers_clip_keeps_its_cut() {
         let cut = json!({ "id": "k1", "name": "Cut 1", "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5, "invert": false,

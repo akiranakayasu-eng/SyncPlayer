@@ -37,6 +37,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 形に合わせたメッシュを、Windows の編集でも作り直す**（Akira さんの依頼 2026-12-04）: Mac が保存した `meshFit` の再生は PR #80 のまま（NAKA-MOUSE の画面で確かめた）。Windows で Cut の形・レイヤーの Cut・メッシュの数を変えたときは、Mac と同じ計算で `meshFit` を作り直す（作り直さないと古い形のまま残る）。オン・オフの画面は Windows には無い。
 - **Windows がマスターのときも素材を配る**（Akira さんの依頼 2026-12-04）: Windows のマスターも、開いているショーの映像とマスク画像を 47802 番で配る（`GET /footage` と `GET /footage/<名前>`。約束は docs/protocol.md の「Footage sharing」で、変えていない）。足りない素材のあるフォロワー（Windows・Mac）は Windows のマスターから取れる。NAKA-MOUSE の 1 台でマスターとフォロワーを動かして確かめた。Mac のフォロワーとはまだ確かめていない。
 - **マスターの Seat Map から、ほかの機器の Seat を変える**（Akira さんの依頼 2026-12-04、Mac・iOS。Windows は Windows スレッドが追って対応）: Seat Map の機器の行（リスト・札・Seat の無い機器）の ⇄ を押して Seat を選ぶと、その機器が自分でその Seat に切り替わる（マスターがビーコンで伝える。1〜2 秒）。これまでは各機器で Seat を選ぶしかなく、マスターの ⇄ は「この Mac」用だった。Pi の箱は Seat を持たないので対象外。選んだあとで機器の手元で Seat を変えたら、その選びが残る（マスターの指定は同じ値では繰り返さない）。まだ手元でビルドしていない（CI で確認）。
 - **Windows: 警告をクリックすると、何が起きたかと直し方を出す**（Akira さんの依頼 2026-12-04）: Seat Map の橙の警告（「missing mask …」「missing movie …」「版がちがう」「同じ Seat に 2 台」など）と Footage の「⚠ 開けない」を押すと、何が起きたか・直し方（1 クリックずつ）の小さな窓が出る。ほかの警告が出ている機器でも、同じ Seat に 2 台あるときは Seat 名の横に ⚠ が付く。Mac は PR #73 で対応済み。まだ手元でビルドしていない（CI のビルドで確認）。
