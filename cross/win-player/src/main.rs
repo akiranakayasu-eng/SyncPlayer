@@ -315,6 +315,11 @@ struct App {
     hand: bool,
     /// What a left drag on the preview's picture is doing while editing (move, turn, scale).
     gesture: Option<editing::Gesture>,
+    /// The Cut paths mode of the preview (Mac #167): on, the picked points (path, point), and the
+    /// point or handle held with the Cut as it was and the held place (the Cut's own, y down).
+    cut_path_on: bool,
+    cut_picks: std::collections::BTreeSet<(usize, usize)>,
+    cut_drag: Option<(editing::CutTarget, show::Cut, (f64, f64))>,
     /// The pointer on the Screen window (pixels).
     pointer: (f64, f64),
     seat_name: String,
@@ -583,7 +588,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
         };
         app.note_seat_chosen();
         app.follow_loop_clip();
