@@ -176,7 +176,7 @@ pub enum Action {
     /// The right-click menu in Mesh mode (Akira 2026-12-03).
     MeshOp(MeshOp),
     /// The preview, editing: a left drag begins on the picture at (x, y) (fractions, y up); the
-    /// third number is 40 pixels as a fraction of the picture's height; true = scale (⌥ on a point).
+    /// third number is 40 pixels as a fraction of the picture's height; true = scale (⇧ or ⌥ on a point).
     PressLayer(f64, f64, f64, bool),
     /// The pointer is at (x, y) while that drag goes on; shift held.
     DragLayer(f64, f64, bool),
@@ -532,7 +532,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                             out.push(Action::DragLayer(q.0, q.1, ui.input(|i| i.modifiers.shift)));
                         }
                     }
-                    if r.clicked() {
+                    if r.clicked() && !e.gesturing {
                         if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
@@ -598,7 +598,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
-        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⌥ で拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (⌥: scale)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
@@ -711,9 +711,11 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
     let pressed = ui.input(|i| i.pointer.primary_pressed());
     if pressed && r.hovered() {
         if let Some(k) = ui.input(|i| i.pointer.interact_pos()).and_then(nearest) {
-            if ui.input(|i| i.modifiers.alt) && !knob(k) {
-                // ⌥ on a point scales the layer about its middle (a pin / mesh point otherwise)
+            if ui.input(|i| i.modifiers.alt || i.modifiers.shift) && !knob(k) {
+                // ⇧ or ⌥ on a point scales the whole layer (corners and mesh), its aspect kept, about
+                // its middle; without them the point is taken (a pin / mesh point)
                 let q = crate::zoom::fraction(at, on(d.points[k]));
+                out.push(Action::ChoosePoint(k));
                 out.push(Action::PressLayer(q.0, q.1, 0.0, true));
                 e.gesturing = true;
             } else { e.point = Some(k); out.push(Action::ChoosePoint(k)); }

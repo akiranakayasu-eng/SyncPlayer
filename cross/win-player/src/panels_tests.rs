@@ -866,6 +866,24 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     assert!(asked.contains(&Action::ChoosePoint(2)), "{asked:?}");
     let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
     assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
+    // with ⇧ or ⌥ held the same drag scales the whole layer instead of moving the point
+    for held in [Modifiers::SHIFT, Modifiers::ALT] {
+        u.time_passes();
+        u.modifiers = held;
+        u.take();
+        u.drag(top_right, top_right + egui::vec2(-50.0, 30.0));
+        let asked = u.take();
+        assert!(asked.iter().any(|a| matches!(a, Action::PressLayer(_, _, _, true))), "{asked:?}");
+        assert!(asked.iter().any(|a| matches!(a, Action::DragLayer(..))), "{asked:?}");
+        assert!(asked.contains(&Action::ReleaseLayer));
+        assert!(!asked.iter().any(|a| matches!(a, Action::MovePoint(..) | Action::PickLayer(..))), "{asked:?}");
+        // a press without a drag changes nothing and picks nothing
+        u.time_passes();
+        u.take();
+        u.click(top_right);
+        let asked = u.take();
+        assert!(!asked.iter().any(|a| matches!(a, Action::MovePoint(..) | Action::DragLayer(..) | Action::PickLayer(..))), "{asked:?}");
+    }
 }
 #[test]
 fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
