@@ -111,6 +111,10 @@ pub struct Look {
     /// Bezier handles of the mesh (Settings.swift `meshTan`): per point the slope along the columns
     /// (x, y) and along the rows (x, y), per cell. Empty = the automatic Catmull-Rom smoothness.
     pub mesh_tan: Vec<f64>,
+    /// The mesh follows the layer's Cut outline (Settings.swift `meshFitOn` / `meshFit`): each point's
+    /// place in the picture (u, v), made by the Mac. Played as stored; empty / off = the regular lattice.
+    pub mesh_fit_on: bool,
+    pub mesh_fit: Vec<f64>,
     // edge blend of 0.3.4 and before (read only to build the Screen's blend)
     pub blend_l: f64, pub blend_r: f64, pub blend_t: f64, pub blend_b: f64, pub blend_gamma: f64,
 }
@@ -118,7 +122,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
-            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![],
+            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![], mesh_fit_on: false, mesh_fit: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
 }
@@ -142,13 +146,19 @@ impl Look {
         s.mesh_rows = v.get("meshRows").and_then(|x| x.as_i64()).unwrap_or(4) as usize;
         s.mesh = v.get("mesh").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         s.mesh_tan = v.get("meshTan").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+        s.mesh_fit_on = v.get("meshFitOn").and_then(|x| x.as_bool()).unwrap_or(false);
+        s.mesh_fit = v.get("meshFit").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         // Values from a hand-edited file: keep the mesh in the range the controls allow.
-        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; s.mesh_tan = vec![]; }
+        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; s.mesh_tan = vec![]; s.mesh_fit = vec![]; }
         s
     }
     /// The Bezier handles, only when they fit the mesh; None = automatic.
     pub fn tangents(&self) -> Option<&[f64]> {
         (self.mesh_tan.len() == (self.mesh_cols + 1) * (self.mesh_rows + 1) * 4).then_some(&self.mesh_tan[..])
+    }
+    /// The shape-following lattice, only when the switch is on and it fits the mesh; None = the regular one.
+    pub fn fit_nodes(&self) -> Option<&[f64]> {
+        (self.mesh_fit_on && self.mesh_fit.len() == (self.mesh_cols + 1) * (self.mesh_rows + 1) * 2).then_some(&self.mesh_fit[..])
     }
     /// Mesh offsets, always the right length (zeros when the stored list does not fit).
     pub fn mesh_offsets(&self) -> Vec<f64> {
