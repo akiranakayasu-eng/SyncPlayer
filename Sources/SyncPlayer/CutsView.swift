@@ -176,11 +176,11 @@ struct CutShapeEditor: View {
                     // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
                     Button { zoomOpen.toggle() } label: {
                         HStack(spacing: 3) {
-                            Text(abs(zoom - 1) < 0.001 ? L("全体", "Fit") : "\(Int((zoom * 100).rounded())) %").font(.system(size: 12).monospacedDigit())
+                            Text(L("表示 ", "View ") + (abs(zoom - 1) < 0.001 ? L("全体", "Fit") : "\(Int((zoom * 100).rounded())) %")).font(.system(size: 12).monospacedDigit())
                             Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                         }
                         .foregroundColor(Color(nsColor: UIColors.select))
-                        .frame(minWidth: 52, minHeight: 18)
+                        .frame(minWidth: 80, minHeight: 18)
                     }
                     .buttonStyle(BlenderButtonStyle(selected: zoomOpen))
                     .popover(isPresented: $zoomOpen, arrowEdge: .bottom) {
@@ -196,7 +196,7 @@ struct CutShapeEditor: View {
                         .buttonStyle(.plain)
                         .padding(10).frame(minWidth: 160, alignment: .leading)
                     }
-                    .help(L("拡大率（全体 = 枠いっぱい。50 % まで縮小できる）。ホイールで拡大縮小、ホイールを押し込んでドラッグか手のひらで動かす", "Zoom (Fit = the frame fills the window; down to 50 %). The wheel zooms; press the wheel in and drag, or use the hand, to move the view"))
+                    .help(L("この編集窓の「見え方」の拡大率だけ。Cut の形や、Layers の「大きさ（Scale）」は変わらない（Screen にも出ない）。全体 = 枠いっぱい、50 % まで縮小できる。ホイールで拡大縮小、ホイールを押し込んでドラッグか手のひらで動かす", "Only how this editor window is viewed. The Cut's shape and the layer's Scale in Layers do not change (and nothing shows on the Screens). Fit = the frame fills the window; down to 50 %. The wheel zooms; press the wheel in and drag, or use the hand, to move the view"))
                     BarIcon("hand.raised", on: handOn, L("手のひらツール。ドラッグで見る所を動かす。ダブルクリックで全体表示", "Hand tool. Drag to move the view. Double-click to fit")) { handOn.toggle() }
                         .onDoubleClick { zoom = 1; pan = .zero }
                     Button { bgOpen.toggle() } label: {
