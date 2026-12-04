@@ -50,13 +50,37 @@ impl App {
         // This PC's seat by id: renamed, it goes on under its new name; removed, the first one.
         let seats = doc["seats"].as_array();
         let id = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["id"].as_str()).map(String::from);
-        match Loaded::build(self.path.clone(), doc, id.as_deref(), self.args.w, self.args.h) {
+        // the seat looked at stays while it is there (Mac #173)
+        let view = self.other.as_ref().map(|o| o.seat_id.clone());
+        match Loaded::build_viewing(self.path.clone(), doc, id.as_deref(), view.as_deref(), self.args.w, self.args.h) {
             Ok(l) => {
                 self.update_show(l);
                 self.store.due = Some(Instant::now() + AFTER);
                 true
             }
             Err(e) => { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); self.notify(t); false }
+        }
+    }
+
+    /// Shows and edits another seat's Screens here (None or this PC's seat: its own again), while
+    /// this PC goes on playing its own seat (Mac #148/#173). Nothing is written.
+    pub fn view_seat(&mut self, id: Option<String>) {
+        let id = id.filter(|i| *i != self.seat_id);
+        if id == self.other.as_ref().map(|o| o.seat_id.clone()) { return; }
+        let own = self.seat_id.clone();
+        match Loaded::build_viewing(self.path.clone(), self.doc.clone(), Some(&own), id.as_deref(), self.args.w, self.args.h) {
+            Ok(l) => {
+                self.update_show(l);
+                self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+                (self.handle, self.handle_drag, self.cut_path_on, self.cut_drag) = (0, None, false, None);
+                self.cut_picks.clear();
+                let t = match &self.other {
+                    Some(o) => if self.prefs.japanese { format!("Seat「{}」の Screen を編集します（再生はこの PC の Seat のまま）", o.seat_name) } else { format!("Editing seat \"{}\"'s screens (this PC keeps playing its own seat)", o.seat_name) },
+                    None => self.tr("この PC の Seat に戻りました", "Back to this PC's seat"),
+                };
+                self.notify(t);
+            }
+            Err(e) => { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); self.notify(t); }
         }
     }
 
@@ -157,7 +181,7 @@ impl App {
             match replace {
                 Some(clip) => self.change(Change::ReplaceClip { clip, path: paths[0].clone() }),
                 None => {
-                    let screen = self.screens.get(self.screen_index()).map(|s| s.id.clone()).unwrap_or_default();
+                    let screen = self.chosen_screen().map(|s| s.id.clone()).unwrap_or_default();
                     self.change(Change::AddClips { screen, paths })
                 }
             }

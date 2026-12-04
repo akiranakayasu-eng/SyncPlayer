@@ -96,11 +96,12 @@ struct LayerGpu {
 }
 
 /// One Screen's window on the GPU: its surface and what is drawn into it. The movies' pictures are
-/// shared by all of them.
+/// shared by all of them. Without a window: another seat's Screen, drawn only into the preview
+/// ("edit another seat's screens", Mac #148/#173).
 struct Target {
     id: String,
-    window: Arc<Window>,
-    surface: wgpu::Surface<'static>,
+    window: Option<Arc<Window>>,
+    surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
     layers: Vec<LayerGpu>,
     overlay: Option<(Tex, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
@@ -200,7 +201,7 @@ impl Gpu {
         };
         surface.configure(&device, &config);
         let (alpha_mode, mailbox) = (config.alpha_mode, caps.present_modes.contains(&wgpu::PresentMode::Mailbox));
-        let first = Target { id: id.to_string(), window, surface, config, layers: vec![], overlay: None, mark_buf: None };
+        let first = Target { id: id.to_string(), window: Some(window), surface: Some(surface), config, layers: vec![], overlay: None, mark_buf: None };
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("layers"), source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -283,8 +284,10 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
     pub fn sync_targets(&mut self, want: &[(String, Arc<Window>)]) -> Result<(), String> {
         let mut old: Vec<Option<Target>> = std::mem::take(&mut self.targets).into_iter().map(Some).collect();
         let mut problem = None;
+        // the windowless ones (another seat's Screens) stay; sync_offscreen keeps them
+        for o in old.iter_mut() { if o.as_ref().is_some_and(|t| t.window.is_none()) { self.targets.extend(o.take()); } }
         for (id, window) in want {
-            let kept = old.iter_mut().find(|o| o.as_ref().map(|t| &t.id == id && t.window.id() == window.id()).unwrap_or(false)).and_then(Option::take);
+            let kept = old.iter_mut().find(|o| o.as_ref().map(|t| &t.id == id && t.window.as_ref().is_some_and(|w| w.id() == window.id())).unwrap_or(false)).and_then(Option::take);
             if let Some(t) = kept { self.targets.push(t); continue; }
             match self.instance.create_surface(window.clone()) {
                 Ok(surface) => {
@@ -296,18 +299,39 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                         desired_maximum_frame_latency: 1, alpha_mode: self.alpha_mode, view_formats: vec![],
                     };
                     surface.configure(&self.device, &config);
-                    self.targets.push(Target { id: id.clone(), window: window.clone(), surface, config, layers: vec![], overlay: None, mark_buf: None });
+                    self.targets.push(Target { id: id.clone(), window: Some(window.clone()), surface: Some(surface), config, layers: vec![], overlay: None, mark_buf: None });
                 }
                 Err(e) => problem = Some(format!("surface: {e}")),
             }
         }
         drop(old);
         // One Screen waits for its display's refresh (as before); several must not wait in turn.
-        let mode = if self.targets.len() > 1 && self.mailbox { wgpu::PresentMode::Mailbox } else { wgpu::PresentMode::Fifo };
+        let windows = self.targets.iter().filter(|t| t.surface.is_some()).count();
+        let mode = if windows > 1 && self.mailbox { wgpu::PresentMode::Mailbox } else { wgpu::PresentMode::Fifo };
         for t in &mut self.targets {
-            if t.config.present_mode != mode { t.config.present_mode = mode; t.surface.configure(&self.device, &t.config); }
+            let Some(surface) = &t.surface else { continue };
+            if t.config.present_mode != mode { t.config.present_mode = mode; surface.configure(&self.device, &t.config); }
         }
         match problem { Some(p) => Err(p), None => Ok(()) }
+    }
+
+    /// Windowless targets for another seat's Screens (id, width, height), drawn only into the
+    /// preview; the ones not asked for go. Their layers are set as a window's are.
+    pub fn sync_offscreen(&mut self, want: &[(String, u32, u32)]) {
+        self.targets.retain(|t| t.window.is_some() || want.iter().any(|w| w.0 == t.id));
+        for (id, w, h) in want {
+            if let Some(t) = self.targets.iter_mut().find(|t| &t.id == id) {
+                if t.window.is_none() { (t.config.width, t.config.height) = ((*w).max(16), (*h).max(16)); }
+                continue;
+            }
+            let config = wgpu::SurfaceConfiguration {
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT, format: self.format,
+                width: (*w).max(16), height: (*h).max(16),
+                present_mode: wgpu::PresentMode::Fifo, color_space: wgpu::SurfaceColorSpace::Auto,
+                desired_maximum_frame_latency: 1, alpha_mode: self.alpha_mode, view_formats: vec![],
+            };
+            self.targets.push(Target { id: id.clone(), window: None, surface: None, config, layers: vec![], overlay: None, mark_buf: None });
+        }
     }
 
     pub fn has_target(&self, id: &str) -> bool { self.targets.iter().any(|t| t.id == id) }
@@ -341,7 +365,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let Some(k) = self.targets.iter().position(|t| t.id == id) else { return };
         let t = &mut self.targets[k];
         t.config.width = w; t.config.height = h;
-        t.surface.configure(&self.device, &t.config);
+        if let Some(surface) = &t.surface { surface.configure(&self.device, &t.config); }
     }
 
     /// The editing marks over the Screen ([x, y, r, g, b, a], x and y as fractions); empty: none.
@@ -387,11 +411,11 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
 
     pub fn render(&mut self, id: &str, blend: &Blend, words: &crate::marks::Words) {
         let Some(k) = self.targets.iter().position(|t| t.id == id) else { return };
-        let frame = match self.targets[k].surface.get_current_texture() {
+        let Some(surface) = &self.targets[k].surface else { return };
+        let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
-                let t = &self.targets[k];
-                t.surface.configure(&self.device, &t.config); return;
+                surface.configure(&self.device, &self.targets[k].config); return;
             }
             _ => return,
         };
@@ -410,7 +434,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         self.draw(k, &mut enc, &target, true);
         if !words.is_empty() {
-            let scale = self.targets[k].window.scale_factor() as f32;
+            let scale = self.targets[k].window.as_ref().map(|w| w.scale_factor()).unwrap_or(1.0) as f32;
             let format = self.format;
             let painter = self.words.get_or_insert_with(|| crate::marks::Painter::new(&self.device, format));
             painter.paint(&self.device, &self.queue, &mut enc, &target, (vw, vh), scale, words);
