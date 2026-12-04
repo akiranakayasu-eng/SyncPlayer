@@ -333,6 +333,7 @@ impl App {
             Action::ClearCheck => self.checks = None,
             Action::OpenPractice => self.open_practice(),
             Action::OpenUrl(url) => crate::guide::open_url(url),
+            Action::Notify(text) => self.notify(text),
             Action::SawReboot(on) => {
                 let bit = crate::guide::Done::Rebooted.bit();
                 if on { self.prefs.learned |= bit } else { self.prefs.learned &= !bit }

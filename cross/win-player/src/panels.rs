@@ -160,6 +160,8 @@ pub enum Action {
     ClearCheck,
     OpenPractice,
     OpenUrl(&'static str),
+    /// Words to show for a while.
+    Notify(String),
     SawReboot(bool),
     ForgetDone,
     /// The answer to "which seat is this PC" (None: later).
