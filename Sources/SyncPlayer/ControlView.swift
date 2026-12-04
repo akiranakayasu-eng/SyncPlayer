@@ -741,7 +741,10 @@ struct Sidebar: View {
                 Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
             }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(l.clipID) }
+            Button { model.toggleLoopToClip(l.clipID) } label: {
+                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
+                if model.show.loopClip == l.clipID { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
                 .disabled(!model.isMaster)
             Button(l.visible ? L("隠す", "Hide") : L("見せる", "Show")) { model.visibleBinding(l.id).wrappedValue.toggle() }
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
@@ -935,7 +938,10 @@ struct Sidebar: View {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
             Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(c.id) }
+            Button { model.toggleLoopToClip(c.id) } label: {
+                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
+                if model.show.loopClip == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
                 .disabled(!model.isMaster)
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
@@ -2403,12 +2409,12 @@ struct LengthText: View {
     var selected = false
     var body: some View {
         HStack(spacing: 2) {
-            if loop { Image(systemName: "repeat").font(.system(size: 9)) }
+            if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
-        .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
+        .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
+        .foregroundColor(loop && !selected ? Color.cyan : selected ? Color(nsColor: UIColors.selectText) : .secondary)
+        .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
     }
 }
 
