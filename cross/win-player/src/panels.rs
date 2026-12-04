@@ -430,7 +430,7 @@ const I_WRAP: &str = "\u{e484}";
 /// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 /// The empty strip under the Layers list that takes a drop to the back (Mac #132).
-const END_STRIP: f32 = 12.0;
+const END_STRIP: f32 = 28.0;
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
 const I_PLUS: &str = "\u{e3d4}";
@@ -496,7 +496,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
     }
     if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(RIGHT_LEAST).size_range(RIGHT_LEAST..=640.0)
+        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(RIGHT_START).size_range(RIGHT_LEAST..=640.0)
             .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -631,8 +631,10 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
 
 const BAR_HEIGHT: f32 = 26.0;
 /// The right column (Properties) is never narrower than its rows of tools, so nothing is cut at the
-/// left (Mac #154, 380 pt).
-pub(crate) const RIGHT_LEAST: f32 = 380.0;
+/// left (Mac #154); since Mac #176 it can go down to 260, the Cut tools wrapping and the sliders shrinking.
+pub(crate) const RIGHT_LEAST: f32 = 260.0;
+/// How wide it starts (its tools fit on one row).
+pub(crate) const RIGHT_START: f32 = 380.0;
 
 /// The wheel zooms about the pointer; a touchpad's two-finger scroll moves, a pinch zooms.
 fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
@@ -1829,7 +1831,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
 
                 }
                 // The end of the list: dropped here (or lower), to the very back, in no folder (Mac #132).
-                let (end, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::hover());
+                let (end, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click());
+                // a click on the empty part under the rows chooses nothing (Mac #176)
+                if below.clicked() && e.dragging.is_none() { e.deselect(); e.last_list = None; }
                 if let Some(drag) = e.dragging.clone() {
                     let pointer = ui.input(|i| i.pointer.latest_pos());
                     // only inside the left column: let go elsewhere and nothing moves
@@ -1946,6 +1950,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         }
                     }
                 }
+                // a click on the empty part under the rows chooses nothing (Mac #176)
+                let (_, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click());
+                if below.clicked() && e.clip_dragging.is_none() { (e.clip, e.clip_picks, e.last_list) = (None, Picked::default(), None); }
                 clip_buttons(ui, v, p, e, out);
             });
             if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }

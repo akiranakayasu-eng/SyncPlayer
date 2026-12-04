@@ -1826,7 +1826,7 @@ fn a_right_click_on_the_preview_has_the_layers_menu() {
 fn the_right_column_is_wide_enough_for_properties() {
     let mut u = Ui2::new();
     for _ in 0..3 { u.frame(vec![]); }
-    let start = u.width - RIGHT_LEAST;
+    let start = u.width - RIGHT_START;
     for word in ["Properties", "Setup", "Guide"] {
         let at = u.find(word);
         assert!(at.x > start, "{word} at {at:?}, the column starts at {start}");
