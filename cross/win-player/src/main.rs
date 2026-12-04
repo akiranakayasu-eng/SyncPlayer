@@ -1035,7 +1035,7 @@ impl ApplicationHandler for App {
                 self.hide_pointer_here(&screen);
             }
             WindowEvent::CursorEntered { .. } => self.hide_pointer_here(&screen),
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => self.handle_drag = None,
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => (self.handle_drag, self.gesture) = (None, None),
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 self.select_screen(screen);
                 if self.grab_point(self.pointer) { return; }
