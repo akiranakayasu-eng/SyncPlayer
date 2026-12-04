@@ -280,4 +280,16 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(c.x, 0.2, accuracy: 1e-9); XCTAssertEqual(c.w, 0.6, accuracy: 1e-9)
         XCTAssertEqual(c.y, 0.2, accuracy: 1e-9); XCTAssertEqual(c.h, 0.7, accuracy: 1e-9)
     }
+
+    // The frame can go back to the whole movie after "fit the frame to the shape"; the outline stays in place in the movie.
+    func testResetRectToFrame() {
+        var c = Cut(id: "k", name: "k", x: 0, y: 0, w: 1, h: 1)
+        c.shape = [CutPoint(0.2, 0.3), CutPoint(0.6, 0.3), CutPoint(0.6, 0.8), CutPoint(0.2, 0.8)]
+        let before = c.shape.map { (c.x + $0.x * c.w, c.y + $0.y * c.h) }
+        c.fitRectToShape()
+        XCTAssertNotEqual(c.w, 1)
+        c.resetRectToFrame()
+        XCTAssertEqual(c.x, 0); XCTAssertEqual(c.y, 0); XCTAssertEqual(c.w, 1); XCTAssertEqual(c.h, 1)
+        for (a, b) in zip(before, c.shape.map { ($0.x, $0.y) }) { XCTAssertEqual(a.0, b.0, accuracy: 1e-9); XCTAssertEqual(a.1, b.1, accuracy: 1e-9) }
+    }
 }

@@ -254,6 +254,11 @@ struct CutShapeEditor: View {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
                     }
                     .disabled((baseCut?.closedPaths.isEmpty ?? true) || c.invert)
+                    IconButton("rectangle.dashed", L("枠を映像全体に戻す（「枠を形にぴったり合わせる」を取り消す。形は映像の中の同じ場所に残る）", "Put the frame back to the whole movie (undoes \"Fit the frame to the shape\"; the paths stay where they are in the movie)")) {
+                        pick(nil)
+                        model.updateCut(clipID: clipID, cutID: cutID) { $0.resetRectToFrame() }
+                    }
+                    .disabled(c.x == 0 && c.y == 0 && c.w == 1 && c.h == 1)
                     IconButton("square.dashed", L("パス（形）を全部消して長方形に戻す（⌘Z で戻せる）", "Delete every path (back to the rectangle; ⌘Z brings it back)")) {
                         deleteAllPaths()
                     }
@@ -410,12 +415,17 @@ struct CutShapeEditor: View {
     private func contextItems(at p: CGPoint, _ size: CGSize) -> [(String, Bool, () -> Void)] {
         let k = pointIndex(at: p, size)
         let has = !(cut?.shape.isEmpty ?? true)
+        let c0 = baseCut ?? Cut(id: "", name: "")
         let line = k == nil ? lineHit(at: p, size) : nil
         return [
             (L("ここに点を追加", "Add a Point Here"), line != nil, { if let l = line { addPoint(l.seg, l.t) } }),
             (L("この頂点を削除", "Delete This Point"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; deletePoint() }),
             (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; toggleSmooth() }),
             (L("すべての点を選ぶ", "Select All Points"), has, { selectAll() }),
+            (L("枠を映像全体に戻す", "Reset the Frame to the Whole Movie"), !(c0.x == 0 && c0.y == 0 && c0.w == 1 && c0.h == 1), {
+                pick(nil)
+                model.updateCut(clipID: clipID, cutID: cutID) { $0.resetRectToFrame() }
+            }),
             (L("このパスを削除", "Delete This Path"), has, { deleteActivePath() }),
             (L("パス（形）を全部削除", "Delete Every Path"), has, { deleteAllPaths() }),
             (L("内と外を入れ替える", "Swap Inside and Outside"), baseCut?.closedPaths.isEmpty == false, {

@@ -264,6 +264,23 @@ struct Cut: Codable, Equatable, Identifiable {
         clamp()
     }
 
+    /// Undoes `fitRectToShape`: the rectangle goes back to the whole movie frame and every path keeps its place in
+    /// the movie (its points are re-expressed against the frame). Does nothing when the rectangle is the frame.
+    mutating func resetRectToFrame() {
+        guard x != 0 || y != 0 || w != 1 || h != 1 else { return }
+        let ox = x, oy = y, ow = w, oh = h
+        func remap(_ pts: inout [CutPoint]) {
+            for i in pts.indices {
+                pts[i].x = ox + pts[i].x * ow; pts[i].y = oy + pts[i].y * oh
+                if pts[i].hasOut { pts[i].ox = ox + pts[i].ox! * ow; pts[i].oy = oy + pts[i].oy! * oh }
+                if pts[i].hasIn { pts[i].ix = ox + pts[i].ix! * ow; pts[i].iy = oy + pts[i].iy! * oh }
+            }
+        }
+        remap(&shape)
+        for k in more.indices { remap(&more[k].points) }
+        x = 0; y = 0; w = 1; h = 1
+    }
+
     /// Changes whenever the outline changes (so the mask picture is made again).
     var shapeKey: String {
         let closed = closedPaths
