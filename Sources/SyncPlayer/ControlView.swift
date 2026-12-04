@@ -687,10 +687,9 @@ struct Sidebar: View {
     // MARK: picking rows and the right-click menus
 
     /// 1 = frontmost (like After Effects).
-    private func layerNumber(_ id: String) -> Int {
-        let layers = model.selectedOutputConfig?.layers ?? []
-        return layers.count - (layers.firstIndex { $0.id == id } ?? 0)
-    }
+    /// The # of a layer or folder row: 1, 2, … from the front; inside a folder 1.1, 1.2, … (the numbers
+    /// follow the folders, and cannot be edited; Akira 2026-12-04).
+    private func layerNumber(_ id: String) -> String { model.layerNumbering[id] ?? "" }
 
     /// The # column's x range in the window, so a click there does not select (the number cannot be edited;
     /// Akira 2026-12-04).
@@ -775,8 +774,8 @@ struct Sidebar: View {
     @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
                         // The layer's place from the front, kept with it when the view is sorted.
-                        Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                            .frame(minWidth: 16, alignment: .trailing)
+                        Text(layerNumber(l.id)).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                            .frame(width: Self.numberW, alignment: .trailing)
                             .background(GeometryReader { g in
                                 Color.clear.onAppear { let f = g.frame(in: .global); numberColumn = (f.minX - 4)...(f.maxX + 2) }
                             })
@@ -849,8 +848,11 @@ struct Sidebar: View {
     }
 
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
+    static let numberW: CGFloat = 30
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
+            Text(layerNumber("folder:" + f.id)).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                .frame(width: Self.numberW, alignment: .trailing)
             Button { model.toggleLayerFolder(f.id) } label: {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
                     .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
@@ -989,7 +991,7 @@ struct Sidebar: View {
     }
 
     private var layersHeader: some View {
-        ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+        ColumnHeader(numberWidth: Self.numberW, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
                      help: "", sortable: false)
     }
 
@@ -2486,7 +2488,7 @@ struct LengthText: View {
         }
         .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
         .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
-        .foregroundColor(loop && !selected ? Color.cyan : selected ? Color(nsColor: UIColors.selectText) : .secondary)
+        .foregroundColor(loop ? Color(red: 0.42, green: 0.85, blue: 1.0) : selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
     }
 }
