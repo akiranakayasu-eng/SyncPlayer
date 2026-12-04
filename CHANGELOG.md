@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Replace Clip (Windows):** pointing at a movie in the "Replace Clip" list plays it small and silent beside the list. Replacing changes only the source: position, size, rotation, corners, mesh, opacity and a given name stay; the Cut is the one exception (it belongs to the movie), so a movie without a Cut leaves the layer with none, said in one line (Mac #168).
 - **Footage rows (Windows):** no loop mark (repeat icon and cyan length) any more; the plain grey length stays, and the loop mark is shown in the Layers rows only (Mac #161).
 - **Cut closed paths (Windows):** a Cut can hold several paths, read and written as the Mac does (`open`, `paths`; one closed path is written as before). Only closed paths cut, all of them together (swap inside/outside for the whole); open paths are only lines. In the editor the pen starts an open path (yellow), clicking its first point (green ring) closes it, and after that a pen click elsewhere starts another path; other paths are drawn thin, pressing one of their points or inside one edits that path. The menu has "Delete This Path" and "Delete Every Path"; fit-to-shape uses the box around every closed path; the mesh fit follows the first closed path (Mac #158).
 - **Cut editor pointer (Windows):** with several points picked, the pointer already changes when it is only over the box: two-way arrows on its handles (straight on the sides, slanted on the corners), a turning arrow just outside a corner; the hand tool shows an open hand (closed while dragging) (Mac #158).
@@ -45,6 +46,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 「映像を替える」で映像名に重ねると小さく無音で再生し、替えてもプロパティはそのまま**（Mac の #168 と同じ）: 一覧の横に重ねた映像が小さく映る。替えるのはソースだけで、位置・大きさ・回転・四隅・メッシュ・不透明度・自分で付けた名前は残る。例外は Cut だけで、新しい映像に Cut が無ければ Cut なしに戻し、一行で知らせる（前は Cut を新しい映像へ写していた）。
 - **Windows: Footage の行からループの青い印を外した**（Mac の #161 と同じ）: ループのアイコンと青い長さは Layers の行だけに出す。Footage の行は普通のグレーの長さ。
 - **Mac: レイヤーを消すと、そのレイヤーの Cut も消えるようにした**（2026-12-05）: レイヤーを消したとき（キー・右クリック・＋－ボタンのどれでも）、その映像をほかのレイヤーが使っていなければ、映像に付いていた Cut も一緒に消える。もう一度 Footage から入れたレイヤーは、Cut なし・既定のプロパティで始まる。ほかのレイヤーが使っている映像の Cut は残る。⌘Z でレイヤーと Cut が一緒に戻る。確認の文にも書いた。
 - **Windows: Cut のクローズパス（1 つの Cut に複数のパス）**（Mac の #158 と同じ）: ファイルの `open` と `paths` を Mac と同じに読み書きする（パスが 1 つで閉じていれば前と同じ書き方）。切り抜きに使うのは閉じたパスだけで、全部を合わせた形になる（内外の入れ替えも全体に）。開いたパスは線だけ。編集窓ではペンで打つと開いたパス（黄色）になり、最初の点（緑の輪）をクリックすると閉じる。閉じたあとにペンで別の所をクリックすると別のパスを描ける。ほかのパスは細い線で描き、その点か中を押すとそのパスの編集に移る。メニューに「このパスを削除」「パス（形）を全部削除」。「枠を形に合わせる」は閉じたパス全部を囲む。メッシュを形に合わせるのは最初の閉じたパス。

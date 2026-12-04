@@ -78,6 +78,8 @@ pub struct View {
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
     /// For the Cut editor: the chosen layer's movie at the playing position (clip id, texture).
     pub cut_still: Option<(String, egui::TextureId)>,
+    /// "Replace Clip": the movie under the pointer, small and silent (clip id, texture; Mac #168).
+    pub replace_still: Option<(String, egui::TextureId)>,
     /// The points being edited, drawn over the preview.
     pub editing: Option<Drawing>,
     /// This PC plays sound, and the clip (id) it plays.
@@ -269,6 +271,8 @@ pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize),
 /// Fields being typed or dragged, and folded sections.
 #[derive(Default)]
 pub struct Edit {
+    /// "Replace Clip": the movie under the pointer in the open list (set again on every frame it is drawn).
+    pub(crate) replace_hover: Option<String>,
     /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
     menu_point: Option<usize>,
     /// A movie being dragged toward a Footage folder.
@@ -1561,12 +1565,50 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
 }
 
 /// The movies of the show as menu items; the one pressed, if any.
-fn clip_menu(ui: &mut Ui, v: &View, current: &str) -> Option<String> {
-    let mut chosen = None;
-    for c in &v.clips {
-        if ui.selectable_label(c.id == current, &c.name).clicked() { chosen = Some(c.id.clone()); ui.close(); }
-    }
-    chosen
+/// "Replace Clip" (Mac #168): the movies, and beside them the one under the pointer playing small
+/// and silent. Only the source changes; a movie without a Cut leaves the layer with none, said in a line.
+fn replace_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, layer: &LayerView) {
+    ui.horizontal_top(|ui| {
+        let mut hovered = None;
+        let chosen = ui.vertical(|ui| {
+            ui.set_min_width(200.0);
+            let mut chosen = None;
+            egui::ScrollArea::vertical().max_height(320.0).show(ui, |ui| {
+                for c in &v.clips {
+                    let r = ui.selectable_label(c.id == layer.clip_id, &c.name);
+                    if r.hovered() { hovered = Some(c.id.clone()); }
+                    if r.clicked() { chosen = Some(c.id.clone()); }
+                }
+            });
+            chosen
+        }).inner;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(224.0, 126.0), egui::Sense::hover());
+        ui.painter().rect_filled(rect, 2.0, egui::Color32::BLACK);
+        match (&hovered, &v.replace_still) {
+            (Some(id), Some((of, tex))) if of == id => {
+                let size = v.clips.iter().find(|c| &c.id == id).and_then(|c| c.info).map(|(w, h, ..)| (w as f32, h as f32)).unwrap_or((16.0, 9.0));
+                let s = (rect.width() / size.0.max(1.0)).min(rect.height() / size.1.max(1.0));
+                let fit = egui::Rect::from_center_size(rect.center(), egui::vec2(size.0 * s, size.1 * s));
+                ui.painter().image(*tex, fit, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+            }
+            (Some(_), _) => {}
+            _ => {
+                let words = l(p, "映像に重ねると、ここに小さく再生", "Point at a clip to preview it here");
+                ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(11.0), weak(ui));
+            }
+        }
+        e.replace_hover = hovered;
+        if let Some(c) = chosen {
+            if c != layer.clip_id {
+                out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c.clone() }));
+                if shows_cut(v, layer) && v.clips.iter().find(|k| k.id == c).is_some_and(|k| k.cuts.is_empty()) {
+                    out.push(Action::Notify(l(p, "この映像には Cut が無いので、Cut なしに戻しました", "This clip has no Cut, so the layer is back to no Cut").to_string()));
+                }
+            }
+            e.replace_hover = None;
+            ui.close();
+        }
+    });
 }
 
 fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
@@ -1951,7 +1993,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     if !many {
         if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
         ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
-            if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
+            replace_menu(ui, v, p, e, out, layer);
             ui.separator();
             if ui.button(l(p, "ファイルから選ぶ…", "Choose a File…")).clicked() { out.push(Action::LayerFromFile(layer.id.clone())); ui.close(); }
         });
@@ -2179,7 +2221,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         ui.horizontal(|ui| {
             ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(l(p, "映像", "Clip")).color(weak(ui))));
             ui.menu_button(format!("{}  {I_CARET_DOWN}", layer.clip), |ui| {
-                if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
+                replace_menu(ui, v, p, e, out, layer);
             });
         });
         // As the Mac's Inspector: Source, Opacity, then the Cut of the footage (Akira 2026-12-04).

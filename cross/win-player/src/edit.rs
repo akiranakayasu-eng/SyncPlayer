@@ -418,20 +418,12 @@ fn new_clip_id(clips: &[Value]) -> String {
     format!("c{n}")
 }
 
-/// Shows another movie on a layer (Show.swift replaceLayerClip): the layer takes the new movie's
-/// Cut. When it had a Cut and the new movie has none (and no other layer uses that movie), the Cut
-/// is copied over, so replacing the movie keeps the shape.
+/// Shows another movie on a layer (Show.swift replaceLayerClip, Mac #168): only the source changes;
+/// position, scale, corners, mesh, opacity and the given name stay. The Cut is the one exception: it
+/// belongs to the movie, so the layer takes the new movie's Cut, or none when it has none.
 fn replace_layer_clip(doc: &mut Value, layer: &str, clip: &str) {
-    let Some((old_clip, cut_id)) = layer_mut(doc, layer).map(|l| (text(l, "clipID").to_string(), text(l, "cutID").to_string())) else { return };
+    let Some(old_clip) = layer_mut(doc, layer).map(|l| text(l, "clipID").to_string()) else { return };
     if old_clip == clip { return; }
-    let old = clip_cut(doc, &old_clip).filter(|k| !cut_id.is_empty() && text(k, "id") == cut_id);
-    let mut used = false;
-    each_layer(doc, |l| used |= text(l, "clipID") == clip && text(l, "id") != layer);
-    if let (None, Some(mut k), false) = (clip_cut(doc, clip), old, used) {
-        let taken: Vec<String> = clips_of(doc).flat_map(|c| c["cuts"].as_array().into_iter().flatten()).map(|k| text(k, "id").to_string()).collect();
-        k["id"] = json!(new_cut_id(taken.iter().map(String::as_str)));
-        if let Some(c) = clip_mut(doc, clip) { c["cuts"] = json!([k]); }
-    }
     let now = cut_id_of(doc, clip);
     if let Some(l) = layer_mut(doc, layer) {
         l["clipID"] = json!(clip);
@@ -1144,11 +1136,9 @@ mod tests {
                 { "id": "c3", "path": "c.mp4", "cuts": [other] }, { "id": "c4", "path": "d.mp4" } ],
             "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [ { "id": "l1", "clipID": "c1", "cutID": "k1", "look": { "corners": [0,0,1,0,1,1,0,1] } }, { "id": "l2", "clipID": "c4" } ] } ] } ] });
         let to = |d: &mut Value, clip: &str| apply(d, &Change::LayerClip { layer: "l1".into(), clip: clip.into() }).unwrap();
-        // no Cut there and nobody else on it: the Cut is copied, and the corners stay
+        // only the source changes (Mac #168): no Cut there, so the layer has none; the corners stay
         to(&mut d, "c2");
-        let k = layer(&d, 0)["cutID"].as_str().unwrap().to_string();
-        assert_ne!(k, "k1");
-        assert_eq!((d["clips"][1]["cuts"][0]["id"].as_str(), &d["clips"][1]["cuts"][0]["shape"]), (Some(k.as_str()), &d["clips"][0]["cuts"][0]["shape"]));
+        assert_eq!((layer(&d, 0).get("cutID"), d["clips"][1].get("cuts")), (None, None));
         assert_eq!(layer(&d, 0)["look"]["corners"].as_array().map(|a| a.len()), Some(8));
         // a movie with a Cut of its own: that one
         to(&mut d, "c3");
