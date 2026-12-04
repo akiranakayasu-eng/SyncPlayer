@@ -161,7 +161,10 @@ struct SeatMapView: View {
                     .padding(.horizontal, 14).padding(.bottom, 12)
                 } else {
                 ScrollView {
-                    if asList { list(devs) } else { cards(devs) }
+                    if asList {
+                        // Narrow panel: the table keeps its columns (header and rows share them) and scrolls sideways.
+                        ScrollView(.horizontal) { list(devs).fixedSize(horizontal: true, vertical: false) }
+                    } else { cards(devs) }
                     loose(devs)
                 }
                 }
@@ -180,23 +183,35 @@ struct SeatMapView: View {
         let known = Set(seats.map(\.name))
         // A machine without a seat counts too (its dot is orange, check 2 N3).
         let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
-        return HStack(spacing: 16) {
-            stat("Seats", "\(seats.count)")
+        return ViewThatFits(in: .horizontal) {
+            headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: false)
+            headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// One line, never wrapped: if the full row does not fit, the compact one drops the stat names and
+    /// the "Seat" word of the add button (Akira 2026-12-04: the header broke into two lines when narrow).
+    private func headerRow(_ devs: [Device], seats: [Seat], filled: Int, errs: [Double], issues: Int, compact: Bool) -> some View {
+        HStack(spacing: compact ? 10 : 16) {
+            stat("Seats", "\(seats.count)", compact: compact)
             // A follower without the master's list hears only itself: the other seats are not "offline", they are unknown.
             let heard = model.isMaster || model.masterDevices != nil
-            stat("Online", heard ? "\(filled)/\(seats.count)" : "—", bad: heard && filled < seats.count)
+            stat("Online", heard ? "\(filled)/\(seats.count)" : "—", bad: heard && filled < seats.count, compact: compact)
             stat("Max error", errs.max().map { String(format: "%.1f ms", $0) } ?? "—",
-                 bad: (errs.max() ?? 0) > Self.errLimit)
+                 bad: (errs.max() ?? 0) > Self.errLimit, compact: compact)
             if issues > 0 {
                 Label("\(issues)", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange).font(.callout.weight(.semibold))
+                    .foregroundColor(.orange).font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
                     .help(L("確かめることがある機器の数", "Machines that need a look"))
             }
             Spacer()
             // Seats are added, copied, renamed, deleted and switched here (Akira 2026-12-03). The master
             // alone edits the show's seats; on a follower the buttons say so.
             Button { masterDo { model.addSeat() } } label: {
-                Label(L("Seat", "Seat"), systemImage: "plus").font(.callout.weight(.semibold))
+                Group {
+                    if compact { Image(systemName: "plus") } else { Label("Seat", systemImage: "plus") }
+                }.font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
             }
             .buttonStyle(BlenderButtonStyle())
             .disabled(!model.isMaster)
@@ -204,17 +219,19 @@ struct SeatMapView: View {
                                  : L("マスターにすると使える", "Available when this Mac is the master"))
             BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
                 .help(L("札で並べる / 一覧で並べる", "Cards / List"))
+                .fixedSize()
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
-    private func stat(_ title: String, _ value: String, bad: Bool = false) -> some View {
+    private func stat(_ title: String, _ value: String, bad: Bool = false, compact: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Text(title).foregroundColor(.secondary)
+            if !compact { Text(title).foregroundColor(.secondary) }
             Text(value).font(.system(.callout, design: .monospaced).weight(.semibold))
                 .foregroundColor(bad ? .orange : .primary)
         }
-        .font(.callout)
+        .font(.callout).lineLimit(1).fixedSize()
+        .help(title)
     }
 
     // MARK: cards
@@ -425,10 +442,12 @@ struct SeatMapView: View {
                 .padding(.horizontal, 7).padding(.vertical, 3)
         } else {
             menu(HStack(spacing: 4) {
-                Text(seat.name).foregroundColor(dim ? .secondary : .primary)
-                if crown { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
+                // Icons keep their place at the right of the name and never shrink; the name shortens first.
+                Text(seat.name).foregroundColor(dim ? .secondary : .primary).lineLimit(1).truncationMode(.tail)
+                if crown { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).fixedSize().layoutPriority(1) }
                 if clash {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.system(size: 10))
+                        .fixedSize().layoutPriority(1)
                         .warningHelp("same seat")
                         .help(L("同じ Seat に 2 台。押すと説明", "Two in one seat. Click for details"))
                 }
@@ -474,7 +493,7 @@ struct SeatMapView: View {
                 }
             }
         }
-        .font(.caption)
+        .font(.caption).lineLimit(1)
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
