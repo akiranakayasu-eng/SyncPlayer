@@ -193,6 +193,23 @@ The seat stays when the show is the same one. Checked on real machines 2026-12-0
 PCs, and NAKA-MOUSE ↔ Pro (Mac 0.3.8-dev, 1c1dcc3) both ways, iPad 0.2.2 receiving too. A connection
 is closed 3 s after it opens, however slowly the other side reads or writes.
 
+## Footage sharing, follower side (docs/protocol.md "Footage sharing"; added 2026-12-02)
+While this PC follows a master whose show it has received, it asks the master (TCP 47802) for the
+list of movies and masks and fetches what it lacks or has another copy of (`getfootage.rs`; the
+list and the download are in `cross/proto/src/footage.rs`, which Mac, iOS and the Pi box may copy).
+- Fetched files are kept in `%APPDATA%\SyncPlayer\footage` and looked for first, then next to this
+  PC's own show. A file already there (same size and SHA-256) is never fetched again.
+- A file comes to `<name>.part` (a break is continued with `Range`), is checked for size and
+  SHA-256, and only then becomes `<name>.new`. Nothing is half written under the real name.
+- A movie this PC lacks is put in place at once and the show is read again. A newer copy of a movie
+  that is playing is fetched at no more than 8 MB/s and swapped at the next loop point (the movie's
+  player stops, the file is renamed, the show is read again; about a second of stall on that movie
+  only, the other clips go on). A file that Windows still holds is tried again at the next loop point.
+- The ping's status says `素材が壊れている: name` (hash mismatch) or `容量不足: name` (size + 1 GB
+  must fit); a name the master does not offer shows as `素材がない` as before. The status text shows
+  the progress. Nothing is deleted because the master does not list it.
+- Not yet checked on real machines (needs a Mac 0.3.9 master with footage and two PCs).
+
 **No key (read before an exhibition).** Anyone on the same network can send a beacon that names
 another show, and every follower will switch to it (it cannot reach files outside the footage
 folder, but it can blank screens or change seats). Run exhibitions on a closed network of their own
