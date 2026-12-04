@@ -66,6 +66,7 @@ mod theme;
 mod thumbs;
 mod timefmt;
 mod ui;
+mod warnhelp;
 mod warp;
 mod zoom;
 
