@@ -8,7 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
-- **Layers (Windows):** the # column and its numbers are hidden, as on the Mac (the order itself is unchanged). Dragging a column line now follows the pointer from where it was pressed, so widths no longer flicker while dragged.
+- **Layers (Windows):** every eye stands in one column at the left, in a folder or not (only the name is indented), as on the Mac (#146). The # column and its numbers are hidden, as on the Mac (the order itself is unchanged). Dragging a column line now follows the pointer from where it was pressed, so widths no longer flicker while dragged.
 - **Seat Map:** devices that do not name a Seat are shown separately as "No Seat selected" instead of being counted in Seat A (Mac and Windows). The warning for two devices in one Seat now reads "2 devices in the same Seat (fine for a spare)". Selected rows in the list are drawn as one continuous band.
 - **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Creating, removing or changing a Cut keeps the layer's corner pin and mesh (Mac and Windows), and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
 - **Seats:** adding, duplicating, renaming, deleting and "make this Mac this Seat" now live in the Seat Map (card menus, right-click, double-click to rename, "+" card). On followers these controls are greyed out with an explanation. Per-Seat audio volume and output device (`audioVolume`, `audioDevice`).
@@ -38,7 +38,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
-- **Windows: Layers の # の欄と番号を隠した・幅のドラッグのちらつきを防いだ**（2026-12-04、Mac の #140・#141 と同じ）: Layers とフォルダの行に番号が出なくなった（並び順は変えていない）。列の線のドラッグは、押した位置からの画面上の移動量で幅を決め、変わらないときは書き直さない。パネルの境界・下の一覧の高さも、変わったときだけ覚える。CI の自動試験で確認（実機でのドラッグはまだ）。
+- **Windows: Layers の目玉を左端の 1 列にそろえた（Mac の #146 と同じ。フォルダの中は名前だけ下げる）・# の欄と番号を隠した・幅のドラッグのちらつきを防いだ**（2026-12-04、Mac の #140・#141 と同じ）: Layers とフォルダの行に番号が出なくなった（並び順は変えていない）。列の線のドラッグは、押した位置からの画面上の移動量で幅を決め、変わらないときは書き直さない。パネルの境界・下の一覧の高さも、変わったときだけ覚える。CI の自動試験で確認（実機でのドラッグはまだ）。
 - **Seat Map のリスト⇄アイコン切り替えが効かない不具合を直した**（Akira さんの報告 2026-12-04、Mac）: #101 で上の行に入れた「幅に合わせて切り替える」部品が、右上の表示切り替えボタンの反応を奪っていた疑い。幅を測って決める方式に替えた（見た目は同じ）。まだ手元でビルドしていない（CI で確認）。
 - **Cut の編集ウィンドウの拡大縮小が効かない・重い不具合を直した**（Akira さんの報告 2026-12-04、Mac）: ＋/− ボタンは、窓の上にカーソルを一度入れるまで何も起きなかった（窓の大きさを、カーソルが入ったときにしか覚えていなかった）。また拡大すると、拡大した大きさの絵を毎回丸ごと描いていたので、拡大するほど重くなり、カーソルを動かすだけで固まることがあった。描くのは窓の大きさだけにして（ずらして描く）、拡大しても軽くした。さらに、カーソルが編集ウィンドウの上にあるあいだ主スレッドが 100 % になり数十秒止まる原因（Pro の sample で確認）を直した: ホバーの状態を、値が変わっていなくても毎回書き直していたため、画面の作り直し → ホバー更新 → また書き直し、がくり返されていた。変わったときだけ書く。まだ手元でビルドしていない（CI で確認）。
 - **Windows: Screen を別の Seat へ移せる**（2026-12-04、Mac の #133 と同じ、マスターのみ）: Screens の一覧で右クリック →「別の Seat へ移す」。レイヤーと調整ごと移り、Ctrl+Z で戻せる。今の Seat には Screen が 1 つは残る。受け取った側の Screen の増減は自動の試験で確かめた（2 台の実機では未確認）。

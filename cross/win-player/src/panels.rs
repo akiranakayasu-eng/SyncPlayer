@@ -1587,8 +1587,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // It shows a Cut: the picture is only that part of the movie.
                     let cut = shows_cut(v, layer);
                     let r = row(ui, t, lit, |ui| {
-                        if inside { ui.add_space(14.0); }
+                        // the eye first, in one column whatever the folder (Mac #146); only the name is indented
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
+                        if inside { ui.add_space(14.0); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
@@ -1783,11 +1784,12 @@ fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Act
     let mut typed: Option<Option<String>> = None;
     let chosen = screen.is_some() && e.folder_chosen() == Some(f.id.as_str());
     let r = row(ui, t, chosen, |ui| {
-        caret =ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
-        ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
+        // Layers: the eye in the same column as the layers' eyes, then the caret and the folder (Mac #146)
         if let Some(hidden) = all_hidden {
             eye = ui.add(egui::Label::new(icon(if hidden { I_EYE_OFF } else { I_EYE }, 14.0)).selectable(false)).rect.expand(3.0);
         }
+        caret = ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
+        ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.label(RichText::new(count.to_string()).small().color(weak(ui)));
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {

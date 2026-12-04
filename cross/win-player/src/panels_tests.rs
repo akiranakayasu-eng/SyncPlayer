@@ -829,6 +829,18 @@ fn the_footage_list_keeps_the_keys_after_a_delete() {
     assert!(u.take().is_empty() && u.edit.question.is_none());
 }
 
+/// Mac #146: every eye of Layers stands in one column, in a folder or not, the folder's own too.
+#[test]
+fn the_eyes_stand_in_one_column() {
+    let u = with_a_folder();
+    let eyes: Vec<_> = u.find_all(I_EYE).into_iter().chain(u.find_all(I_EYE_OFF)).filter(|p| p.x < 250.0).collect();
+    assert!(eyes.len() >= 4, "{eyes:?}");
+    for p in &eyes { assert!((p.x - eyes[0].x).abs() < 1.0, "{eyes:?}"); }
+    // and the eye comes before the name: a layer in the folder has its name further right than one outside
+    let (inner, outer) = (in_list(&u, "alpha.mp4"), in_list(&u, "bravo.mp4"));
+    assert!(inner.x > outer.x + 8.0, "{inner:?} {outer:?}");
+}
+
 /// Mac #140: Layers shows no # column and no numbers; the rows stay front first.
 #[test]
 fn layers_show_no_number_column() {
