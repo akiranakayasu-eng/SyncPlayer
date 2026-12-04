@@ -11,6 +11,7 @@ const I_SCISSORS: &str = "\u{eae0}";
 const I_PEN: &str = "\u{e3ac}";
 const I_CURSOR: &str = "\u{e1dc}";
 const I_WAND: &str = "\u{e6b6}";
+const I_ADD_POINT: &str = "\u{e3d6}";
 const I_POINT_OFF: &str = "\u{e32c}";
 const I_SWAP_IN_OUT: &str = "\u{e18c}";
 const I_FIT: &str = "\u{e09a}";
@@ -42,6 +43,8 @@ pub struct CutUi {
     /// A press without a drag: with the pen it deletes the point; on one of several picked points it picks only that one.
     pen_tap: Option<usize>,
     tap_reduce: Option<usize>,
+    /// Where the right-click menu was opened (the spot its items work on).
+    menu_at: Option<Pos2>,
     /// The outline was pressed just now: Delete and Ctrl+A are its own (taken by `section`).
     pressed_here: bool,
     /// The press under way: what it holds, the Cut as it was then, and where it began.
@@ -134,10 +137,17 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
             if ui.selectable_label(s.tool == tool_, icon(glyph, 13.0)).on_hover_text(tip).clicked() { s.tool = tool_; }
         }
         ui.separator();
+        if tool(ui, I_ADD_POINT, cut.shape.len() >= 3, l(p, "線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) {
+            let mut c = cut.clone();
+            let seg = s.picked.unwrap_or(c.shape.len() - 1);
+            let i = insert_point(&mut c, seg, 0.5);
+            s.pick(Some(i), false);
+            set(out, clip, c);
+        }
         if tool(ui, I_WAND, !s.picks.is_empty() && cut.shape.len() >= 3, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected points between corner and curve")) {
             set(out, clip, toggle_smooth_all(cut, &s.picks));
         }
-        if tool(ui, I_POINT_OFF, !s.picks.is_empty(), l(p, "選んだ点を消す（Delete キーでも）", "Delete the selected points (also the Delete key)")) {
+        if tool(ui, I_POINT_OFF, !s.picks.is_empty(), l(p, "選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（Ctrl+Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (Ctrl+Z brings it back)")) {
             set(out, clip, delete_points(cut, &s.picks));
             s.pick(None, false);
         }
@@ -158,6 +168,10 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
     if size.y > 260.0 { size = vec2(260.0 * aspect, 260.0); }
     let (area, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
     let at = |x: f64, y: f64| pos2(area.min.x + x as f32 * area.width(), area.min.y + y as f32 * area.height());
+
+    // the right-click menu, as the Mac's: its point and line are the spot that was clicked
+    if r.secondary_clicked() { s.menu_at = r.interact_pointer_pos(); s.pressed_here = true; }
+    r.context_menu(|ui| menu(ui, p, s, out, clip, cut, area));
 
     // the press: begins on the box, goes on wherever the pointer goes
     let (pressed, down, pointer, alt, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift));
@@ -282,6 +296,45 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
         else if p.japanese { format!("{} 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・Ctrl+A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", cut.shape.len()) }
         else { format!("{} points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press Ctrl+A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves", cut.shape.len()) };
     ui.add(egui::Label::new(RichText::new(words).size(t.small).color(weak(ui))).wrap());
+}
+
+/// The items of the outline's right-click menu (CutsView.swift `contextItems`).
+fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, area: Rect) {
+    let Some(at) = s.menu_at else { return };
+    let point = match hit(cut, &BTreeSet::new(), at, area) { Some(Grip::Point(i)) => Some(i), _ => None };
+    let line = if point.is_none() { line_hit(cut, at, area) } else { None };
+    let has = !cut.shape.is_empty();
+    let item = |ui: &mut Ui, on: bool, text: &str| {
+        let yes = ui.add_enabled(on, egui::Button::new(text)).clicked();
+        if yes { ui.close(); }
+        yes
+    };
+    if item(ui, line.is_some(), l(p, "ここに点を追加", "Add a Point Here")) {
+        if let Some((seg, t)) = line {
+            let mut c = cut.clone();
+            let i = insert_point(&mut c, seg, t);
+            s.pick(Some(i), false);
+            set(out, clip, c);
+        }
+    }
+    // on a point that is not among the picked ones, the item is for it alone
+    let take = |s: &mut CutUi| if let Some(i) = point { if !s.picks.contains(&i) { s.pick(Some(i), false); } };
+    if item(ui, point.is_some(), l(p, "この頂点を削除", "Delete This Point")) {
+        take(s);
+        set(out, clip, delete_points(cut, &s.picks));
+        s.pick(None, false);
+    }
+    if item(ui, point.is_some(), l(p, "この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve")) {
+        take(s);
+        set(out, clip, toggle_smooth_all(cut, &s.picks));
+    }
+    if item(ui, has, l(p, "すべての点を選ぶ", "Select All Points")) { s.select_all(cut.shape.len()); }
+    if item(ui, has, l(p, "パス（形）を全部削除", "Delete the Whole Outline")) {
+        s.pick(None, false);
+        set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
+        out.push(Action::Notify(l(p, "形を消しました（Ctrl+Z で戻せます）", "Outline deleted (Ctrl+Z brings it back)").to_string()));
+    }
+    if item(ui, has, l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
 }
 
 /// A press as fractions of the box, kept inside it.

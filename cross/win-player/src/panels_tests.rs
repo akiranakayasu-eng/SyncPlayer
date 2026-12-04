@@ -126,6 +126,15 @@ impl Ui2 {
         Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
     }
 
+    pub fn right_click(&mut self, at: Pos2) {
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(vec![]);
+        self.frame(vec![]);
+    }
+
     pub fn click(&mut self, at: Pos2) {
         self.frame(vec![Event::PointerMoved(at)]);
         self.frame(vec![Self::button(at, true)]);
@@ -1234,4 +1243,58 @@ fn the_cut_outline_is_edited_with_several_points() {
     u.take();
     u.click(tr);
     assert_eq!(shape(&mut u).map(|s| s.len()), Some(3));
+}
+
+/// The outline's right-click menu and the add-a-point button (CutsView.swift).
+#[test]
+fn the_cut_outline_has_the_menu_and_the_add_point_button() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.prefs.clip_tab = 2;
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    let (tl, tr) = (m[0], m[1]);
+    let shape = |asked: &[Action]| asked.iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.clone()) } else { None }).last();
+    // opens the menu at the spot and presses the item reading these words
+    let pick = |u: &mut Ui2, at: Pos2, words: &str| {
+        u.time_passes();
+        u.right_click(at);
+        u.take();
+        let item = u.find(words);
+        u.click(item);
+        u.take()
+    };
+    let middle_of_top = tl + (tr - tl) * 0.5;
+    assert_eq!(shape(&pick(&mut u, middle_of_top, "Add a Point Here")).map(|c| c.shape.len()), Some(5));
+    // not on a line: the item does nothing
+    assert!(shape(&pick(&mut u, tl + egui::vec2(-12.0, -12.0), "Add a Point Here")).is_none());
+    for pressed in [true, false] { u.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]); }
+    assert_eq!(shape(&pick(&mut u, tr, "Delete This Point")).map(|c| c.shape.len()), Some(3));
+    let curved = shape(&pick(&mut u, tr, "Switch This Point Between Corner and Curve")).expect("switched");
+    assert!(curved.shape[1].out.is_some() && curved.shape[0].out.is_none());
+    pick(&mut u, middle_of_top, "Select All Points");
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    assert_eq!(shape(&pick(&mut u, middle_of_top, "Swap Inside and Outside")).map(|c| c.invert), Some(true));
+    let asked = pick(&mut u, middle_of_top, "Delete the Whole Outline");
+    assert_eq!(shape(&asked).map(|c| c.shape.len()), Some(0));
+    assert!(asked.iter().any(|a| matches!(a, Action::Notify(_))));
+    // the button: after the picked point, in the middle of the next line
+    u.time_passes();
+    u.click(tl);
+    u.take();
+    let button = u.find("\u{e3d6}");
+    u.click(button);
+    let added = shape(&u.take()).expect("added");
+    assert_eq!(added.shape.len(), 5);
+    assert!((added.shape[1].x - 0.5).abs() < 1e-6 && (added.shape[1].y - 0.2).abs() < 1e-6, "{added:?}");
 }
