@@ -971,25 +971,23 @@ struct Sidebar: View {
         }
     }
 
-    var body: some View {
-        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
-        // as their rows (they do not scroll themselves), so the wheel moves this column.
-        ScrollView {
-        VStack(alignment: .leading, spacing: 6) {
-            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
-            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
-            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Layers"),
-                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab, reorderKey: "left")
-            .padding(.bottom, 2)
-            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
-            if leftTab == 0 {
+    private var layersHeader: some View {
+        ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+                     help: "", sortable: false)
+    }
+
+    private var clipsHeader: some View {
+                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
+                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
+                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
+                             colKey: "clips")
+    }
+
+    @ViewBuilder private var layersSection: some View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
-                         help: "", sortable: false)
+            layersHeader
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -1028,21 +1026,9 @@ struct Sidebar: View {
                 clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
             }
             }
-            } else {
-                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
-                VStack(alignment: .leading, spacing: 6) {
-                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
-                // remove act on the selected movie, like the layer buttons.
-                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
-                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
-                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"))
-                ScrollViewReader { proxy in
-                List {
-                    ForEach(model.footageRows) { row in
-                    switch row {
-                    case .folder(let f, let n):
-                        footageFolderRow(f, count: n)
-                    case .clip(let c, let inFolder):
+    }
+
+    @ViewBuilder private func clipRow(_ c: Clip, inFolder: Bool) -> some View {
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
                                 Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
@@ -1051,7 +1037,7 @@ struct Sidebar: View {
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
                             LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id,
-                                       selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
+                                   selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id), colKey: "clips")
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
                         .padding(.leading, inFolder ? 16 : 0)
@@ -1063,6 +1049,22 @@ struct Sidebar: View {
                         .draggable(ClipDrag.prefix + c.id)
                         // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
                         .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
+    }
+
+    @ViewBuilder private var footageSection: some View {
+                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
+                VStack(alignment: .leading, spacing: 6) {
+                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
+                // remove act on the selected movie, like the layer buttons.
+                clipsHeader
+                ScrollViewReader { proxy in
+                List {
+                    ForEach(model.footageRows) { row in
+                    switch row {
+                    case .folder(let f, let n):
+                        footageFolderRow(f, count: n)
+                    case .clip(let c, let inFolder):
+                        clipRow(c, inFolder: inFolder)
                     }
                     }
                 }
@@ -1084,6 +1086,25 @@ struct Sidebar: View {
                 HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
                 if let id = model.selectedClip { clipDetails(id) }
                 }
+    }
+
+    var body: some View {
+        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
+        // as their rows (they do not scroll themselves), so the wheel moves this column.
+        ScrollView {
+        VStack(alignment: .leading, spacing: 6) {
+            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
+            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
+            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
+            BlenderTabs(items: [(0, "Layers"),
+                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
+                        selection: $leftTab, reorderKey: "left")
+            .padding(.bottom, 2)
+            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
+            if leftTab == 0 {
+            layersSection
+            } else {
+            footageSection
             }
         }
         .padding(8)
@@ -2004,6 +2025,8 @@ struct Inspector: View {
     /// touched once while setting up.
     @State private var tab = 0
     @AppStorage("learn.reboot") private var rebootChecked = false
+    /// The Connected Macs table's column widths (drag the line at the right of a column name).
+    @AppStorage("ui.cols.macs") private var macsCols = ""
     @State private var openPlace = true
     @State private var openCrop = false
     @State private var openMask = false
@@ -2151,26 +2174,27 @@ struct Inspector: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
                     GridRow {
-                        Text(L("名前", "Name")).foregroundColor(.secondary)
-                        Text(L("Seat", "Seat")).foregroundColor(.secondary)
-                        Text(L("ずれ", "Error")).foregroundColor(.secondary)
-                        Text(L("版・注意", "Version / Notes")).foregroundColor(.secondary)
+                        ForEach(Array([L("名前", "Name"), "Seat", L("ずれ", "Error"), L("版・注意", "Version / Notes")].enumerated()), id: \.offset) { i, t in
+                            ColumnTitle(title: t, index: i, count: 4, spec: $macsCols, padding: 0)
+                        }
                     }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, p in
                         GridRow {
-                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle)
+                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle).columnWidth(macsCols, 0)
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
                                 .modifier(WarnIf(text: clash ? "same seat" : nil))
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
+                                .columnWidth(macsCols, 1)
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced)).columnWidth(macsCols, 2)
                             let other = (p.os == nil || p.os == "mac") && p.ver != AppModel.version   // Windows and iOS have their own version numbers
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)
                                 .modifier(WarnIf(text: other ? (p.ver == "?" ? "old version" : "another version \(p.ver)") : p.warn))
+                                .columnWidth(macsCols, 3)
                         }
                     }
                 }
@@ -2424,11 +2448,17 @@ struct LengthText: View {
     let loop: Bool
     /// On a selected (orange) row: the row's own light text colour, not grey.
     var selected = false
+    /// Which list's Duration column width it follows (the header's line moves it).
+    var colKey = "layers"
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     var body: some View {
+        let w = colKey == "layers" ? layersW : clipsW
         HStack(spacing: 2) {
             if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
+        .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
         .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
         .foregroundColor(loop && !selected ? Color.cyan : selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
@@ -2447,6 +2477,13 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
+    /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
+    var colKey = "layers"
+    static let durationDefault: CGFloat = 64
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
+    private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
+    private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
     /// false: plain column names (Layers: the order is the stack, set by dragging rows).
     var sortable = true
     var body: some View {
@@ -2473,7 +2510,11 @@ struct ColumnHeader: View {
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).
             head("Name", nameKey, alignment: .leading)
-            head("Duration", .length, alignment: .trailing)
+            // The line between Name and Duration: drag it left to widen Duration (inverted), ↔ pointer.
+            ColumnGrip(current: { durationW }, set: setDuration, inverted: true)
+                .padding(.horizontal, -4)
+            head("Duration", .length, alignment: .leading)
+                .frame(width: durationW)
         }
         .font(.system(size: 10, weight: .semibold))
         // Lined up with the rows' text inside the list's inset.

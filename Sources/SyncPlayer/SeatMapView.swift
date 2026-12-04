@@ -22,8 +22,6 @@ struct SeatMapView: View {
     /// The list's column widths ("w0,w1,…"; 0 or empty = as wide as its words), set by dragging the
     /// line between the column names; double-click the line to put one back (Akira 2026-12-04).
     @AppStorage("ui.seatMap.cols") private var colSpec = ""
-    @State private var colMeasured: [Int: CGFloat] = [:]
-    @State private var colStart: [Int: CGFloat] = [:]
     @FocusState private var renameFocused: Bool
 
     /// One machine as the map shows it.
@@ -391,47 +389,13 @@ struct SeatMapView: View {
         }
     }
 
-    private func colWidth(_ i: Int) -> CGFloat? {
-        let p = colSpec.split(separator: ",", omittingEmptySubsequences: false)
-        guard i < p.count, let w = Double(p[i]), w > 0 else { return nil }
-        return CGFloat(w)
-    }
-    private func setColWidth(_ i: Int, _ w: CGFloat?) {
-        var p = colSpec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
-        while p.count < 7 { p.append("0") }
-        p[i] = w.map { String(Int($0.rounded())) } ?? "0"
-        colSpec = p.joined(separator: ",")
-    }
-
-    /// A column name with the line at its right: drag to change the width, double-click for the auto width.
-    private func columnTitle(_ i: Int, _ title: String) -> some View {
-        Text(title).foregroundColor(.secondary).lineLimit(1)
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .frame(width: colWidth(i), alignment: .leading)
-            .background(GeometryReader { g in Color.clear.onAppear { colMeasured[i] = g.size.width }.onChange(of: g.size.width) { colMeasured[i] = $0 } })
-            .overlay(alignment: .trailing) {
-                Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 1, height: 12)
-                    .frame(width: 9).contentShape(Rectangle())
-                    .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-                    .gesture(DragGesture(minimumDistance: 1)
-                        .onChanged { v in
-                            let base = colStart[i] ?? colWidth(i) ?? colMeasured[i] ?? 80
-                            colStart[i] = base
-                            setColWidth(i, max(36, base + v.translation.width))
-                        }
-                        .onEnded { _ in colStart[i] = nil })
-                    .onTapGesture(count: 2) { setColWidth(i, nil) }
-                    .help(L("ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す", "Drag to change the column width. Double-click for the automatic width"))
-            }
-    }
-
     private func menu<V: View>(_ v: V, _ seat: Seat, col: Int? = nil) -> some View {
         // No gaps between the cells (the grid spacing is 0, the cells carry the padding), so the selected row is
         // one continuous band (Akira 2026-12-03).
         // maxHeight too: a cell shorter than its row (text beside the ⇄ / trash buttons) is stretched to the
         // row's height, so the band has no gaps above or below it.
         v.padding(.horizontal, 7).padding(.vertical, 3)
-            .frame(width: col.flatMap { colWidth($0) }, alignment: .leading)
+            .frame(width: col.flatMap { ColumnSpec.width(colSpec, $0) }, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
@@ -478,7 +442,7 @@ struct SeatMapView: View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"].enumerated()), id: \.offset) { i, t in
-                    columnTitle(i, t)
+                    ColumnTitle(title: t, index: i, count: 7, spec: $colSpec)
                 }
                 Color.clear.frame(width: 1, height: 1)
             }
