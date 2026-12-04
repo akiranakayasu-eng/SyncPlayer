@@ -955,6 +955,7 @@ struct Sidebar: View {
             if let lid = model.selectedLayer {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
+            Button(L("新しいレイヤーに出す", "Add as New Layer")) { model.addLayer(clip: c.id) }
             Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
             Button { model.toggleLoopToClip(c.id) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
