@@ -538,7 +538,7 @@ struct Show: Codable, Equatable {
     }
 
     /// One Cut per movie, and every layer shows its movie's Cut (Akira 2026-12-04). Returns true when
-    /// something changed. A layer that takes up a Cut (or loses it) starts again from the frame.
+    /// something changed. A layer that takes up a Cut (or loses it) keeps its corner pin and mesh.
     @discardableResult
     mutating func enforceOneCut() -> Bool {
         var changed = false
@@ -550,9 +550,9 @@ struct Show: Codable, Equatable {
                 for l in seats[k].outputs[o].layers.indices {
                     let w = want[seats[k].outputs[o].layers[l].clipID] ?? nil
                     if seats[k].outputs[o].layers[l].cutID != w {
+                        // The layer's corner pin and mesh stay (Akira 2026-12-04): they are fractions of the
+                        // picture's own frame, so they still fit when the picture becomes the Cut's part.
                         seats[k].outputs[o].layers[l].cutID = w
-                        seats[k].outputs[o].layers[l].look.corners = nil
-                        seats[k].outputs[o].layers[l].look.resetMesh()
                         changed = true
                     }
                 }
