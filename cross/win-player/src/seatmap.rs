@@ -401,38 +401,6 @@ pub const COLS: usize = 7;
 
 fn seen_id() -> egui::Id { egui::Id::unique("seat list column widths seen") }
 
-/// One cell of the list: as wide as its column is set to (the words cut with …), and its width noted.
-fn sized(ui: &mut Ui, cols: &[f32; COLS], seen: &mut [f32; COLS], i: usize, add: impl FnOnce(&mut Ui)) {
-    ui.scope(|ui| {
-        if cols[i] > 0.0 {
-            ui.set_min_width(cols[i]);
-            ui.set_max_width(cols[i]);
-            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-        }
-        add(ui);
-        seen[i] = seen[i].max(ui.min_rect().width());
-    });
-}
-
-fn column_title(ui: &mut Ui, t: &Theme, cols: &mut [f32; COLS], seen: &[f32; COLS], i: usize, title: &str, japanese: bool) {
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let set = cols[i];
-        if set > 0.0 { ui.set_max_width(set); }
-        let words = egui::Label::new(RichText::new(title).color(t.weak)).selectable(false);
-        let label = ui.scope(|ui| {
-            if set > 0.0 { ui.set_max_width((set - 8.0).max(1.0)); ui.add(words.truncate()) } else { ui.add(words.extend()) }
-        }).inner;
-        let shown = if set > 0.0 { set } else { seen[i].max(label.rect.width() + 8.0) };
-        ui.add_space((shown - label.rect.width() - 8.0).max(0.0));
-        let (rect, r) = ui.allocate_exact_size(egui::vec2(8.0, 16.0), egui::Sense::click_and_drag());
-        let r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal).on_hover_text(if japanese { "ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す" } else { "Drag to change the column width. Double-click for the automatic width" });
-        ui.painter().line_segment([egui::pos2(rect.center().x, rect.top() + 2.0), egui::pos2(rect.center().x, rect.bottom() - 2.0)], egui::Stroke::new(1.0, t.weak));
-        if r.double_clicked() { cols[i] = 0.0; }
-        else if r.dragged() && r.drag_delta().x != 0.0 { cols[i] = (shown + r.drag_delta().x).clamp(36.0, 600.0); }
-    });
-}
-
 #[allow(clippy::too_many_arguments)]
 fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cols: &mut [f32; COLS]) {
     // one grid row for each seat and machine; the chosen seat's rows are one band
@@ -449,14 +417,14 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
         .with_row_color(move |row, _| (row > 0 && lit.get(row - 1).copied().unwrap_or(false)).then_some(band))
         .show(ui, |ui| {
             let titles = ["Seat", if v.japanese { "機器" } else { "Machine" }, if v.japanese { "種類" } else { "Kind" }, "Role", "Error", "Version", "Screens"];
-            for (i, title) in titles.iter().enumerate() { column_title(ui, t, cols, &seen_before, i, title, v.japanese); }
+            for (i, title) in titles.iter().enumerate() { crate::cols::title(ui, &mut cols[i], seen_before[i], RichText::new(*title).color(t.weak), v.japanese); }
             ui.label("");
             ui.end_row();
             let cw = *cols;
             for (seat, m, first) in &lines {
                 let ink = if m.is_some() { t.text } else { t.weak };
                 let mut cells: Vec<egui::Response> = vec![];
-                sized(ui, &cw, &mut seen, 0, |ui| { ui.horizontal(|ui| {
+                crate::cols::cell(ui, cw[0], &mut seen[0], |ui| { ui.horizontal(|ui| {
                     cells.extend(seat_name(ui, v, e, out, seat, RichText::new(&seat.name).color(ink)));
                     if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
                     if m.map(|m| m.clash).unwrap_or(false) { crate::warnhelp::warning(ui, RichText::new("⚠").color(t.warn), "same seat", t.warn, v.japanese); }
@@ -464,19 +432,19 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                 let cell = |ui: &mut Ui, text: RichText| ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
                 match m {
                     Some(m) => {
-                        sized(ui, &cw, &mut seen, 1, |ui| { ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); }); });
-                        sized(ui, &cw, &mut seen, 2, |ui| cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1))));
-                        sized(ui, &cw, &mut seen, 3, |ui| cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" }))));
-                        sized(ui, &cw, &mut seen, 4, |ui| cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace())));
+                        crate::cols::cell(ui, cw[1], &mut seen[1], |ui| { ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); }); });
+                        crate::cols::cell(ui, cw[2], &mut seen[2], |ui| cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1))));
+                        crate::cols::cell(ui, cw[3], &mut seen[3], |ui| cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" }))));
+                        crate::cols::cell(ui, cw[4], &mut seen[4], |ui| cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace())));
                         // a warning opens its explanation (warnhelp.rs), and still picks the row
-                        sized(ui, &cw, &mut seen, 5, |ui| cells.push(match &m.issue { Some(w) => crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese), None => cell(ui, RichText::new(&m.ver)) }));
+                        crate::cols::cell(ui, cw[5], &mut seen[5], |ui| cells.push(match &m.issue { Some(w) => crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese), None => cell(ui, RichText::new(&m.ver)) }));
                     }
                     None => {
-                        sized(ui, &cw, &mut seen, 1, |ui| { ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); }); });
-                        for i in 2..6 { sized(ui, &cw, &mut seen, i, |ui| cells.push(cell(ui, RichText::new("—").color(t.weak)))); }
+                        crate::cols::cell(ui, cw[1], &mut seen[1], |ui| { ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); }); });
+                        for i in 2..6 { crate::cols::cell(ui, cw[i], &mut seen[i], |ui| cells.push(cell(ui, RichText::new("—").color(t.weak)))); }
                     }
                 }
-                sized(ui, &cw, &mut seen, 6, |ui| cells.push(cell(ui, RichText::new(seat.screens.len().to_string()).color(ink))));
+                crate::cols::cell(ui, cw[6], &mut seen[6], |ui| cells.push(cell(ui, RichText::new(seat.screens.len().to_string()).color(ink))));
                 ui.horizontal(|ui| if *first { seat_buttons(ui, v, p, e, out, seat) });
                 for r in cells {
                     if r.clicked() || r.secondary_clicked() { e.map_selected = Some(seat.id.clone()); }

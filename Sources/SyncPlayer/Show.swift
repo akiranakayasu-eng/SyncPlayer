@@ -543,7 +543,8 @@ struct Show: Codable, Equatable {
     mutating func enforceOneCut() -> Bool {
         var changed = false
         for i in clips.indices where clips[i].cuts.count > 1 { clips[i].cuts = [clips[i].cuts[0]]; changed = true }
-        let want = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0.cuts.first?.id) })
+        // uniquingKeysWith: a show file with two movies of one id must not stop the app.
+        let want = Dictionary(clips.map { ($0.id, $0.cuts.first?.id) }, uniquingKeysWith: { a, _ in a })
         for k in seats.indices {
             for o in seats[k].outputs.indices {
                 for l in seats[k].outputs[o].layers.indices {

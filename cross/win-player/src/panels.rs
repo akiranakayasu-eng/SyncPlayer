@@ -216,6 +216,8 @@ pub struct Prefs {
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
     pub tab_order: String,
+    /// The tab of a movie's details: 0 = Preview, 1 = Info, 2 = Cuts (the Mac's clipDetailTab).
+    pub clip_tab: u8,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
@@ -226,6 +228,11 @@ pub struct Prefs {
     pub seat_tab: u8,
     /// The Seat Map list's column widths (points; 0 = as wide as the words).
     pub seat_cols: [f32; 7],
+    /// The Duration column of the Layers and Footage lists, and the columns of Setup's table of
+    /// machines (points; 0 = automatic).
+    pub layer_col: f32,
+    pub clip_col: f32,
+    pub peer_cols: [f32; 4],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
     pub rest_after: u16,
@@ -337,7 +344,7 @@ impl Edit {
     /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
         // the Cut editor draws on the picture too
-        if p.hide_left || (self.folded.contains("details") && self.folded.contains("cuts")) { return None; }
+        if p.hide_left || self.folded.contains("details") { return None; }
         let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
         v.clips.iter().find(|c| c.id == id)
     }
@@ -373,7 +380,7 @@ const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
 const I_GRIP: &str = "\u{e2f0}";
 const I_WRAP: &str = "\u{e484}";
-/// The line where a dragged layer will go (blue, as the Mac's).
+/// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
@@ -1067,7 +1074,7 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
         let others: Vec<&egui::Rect> = order.iter().enumerate().filter(|(_, o)| **o != k).map(|(s, _)| &rects[s]).collect();
         let line_x = if slot < others.len() { others[slot].left() - 1.0 } else { others.last().map(|r| r.right() + 1.0).unwrap_or(0.0) };
         let r = rects.iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
-        ui.painter().line_segment([egui::pos2(line_x, r.top()), egui::pos2(line_x, r.bottom())], egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
+        ui.painter().line_segment([egui::pos2(line_x, r.top()), egui::pos2(line_x, r.bottom())], egui::Stroke::new(3.0, DROP_LINE));
     }
     if let Some((k, x)) = moved {
         let slot = drop_slot(&order, &rects, k, x);
@@ -1078,9 +1085,20 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
     ui.add_space(2.0);
 }
 
-fn length_text(ui: &mut Ui, seconds: f64) {
+/// The Duration column's width when it has not been dragged.
+const DURATION_W: f32 = 54.0;
+
+/// How wide the Duration column is shown in a list `list` wide: the kept width, but the name keeps
+/// some room. The header and the rows use the same one.
+fn duration_width(set: f32, list: f32) -> f32 { if set > 0.0 { set.min((list - 110.0).max(DURATION_W)) } else { DURATION_W } }
+
+fn length_text(ui: &mut Ui, seconds: f64, width: f32) {
     let s = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
-    ui.label(RichText::new(s).monospace().small().color(weak(ui)));
+    let width = width.min(ui.available_width());
+    ui.allocate_ui_with_layout(egui::vec2(width, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_width(width);
+        ui.add(egui::Label::new(RichText::new(s).monospace().small().color(weak(ui))).truncate());
+    });
 }
 
 /// A list row with the chosen one filled, text in the matching ink. Returns the whole row's presses.
@@ -1095,7 +1113,7 @@ fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui
 }
 
 /// The column names over a list: a press sorts what the list shows (ascending, descending, off).
-fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, with_number: bool) {
+fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, with_number: bool, duration: &mut f32, width: f32) {
     let arrow = |s: &Option<Sort>, key: SortKey| match s {
         Some(s) if s.key == key => format!(" {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }),
         _ => String::new(),
@@ -1119,7 +1137,12 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, wit
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
             let length = format!("Duration{}", arrow(sort, SortKey::Length));
-            if head(ui, length, sort.map(|s| s.key == SortKey::Length).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Length); }
+            // as wide as the rows' own column, with the line between Name and Duration before it
+            ui.allocate_ui_with_layout(egui::vec2(width, 16.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_width(width);
+                if head(ui, length, sort.map(|s| s.key == SortKey::Length).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Length); }
+            });
+            crate::cols::grip(ui, duration, width, true, p.japanese);
         });
     });
 }
@@ -1129,12 +1152,12 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, wit
 fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
-    section(ui, t, e, "details", &c.name, |ui, _| {
+    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
+    section(ui, t, e, "details", &c.name, |ui, e| {
         // Three tabs (Akira 2026-12-04; the Mac's clipDetailTab): 0 Preview, 1 Info, 2 Cuts.
-        let tab_id = egui::Id::new("clip_detail_tab");
-        let mut tab: u8 = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
+        let mut tab = p.clip_tab.min(2);
         tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info", "Cuts"]);
-        ui.data_mut(|d| d.insert_temp(tab_id, tab));
+        p.clip_tab = tab;
         match tab {
             1 => {
                 if let Some((w, h, fps, vfr)) = c.info {
@@ -1146,10 +1169,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
                 }
                 ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
             }
-            2 => {
-                ui.label(RichText::new(l(p, "Cut（映像の一部分を 1 つの映像として扱うもの）は、Mac で作る・形を描く。Windows は、入っている Cut をレイヤーに出して再生する。", "Cuts (a part of a movie used like a movie of its own) are made and shaped on the Mac. Windows plays the Cuts a show has."))
-                    .small().color(weak(ui)));
-            }
+            2 => cuts::section(ui, v, p, t, e, out, c, still),
             _ => {
                 let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
@@ -1178,8 +1198,6 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
             }
         }
     });
-    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
-    section(ui, t, e, "cuts", "Cuts", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
@@ -1415,7 +1433,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section(ui, t, e, "layers", "Layers", |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
-                column_header(ui, p, t, &mut e.layer_sort, true);
+                let (mut column, list) = (p.layer_col, ui.available_width());
+                column_header(ui, p, t, &mut e.layer_sort, true, &mut column, duration_width(p.layer_col, list));
+                p.layer_col = column;
+                let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
                 // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
                 // layer when the view is sorted.
@@ -1452,7 +1473,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, layer.length);
+                            length_text(ui, layer.length, column);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
                             // on the chosen row in the row's own ink (the accent on the accent would vanish)
                             if let Some(name) = &cut {
@@ -1537,7 +1558,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, out, &id); }
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
-                column_header(ui, p, t, &mut e.clip_sort, false);
+                let (mut column, list) = (p.clip_col, ui.available_width());
+                column_header(ui, p, t, &mut e.clip_sort, false, &mut column, duration_width(p.clip_col, list));
+                p.clip_col = column;
+                let column = duration_width(column, list);
                 let order = clip_order(v, e);
                 let shown_order = lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length);
                 let steps = crate::folders::plan(&shown_order, |i| v.clips[i].folder.clone(), &v.footage_folders);
@@ -1558,7 +1582,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, c.length);
+                            length_text(ui, c.length, column);
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
                             });
@@ -1971,27 +1995,44 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
 
 
 /// The machines the master hears (ControlView.swift :1831).
-fn peer_table(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+fn peer_table(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme) {
     if v.peers.is_empty() {
         ui.add(egui::Label::new(RichText::new(l(p, "フォロワーはまだ見えない。ほかの機器で SyncPlayer を開くと、ここに並ぶ。", "No followers yet. Open SyncPlayer on other machines and they appear here.")).small().color(weak(ui))).wrap());
         return;
     }
-    egui::Grid::new("peers").num_columns(4).spacing([8.0, 3.0]).show(ui, |ui| {
-        for title in [l(p, "名前", "Name"), "Seat", l(p, "ずれ", "Error"), l(p, "版・注意", "Version / Notes")] { ui.label(RichText::new(title).small().color(weak(ui))); }
-        ui.end_row();
-        for r in &v.peers {
-            let short = |ui: &mut Ui, text: RichText, most: f32, tip: &str| {
-                ui.scope(|ui| { ui.set_max_width(most); ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip); });
-            };
-            short(ui, RichText::new(&r.name), 80.0, &r.name);
-            let seat = r.seat.clone().unwrap_or("—".into());
-            if r.clash { short(ui, RichText::new(format!("⚠ {seat}")).color(t.warn), 60.0, l(p, "同じ Seat の機器がほかにもあります。どちらかの Seat を変えてください", "Another machine is in the same seat. Change the seat on one of them")); }
-            else { short(ui, RichText::new(&seat), 60.0, &seat); }
-            ui.label(RichText::new(r.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())).small().monospace());
-            short(ui, RichText::new(&r.note).color(if r.bad { t.warn } else { t.weak }), 80.0, &r.note);
+    let seen_id = egui::Id::unique("peer table column widths seen");
+    let seen_before: [f32; 4] = ui.ctx().data(|d| d.get_temp(seen_id)).unwrap_or([0.0; 4]);
+    let mut seen = [0.0f32; 4];
+    let mut cols = p.peer_cols;
+    // dragged wider than the panel, the table scrolls sideways
+    egui::ScrollArea::horizontal().id_salt("peers").show(ui, |ui| {
+        egui::Grid::new("peers").num_columns(4).spacing([8.0, 3.0]).min_col_width(0.0).show(ui, |ui| {
+            for (i, title) in [l(p, "名前", "Name"), "Seat", l(p, "ずれ", "Error"), l(p, "版・注意", "Version / Notes")].into_iter().enumerate() {
+                crate::cols::title(ui, &mut cols[i], seen_before[i], RichText::new(title).small().color(weak(ui)), p.japanese);
+            }
             ui.end_row();
-        }
+            let cw = cols;
+            for r in &v.peers {
+                // automatic: no wider than `most`; dragged: the column's own width
+                let mut short = |ui: &mut Ui, i: usize, text: RichText, most: f32, tip: &str| {
+                    crate::cols::cell(ui, cw[i], &mut seen[i], |ui| {
+                        if cw[i] <= 0.0 { ui.set_max_width(most); }
+                        ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip);
+                    });
+                };
+                short(ui, 0, RichText::new(&r.name), 80.0, &r.name);
+                let seat = r.seat.clone().unwrap_or("—".into());
+                if r.clash { short(ui, 1, RichText::new(format!("⚠ {seat}")).color(t.warn), 60.0, l(p, "同じ Seat の機器がほかにもあります。どちらかの Seat を変えてください", "Another machine is in the same seat. Change the seat on one of them")); }
+                else { short(ui, 1, RichText::new(&seat), 60.0, &seat); }
+                let err = r.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into());
+                short(ui, 2, RichText::new(&err).monospace(), 70.0, &err);
+                short(ui, 3, RichText::new(&r.note).color(if r.bad { t.warn } else { t.weak }), 80.0, &r.note);
+                ui.end_row();
+            }
+        });
     });
+    p.peer_cols = cols;
+    ui.ctx().data_mut(|d| d.insert_temp(seen_id, seen));
 }
 
 /// The rest of Setup (ControlView.swift "This Mac" :1869, "Exhibition Setup" :1896, "Checks and
