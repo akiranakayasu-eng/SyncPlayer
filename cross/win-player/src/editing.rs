@@ -27,6 +27,24 @@ pub struct Drawing {
     pub always: bool,
 }
 
+/// The chosen layer's Cut paths drawn on the preview (Mac #167): every place is a fraction of the
+/// Screen, y up, through the layer's place, corners and mesh.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct CutOverlay {
+    /// Every path as a line, and whether it is open (a closed path cuts: white; an open one: yellow).
+    pub paths: Vec<(Vec<(f32, f32)>, bool)>,
+    /// The points: path, point, place, picked.
+    pub points: Vec<(usize, usize, (f32, f32), bool)>,
+    /// The handle ends of the picked points: path, point, out (else in), end, the point's place.
+    pub handles: Vec<(usize, usize, bool, (f32, f32), (f32, f32))>,
+    /// Places along every side, for a click on the line: path, side, t, place.
+    pub sides: Vec<(usize, usize, f64, (f32, f32))>,
+}
+
+/// What a press on the preview took of the Cut's paths.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CutTarget { Point(usize, usize), Out(usize, usize), In(usize, usize), Side(usize, usize, f64) }
+
 /// What a left drag on the preview's picture is doing while editing (EditOverlay.swift `Gesture`):
 /// inside the layer it moves, just outside a corner it turns, ⇧ or ⌥ on a point scales.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -441,6 +459,154 @@ impl App {
             _ => { let s = if self.shift { 5.0 } else { 0.5 }; look.rotation + if up { s } else { -s } }
         };
         self.change(Change::Number { layer, field, value });
+    }
+
+    /// The chosen layer's Cut: its movie, the Cut, the layer's look, the Screen's and the picture's aspect.
+    fn chosen_cut(&self) -> Option<(String, crate::show::Cut, Look, f64, f64)> {
+        let (id, look, video) = self.chosen_layer()?;
+        let screen = &self.screens.get(self.screen_index())?.id;
+        let l = self.outputs.iter().find(|o| &o.id == screen)?.layers.iter().find(|l| l.id == id)?;
+        let cut_id = l.cut.as_ref()?;
+        let cut = self.clip_views.iter().find(|(k, _)| k == &l.clip_id)?.1.cuts.iter().find(|c| &c.id == cut_id)?.clone();
+        Some((l.clip_id.clone(), cut, look, self.view_aspect(), video))
+    }
+
+    /// The Cut paths over the preview while their mode is on (Mac #167).
+    pub fn cut_overlay(&self) -> Option<CutOverlay> {
+        if !self.cut_path_on { return None; }
+        let (_, cut, look, view, video) = self.chosen_cut()?;
+        // the Cut's own place (y down) is the layer's picture (v up)
+        let at = |x: f64, y: f64| { let s = crate::warp::picture_to_screen(&look, view, video, (x, 1.0 - y)); (s.0 as f32, s.1 as f32) };
+        let mut o = CutOverlay::default();
+        for j in 0..cut.path_count() {
+            let q = cut.path(j);
+            if q.points.is_empty() { continue; }
+            let one = crate::show::Cut { shape: q.points.clone(), open: q.open, more: vec![], ..cut.clone() };
+            let n = q.points.len();
+            let sides = if q.open || n < 2 { n.saturating_sub(1) } else { n };
+            let mut line = vec![];
+            for side in 0..sides {
+                // each side in steps, so the bend of the mesh shows
+                for k in 0..24 {
+                    let t = k as f64 / 24.0;
+                    let (x, y) = crate::panels::cuts::segment_point(&one, side, t);
+                    let place = at(x, y);
+                    line.push(place);
+                    if k > 0 { o.sides.push((j, side, t, place)); }
+                }
+            }
+            if q.open || sides == 0 { let l = &q.points[n - 1]; line.push(at(l.x, l.y)); } else { line.push(line[0]); }
+            o.paths.push((line, q.open));
+            for (i, pt) in q.points.iter().enumerate() {
+                let (place, picked) = (at(pt.x, pt.y), self.cut_picks.contains(&(j, i)));
+                o.points.push((j, i, place, picked));
+                if picked {
+                    for (out, h) in [(true, pt.out), (false, pt.inn)] {
+                        if let Some((hx, hy)) = h { o.handles.push((j, i, out, at(hx, hy), place)); }
+                    }
+                }
+            }
+        }
+        Some(o)
+    }
+
+    /// The Cut paths mode of the preview on or off (Mac #167).
+    pub fn toggle_cut_paths(&mut self) {
+        if !self.cut_path_on && self.chosen_cut().is_none() {
+            let t = self.tr("Cut のあるレイヤーを選んでください", "Choose a layer with a Cut");
+            return self.notify(t);
+        }
+        self.cut_path_on = !self.cut_path_on;
+        self.cut_picks.clear();
+        self.cut_drag = None;
+        if self.cut_path_on {
+            let t = self.tr("Cut のパスを編集中: 点とハンドルをドラッグ、Shift で複数選ぶ、Delete で点を消す、線をクリックで点を足す。新しいパスは Cut の編集窓のペンで",
+                "Editing the Cut's paths: drag points and handles, Shift picks several, Delete removes points, click the line to add one. New paths: the pen of the Cut editor");
+            self.notify(t);
+        }
+        self.dirty = true;
+    }
+
+    /// A press on a point, a handle or a side of the Cut's paths in the preview.
+    pub fn cut_grab(&mut self, target: CutTarget, shift: bool) {
+        let Some((clip, mut cut, ..)) = self.chosen_cut() else { return };
+        let target = match target {
+            // on the line: a point is added there, the outline keeping its form, and taken
+            CutTarget::Side(j, side, t) => {
+                let mut v = cut.viewing(j);
+                if side >= v.shape.len() { return; }
+                let i = crate::panels::cuts::insert_point(&mut v, side, t);
+                cut = cut.merged(j, v);
+                self.cut_picks = self.cut_picks.iter().map(|&(a, b)| if a == j && b >= i { (a, b + 1) } else { (a, b) }).collect();
+                self.change(Change::SetCut { clip, cut: Box::new(cut.clone()) });
+                CutTarget::Point(j, i)
+            }
+            t => t,
+        };
+        if let CutTarget::Point(j, i) = target {
+            if shift { if !self.cut_picks.remove(&(j, i)) { self.cut_picks.insert((j, i)); } }
+            else if !self.cut_picks.contains(&(j, i)) { self.cut_picks = [(j, i)].into(); }
+        }
+        let place = |j: usize, f: &dyn Fn(&crate::show::CutPoint) -> Option<(f64, f64)>| cut.path(j).points.iter().nth(match target {
+            CutTarget::Point(_, i) | CutTarget::Out(_, i) | CutTarget::In(_, i) | CutTarget::Side(_, i, _) => i,
+        }).and_then(f);
+        let from = match target {
+            CutTarget::Point(j, _) => place(j, &|p| Some((p.x, p.y))),
+            CutTarget::Out(j, _) => place(j, &|p| p.out),
+            CutTarget::In(j, _) => place(j, &|p| p.inn),
+            CutTarget::Side(..) => None,
+        };
+        self.cut_drag = from.map(|f| (target, cut, f));
+        self.dirty = true;
+    }
+
+    /// The pointer moved on the preview while a Cut point or handle is held: it goes under the
+    /// pointer, found back through the layer's place, corners and mesh (Newton's method).
+    pub fn cut_drag_to(&mut self, at: (f64, f64)) {
+        let Some((target, start, from)) = self.cut_drag.clone() else { return };
+        let Some((clip, now, look, view, video)) = self.chosen_cut() else { return };
+        let c = crate::warp::screen_to_picture(&look, view, video, at, (from.0, 1.0 - from.1));
+        let to = (c.0, 1.0 - c.1);
+        let by = (to.0 - from.0, to.1 - from.1);
+        use crate::panels::cuts::{dragged, Grip};
+        let mut cut = start.clone();
+        match target {
+            CutTarget::Point(j, i) => {
+                // every picked point moves with it (on its own path), or this one alone
+                let mut by_path: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> = Default::default();
+                if self.cut_picks.contains(&(j, i)) { for &(a, b) in &self.cut_picks { by_path.entry(a).or_default().insert(b); } }
+                else { by_path.entry(j).or_default().insert(i); }
+                for (k, set) in by_path {
+                    if k >= cut.path_count() { continue; }
+                    let moved = dragged(&cut.viewing(k), Grip::Points, &set, by, to, false);
+                    cut = cut.merged(k, moved);
+                }
+            }
+            CutTarget::Out(j, i) | CutTarget::In(j, i) => {
+                let grip = if matches!(target, CutTarget::Out(..)) { Grip::Out(i) } else { Grip::In(i) };
+                let moved = dragged(&cut.viewing(j), grip, &Default::default(), by, (to.0.clamp(-1.0, 2.0), to.1.clamp(-1.0, 2.0)), self.alt);
+                cut = cut.merged(j, moved);
+            }
+            CutTarget::Side(..) => return,
+        }
+        if cut != now { self.change(Change::SetCut { clip, cut: Box::new(cut) }); }
+    }
+
+    /// Delete with points picked on the preview: they go (a closed path under 3 points goes).
+    pub fn cut_delete(&mut self) {
+        let Some((clip, mut cut, ..)) = self.chosen_cut() else { return };
+        if self.cut_picks.is_empty() { return; }
+        let mut by_path: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> = Default::default();
+        for &(a, b) in &self.cut_picks { by_path.entry(a).or_default().insert(b); }
+        // the last path first: a path that goes does not move the numbers of those before it
+        for (k, set) in by_path.into_iter().rev() {
+            if k >= cut.path_count() { continue; }
+            let left = crate::panels::cuts::delete_points(&cut.viewing(k), &set);
+            cut = cut.merged(k, left);
+        }
+        self.cut_picks.clear();
+        self.cut_drag = None;
+        self.change(Change::SetCut { clip, cut: Box::new(cut) });
     }
 
     /// A press on the Screen window at `at` (pixels): true when it took a point.

@@ -691,12 +691,17 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 if found { break; }
             }
             if !found { return Err(gone()); }
-            // the loop followed this layer's movie and no layer shows it any more: stop following,
-            // the length stays as a typed one (AppModel.swift removeLayers)
-            if let Some(clip) = removed.filter(|clip| text(doc, "loopClip") == clip) {
+            if let Some(clip) = removed {
                 let mut used = false;
                 each_layer(doc, |l| used |= text(l, "clipID") == clip);
-                if !used { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+                if !used {
+                    // the loop followed this layer's movie and no layer shows it any more: stop following,
+                    // the length stays as a typed one (AppModel.swift removeLayers)
+                    if text(doc, "loopClip") == clip { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+                    // no layer uses the movie: its Cut goes with the layer, so a layer made from it again
+                    // starts with the whole movie (Mac, 2026-12-05); Ctrl+Z brings both back
+                    if let Some(c) = clip_mut(doc, &clip) { c.as_object_mut().map(|o| o.remove("cuts")); }
+                }
             }
         }
         Change::MoveLayer { layer, by } => {
@@ -1155,6 +1160,21 @@ mod tests {
         assert_eq!(d["loopClip"], "c1", "another layer still shows it");
         apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
         assert_eq!((d.get("loopClip"), d["loopLength"].as_f64(), d["clips"].as_array().map(|a| a.len())), (None, Some(4.0), Some(2)));
+    }
+    #[test]
+    fn a_movie_s_cut_goes_with_its_last_layer() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k1".into() }).unwrap();
+        assert_eq!(layer(&d, 0)["cutID"], "k1");
+        // another layer still uses the movie: the Cut stays
+        apply(&mut d, &Change::RemoveLayer { layer: "l1".into() }).unwrap();
+        assert!(d["clips"][0]["cuts"].as_array().is_some_and(|a| a.len() == 1));
+        // the last one goes: the Cut too; a layer made from the movie again has none
+        apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
+        assert!(d["clips"][0].get("cuts").is_none());
+        let screen = text(&d["seats"][0]["outputs"][0], "id").to_string();
+        apply(&mut d, &Change::AddLayer { screen, clip: "c1".into(), id: "l9".into() }).unwrap();
+        assert!(d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().all(|l| l.get("cutID").is_none()));
     }    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
     #[test]
     fn a_screen_moves_to_another_seat_with_its_layers() {
