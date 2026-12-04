@@ -48,6 +48,8 @@ pub struct Machine {
     pub seat: Option<String>,
     /// Something to look at.
     pub issue: Option<String>,
+    /// Another machine is in the same seat (marked even when `issue` is something else).
+    pub clash: bool,
 }
 
 /// Works out what is to be looked at, as `devices` does (SeatMapView.swift :51). `all`: this PC
@@ -74,6 +76,7 @@ pub fn judge(seats: &[SeatInfo], mut all: Vec<Machine>, own_version: &str, japan
         let named: Vec<String> = all.iter().filter_map(|m| m.seat.clone()).collect();
         for m in all.iter_mut() {
             let twice = m.seat.as_ref().map(|s| named.iter().filter(|n| *n == s).count() > 1).unwrap_or(false);
+            m.clash = twice;
             if twice && m.issue.is_none() { m.issue = Some(t("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")); }
         }
     }
@@ -348,7 +351,11 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                     ui.add(egui::Label::new(RichText::new(format!("{}{mine}", m.name)).small()).truncate());
                 });
                 ui.add(egui::Label::new(RichText::new(format!("{}   {}   Layers {}", err_text(m, v.japanese), m.ver, seat.layers)).monospace().size(10.5).color(t.weak)).truncate());
-                if let Some(w) = &m.issue { ui.label(RichText::new(w).small().color(t.warn)); }
+                if let Some(w) = &m.issue { crate::warnhelp::warning(ui, RichText::new(w).small().color(t.warn), w, t.warn, v.japanese); }
+                if m.clash && m.issue.as_deref().map(|w| crate::warnhelp::kind_of(w) != crate::warnhelp::Kind::SeatClash).unwrap_or(false) {
+                    let w = if v.japanese { "同じ Seat に 2 台（予備機なら問題なし）" } else { "two in one seat (fine for a spare)" };
+                    crate::warnhelp::warning(ui, RichText::new(w).small().color(t.warn), w, t.warn, v.japanese);
+                }
             }
             if seat.name != v.own {
                 let tip = if v.japanese { "この PC をこの Seat にする（Screen・レイヤー・音がこの Seat のものになる）" } else { "Make this PC this seat (its screens, layers and sound)" };
@@ -395,6 +402,7 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                 ui.horizontal(|ui| {
                     cells.extend(seat_name(ui, v, e, out, seat, RichText::new(&seat.name).color(ink)));
                     if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
+                    if m.map(|m| m.clash).unwrap_or(false) { crate::warnhelp::warning(ui, RichText::new("⚠").color(t.warn), "same seat", t.warn, v.japanese); }
                 });
                 let cell = |ui: &mut Ui, text: RichText| ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
                 match m {
@@ -403,7 +411,8 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                         cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1)));
                         cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" })));
                         cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace()));
-                        cells.push(cell(ui, match &m.issue { Some(w) => RichText::new(w).color(t.warn), None => RichText::new(&m.ver) }));
+                        // a warning opens its explanation (warnhelp.rs), and still picks the row
+                        cells.push(match &m.issue { Some(w) => crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese), None => cell(ui, RichText::new(&m.ver)) });
                     }
                     None => {
                         ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); });
@@ -439,7 +448,7 @@ fn loose(ui: &mut Ui, v: &MapView, t: &Theme) {
                 None => "no seat chosen (names no seat: an old version or another show)".into(),
             };
             ui.label(RichText::new(why).color(t.weak));
-            if let Some(w) = &m.issue { ui.label(RichText::new(w).color(t.warn)); }
+            if let Some(w) = &m.issue { crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese); }
         });
     }
 }
@@ -466,10 +475,10 @@ impl App {
         let is_master = self.master.is_some();
         let err = (!is_master && self.shown.is_some()).then_some(self.tick_err * 1000.0);
         let mut all = vec![Machine { name: self.args.name.clone(), os: Some("win".into()), master: is_master, this_pc: true, err,
-            ver: crate::VERSION.into(), warn: self.own_problem(), seat: Some(self.seat_name.clone()), issue: None }];
+            ver: crate::VERSION.into(), warn: self.own_problem(), seat: Some(self.seat_name.clone()), issue: None, clash: false }];
         if let Some(m) = &self.master {
             all.extend(m.peers(self.host()).into_iter().map(|p| Machine { name: p.name, os: p.os, master: false, this_pc: false, err: p.err,
-                ver: p.ver, warn: p.warn, seat: p.seat, issue: None }));
+                ver: p.ver, warn: p.warn, seat: p.seat, issue: None, clash: false }));
         } else {
             // a follower: the other machines from the master's list (devices.rs)
             all.extend(self.listed_machines());

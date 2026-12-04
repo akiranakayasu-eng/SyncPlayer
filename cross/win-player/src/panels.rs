@@ -1534,7 +1534,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let r = row(ui, t, e.clip_picks.lit(&c.id, e.clip.as_deref()), |ui| {
                         if inside { ui.add_space(14.0); }
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
-                        if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
+                        if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, c.length);
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
