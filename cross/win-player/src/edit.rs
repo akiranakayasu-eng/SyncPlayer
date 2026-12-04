@@ -48,7 +48,103 @@ pub fn normalize(doc: &mut Value) -> Result<(), String> {
             }
         }
     }
+    // a show made when a movie could have several Cuts (Show.swift read)
+    split_legacy_cuts(doc);
+    enforce_one_cut(doc);
     Ok(())
+}
+
+fn each_layer(doc: &mut Value, mut f: impl FnMut(&mut Value)) {
+    for s in doc.get_mut("seats").and_then(Value::as_array_mut).into_iter().flatten() {
+        for o in s.get_mut("outputs").and_then(Value::as_array_mut).into_iter().flatten() {
+            for l in o.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() { f(l); }
+        }
+    }
+}
+
+fn clips_of(doc: &Value) -> impl Iterator<Item = &Value> { doc["clips"].as_array().into_iter().flatten() }
+
+/// The movie's Cut (a movie has at most one).
+fn clip_cut(doc: &Value, clip: &str) -> Option<Value> {
+    clips_of(doc).find(|c| text(c, "id") == clip).and_then(|c| c["cuts"].as_array()).and_then(|a| a.first()).cloned()
+}
+
+fn cut_id_of(doc: &Value, clip: &str) -> Option<String> { clip_cut(doc, clip).map(|k| text(&k, "id").to_string()).filter(|id| !id.is_empty()) }
+
+fn set_cut_id(layer: &mut Value, cut: Option<&str>) {
+    match cut {
+        Some(k) => layer["cutID"] = json!(k),
+        None => { layer.as_object_mut().map(|o| o.remove("cutID")); }
+    }
+}
+
+/// Corners and mesh were set for another picture: they start again from the frame.
+fn reset_shape(layer: &mut Value) {
+    if let Some(look) = layer.get_mut("look").and_then(|v| v.as_object_mut()) {
+        look.remove("corners");
+        look.remove("meshTan");
+        if look.contains_key("mesh") { look.insert("mesh".into(), json!([])); }
+    }
+}
+
+/// One Cut per movie, and every layer shows its movie's Cut (Show.swift enforceOneCut). A layer
+/// that takes up a Cut (or loses it) starts again from the frame. true: something changed.
+pub fn enforce_one_cut(doc: &mut Value) -> bool {
+    let mut changed = false;
+    for c in doc.get_mut("clips").and_then(Value::as_array_mut).into_iter().flatten() {
+        if let Some(cuts) = c.get_mut("cuts").and_then(Value::as_array_mut) {
+            if cuts.len() > 1 { cuts.truncate(1); changed = true; }
+        }
+    }
+    let want: std::collections::HashMap<String, String> = clips_of(doc)
+        .filter_map(|c| Some((text(c, "id").to_string(), cut_id_of(doc, text(c, "id"))?))).collect();
+    each_layer(doc, |l| {
+        let w = want.get(text(l, "clipID")).map(String::as_str);
+        if l.get("cutID").and_then(Value::as_str) != w {
+            set_cut_id(l, w);
+            reset_shape(l);
+            changed = true;
+        }
+    });
+    changed
+}
+
+/// A copy of a movie's entry (the same file, in the same footage folder) with `cut` as its Cut.
+fn copy_of_clip(doc: &mut Value, clip: &str, cut: Option<Value>) -> Option<String> {
+    let src = clips_of(doc).find(|c| text(c, "id") == clip)?.clone();
+    let id = new_clip_id(list_mut(doc, "clips"));
+    let mut copy = json!({ "id": id, "path": src["path"] });
+    if let Some(f) = src.get("folder") { copy["folder"] = f.clone(); }
+    if let Some(k) = cut { copy["cuts"] = json!([k]); }
+    list_mut(doc, "clips").push(copy);
+    Some(id)
+}
+
+/// Opening a show made when a movie could have several Cuts (Show.swift splitLegacyCuts): the first
+/// Cut stays on the movie; layers showing another Cut, or the whole movie, move onto a copy of the
+/// movie with that Cut (or none), so nothing looks different. Cuts no layer used are dropped.
+fn split_legacy_cuts(doc: &mut Value) {
+    let old: Vec<(String, Vec<Value>)> = clips_of(doc)
+        .filter_map(|c| Some((text(c, "id").to_string(), c["cuts"].as_array().filter(|a| !a.is_empty())?.clone()))).collect();
+    for (clip, cuts) in old {
+        let first = text(&cuts[0], "id").to_string();
+        // the Cut each layer of this movie shows ("" = the whole movie), other than the first
+        let mut keys: Vec<String> = vec![];
+        each_layer(doc, |l| {
+            if text(l, "clipID") != clip { return; }
+            let key = text(l, "cutID").to_string();
+            // a Cut that is gone is left to enforce_one_cut, which gives the layer the movie's Cut
+            if key == first || (!key.is_empty() && !cuts.iter().any(|k| text(k, "id") == key)) { return; }
+            if !keys.contains(&key) { keys.push(key); }
+        });
+        for key in keys {
+            let cut = cuts.iter().find(|k| text(k, "id") == key).cloned();
+            let Some(copy) = copy_of_clip(doc, &clip, cut) else { continue };
+            each_layer(doc, |l| {
+                if text(l, "clipID") == clip && text(l, "cutID") == key { l["clipID"] = json!(copy); }
+            });
+        }
+    }
 }
 
 fn seat_mut<'a>(doc: &'a mut Value, name: &str) -> Option<&'a mut Value> {
@@ -243,18 +339,14 @@ pub enum Change {
     RemoveClips { clips: Vec<String> },
     /// A movie from a file for one layer (AppModel.swift addClipsForLayer).
     LayerNewClip { layer: String, path: String },
-    /// A new Cut (a part of a movie) with the id `id`; each starts in the next quarter of the frame
+    /// The movie's Cut (a movie has at most one), with the id `id`: the whole frame at first, and
+    /// every layer of the movie shows it at once. Nothing is added to a movie that has one
     /// (CutsView.swift addCut).
     AddCut { clip: String, id: String },
     /// A Cut's name, rectangle, outline and swap, as a whole (updateCut).
     SetCut { clip: String, cut: Box<crate::show::Cut> },
-    /// Layers that showed it show the whole movie again (removeCut).
+    /// The movie's layers show the whole movie again (removeCut).
     RemoveCut { clip: String, cut: String },
-    /// The Cut a layer shows (None = the whole movie). Corners and mesh were set for the old
-    /// picture: they start again (setLayerCut).
-    SetLayerCut { layer: String, cut: Option<String> },
-    /// A new layer in front of `screen` showing a Cut, named like it (addLayer clipID cutID).
-    AddCutLayer { screen: String, clip: String, cut: String, id: String },
 }
 
 /// A Cut id no clip of the show has yet (k1, k2 …).
@@ -302,55 +394,33 @@ fn new_clip_id(clips: &[Value]) -> String {
     format!("c{n}")
 }
 
-/// Before a layer shows another clip: its Cut goes with it. The Cut is copied onto the new clip (an
-/// equal one already there is used instead), as Show.replaceLayerClip on the Mac. A layer without a
-/// Cut is left alone. Sets the layer's cutID; the caller sets its clipID.
-fn carry_cut(doc: &mut Value, layer: &str, clip: &str) {
-    let (old_clip, cut_id) = match layer_mut(doc, layer) {
-        Some(l) => (text(l, "clipID").to_string(), text(l, "cutID").to_string()),
-        None => return,
-    };
-    if old_clip == clip || cut_id.is_empty() { return; }
-    let cut = doc["clips"].as_array()
-        .and_then(|a| a.iter().find(|c| text(c, "id") == old_clip))
-        .and_then(|c| c["cuts"].as_array())
-        .and_then(|a| a.iter().find(|k| text(k, "id") == cut_id))
-        .cloned();
-    let mut new_cut: Option<String> = None;
-    if let Some(k) = cut {
-        let bare = |v: &Value| { let mut v = v.clone(); if let Some(o) = v.as_object_mut() { o.remove("id"); o.remove("name"); } v };
-        let mine = bare(&k);
-        let same = doc["clips"].as_array()
-            .and_then(|a| a.iter().find(|c| text(c, "id") == clip))
-            .and_then(|c| c["cuts"].as_array())
-            .and_then(|a| a.iter().find(|x| bare(x) == mine))
-            .map(|x| text(x, "id").to_string());
-        new_cut = match same {
-            Some(id) => Some(id),
-            None => {
-                let taken: Vec<String> = doc["clips"].as_array().map(|a| a.iter()
-                    .flat_map(|c| c["cuts"].as_array().cloned().unwrap_or_default())
-                    .map(|x| text(&x, "id").to_string()).collect()).unwrap_or_default();
-                let mut n = 1;
-                while taken.iter().any(|t| *t == format!("k{n}")) { n += 1; }
-                let id = format!("k{n}");
-                let mut copy = k.clone();
-                copy["id"] = json!(id);
-                if let Some(c) = list_mut(doc, "clips").iter_mut().find(|c| text(c, "id") == clip) { list_mut(c, "cuts").push(copy); }
-                Some(id)
-            }
-        };
+/// Shows another movie on a layer (Show.swift replaceLayerClip): the layer takes the new movie's
+/// Cut. When it had a Cut and the new movie has none (and no other layer uses that movie), the Cut
+/// is copied over, so replacing the movie keeps the shape.
+fn replace_layer_clip(doc: &mut Value, layer: &str, clip: &str) {
+    let Some((old_clip, cut_id)) = layer_mut(doc, layer).map(|l| (text(l, "clipID").to_string(), text(l, "cutID").to_string())) else { return };
+    if old_clip == clip { return; }
+    let old = clip_cut(doc, &old_clip).filter(|k| !cut_id.is_empty() && text(k, "id") == cut_id);
+    let mut used = false;
+    each_layer(doc, |l| used |= text(l, "clipID") == clip && text(l, "id") != layer);
+    if let (None, Some(mut k), false) = (clip_cut(doc, clip), old, used) {
+        let taken: Vec<String> = clips_of(doc).flat_map(|c| c["cuts"].as_array().into_iter().flatten()).map(|k| text(k, "id").to_string()).collect();
+        k["id"] = json!(new_cut_id(taken.iter().map(String::as_str)));
+        if let Some(c) = clip_mut(doc, clip) { c["cuts"] = json!([k]); }
     }
+    let now = cut_id_of(doc, clip);
     if let Some(l) = layer_mut(doc, layer) {
-        match new_cut { Some(id) => l["cutID"] = json!(id), None => { l.as_object_mut().map(|o| o.remove("cutID")); } }
+        l["clipID"] = json!(clip);
+        set_cut_id(l, now.as_deref());
     }
 }
-
 fn new_layer(id: &str, clip: &str) -> Value { json!({ "id": id, "clipID": clip, "visible": true, "opacity": 1.0, "maskInvert": false }) }
 
 /// Applies one change. Err: it cannot be done (the show is left as it was).
 pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
     apply_change(doc, c)?;
+    // one Cut per movie, shown by every layer of it, in the same undo step (AppModel.showDidChange)
+    enforce_one_cut(doc);
     // a mesh that follows its Cut's shape is made again when what it follows changed (AppModel.showDidChange)
     crate::meshfit::refresh(doc);
     Ok(())
@@ -496,15 +566,12 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::LayerClip { layer, clip } => {
             if !has_clip(doc, clip) { return Err(gone()); }
             layer_mut(doc, layer).ok_or_else(gone)?;
-            carry_cut(doc, layer, clip);
-            layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(clip);
+            replace_layer_clip(doc, layer, clip);
         }
         Change::AddCut { clip, id } => {
             let c = clip_mut(doc, clip).ok_or_else(gone)?;
-            let cuts = list_mut(c, "cuts");
-            let k = cuts.len() % 4;
-            cuts.push(json!({ "id": id, "name": format!("Cut {}", cuts.len() + 1), "x": if k % 2 == 0 { 0.0 } else { 0.5 },
-                "y": if k < 2 { 0.0 } else { 0.5 }, "w": 0.5, "h": 0.5, "shape": [], "invert": false }));
+            if c["cuts"].as_array().is_some_and(|a| !a.is_empty()) { return Ok(()); }
+            c["cuts"] = json!([{ "id": id, "name": "Cut", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0, "shape": [], "invert": false }]);
         }
         Change::SetCut { clip, cut } => {
             let mut cut = (**cut).clone();
@@ -517,36 +584,10 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             cut.write(v);
         }
         Change::RemoveCut { clip, cut } => {
+            // the layers follow (enforce_one_cut)
             let c = clip_mut(doc, clip).ok_or_else(gone)?;
             list_mut(c, "cuts").retain(|v| text(v, "id") != cut);
             if list_mut(c, "cuts").is_empty() { c.as_object_mut().map(|o| o.remove("cuts")); }
-            for s in list_mut(doc, "seats") {
-                for o in list_mut(s, "outputs") {
-                    for l in list_mut(o, "layers") {
-                        if text(l, "cutID") == cut && text(l, "clipID") == clip { l.as_object_mut().map(|m| m.remove("cutID")); }
-                    }
-                }
-            }
-        }
-        Change::SetLayerCut { layer, cut } => {
-            let l = layer_mut(doc, layer).ok_or_else(gone)?;
-            if l.get("cutID").and_then(|v| v.as_str()) == cut.as_deref() { return Ok(()); }
-            match cut {
-                Some(k) => l["cutID"] = json!(k),
-                None => { l.as_object_mut().map(|o| o.remove("cutID")); }
-            }
-            if let Some(look) = l.get_mut("look").and_then(|v| v.as_object_mut()) {
-                look.remove("corners");
-                look.remove("meshTan");
-                if look.contains_key("mesh") { look.insert("mesh".into(), json!([])); }
-            }
-        }
-        Change::AddCutLayer { screen, clip, cut, id } => {
-            let name = clip_mut(doc, clip).and_then(|c| c["cuts"].as_array()).and_then(|a| a.iter().find(|v| text(v, "id") == cut))
-                .map(|v| text(v, "name").to_string()).ok_or_else(gone)?;
-            let mut layer = new_layer(id, clip);
-            (layer["cutID"], layer["name"]) = (json!(cut), json!(name));
-            list_mut(screen_mut(doc, screen).ok_or_else(gone)?, "layers").push(layer);
         }
         Change::AddScreen { seat, id, name, display } => {
             let first = doc["clips"].as_array().and_then(|a| a.first()).map(|c| text(c, "id").to_string());
@@ -581,6 +622,18 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::DuplicateLayer { layer, id } | Change::RemoveLayer { layer: layer @ id } => {
             let duplicate = matches!(c, Change::DuplicateLayer { .. });
+            // a layer with a Cut gets its own entry of the movie with its own copy of the Cut, so
+            // the copy's Cut can be edited on its own (AppModel.swift duplicateLayer)
+            let with_cut = layer_mut(doc, layer).filter(|l| duplicate && !text(l, "cutID").is_empty()).map(|l| text(l, "clipID").to_string());
+            let own = with_cut.and_then(|clip| {
+                let mut k = clip_cut(doc, &clip)?;
+                let taken: Vec<String> = clips_of(doc).flat_map(|c| c["cuts"].as_array().into_iter().flatten()).map(|k| text(k, "id").to_string()).collect();
+                let kid = new_cut_id(taken.iter().map(String::as_str));
+                k["id"] = json!(kid);
+                Some((copy_of_clip(doc, &clip, Some(k))?, kid))
+            });
+            let mut removed: Option<String> = None;
+            let mut found = false;
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
@@ -588,12 +641,22 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                     if duplicate {
                         let mut copy = a[k].clone();
                         copy["id"] = json!(id);
+                        if let Some((clip, cut)) = &own { copy["clipID"] = json!(clip); copy["cutID"] = json!(cut); }
                         a.insert(k + 1, copy);
-                    } else { a.remove(k); }
-                    return Ok(());
+                    } else { removed = Some(text(&a.remove(k), "clipID").to_string()); }
+                    found = true;
+                    break;
                 }
+                if found { break; }
             }
-            return Err(gone());
+            if !found { return Err(gone()); }
+            // the loop followed this layer's movie and no layer shows it any more: stop following,
+            // the length stays as a typed one (AppModel.swift removeLayers)
+            if let Some(clip) = removed.filter(|clip| text(doc, "loopClip") == clip) {
+                let mut used = false;
+                each_layer(doc, |l| used |= text(l, "clipID") == clip);
+                if !used { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+            }
         }
         Change::MoveLayer { layer, by } => {
             for s in list_mut(doc, "seats") {
@@ -684,8 +747,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             if layer_mut(doc, layer).is_none() { return Err(gone()); }
             let id = new_clip_id(list_mut(doc, "clips"));
             list_mut(doc, "clips").push(json!({ "id": id, "path": path }));
-            carry_cut(doc, layer, &id);
-            layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(id);
+            replace_layer_clip(doc, layer, &id);
         }
         Change::Relink { mask, from, to } => {
             if *mask {
@@ -894,41 +956,81 @@ mod tests {
         assert!(for_file(&d, "A").get("audioClip").is_none());
         assert_eq!(f["clips"][1]["path"], "/Users/someone/b.mp4");
     }
+    fn layer(d: &Value, i: usize) -> Value { d["seats"][0]["outputs"][0]["layers"][i].clone() }
+    fn one_movie_two_layers() -> Value {
+        let look = json!({ "corners": [0,0,1,0,1,1,0,1], "mesh": [0.1], "meshTan": [0.1], "scale": 2.0 });
+        json!({ "clips": [ { "id": "c1", "path": "a.mp4", "folder": "f" }, { "id": "c2", "path": "b.mp4" } ], "seats": [ { "name": "A", "outputs": [ { "id": "o1", "name": "Screen 1",
+            "layers": [ { "id": "l1", "clipID": "c1", "look": look }, { "id": "l2", "clipID": "c1" } ] } ] } ] })
+    }
     #[test]
-    fn cuts_are_made_shown_changed_and_taken_away() {
-        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "seats": [ { "name": "A", "outputs": [ { "id": "o1", "name": "Screen 1",
-            "layers": [ { "id": "l1", "clipID": "c1", "look": { "corners": [0,0,1,0,1,1,0,1], "mesh": [0.1], "meshTan": [0.1], "scale": 2.0 } } ] } ] } ] });
-        let cut_of = |d: &Value| d["clips"][0]["cuts"].clone();
+    fn a_movie_has_one_cut_that_all_its_layers_show() {
+        let mut d = one_movie_two_layers();
         apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k1".into() }).unwrap();
         apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k2".into() }).unwrap();
-        // each starts in the next quarter
-        assert_eq!((cut_of(&d)[0]["x"].as_f64(), cut_of(&d)[1]["x"].as_f64(), cut_of(&d)[1]["name"].as_str()), (Some(0.0), Some(0.5), Some("Cut 2")));
-        assert_eq!(new_cut_id(["k1", "k2"].into_iter()), "k3");
-        // shown on a layer: its corners and mesh start again, the rest of the look stays
-        apply(&mut d, &Change::SetLayerCut { layer: "l1".into(), cut: Some("k2".into()) }).unwrap();
-        let l = d["seats"][0]["outputs"][0]["layers"][0].clone();
-        assert_eq!((l["cutID"].as_str(), l["look"].get("corners"), l["look"].get("meshTan"), l["look"]["mesh"].as_array().map(|a| a.len())), (Some("k2"), None, None, Some(0)));
-        assert_eq!(l["look"]["scale"], json!(2.0));
+        // one Cut, the whole frame; every layer of the movie shows it at once, from the frame again
+        let cuts = d["clips"][0]["cuts"].as_array().unwrap();
+        assert_eq!((cuts.len(), cuts[0]["id"].as_str(), cuts[0]["w"].as_f64(), cuts[0]["name"].as_str()), (1, Some("k1"), Some(1.0), Some("Cut")));
+        assert_eq!((layer(&d, 0)["cutID"].as_str(), layer(&d, 1)["cutID"].as_str()), (Some("k1"), Some("k1")));
+        let l = layer(&d, 0);
+        assert_eq!((l["look"].get("corners"), l["look"].get("meshTan"), l["look"]["mesh"].as_array().map(|a| a.len()), l["look"]["scale"].as_f64()), (None, None, Some(0), Some(2.0)));
+        // a layer that comes to the movie shows its Cut too
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c1".into(), id: "l3".into() }).unwrap();
+        assert_eq!(layer(&d, 2)["cutID"], "k1");
         // changed: kept inside the frame, what is not known stays, a half made outline is kept
-        d["clips"][0]["cuts"][1]["future"] = json!("kept");
-        let cut = crate::show::Cut { id: "k2".into(), name: "face".into(), x: 0.9, y: -1.0, w: 0.4, h: 2.0, invert: false,
+        d["clips"][0]["cuts"][0]["future"] = json!("kept");
+        let cut = crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.9, y: -1.0, w: 0.4, h: 2.0, invert: false,
             shape: vec![crate::show::CutPoint { x: 0.5, y: 0.5, out: Some((0.6, 0.5)), inn: None }] };
         apply(&mut d, &Change::SetCut { clip: "c1".into(), cut: Box::new(cut) }).unwrap();
-        let k = cut_of(&d)[1].clone();
+        let k = d["clips"][0]["cuts"][0].clone();
         assert_eq!((k["name"].as_str(), k["x"].as_f64(), k["y"].as_f64(), k["h"].as_f64(), k["future"].as_str()), (Some("face"), Some(0.6), Some(0.0), Some(1.0), Some("kept")));
         assert_eq!(k["shape"][0]["ox"], json!(0.6));
         assert!(k["shape"][0].get("ix").is_none());
         let read = crate::show::ShowFile::parse(&d.to_string(), std::path::Path::new("x.syncshow")).unwrap();
-        assert_eq!(read.clips[0].cuts[1].shape.len(), 1, "the pen goes on from what is there");
-        // a new layer for a Cut is named like it and is in front
-        apply(&mut d, &Change::AddCutLayer { screen: "o1".into(), clip: "c1".into(), cut: "k2".into(), id: "l2".into() }).unwrap();
-        let top = d["seats"][0]["outputs"][0]["layers"][1].clone();
-        assert_eq!((top["id"].as_str(), top["name"].as_str(), top["cutID"].as_str()), (Some("l2"), Some("face"), Some("k2")));
+        assert_eq!(read.clips[0].cuts[0].shape.len(), 1, "the pen goes on from what is there");
         // deleted: the layers show the whole movie again; no empty list is left behind
-        apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k2".into() }).unwrap();
-        assert!(d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().all(|l| l.get("cutID").is_none()));
         apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k1".into() }).unwrap();
+        assert!(d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().all(|l| l.get("cutID").is_none()));
         assert!(d["clips"][0].get("cuts").is_none());
+    }
+    #[test]
+    fn duplicating_a_layer_with_a_cut_copies_the_movie_entry_and_the_cut() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k1".into() }).unwrap();
+        d["seats"][0]["outputs"][0]["layers"][0]["look"]["corners"] = json!([0,0,1,0,1,1,0,1]);
+        apply(&mut d, &Change::DuplicateLayer { layer: "l1".into(), id: "copy".into() }).unwrap();
+        let (copy, new) = (layer(&d, 1), d["clips"][2].clone());
+        assert_eq!((copy["id"].as_str(), copy["clipID"].as_str(), copy["cutID"].as_str()), (Some("copy"), new["id"].as_str(), new["cuts"][0]["id"].as_str()));
+        assert_eq!((new["path"].as_str(), new["folder"].as_str(), new["cuts"][0]["id"].as_str()), (Some("a.mp4"), Some("f"), Some("k2")));
+        // the copy keeps its corners, and its Cut changes on its own
+        assert_eq!((layer(&d, 0)["cutID"].as_str(), copy["look"]["corners"].as_array().map(|a| a.len())), (Some("k1"), Some(8)));
+        // without a Cut, a duplicate shows the same entry
+        apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k1".into() }).unwrap();
+        apply(&mut d, &Change::DuplicateLayer { layer: "l2".into(), id: "plain".into() }).unwrap();
+        assert_eq!(d["clips"].as_array().unwrap().len(), 3);
+    }
+    #[test]
+    fn a_show_with_several_cuts_is_split_so_it_looks_the_same() {
+        let k = |id: &str, x: f64| json!({ "id": id, "name": id, "x": x, "y": 0.0, "w": 0.5, "h": 0.5, "shape": [], "invert": false });
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "folder": "f", "cuts": [k("k1", 0.0), k("k2", 0.5), k("unused", 0.2)] } ],
+            "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [
+                { "id": "l1", "clipID": "c1", "cutID": "k1" }, { "id": "l2", "clipID": "c1", "cutID": "k2", "look": { "corners": [0,0,1,0,1,1,0,1] } },
+                { "id": "l3", "clipID": "c1" }, { "id": "l4", "clipID": "c1", "cutID": "gone" } ] } ] },
+              { "name": "B", "outputs": [ { "name": "Screen 1", "layers": [ { "id": "l5", "clipID": "c1", "cutID": "k2" } ] } ] } ] });
+        normalize(&mut d).unwrap();
+        let clips = d["clips"].as_array().unwrap().clone();
+        let cut = |id: &str| clips.iter().find(|c| c["id"] == id).unwrap()["cuts"].clone();
+        assert_eq!((clips.len(), cut("c1").as_array().map(|a| a.len()), cut("c1")[0]["id"].as_str()), (3, Some(1), Some("k1")));
+        let (l2, l3, l5) = (layer(&d, 1), layer(&d, 2), d["seats"][1]["outputs"][0]["layers"][0].clone());
+        // layers of the second Cut share one copy, in any seat, and keep their corners
+        assert_eq!((cut(l2["clipID"].as_str().unwrap())[0]["id"].as_str(), l2["clipID"] == l5["clipID"], l2["look"]["corners"].as_array().map(|a| a.len())), (Some("k2"), true, Some(8)));
+        // the whole movie goes onto a copy without a Cut
+        assert_eq!((l3.get("cutID"), cut(l3["clipID"].as_str().unwrap()).is_null(), l3["clipID"] != "c1"), (None, true, true));
+        // a Cut that is gone: the movie's Cut
+        assert_eq!((layer(&d, 3)["clipID"].as_str(), layer(&d, 3)["cutID"].as_str()), (Some("c1"), Some("k1")));
+        assert!(clips.iter().all(|c| c["path"] == "a.mp4" && c["folder"] == "f"));
+        // read again: nothing more happens
+        let again = { let mut e = d.clone(); normalize(&mut e).unwrap(); e };
+        assert_eq!(again, d);
     }
     #[test]
     fn a_shape_following_mesh_follows_edits_made_here() {
@@ -942,32 +1044,41 @@ mod tests {
         for p in &mut k.shape { p.x *= 0.5; }
         apply(&mut d, &Change::SetCut { clip: "c1".into(), cut: Box::new(k) }).unwrap();
         assert!(fit(&d).iter().step_by(2).all(|u| *u <= 0.5 + 1e-9) && fit(&d)[6] > 0.49);
-        apply(&mut d, &Change::SetLayerCut { layer: "l1".into(), cut: None }).unwrap();
+        apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k".into() }).unwrap();
         assert!(fit(&d).is_empty());
     }
 
     #[test]
-    fn replacing_a_layers_clip_keeps_its_cut() {
-        let cut = json!({ "id": "k1", "name": "Cut 1", "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5, "invert": false,
+    fn replacing_a_layers_clip_takes_the_new_movies_cut() {
+        let cut = json!({ "id": "k1", "name": "Cut", "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5, "invert": false,
             "shape": [ { "x": 0.1, "y": 0.1 }, { "x": 0.9, "y": 0.2 }, { "x": 0.5, "y": 0.9 } ] });
-        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "cuts": [cut] }, { "id": "c2", "path": "b.mp4" } ],
-            "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [ { "id": "l1", "clipID": "c1", "cutID": "k1" } ] } ] } ] });
-        apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c2".into() }).unwrap();
-        let l = &d["seats"][0]["outputs"][0]["layers"][0];
-        assert_eq!(l["clipID"], "c2");
-        let k = l["cutID"].as_str().unwrap().to_string();
-        assert_ne!(k, "k1", "the new clip has its own copy");
-        let c2 = &d["clips"][1]["cuts"][0];
-        assert_eq!(c2["id"], json!(k));
-        assert_eq!(c2["shape"], d["clips"][0]["cuts"][0]["shape"]);
-        // and back: the first clip still has its Cut, and an equal one is not copied twice
-        apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c1".into() }).unwrap();
-        assert_eq!(d["seats"][0]["outputs"][0]["layers"][0]["cutID"], "k1");
-        assert_eq!(d["clips"][0]["cuts"].as_array().unwrap().len(), 1);
-        apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c2".into() }).unwrap();
-        assert_eq!(d["clips"][1]["cuts"].as_array().unwrap().len(), 1);
+        let other = json!({ "id": "k9", "name": "Cut", "x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0 });
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "cuts": [cut] }, { "id": "c2", "path": "b.mp4" },
+                { "id": "c3", "path": "c.mp4", "cuts": [other] }, { "id": "c4", "path": "d.mp4" } ],
+            "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [ { "id": "l1", "clipID": "c1", "cutID": "k1", "look": { "corners": [0,0,1,0,1,1,0,1] } }, { "id": "l2", "clipID": "c4" } ] } ] } ] });
+        let to = |d: &mut Value, clip: &str| apply(d, &Change::LayerClip { layer: "l1".into(), clip: clip.into() }).unwrap();
+        // no Cut there and nobody else on it: the Cut is copied, and the corners stay
+        to(&mut d, "c2");
+        let k = layer(&d, 0)["cutID"].as_str().unwrap().to_string();
+        assert_ne!(k, "k1");
+        assert_eq!((d["clips"][1]["cuts"][0]["id"].as_str(), &d["clips"][1]["cuts"][0]["shape"]), (Some(k.as_str()), &d["clips"][0]["cuts"][0]["shape"]));
+        assert_eq!(layer(&d, 0)["look"]["corners"].as_array().map(|a| a.len()), Some(8));
+        // a movie with a Cut of its own: that one
+        to(&mut d, "c3");
+        assert_eq!((layer(&d, 0)["cutID"].as_str(), d["clips"][2]["cuts"].as_array().map(|a| a.len())), (Some("k9"), Some(1)));
+        // another layer uses it and it has no Cut: no Cut is put on it
+        to(&mut d, "c4");
+        assert_eq!((layer(&d, 0).get("cutID"), layer(&d, 1).get("cutID"), d["clips"][3].get("cuts")), (None, None, None));
     }
-    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
+    #[test]
+    fn the_loop_stops_following_a_movie_with_its_last_layer() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::Loop { together: true, length: 4.0, clip: Some("c1".into()) }).unwrap();
+        apply(&mut d, &Change::RemoveLayer { layer: "l1".into() }).unwrap();
+        assert_eq!(d["loopClip"], "c1", "another layer still shows it");
+        apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
+        assert_eq!((d.get("loopClip"), d["loopLength"].as_f64(), d["clips"].as_array().map(|a| a.len())), (None, Some(4.0), Some(2)));
+    }    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
     #[test]
     fn screens_are_added_moved_and_removed_with_one_full_to_a_display() {
         let mut d = sample();

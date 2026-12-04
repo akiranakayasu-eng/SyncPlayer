@@ -1447,9 +1447,23 @@ final class AppModel: ObservableObject {
     /// Move the selected layer toward the front (+1) or back (-1).
     func moveLayer(_ d: Int) {
         guard let i = selectedLayerIndex else { return }
-        let j = i.l + d
-        guard show.outputs[i.o].layers.indices.contains(j) else { return }
-        show.outputs[i.o].layers.swapAt(i.l, j)
+        var layers = show.outputs[i.o].layers
+        let me = layers[i.l]
+        var j = i.l + d
+        guard layers.indices.contains(j) else { return }
+        // A folder's layers stay together in the stack. A layer at the edge of its own folder cannot
+        // step out of it by the arrows (right-click "Take Out of Folder"); a layer next to another
+        // folder's block jumps over the whole block, not into its middle.
+        if let mine = me.folder, layers[j].folder != mine {
+            notify(L("フォルダの端です。出すには右クリックの「フォルダから出す」", "At the edge of its folder. Use right-click “Take Out of Folder” to leave it"))
+            return
+        }
+        if let other = layers[j].folder, other != me.folder {
+            while layers.indices.contains(j + d), layers[j + d].folder == other { j += d }
+        }
+        layers.remove(at: i.l)
+        layers.insert(me, at: j)
+        show.outputs[i.o].layers = layers
     }
 
     /// Drag in the layer list. The list shows the layers front first (reversed), so the offsets

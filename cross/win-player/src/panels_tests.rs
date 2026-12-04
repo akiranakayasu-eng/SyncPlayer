@@ -955,6 +955,28 @@ fn the_seat_list_columns_are_dragged_and_reset() {
     assert!((u.left_of("Kind") - kind).abs() < 2.0);
 }
 
+/// The Layers rows' menu item for the loop: a switch with a check mark (toggleLoopToClip).
+#[test]
+fn a_rows_loop_item_is_a_switch() {
+    // the last one: not the master, and it can still be turned off
+    for (followed, master) in [(None, true), (Some("c2"), true), (Some("c2"), false)] {
+        let mut u = Ui2::new();
+        u.view.is_master = master;
+        u.view.loop_clip = followed.map(String::from);
+        u.frame(vec![]);
+        let at = u.find("alpha.mp4"); // layer 2 (clip c2)
+        u.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+        u.frame(vec![]);
+        u.frame(vec![]);
+        let words = if followed.is_some() { format!("{I_CHECK} Loop to This Clip's Length") } else { "Loop to This Clip's Length".to_string() };
+        u.take();
+        let item = u.find(&words);
+        u.click(item);
+        assert_eq!(u.take(), vec![Action::ToggleLoopToClip("c2".into())]);
+    }
+}
+
 /// The three tabs of a movie's details: the Cuts are inside the third one (no section of their own),
 /// the chosen tab is kept, and a drag changes the order without opening another.
 #[test]
