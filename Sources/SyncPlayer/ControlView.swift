@@ -775,6 +775,8 @@ struct Sidebar: View {
                         }
                         .buttonStyle(.borderless)
                         .help(vis.wrappedValue ? L("見えている（押すと隠す）", "Visible (click to hide)") : L("隠している（押すと見せる）", "Hidden (click to show)"))
+                        // Inside a folder the name is indented; the eye stays in the one column at the left edge.
+                        if inFolder { Color.clear.frame(width: 16, height: 1) }
                         // The layer's own name: double-click to type it (empty = the movie's name).
                         if renamingLayer == l.id {
                             TextField(model.clipName(l.clipID), text: $renameText)
@@ -807,7 +809,6 @@ struct Sidebar: View {
                         }
                         LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
                     }
-                    .padding(.leading, inFolder ? 16 : 0)
                     .tag(Optional(l.id))
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
@@ -837,6 +838,12 @@ struct Sidebar: View {
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
+            Button { model.toggleLayerFolderVisible(f.id) } label: {
+                Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
+                    .foregroundColor(allHidden && count > 0 ? .secondary : .primary).frame(width: 18)
+            }
+            .buttonStyle(.borderless)
+            .help(L("フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once (each layer's own eye stays)"))
             Button { model.toggleLayerFolder(f.id) } label: {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
                     .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
@@ -844,12 +851,6 @@ struct Sidebar: View {
             .buttonStyle(.borderless)
             .help(f.open ? L("閉じる", "Close") : L("開く", "Open"))
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
-            Button { model.toggleLayerFolderVisible(f.id) } label: {
-                Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
-                    .foregroundColor(allHidden && count > 0 ? .secondary : .primary).frame(width: 18)
-            }
-            .buttonStyle(.borderless)
-            .help(L("フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once (each layer's own eye stays)"))
             if folderRenaming == f.id {
                 TextField(f.name, text: $folderText)
                     .onSubmit { model.renameLayerFolder(f.id, folderText); folderRenaming = nil }
