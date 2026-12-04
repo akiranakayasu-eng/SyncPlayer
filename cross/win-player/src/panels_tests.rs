@@ -72,16 +72,19 @@ impl Ui2 {
     }
 
     /// The middles of the drawn squares of this side.
-    pub fn squares(&self, side: f32) -> Vec<Pos2> {
-        fn walk(s: &Shape, side: f32, out: &mut Vec<Pos2>) {
+    pub fn squares(&self, side: f32) -> Vec<Pos2> { self.squares_edged(side, egui::Color32::BLACK) }
+
+    /// The centres of the squares `side` wide drawn with an edge of `edge`.
+    pub fn squares_edged(&self, side: f32, edge: egui::Color32) -> Vec<Pos2> {
+        fn walk(s: &Shape, side: f32, edge: egui::Color32, out: &mut Vec<Pos2>) {
             match s {
-                Shape::Rect(r) if (r.rect.width() - side).abs() < 0.1 && (r.rect.height() - side).abs() < 0.1 && r.stroke.color == egui::Color32::BLACK => out.push(r.rect.center()),
-                Shape::Vec(v) => for s in v { walk(s, side, out) },
+                Shape::Rect(r) if (r.rect.width() - side).abs() < 0.1 && (r.rect.height() - side).abs() < 0.1 && r.stroke.color == edge => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, side, edge, out) },
                 _ => {}
             }
         }
         let mut out = vec![];
-        for c in &self.shapes { walk(&c.shape, side, &mut out); }
+        for c in &self.shapes { walk(&c.shape, side, edge, &mut out); }
         out
     }
 
@@ -1545,10 +1548,10 @@ fn the_cut_outline_is_edited_with_several_points() {
     u.edit.select_all_wanted = true;
     u.frame(vec![]);
     assert_eq!(u.edit.cuts.picks.len(), 4);
-    // a click on the line adds a point there
+    // a click on the line adds a point there (away from the handles of the picked points' box)
     u.time_passes();
     u.take();
-    u.click(tl + (tr - tl) * 0.5);
+    u.click(tl + (tr - tl) * 0.3);
     assert_eq!(shape(&mut u).map(|s| s.len()), Some(5));
     // with the pen a click on a point deletes it
     u.edit.cuts.tool = cuts::Tool::Pen;
@@ -1556,6 +1559,47 @@ fn the_cut_outline_is_edited_with_several_points() {
     u.take();
     u.click(tr);
     assert_eq!(shape(&mut u).map(|s| s.len()), Some(3));
+}
+
+/// Mac #129: two or more picked points get a box; its handles scale them and the corners turn them.
+#[test]
+fn the_picked_points_of_a_cut_are_scaled_and_turned_by_their_box() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.edit.folded.remove("cut");
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    assert_eq!(m.len(), 4, "no box before points are picked: {m:?}");
+    let (tl, br) = (m[0], m[3]);
+    let shape = |u: &mut Ui2| u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.shape) } else { None }).last();
+    u.edit.cuts.tool = cuts::Tool::Move;
+    u.edit.cuts.select_all(4);
+    u.time_passes();
+    assert_eq!(u.squares_edged(8.0, egui::Color32::from_rgb(0, 220, 230)).len(), 8, "the box's handles");
+    // the bottom right handle: half way to the top left
+    u.take();
+    u.drag(br, tl + (br - tl) * 0.5);
+    let s = shape(&mut u).expect("scaled");
+    assert!((s[0].x - 0.2).abs() < 0.01 && (s[2].x - 0.5).abs() < 0.01 && (s[2].y - 0.5).abs() < 0.01, "{s:?}");
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    // just outside that corner: a turn
+    u.time_passes();
+    u.take();
+    let middle = tl + (br - tl) * 0.5;
+    let from = br + egui::vec2(10.0, 10.0);
+    u.drag(from, middle + egui::vec2(-(from.y - middle.y), from.x - middle.x));
+    let r = shape(&mut u).expect("turned");
+    // a quarter turn on screen: the top left goes to the top right; the wide picture's height ends at its edge
+    let tall = (br.x - tl.x) / (br.y - tl.y);
+    assert!((r[0].x - (0.5 + 0.3 / tall as f64)).abs() < 0.02 && r[0].y == 0.0 && (r[1].x - r[0].x).abs() < 0.01 && r[1].y == 1.0, "{r:?} {tall}");
 }
 
 /// The outline's right-click menu and the add-a-point button (CutsView.swift).
