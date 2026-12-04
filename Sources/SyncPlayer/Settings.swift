@@ -24,6 +24,11 @@ struct DisplaySettings: Codable, Equatable {
     /// the corner pin's own slope. Empty = smooth automatically (Catmull-Rom, as before). Each handle is
     /// smooth: its two ends mirror each other, like an Illustrator smooth point.
     var meshTan: [Double] = []
+    /// The mesh follows the layer's Cut outline (Akira 2026-12-04): each point's place in the picture
+    /// (u, v; per point two numbers, in the order of `mesh`), made from the outline whenever the Cut or
+    /// the mesh size changes. Empty / switch off = the regular lattice, as before.
+    var meshFitOn = false
+    var meshFit: [Double] = []
     var showGrid = false
     var screen = 0
     var fullscreen = false
@@ -52,12 +57,14 @@ struct DisplaySettings: Codable, Equatable {
         meshRows = try c.decodeIfPresent(Int.self, forKey: .meshRows) ?? d.meshRows
         mesh = try c.decodeIfPresent([Double].self, forKey: .mesh) ?? []
         meshTan = try c.decodeIfPresent([Double].self, forKey: .meshTan) ?? []
+        meshFitOn = try c.decodeIfPresent(Bool.self, forKey: .meshFitOn) ?? false
+        meshFit = try c.decodeIfPresent([Double].self, forKey: .meshFit) ?? []
         showGrid = try c.decodeIfPresent(Bool.self, forKey: .showGrid) ?? false
         screen = try c.decodeIfPresent(Int.self, forKey: .screen) ?? 0
         fullscreen = try c.decodeIfPresent(Bool.self, forKey: .fullscreen) ?? false
         if corners?.count != 8 { corners = nil }
         // Values from a hand-edited file: keep the mesh in the range the controls allow.
-        if !(2...8).contains(meshCols) || !(2...8).contains(meshRows) { meshCols = d.meshCols; meshRows = d.meshRows; mesh = []; meshTan = [] }
+        if !(2...8).contains(meshCols) || !(2...8).contains(meshRows) { meshCols = d.meshCols; meshRows = d.meshRows; mesh = []; meshTan = []; meshFit = [] }
     }
 
     var meshPointCount: Int { (meshCols + 1) * (meshRows + 1) }
@@ -72,7 +79,9 @@ struct DisplaySettings: Codable, Equatable {
     mutating func resetMesh() { mesh = []; meshTan = [] }
     /// Back to the automatic smooth curve (keeps the points).
     mutating func resetMeshTangents() { meshTan = [] }
-    mutating func setMeshSize(_ n: Int) { meshCols = n; meshRows = n; mesh = []; meshTan = [] }
+    mutating func setMeshSize(_ n: Int) { meshCols = n; meshRows = n; mesh = []; meshTan = []; meshFit = [] }
+    /// The shape-following lattice, only when the switch is on and it fits the mesh; nil = the regular one.
+    var meshFitNodes: [Double]? { meshFitOn && meshFit.count == meshPointCount * 2 ? meshFit : nil }
     /// The handles, only when they fit the mesh; nil = automatic.
     var meshTangents: [Double]? { meshTan.count == meshPointCount * 4 ? meshTan : nil }
 }

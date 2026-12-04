@@ -3,6 +3,9 @@
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
+#[path = "cuts.rs"]
+mod cuts;
+
 use crate::edit::{self, Change, Edge, Field};
 use crate::editing::Drawing;
 use crate::handles::Mode;
@@ -12,6 +15,7 @@ use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
 use std::collections::HashSet;
 
+#[derive(Clone)]
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
 pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
@@ -23,7 +27,9 @@ pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: 
     /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
     pub mesh_points: u64, pub pinned: bool, pub curved: bool,
     /// The mask image is there and reads (true with no mask).
-    pub mask_ok: bool }
+    pub mask_ok: bool,
+    /// The Cut it shows (id).
+    pub cut: Option<String> }
 #[derive(Clone)]
 pub struct OutputView { pub folders: Vec<crate::folders::FolderView>, pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// The display it is on (0 = main) and whether it is full screen there.
@@ -33,7 +39,10 @@ pub struct OutputView { pub folders: Vec<crate::folders::FolderView>, pub id: St
 #[derive(Clone)]
 pub struct ClipView { pub folder: Option<String>, pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
     /// Width, height, frames a second, and whether the spacing varies.
-    pub info: Option<(u32, u32, f64, bool)> }
+    pub info: Option<(u32, u32, f64, bool)>,
+    /// The movie's Cuts, and how many layers (of all seats) show each.
+    pub cuts: Vec<crate::show::Cut>,
+    pub cut_uses: Vec<usize> }
 
 pub struct View {
     pub seats: Vec<String>,
@@ -81,6 +90,8 @@ pub struct View {
     pub opens_at_login: bool,
     pub show_info: bool,
     pub show_ident: bool,
+    /// The Seat Map, when its tab under the preview is the one shown.
+    pub map: Option<crate::seatmap::MapView>,
     /// On a master: the machines it hears.
     pub peers: Vec<crate::seatmap::PeerRow>,
     /// The seats, and whether the question which one this PC is waits.
@@ -201,16 +212,20 @@ pub struct Prefs {
     pub hide_right: bool,
     pub left_tab: u8,
     pub right_tab: u8,
-    /// The tab under the preview: 0 = Screens, 1 = Debug (the Mac also has Seat Map there).
+    /// The tab under the preview: 0 = Screens, 1 = Seat Map, 2 = Debug.
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
     pub tab_order: String,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
+    /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
+    pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
     pub seat_list: bool,
     /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
     pub seat_tab: u8,
+    /// The Seat Map list's column widths (points; 0 = as wide as the words).
+    pub seat_cols: [f32; 7],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
     pub rest_after: u16,
@@ -245,6 +260,8 @@ pub struct Edit {
     clip_dragging: Option<String>,
     /// The folder whose name is being typed (and the text).
     folder_renaming: Option<(String, String)>,
+    /// How tall the preview's bar was (it takes a second row when the middle is narrow).
+    bar_height: f32,
     time: Option<String>,
     looplen: Option<String>,
     focus_field: bool,
@@ -264,8 +281,8 @@ pub struct Edit {
     pub question: Option<crate::settings::Question>,
     /// The seats' list: open, the row picked, a name being typed (in `renaming`),
     /// and the card picked in the chooser.
-    pub seats_open: bool,
-    pub seat_row: Option<String>,
+    /// The row chosen in the Seat Map's list (seat id).
+    pub map_selected: Option<String>,
     pub choosing: Option<usize>,
     /// Rows picked with Ctrl or Shift, and ↑ ↓ not yet taken.
     layer_picks: Picked,
@@ -291,6 +308,8 @@ pub struct Edit {
     point: Option<usize>,
     /// A left drag on the picture (move, turn, scale) is going on; the editing gestures of the App.
     gesturing: bool,
+    /// The Cuts of the footage whose details are open (cuts.rs).
+    pub(crate) cuts: cuts::CutUi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -317,7 +336,8 @@ impl Edit {
 
     /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
-        if p.hide_left || self.folded.contains("details") { return None; }
+        // the Cut editor draws on the picture too
+        if p.hide_left || (self.folded.contains("details") && self.folded.contains("cuts")) { return None; }
         let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
         v.clips.iter().find(|c| c.id == id)
     }
@@ -350,6 +370,11 @@ const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
+const I_SCISSORS: &str = "\u{eae0}";
+const I_GRIP: &str = "\u{e2f0}";
+const I_WRAP: &str = "\u{e484}";
+/// The line where a dragged layer will go (blue, as the Mac's).
+const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
 const I_PLUS: &str = "\u{e3d4}";
@@ -397,7 +422,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
-        top_row(ui, v, p, &t, e, out);
+        top_row(ui, v, p, &t, out);
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
@@ -415,12 +440,11 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if !p.hide_status {
             let max = (ui.available_height() - 200.0).max(80.0);
             let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
-                .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, e, out));
+                .frame(area(&t, 6)).show(ui, |ui| bottom(ui, v, p, &t, e, out));
             if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
-    crate::seats::list_window(ui, v, p, e, out);
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
     // which sections are folded is kept (the Mac's ui.fold.*)
@@ -441,7 +465,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
     let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     header_bar(ui, t, None, &format!("Preview: {name}"));
     let mut rect = ui.available_rect_before_wrap();
-    rect.max.y -= BAR_HEIGHT;
+    rect.max.y -= e.bar_height.max(BAR_HEIGHT);
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
     let mut frame = None;
     match v.preview {
@@ -502,7 +526,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
     ui.advance_cursor_after_rect(rect);
-    preview_bar(ui, v, p, t, e, frame, out);
+    let bar = ui.scope(|ui| preview_bar(ui, v, p, t, e, frame, out)).response.rect.height();
+    if (bar.max(BAR_HEIGHT) - e.bar_height.max(BAR_HEIGHT)).abs() > 0.5 { e.bar_height = bar; ui.ctx().request_repaint(); }
 }
 
 const BAR_HEIGHT: f32 = 26.0;
@@ -762,46 +787,19 @@ fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str,
 }
 
 
-fn seat_letter(i: usize) -> String {
-    if i < 26 { ((b'A' + i as u8) as char).to_string() } else { (i + 1).to_string() }
-}
-
-fn badge(ui: &mut Ui, text: &str) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-    let (fill, ink) = (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color);
-    ui.painter().rect_filled(rect, 4.0, fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.0), ink);
-}
-
 /// A show / hide button for a column, lit while it is shown.
 fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Open / Save / Collect at the far left (Akira 2026-12-03).
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
         ui.separator();
-        // SeatChip (SeatsView.swift:23): this PC's seat, a menu to switch.
-        badge(ui, &seat_letter(v.seat_index));
-        let name = v.seats.get(v.seat_index).cloned().unwrap_or_default();
-        ui.add_enabled_ui(!v.busy, |ui| {
-            ui.menu_button(RichText::new(format!("{name}  {I_CARET_DOWN}")).strong(), |ui| {
-                ui.label(RichText::new(l(p, "この PC の Seat", "This PC's seat")).small());
-                for (k, s) in v.seats.iter().enumerate() {
-                    if ui.selectable_label(k == v.seat_index, format!("{}  {s}", seat_letter(k))).clicked() {
-                        if k != v.seat_index { crate::seats::ask_switch(p, v, e, out, s); }
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if ui.button(l(p, "Seat の一覧…（追加・名前・消す）", "Seats… (add, rename, delete)")).clicked() { e.seats_open = true; ui.close(); }
-            });
-        });
-        ui.separator();
+        // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
@@ -1052,10 +1050,10 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
     ui.columns(names.len(), |cols| {
         for (slot, &k) in order.iter().enumerate() {
             cols[slot].vertical_centered_justified(|ui| {
-                let r = ui.selectable_label(*current == k as u8, names[k]);
-                if r.clicked() { *current = k as u8; }
-                rects[slot] = r.rect;
-                let d = ui.interact(r.rect, r.id.with("tab drag"), egui::Sense::drag());
+                // one widget for both: a separate drag area laid over the label took its clicks
+                let d = ui.add(egui::Button::selectable(*current == k as u8, names[k]).sense(egui::Sense::click_and_drag()));
+                if d.clicked() { *current = k as u8; }
+                rects[slot] = d.rect;
                 if d.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if let Some(at) = d.interact_pointer_pos() { dragging = Some((k, at.x)); }
@@ -1128,7 +1126,7 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, wit
 
 /// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
 /// what the file is (ControlView.swift `clipDetails`).
-fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
     section(ui, t, e, "details", &c.name, |ui, _| {
@@ -1180,6 +1178,8 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
             }
         }
     });
+    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
+    section(ui, t, e, "cuts", "Cuts", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
@@ -1320,7 +1320,8 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
     let Some(o) = v.shown() else { return };
     let picked: Vec<String> = if e.layer_picks.picks.is_empty() { e.chosen_layer(v).map(|l| l.id.clone()).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() };
     let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
-    ui.horizontal(|ui| {
+    // wrapped: a narrow column takes two rows of buttons instead of growing wider
+    ui.horizontal_wrapped(|ui| {
         // A new layer shows the chosen layer's movie, else the first (as the Mac's + takes the first).
         let clip = chosen.as_ref().map(|c| c.2.clone()).or_else(|| v.clips.first().map(|c| c.id.clone()));
         if tool(ui, I_PLUS, clip.is_some(), l(p, "レイヤーを足す（選んでいるレイヤーの映像で、いちばん手前に）", "Add a layer (in front, with the chosen layer's clip)")) {
@@ -1440,13 +1441,24 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
-                    let r = row(ui, t, e.layer_picks.lit(&layer.id, chosen.as_deref()), |ui| {
+                    let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
+                    // The name of the Cut it shows (the picture is only that part of the movie).
+                    let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id)?.cuts.iter().find(|c| &c.id == k)).map(|c| c.name.clone());
+                    let r = row(ui, t, lit, |ui| {
                         if inside { ui.add_space(14.0); }
+                        // the grip: the row is dragged by it (or anywhere on the row) to change the order
+                        let grip = if e.layer_sort.is_none() { weak(ui) } else { weak(ui).gamma_multiply(0.3) };
+                        ui.add(egui::Label::new(icon(I_GRIP, 11.0).color(grip)).selectable(false));
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
+                            // on the chosen row in the row's own ink (the accent on the accent would vanish)
+                            if let Some(name) = &cut {
+                                let text = RichText::new(format!("{I_SCISSORS} {name}")).small();
+                                ui.add(egui::Label::new(if lit { text } else { text.color(t.select) }).selectable(false).truncate());
+                            }
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 if renaming {
                                     typed = name_field(ui, e, &layer.clip);
@@ -1504,7 +1516,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                     let place = e.dragging.as_ref().map(|d| d.1).unwrap_or(0).min(rows.len());
                     let y = if place < rows.len() { rows[place].top() - 1.0 } else { rows.last().map(|r| r.bottom() + 1.0).unwrap_or(0.0) };
-                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(2.0, t.select)); }
+                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(3.0, DROP_LINE)); }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if !ui.input(|i| i.pointer.primary_down()) {
                         e.dragging = None;
@@ -1522,7 +1534,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 layer_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, out, &id); }
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 column_header(ui, p, t, &mut e.clip_sort, false);
@@ -1544,7 +1556,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let r = row(ui, t, e.clip_picks.lit(&c.id, e.clip.as_deref()), |ui| {
                         if inside { ui.add_space(14.0); }
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
-                        if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
+                        if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, c.length);
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1586,7 +1598,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 clip_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, out, &id); }
         }
     });
 }
@@ -1676,6 +1688,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     }
     if !many {
         if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
+        cut_menu(ui, v, p, out, layer);
         ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
             if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             ui.separator();
@@ -1700,6 +1713,22 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
         else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
     if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
+}
+
+/// "Cut" of a layer's menu: the whole movie or one of its Cuts (ControlView.swift :790).
+fn cut_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView) {
+    let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) else { return };
+    ui.menu_button(l(p, "Cut（映像の一部分）", "Cut (part of the clip)"), |ui| cut_choices(ui, p, out, layer, c));
+}
+
+fn cut_choices(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView, c: &ClipView) {
+    let all = std::iter::once((None, l(p, "映像全体", "Whole clip").to_string()));
+    for (id, name) in all.chain(c.cuts.iter().map(|k| (Some(k.id.clone()), k.name.clone()))) {
+        if ui.selectable_label(layer.cut == id, name).clicked() {
+            if layer.cut != id { out.push(Action::Edit(Change::SetLayerCut { layer: layer.id.clone(), cut: id })); }
+            ui.close();
+        }
+    }
 }
 
 /// A footage row's menu (ControlView.swift clipMenu :777).
@@ -1730,17 +1759,39 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     if ui.button(words).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
 }
 
-fn status(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    // Screens and Debug as tabs under the preview (Akira 2026-12-04; the Seat Map is its own window here).
-    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Debug"]);
-    if p.bottom_tab == 0 {
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out));
-        return;
+/// Under the preview: Screens, the Seat Map and Debug (the status per clip) as tabs of one place,
+/// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
+fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"]);
+    match p.bottom_tab {
+        0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
+        1 => if let Some(map) = &v.map {
+            let mut list = p.seat_list;
+            let mut cols = p.seat_cols;
+            crate::seatmap::embedded(ui, map, p, e, out, &mut list, &mut cols);
+            (p.seat_list, p.seat_cols) = (list, cols);
+        },
+        _ => status(ui, v, p, t, out),
     }
-    header_bar(ui, t, None, l(p, "Status（映像ごと）", "Status (per clip)"));
+}
+
+/// The Debug text as it is copied: the headline, then every line with its "→ fix".
+pub fn status_text(headline: &str, lines: &[StatusLine]) -> String {
+    let rows = lines.iter().map(|s| match &s.fix { Some(f) => format!("{}\n  → {f}", s.text), None => s.text.clone() });
+    std::iter::once(headline.to_string()).filter(|h| !h.is_empty()).chain(rows).collect::<Vec<_>>().join("\n")
+}
+
+fn status(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
+            if ui.small_button(icon(I_COPY, 13.0)).on_hover_text(l(p, "Debug の全文をコピー（報告に貼れる）", "Copy the whole Debug text (to paste in a report)")).clicked() {
+                ui.ctx().copy_text(status_text(&v.headline, &v.status));
+                out.push(Action::Notice(l(p, "Debug の全文をコピーしました", "Copied the Debug text").into()));
+            }
+            let tip = if p.debug_wrap { l(p, "折り返し中: 長い行を全部見せる。押すと 1 行に省略（…）", "Wrapping: long lines show in full. Click for one line with …") }
+                else { l(p, "1 行に省略中（…）: 全文は行にポインタを乗せる。押すと折り返す", "One line with …: hover a row for the full text. Click to wrap") };
+            if ui.selectable_label(p.debug_wrap, icon(I_WRAP, 13.0)).on_hover_text(tip).clicked() { p.debug_wrap = !p.debug_wrap; }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 // The same marks and colors as the rows (see status_list).
                 ui.spacing_mut().item_spacing.x = 3.0;
@@ -1754,12 +1805,13 @@ fn status(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &m
             });
         });
     });
-    status_list(ui, &v.status, t);
+    status_list(ui, &v.status, t, p.debug_wrap);
 }
 
 /// The lines of the status, scrolled both ways (also the Seat Map's Debug tab).
-pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
-    egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme, wrap: bool) {
+    egui::ScrollArea::vertical().id_salt("status lines").auto_shrink(false).show(ui, |ui| {
+        let fit = |text: RichText| { let l = egui::Label::new(text); if wrap { l.wrap() } else { l.truncate() } };
         for s in lines {
             let color = match s.level { 1 => t.good, 2 => t.warn, 3 => t.bad, _ => weak(ui) };
             ui.horizontal(|ui| {
@@ -1767,9 +1819,10 @@ pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
                 if s.level == 0 { ui.painter().circle_stroke(rect.center(), 3.5, egui::Stroke::new(1.0, color)); }
                 else { ui.painter().circle_filled(rect.center(), 4.0, color); }
                 let text = RichText::new(&s.text).monospace().size(t.small + 0.5);
-                ui.add(egui::Label::new(if s.level >= 2 { text.strong() } else { text }).extend());
+                let r = ui.add(fit(if s.level >= 2 { text.strong() } else { text }));
+                if !wrap { r.on_hover_text(&s.text); }
             });
-            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(egui::Label::new(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color)).extend()); }); }
+            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(fit(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color))); }); }
         }
     });
 }
@@ -1836,6 +1889,13 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                 if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             });
         });
+        if let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) {
+            ui.horizontal(|ui| {
+                ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new("Cut").color(weak(ui))));
+                let now = c.cuts.iter().find(|k| Some(&k.id) == layer.cut.as_ref()).map(|k| k.name.clone()).unwrap_or(l(p, "映像全体", "Whole clip").to_string());
+                ui.menu_button(format!("{now}  {I_CARET_DOWN}"), |ui| cut_choices(ui, p, out, layer, c));
+            });
+        }
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);

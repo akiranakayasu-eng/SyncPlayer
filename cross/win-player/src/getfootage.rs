@@ -78,24 +78,45 @@ pub fn folders(own: Option<&PathBuf>) -> Vec<PathBuf> {
     v
 }
 
-/// Every movie and mask file name the show uses (all seats).
-pub fn wanted(doc: &Value) -> Vec<String> {
-    fn base(p: &str) -> String { p.rsplit(['/', '\\']).next().unwrap_or(p).to_string() }
+fn base(p: &str) -> String { p.rsplit(['/', '\\']).next().unwrap_or(p).to_string() }
+
+/// Every movie and mask path the show names (all seats), as written.
+fn named(doc: &Value) -> Vec<String> {
     fn masks(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => for (k, x) in m {
-                match (k.as_str(), x.as_str()) { ("mask", Some(s)) => out.push(base(s)), _ => masks(x, out) }
+                match (k.as_str(), x.as_str()) { ("mask", Some(s)) => out.push(s.to_string()), _ => masks(x, out) }
             },
             Value::Array(a) => for x in a { masks(x, out); },
             _ => {}
         }
     }
-    let mut out: Vec<String> = doc["clips"].as_array().map(|a| a.iter().filter_map(|c| c["path"].as_str().map(base)).collect()).unwrap_or_default();
+    let mut out: Vec<String> = doc["clips"].as_array().map(|a| a.iter().filter_map(|c| c["path"].as_str().map(String::from)).collect()).unwrap_or_default();
     masks(&doc["seats"], &mut out);
     masks(&doc["outputs"], &mut out);
+    out
+}
+
+/// Every movie and mask file name the show uses (all seats).
+pub fn wanted(doc: &Value) -> Vec<String> {
+    let mut out: Vec<String> = named(doc).iter().map(|p| base(p)).collect();
     out.retain(|n| net::safe_name(n));
     let mut seen = vec![];
     out.retain(|n| { let k = n.to_lowercase(); if seen.contains(&k) { false } else { seen.push(k); true } });
+    out
+}
+
+/// What this PC offers as the master: (name, file here) of every movie and mask of its open show.
+/// A file that is not there yet is looked for next to the show, so it is offered once it arrives.
+pub fn offered(doc: &Value, show: &Path) -> Vec<(String, PathBuf)> {
+    let Ok(file) = crate::show::ShowFile::parse(&doc.to_string(), show) else { return vec![] };
+    let mut out: Vec<(String, PathBuf)> = vec![];
+    for p in named(doc) {
+        let name = base(&p);
+        if !net::safe_name(&name) || out.iter().any(|(n, _)| n.to_lowercase() == name.to_lowercase()) { continue; }
+        let here = file.find(&p).unwrap_or_else(|| file.folder.join(&name));
+        out.push((name, here));
+    }
     out
 }
 
@@ -251,6 +272,26 @@ mod tests {
     }
 
     #[test]
+    fn the_master_offers_the_files_of_its_show_by_name() {
+        let dir = std::env::temp_dir().join(format!("offered-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("movies")).unwrap();
+        std::fs::create_dir_all(dir.join("masks")).unwrap();
+        std::fs::write(dir.join("movies/a.mp4"), b"movie").unwrap();
+        std::fs::write(dir.join("masks/edge.png"), b"mask").unwrap();
+        std::fs::write(dir.join("other.mp4"), b"not in the show").unwrap();
+        let doc = serde_json::json!({
+            "clips": [{ "id": "a", "path": "/Users/x/Movies/a.mp4" }, { "id": "b", "path": "later.mov" }],
+            "seats": [{ "name": "A", "outputs": [{ "layers": [{ "clipID": "a", "mask": "masks/edge.png" }] }] }]
+        });
+        let got = offered(&doc, &dir.join("s.syncshow"));
+        assert_eq!(got.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["a.mp4", "later.mov", "edge.png"]);
+        assert_eq!(std::fs::read(&got[0].1).unwrap(), b"movie");
+        assert_eq!(got[1].1, dir.join("later.mov"));
+        assert_eq!(std::fs::read(&got[2].1).unwrap(), b"mask");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn fetched_footage_is_looked_for_before_the_own_folder() {
         let own = PathBuf::from("C:/shows");
         let f = folders(Some(&own));
@@ -283,7 +324,11 @@ mod tests {
         assert!(!is_copy(&p, &rf, &"0".repeat(64)));
         assert!(!is_copy(&dir.join("none.bin"), &rf, sha));
         // the same name with other bytes is read again, not taken from memory
+        // (a new modified time, as a real copy has: two writes in the same clock tick keep the
+        // old time on some file systems, and the cache keys on size + modified time)
         std::fs::write(&p, b"abd").unwrap();
+        let later = std::fs::metadata(&p).unwrap().modified().unwrap() + std::time::Duration::from_secs(2);
+        std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(later).unwrap();
         assert!(!is_copy(&p, &rf, sha));
         let _ = std::fs::remove_dir_all(&dir);
     }

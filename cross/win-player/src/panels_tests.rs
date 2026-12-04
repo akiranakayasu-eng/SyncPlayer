@@ -14,6 +14,7 @@ pub struct Ui2 {
     pub modifiers: Modifiers,
     /// The window's height (the right column scrolls: what is below it is not drawn).
     pub height: f32,
+    pub width: f32,
     /// Everything asked for since `take`.
     asked: Vec<Action>,
     shapes: Vec<egui::epaint::ClippedShape>,
@@ -21,15 +22,15 @@ pub struct Ui2 {
 
 pub fn sample_view() -> View {
     let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
-    let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
+    let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -39,8 +40,8 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, bottom_tab: 0, tab_order: String::new(), preview_size: 0.5, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -48,7 +49,7 @@ impl Ui2 {
 
     pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.05;
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(self.width, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
         let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
         let mut out = vec![];
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
@@ -68,6 +69,16 @@ impl Ui2 {
         let mut out = vec![];
         for c in &self.shapes { walk(&c.shape, lo, hi, &mut out); }
         out
+    }
+
+    /// The first piece of text reading `word` is inside what is drawn (not cut off).
+    pub fn uncut(&self, word: &str) -> bool {
+        self.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && c.clip_rect.contains_rect(t.galley.rect.translate(t.pos.to_vec2()).shrink(1.0))))
+    }
+
+    /// The left edge of the first piece of text reading `word`.
+    pub fn left_of(&self, word: &str) -> f32 {
+        self.shapes.iter().find_map(|c| match &c.shape { Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.left()), _ => None }).unwrap_or_else(|| panic!("'{word}' is not shown"))
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
@@ -219,7 +230,7 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.view.outputs.push(two);
     u.view.displays.truncate(2);
     u.time_passes();
-    let wall = in_list(&u, "2  Wall");
+    let wall = below(&u, "2  Wall");
     u.click(wall);
     assert!(u.take().contains(&Action::SelectScreen("o2".into())));
     // + under the Screens: both displays are taken, so the main one
@@ -238,12 +249,12 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert!(edits(&u.take()).is_empty(), "it asks first");
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
-    let full = in_list(&u, "Full Screen (F)");
+    let full = below(&u, "Full Screen (F)");
     u.click(full);
     assert_eq!(u.take(), vec![Action::SetFull(true)]);
     u.view.screen = 1;
     u.time_passes();
-    let chooser = in_list(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    let chooser = below(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
     u.click(chooser);
     u.frame(vec![]);
     let first = u.find("Display 1 (1920×1080)");
@@ -415,28 +426,36 @@ fn double(u: &mut Ui2, at: Pos2) {
     u.frame(vec![]);
 }
 
-/// Opens the seats' list from the seat chip.
-fn open_seats(u: &mut Ui2) {
+/// The Seat Map as the tab under the preview, this PC in seat B, listed (A and B).
+fn open_seats(master: bool) -> Ui2 {
+    use crate::seatmap::{MapView, SeatInfo};
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    (u.prefs.bottom_tab, u.prefs.status_height, u.prefs.seat_list) = (1, 480, true);
+    let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1 }).collect();
+    u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), listed: false, japanese: false, status: vec![] });
     u.time_passes();
-    let chip = u.find(&format!("B  {I_CARET_DOWN}"));
-    u.click(chip);
-    u.frame(vec![]);
-    let item = u.find("Seats… (add, rename, delete)");
-    u.click(item);
     u.time_passes();
+    u
+}
+
+/// Seat A's row in the list: its name, in the middle column of the window.
+fn seat_a(u: &Ui2) -> Pos2 {
+    *u.find_all("A").iter().filter(|p| p.y > 300.0 && p.x > 250.0 && p.x < 980.0).next().expect("seat A's row")
 }
 
 #[test]
-fn seats_are_listed_added_renamed_switched_and_deleted() {
-    let mut u = Ui2::new();
-    open_seats(&mut u);
-    let add = u.find("Add");
+fn seats_are_added_renamed_switched_and_deleted_in_the_seat_map() {
+    let mut u = open_seats(true);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the + Seat button");
     u.click(add);
     assert!(matches!(edits(&u.take()).as_slice(), [Change::AddSeat { .. }]));
-    // pick A: switching and deleting both ask first
+    // the right-click menu of seat A: switching asks first
     u.time_passes();
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
-    u.click(a);
+    let a = seat_a(&u);
+    u.frame(vec![Event::PointerMoved(a)]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
     u.time_passes();
     let switch = u.find("Make This PC This Seat");
     u.click(switch);
@@ -445,14 +464,9 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     let ok = u.find("Switch");
     u.click(ok);
     assert_eq!(u.take(), vec![Action::SwitchSeat("A".into())]);
-    open_seats(&mut u);
-    let delete = u.find("Delete…");
-    u.click(delete);
-    u.take();
-    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveSeat { seat: "s0".into() }]);
-    // double click renames; a name another seat has is refused
-    open_seats(&mut u);
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    // double click renames
+    u.time_passes();
+    let a = seat_a(&u);
     double(&mut u, a);
     u.take();
     u.frame(vec![]);
@@ -460,6 +474,19 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
 }
+
+#[test]
+fn a_follower_sees_why_it_cannot_edit_seats_and_can_become_master() {
+    let mut u = open_seats(false);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the button stays, to be found");
+    u.click(add);
+    assert!(u.take().is_empty(), "it does nothing on a follower");
+    u.time_passes();
+    let become_master = u.find(&format!("{} Make master", "\u{e614}"));
+    u.click(become_master);
+    assert_eq!(u.take(), vec![Action::SetMaster(true)]);
+}
+
 
 #[test]
 fn rows_are_picked_with_ctrl_and_shift_and_go_together() {
@@ -520,7 +547,8 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
     assert!(zoomed > 0.2, "{zoomed}");
     // without the hand tool a plain drag does not move the picture; with it, it does
     u.drag(middle, middle + egui::vec2(60.0, 20.0));
-    assert!(u.take().is_empty());
+    // (it drags the layer instead: PR #34)
+    assert!(u.take().iter().all(|a| matches!(a, Action::PressLayer(..) | Action::DragLayer(..) | Action::ReleaseLayer)));
     assert!(u.edit.zoom.pan.x < 1.0, "{:?}", u.edit.zoom.pan);
     u.view.hand = true;
     u.frame(vec![]);
@@ -546,7 +574,7 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
 fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
     let mut u = Ui2::new();
     assert!(u.find_all("\u{e3e8}").is_empty(), "only under the pointer");
-    let layers = in_list(&u, "Layers");
+    let layers = u.find_all("Layers").into_iter().filter(|p| p.x < 250.0).nth(1).expect("the Layers heading");
     u.frame(vec![Event::PointerMoved(layers)]);
     u.frame(vec![]);
     let mark = u.find("\u{e3e8}");
@@ -758,11 +786,12 @@ fn removing_a_clip_is_asked_first() {
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);
 }
-/// The list bars: the first is the Screens', the second the Layers'.
-fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 0) }
-fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 1) }
-fn bar(u: &Ui2, glyph: &str, k: usize) -> Pos2 { u.find_all(glyph).into_iter().filter(|p| p.x < 250.0).nth(k).unwrap_or_else(|| panic!("no list bar {k}")) }
+/// The list bars: the Layers' is in the left column, the Screens' in the tab under the preview.
+fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("no Screens bar")) }
+fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("no Layers bar")) }
 fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
+/// In the Screens tab under the preview.
+fn below(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("{name} is not under the preview")) }
 
 #[test]
 fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
@@ -806,7 +835,7 @@ fn a_double_click_renames_a_layer_and_a_screen() {
     u.frame(vec![key(egui::Key::Escape, false)]);
     assert!(edits(&u.take()).is_empty());
     u.time_passes();
-    let screen = in_list(&u, "1  Screen 1");
+    let screen = below(&u, "1  Screen 1");
     double(&mut u, screen);
     u.take();
     u.type_and_enter("Wall");
@@ -841,4 +870,62 @@ fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
     let id = v.shown().unwrap().layers[0].id.clone();
     e.choose(id.clone());
     assert_eq!(e.chosen_layer(&v).map(|l| l.id.clone()), Some(id));
+}
+
+#[test]
+fn the_debug_text_is_copied_whole_with_what_to_do() {
+    let lines = vec![StatusLine { text: "pos 1.0 s".into(), level: 0, fix: None }, StatusLine { text: "missing movie a.mp4".into(), level: 3, fix: Some("put it next to the show".into()) }];
+    assert_eq!(status_text("Playing", &lines), "Playing\npos 1.0 s\nmissing movie a.mp4\n  → put it next to the show");
+    assert_eq!(status_text("", &lines[..1]), "pos 1.0 s");
+}
+
+/// A press on a tab's name opens it, and a drag along the bar reorders (it once did neither the first).
+#[test]
+fn a_press_on_a_tab_opens_it() {
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.find("Footage"); u.click(at);
+    assert_eq!(u.prefs.left_tab, 1);
+    let at = u.find("Debug"); u.click(at);
+    assert_eq!(u.prefs.bottom_tab, 2);
+    let at = u.find("Setup"); u.click(at);
+    assert_eq!(u.prefs.right_tab, 1);
+}
+/// With little room between the columns the preview's bar takes a second row that is still shown, and the Seat
+/// Map's counts do not run under its buttons.
+#[test]
+fn narrow_bars_wrap_and_stay_on_screen() {
+    let mut u = open_seats(true);
+    (u.width, u.height) = (760.0, 900.0);
+    u.prefs.right_tab = 0;
+    for _ in 0..3 { u.frame(vec![]); }
+    let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{e1d0}"), u.find("Seat Map"));
+    assert!(full.y > fit.y + 10.0, "the bar did not wrap: {fit:?} {full:?}");
+    assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
+    let (add, err) = (u.find(&format!("{I_PLUS} Seat")), u.find("Max error"));
+    assert!((add.y - err.y).abs() > 10.0 || add.x - err.x > 110.0, "{add:?} over {err:?}");
+}
+/// The line at the right of a column name drags the column; a double press makes it automatic again.
+#[test]
+fn the_seat_list_columns_are_dragged_and_reset() {
+    let mut u = open_seats(true);
+    (u.prefs.seat_list, u.prefs.right_tab, u.height) = (true, 0, 900.0);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols, [0.0; 7]);
+    // the handle of "Machine" ends one grid gap before "Kind"
+    let (kind, y) = (u.left_of("Kind"), u.find("Kind").y);
+    let from = Pos2::new(kind - 14.0 - 4.0, y);
+    u.drag(from, from + egui::vec2(60.0, 0.0));
+    for _ in 0..3 { u.frame(vec![]); }
+    let wide = u.prefs.seat_cols[1];
+    assert!(wide > 40.0 && u.left_of("Kind") > kind + 40.0, "not widened: {wide} {} {kind}", u.left_of("Kind"));
+    let at = Pos2::new(u.left_of("Kind") - 18.0, y);
+    u.time_passes();
+    u.click(at);
+    u.click(at);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols[1], 0.0);
+    assert!((u.left_of("Kind") - kind).abs() < 2.0);
 }

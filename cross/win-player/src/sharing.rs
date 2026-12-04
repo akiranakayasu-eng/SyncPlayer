@@ -1,5 +1,5 @@
 //! Show sharing (docs/protocol.md "Show sharing", decided 2026-12-01): as the master this PC serves
-//! its open show on TCP 47802 and names it in the beacon; as a follower it fetches the master's show
+//! its open show on TCP 47802 (with the show's movies and masks, `GET /footage`) and names it in the beacon; as a follower it fetches the master's show
 //! when its `rev` changes and opens it, with the movies looked up by name in the folder of this PC's
 //! own show. This PC's own show file is never written by it.
 use crate::{App, Loaded};
@@ -92,7 +92,8 @@ impl App {
         if !self.sharing.dirty { return; }
         self.sharing.dirty = false;
         let id = self.doc["id"].as_str().map(String::from).unwrap_or_else(|| self.path.display().to_string());
-        m.sh = self.sharing.server.as_ref().and_then(|s| s.set(&id, &self.doc.to_string()));
+        let footage = crate::getfootage::offered(&self.doc, &self.path);
+        m.sh = self.sharing.server.as_ref().and_then(|s| { s.set_footage(footage); s.set(&id, &self.doc.to_string()) });
     }
 
     /// As a follower: the followed master's beacon named its show.

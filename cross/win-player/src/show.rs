@@ -20,21 +20,68 @@ pub struct CutPoint { pub x: f64, pub y: f64, pub out: Option<(f64, f64)>, pub i
 pub struct Cut { pub id: String, pub name: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shape: Vec<CutPoint>, pub invert: bool }
 
 impl Cut {
-    fn read(v: &Value) -> Option<Cut> {
+    pub(crate) fn read(v: &Value) -> Option<Cut> {
         let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
         let w = n("w", 1.0).clamp(0.01, 1.0);
         let h = n("h", 1.0).clamp(0.01, 1.0);
         let pair = |p: &Value, a: &str, b: &str| Some((p.get(a)?.as_f64()?, p.get(b)?.as_f64()?));
-        let mut shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
+        let shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
             Some(CutPoint { x: p.get("x")?.as_f64()?, y: p.get("y")?.as_f64()?, out: pair(p, "ox", "oy"), inn: pair(p, "ix", "iy") })
         }).collect()).unwrap_or_default();
-        if shape.len() < 3 { shape.clear(); }
+        // 1 or 2 points are kept (the pen is at work on them); they are drawn only from 3 on.
         Some(Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
             x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
             shape, invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false) })
     }
     /// Width over height of the part for a movie of aspect `video`.
     pub fn aspect_factor(&self) -> f64 { self.w / self.h }
+
+    /// The rectangle kept inside the frame and not under 1 %; fewer than 3 points is no outline.
+    pub fn clamp(&mut self) {
+        self.w = self.w.clamp(0.01, 1.0);
+        self.h = self.h.clamp(0.01, 1.0);
+        self.x = self.x.clamp(0.0, 1.0 - self.w);
+        self.y = self.y.clamp(0.0, 1.0 - self.h);
+    }
+
+    /// Writes the Cut into `v` (an object of the file), leaving what this player does not know.
+    pub fn write(&self, v: &mut Value) {
+        if !v.is_object() { *v = serde_json::json!({}); }
+        let shape: Vec<Value> = self.shape.iter().map(|p| {
+            let mut o = serde_json::json!({ "x": p.x, "y": p.y });
+            if let Some((x, y)) = p.out { (o["ox"], o["oy"]) = (x.into(), y.into()); }
+            if let Some((x, y)) = p.inn { (o["ix"], o["iy"]) = (x.into(), y.into()); }
+            o
+        }).collect();
+        v["id"] = self.id.clone().into();
+        v["name"] = self.name.clone().into();
+        (v["x"], v["y"], v["w"], v["h"]) = (self.x.into(), self.y.into(), self.w.into(), self.h.into());
+        v["shape"] = Value::Array(shape);
+        v["invert"] = self.invert.into();
+    }
+
+    /// Shrinks the rectangle to the box around the outline (curves included), the outline keeping
+    /// its place in the movie (Show.swift fitRectToShape). Not for a swapped inside and outside.
+    pub fn fit_rect_to_shape(&mut self) {
+        if self.shape.len() < 3 || self.invert { return; }
+        let poly = self.flatten(1.0, 1.0);
+        let (mut lox, mut hix, mut loy, mut hiy) = (1.0f64, 0.0f64, 1.0f64, 0.0f64);
+        for (x, y) in poly.iter().copied().chain(self.shape.iter().map(|p| (p.x, p.y))) {
+            (lox, hix, loy, hiy) = (lox.min(x), hix.max(x), loy.min(y), hiy.max(y));
+        }
+        let (lox, loy, hix, hiy) = (lox.max(0.0), loy.max(0.0), hix.min(1.0), hiy.min(1.0));
+        let (bw, bh) = (hix - lox, hiy - loy);
+        if bw <= 0.01 || bh <= 0.01 { return; }
+        let mx = |v: f64| (v - lox) / bw;
+        let my = |v: f64| (v - loy) / bh;
+        for p in &mut self.shape {
+            (p.x, p.y) = (mx(p.x), my(p.y));
+            p.out = p.out.map(|(x, y)| (mx(x), my(y)));
+            p.inn = p.inn.map(|(x, y)| (mx(x), my(y)));
+        }
+        (self.x, self.y, self.w, self.h) = (self.x + lox * self.w, self.y + loy * self.h, self.w * bw, self.h * bh);
+        self.clamp();
+    }
 
     /// The outline as a mask picture of the cut's aspect (RGBA, white inside, premultiplied like a
     /// loaded mask), long side `size`. Curves are flattened; filled with 4×4 supersampling.
@@ -77,7 +124,7 @@ impl Cut {
     }
 
     /// The closed outline as a polygon in pixels (y down), curves cut into 24 straight steps.
-    fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
+    pub fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
         let mut out = vec![];
         let n = self.shape.len();
         for i in 0..n {
@@ -111,6 +158,10 @@ pub struct Look {
     /// Bezier handles of the mesh (Settings.swift `meshTan`): per point the slope along the columns
     /// (x, y) and along the rows (x, y), per cell. Empty = the automatic Catmull-Rom smoothness.
     pub mesh_tan: Vec<f64>,
+    /// The mesh follows the layer's Cut outline (Settings.swift `meshFitOn` / `meshFit`): each point's
+    /// place in the picture (u, v), made by the Mac. Played as stored; empty / off = the regular lattice.
+    pub mesh_fit_on: bool,
+    pub mesh_fit: Vec<f64>,
     // edge blend of 0.3.4 and before (read only to build the Screen's blend)
     pub blend_l: f64, pub blend_r: f64, pub blend_t: f64, pub blend_b: f64, pub blend_gamma: f64,
 }
@@ -118,7 +169,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
-            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![],
+            feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![], mesh_fit_on: false, mesh_fit: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
 }
@@ -142,13 +193,19 @@ impl Look {
         s.mesh_rows = v.get("meshRows").and_then(|x| x.as_i64()).unwrap_or(4) as usize;
         s.mesh = v.get("mesh").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         s.mesh_tan = v.get("meshTan").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
+        s.mesh_fit_on = v.get("meshFitOn").and_then(|x| x.as_bool()).unwrap_or(false);
+        s.mesh_fit = v.get("meshFit").and_then(|m| m.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default();
         // Values from a hand-edited file: keep the mesh in the range the controls allow.
-        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; s.mesh_tan = vec![]; }
+        if !(2..=8).contains(&s.mesh_cols) || !(2..=8).contains(&s.mesh_rows) { s.mesh_cols = 4; s.mesh_rows = 4; s.mesh = vec![]; s.mesh_tan = vec![]; s.mesh_fit = vec![]; }
         s
     }
     /// The Bezier handles, only when they fit the mesh; None = automatic.
     pub fn tangents(&self) -> Option<&[f64]> {
         (self.mesh_tan.len() == (self.mesh_cols + 1) * (self.mesh_rows + 1) * 4).then_some(&self.mesh_tan[..])
+    }
+    /// The shape-following lattice, only when the switch is on and it fits the mesh; None = the regular one.
+    pub fn fit_nodes(&self) -> Option<&[f64]> {
+        (self.mesh_fit_on && self.mesh_fit.len() == (self.mesh_cols + 1) * (self.mesh_rows + 1) * 2).then_some(&self.mesh_fit[..])
     }
     /// Mesh offsets, always the right length (zeros when the stored list does not fit).
     pub fn mesh_offsets(&self) -> Vec<f64> {
