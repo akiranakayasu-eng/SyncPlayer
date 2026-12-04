@@ -326,28 +326,35 @@ fn layer_names(u: &Ui2) -> Vec<&'static str> {
 
 #[test]
 fn a_column_header_sorts_only_what_the_list_shows() {
+    // Footage: its headings sort the view, and nothing is asked of the player
     let mut u = Ui2::new();
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
     let name = u.find("Name");
     u.click(name);
-    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
     let up = u.find(&format!("Name {I_CARET_UP}"));
     u.click(up);
     assert_eq!(layer_names(&u), ["charlie.mp4", "bravo.mp4", "alpha.mp4"]);
-    let down = u.find(&format!("Name {I_CARET_DOWN}"));
-    u.click(down);
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
     let length = u.find("Duration");
     u.click(length);
     assert_eq!(layer_names(&u), ["bravo.mp4", "charlie.mp4", "alpha.mp4"]);
-    // nothing was asked of the player: the show is as it was
     assert!(u.take().is_empty());
     // another show: its own order again
     u.view.serial = 1;
     u.frame(vec![]);
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
+    // Layers: front first, whatever heading is pressed
+    let mut u = Ui2::new();
+    for head in ["Name", "Duration", "#"] {
+        let at = u.find(head);
+        u.click(at);
+        u.frame(vec![]);
+        assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"], "{head}");
+    }
 }
-
 #[test]
 fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
     let mut u = Ui2::new();
@@ -807,12 +814,12 @@ fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
     let at = in_list(&u, "alpha.mp4");
     u.drag(at, at + egui::vec2(40.0, 0.0));
     assert!(edits(&u.take()).is_empty());
-    // while the view is sorted there is no dragging
+    // the headings do not sort the Layers (and there is no grip: the row itself is grabbed)
     let name = u.find("Name");
     u.click(name);
-    let (from, to) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
-    u.drag(from, to + egui::vec2(0.0, 12.0));
-    assert!(edits(&u.take()).is_empty());
+    u.frame(vec![]);
+    assert!(in_list(&u, "bravo.mp4").y < in_list(&u, "alpha.mp4").y && in_list(&u, "alpha.mp4").y < in_list(&u, "charlie.mp4").y);
+    assert!(u.find_all("\u{e2f0}").is_empty(), "no grip in the rows");
 }
 
 #[test]

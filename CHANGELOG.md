@@ -37,6 +37,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Layers は並べ替えず、行のどこでもドラッグ**（2026-12-04）: 見出し（# / Name / Duration）での並べ替えと行頭の ≡ をやめた（Mac と同じ）。
 - **Windows: 一覧と表の列幅をドラッグで変える**（2026-12-04）: Layers・Footage の Name と Duration の境目、Setup の Connected Machines の表、Seat Map。ダブルクリックで自動の幅。幅は覚える。NAKA-MOUSE の画面で確かめた。
 - **Windows: 既定で取った Seat は覚えない**（2026-12-04）: ping に sc（Seat を選んだか）を載せる。選んだとき・マスターに動かされたとき・--seat の指定だけ覚える。ループバックの試験用ビーコンで確かめた。Mac のマスターとはまだ確かめていない。
 - **Windows: タブの並べ替えと Cuts タブ**（2026-12-04）: ドラッグ中はつかむ手のカーソルと青い縦線。映像の詳細の Cuts は、下の別の節ではなく Cuts タブの中に出る（Windows でも Cut を作れる）。選んだタブは覚える。NAKA-MOUSE の画面で確かめた。

@@ -278,8 +278,7 @@ pub struct Edit {
     folded: HashSet<&'static str>,
     /// The show the choices below belong to.
     serial: u64,
-    /// How the lists are shown (only the view; not saved).
-    layer_sort: Option<Sort>,
+    /// How the Footage list is shown (only the view; not saved). Layers is never sorted.
     clip_sort: Option<Sort>,
     /// The chosen layer and movie (ids).
     layer: Option<String>,
@@ -378,7 +377,6 @@ const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
-const I_GRIP: &str = "\u{e2f0}";
 const I_WRAP: &str = "\u{e484}";
 /// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
@@ -422,7 +420,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if e.serial != v.serial {
         // Another show or seat: its own order, nothing chosen.
         e.serial = v.serial;
-        (e.layer_sort, e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None, None);
+        (e.clip_sort, e.layer, e.clip, e.question) = (None, None, None, None);
         (e.layer_picks, e.clip_picks, e.zoom) = Default::default();
         (e.renaming, e.dragging) = (None, None);
     }
@@ -1112,35 +1110,36 @@ fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui
     r.interact(egui::Sense::click())
 }
 
-/// The column names over a list: a press sorts what the list shows (ascending, descending, off).
-fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, with_number: bool, duration: &mut f32, width: f32) {
-    let arrow = |s: &Option<Sort>, key: SortKey| match s {
-        Some(s) if s.key == key => format!(" {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }),
-        _ => String::new(),
-    };
-    let head = |ui: &mut Ui, text: String, on: bool| {
-        let ink = if on { t.text } else { t.weak };
-        ui.add(egui::Label::new(RichText::new(text).small().strong().color(ink)).selectable(false).sense(egui::Sense::click()))
-            .on_hover_text(l(p, "押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順）。手前・奥は変わらない", "Sorts what the list shows (up, down, off). The front and back don't change"))
+/// The column names over a list. With a `sort` (Footage) a press sorts what the list shows
+/// (ascending, descending, off). Without one (Layers, which shows a # too) they are plain words:
+/// that list is the stack itself, front first (as the Mac's, Akira 2026-12-04).
+fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option<Sort>>, duration: &mut f32, width: f32) {
+    let with_number = sort.is_none();
+    let head = |ui: &mut Ui, sort: &mut Option<&mut Option<Sort>>, name: &str, key: SortKey| {
+        let Some(sort) = sort else {
+            ui.add(egui::Label::new(RichText::new(name).small().strong().color(t.weak)).selectable(false));
+            return;
+        };
+        let now = (**sort).filter(|s| s.key == key);
+        let text = match now { Some(s) => format!("{name} {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }), None => name.into() };
+        let ink = if now.is_some() { t.text } else { t.weak };
+        let r = ui.add(egui::Label::new(RichText::new(text).small().strong().color(ink)).selectable(false).sense(egui::Sense::click()))
+            .on_hover_text(l(p, "押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順）", "Sorts what the list shows (up, down, off)"));
+        if r.clicked() { **sort = lists::next(**sort, key); }
     };
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         if with_number {
-            // # ascending (1 on top) is the list's own order.
-            let text = match sort { None => format!("# {I_CARET_UP}"), Some(s) if s.key == SortKey::Number => format!("# {I_CARET_DOWN}"), _ => "#".into() };
-            let on = sort.map(|s| s.key == SortKey::Number).unwrap_or(true);
-            if head(ui, text, on).clicked() { *sort = lists::next_number(*sort); }
+            ui.add(egui::Label::new(RichText::new("#").small().strong().color(t.weak)).selectable(false));
             ui.add_space(10.0);
         }
-        let name = format!("Name{}", arrow(sort, SortKey::Name));
-        if head(ui, name, sort.map(|s| s.key == SortKey::Name).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Name); }
+        head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
-            let length = format!("Duration{}", arrow(sort, SortKey::Length));
             // as wide as the rows' own column, with the line between Name and Duration before it
             ui.allocate_ui_with_layout(egui::vec2(width, 16.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_min_width(width);
-                if head(ui, length, sort.map(|s| s.key == SortKey::Length).unwrap_or(false)).clicked() { *sort = lists::next(*sort, SortKey::Length); }
+                head(ui, &mut sort, "Duration", SortKey::Length);
             });
             crate::cols::grip(ui, duration, width, true, p.japanese);
         });
@@ -1300,7 +1299,8 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
 /// The rows of the Layers and Footage lists, as they are shown.
 fn layer_order(v: &View, e: &Edit) -> Vec<String> {
     let Some(o) = v.shown() else { return vec![] };
-    lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length).into_iter().map(|k| o.layers[k].id.clone()).collect()
+    let _ = e;
+    o.layers.iter().map(|l| l.id.clone()).collect()
 }
 fn clip_order(v: &View, e: &Edit) -> Vec<String> { lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length).into_iter().map(|k| v.clips[k].id.clone()).collect() }
 
@@ -1434,16 +1434,15 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
                 let (mut column, list) = (p.layer_col, ui.available_width());
-                column_header(ui, p, t, &mut e.layer_sort, true, &mut column, duration_width(p.layer_col, list));
+                column_header(ui, p, t, None, &mut column, duration_width(p.layer_col, list));
                 p.layer_col = column;
                 let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
-                // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
-                // layer when the view is sorted.
+                // Front first, numbered from the front (1 = frontmost), as on the Mac.
                 let mut rows: Vec<egui::Rect> = vec![];
                 let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
                 let order = layer_order(v, e);
-                let shown_order = lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length);
+                let shown_order: Vec<usize> = (0..o.layers.len()).collect();
                 let steps = crate::folders::plan(&shown_order, |i| o.layers[i].folder.clone(), &o.folders);
                 // Dragging reorders only when every layer has a row (a closed folder hides its layers).
                 let can_drag = steps.iter().filter(|s| matches!(s, crate::folders::Step::Item(..))).count() == o.layers.len();
@@ -1467,9 +1466,6 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id)?.cuts.iter().find(|c| &c.id == k)).map(|c| c.name.clone());
                     let r = row(ui, t, lit, |ui| {
                         if inside { ui.add_space(14.0); }
-                        // the grip: the row is dragged by it (or anywhere on the row) to change the order
-                        let grip = if e.layer_sort.is_none() { weak(ui) } else { weak(ui).gamma_multiply(0.3) };
-                        ui.add(egui::Label::new(icon(I_GRIP, 11.0).color(grip)).selectable(false));
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1495,15 +1491,14 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         if name.trim() != now { out.push(Action::Edit(Change::RenameLayer { layer: layer.id.clone(), name })); }
                     }
                     rows.push(r.rect);
-                    // A drag moves the layer (not while the view is sorted: the list's order is then not
-                    // front to back).
+                    // A drag from anywhere on the row moves the layer.
                     let r = r.interact(egui::Sense::click_and_drag());
                     // A hand over the row where it can be grabbed (open; closed while dragging; Akira 2026-12-03).
-                    if e.layer_sort.is_none() && !renaming && can_drag {
+                    if !renaming && can_drag {
                         if r.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing); }
                         else if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
                     }
-                    if r.drag_started() && e.layer_sort.is_none() && !renaming && can_drag { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
+                    if r.drag_started() && !renaming && can_drag { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
@@ -1559,7 +1554,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 let (mut column, list) = (p.clip_col, ui.available_width());
-                column_header(ui, p, t, &mut e.clip_sort, false, &mut column, duration_width(p.clip_col, list));
+                column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.clip_col, list));
                 p.clip_col = column;
                 let column = duration_width(column, list);
                 let order = clip_order(v, e);
