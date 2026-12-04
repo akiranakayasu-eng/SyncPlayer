@@ -55,6 +55,13 @@ struct ScreensPanel: View {
                 .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
                 .contextMenu {
                     Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
+                    if model.isMaster, model.show.seats.count > 1, model.show.outputs.count > 1 {
+                        Menu(L("別の Seat へ移す", "Move to Seat")) {
+                            ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                                Button("Seat「\(st.name)」") { model.moveOutput(o.id, toSeat: st.id) }
+                            }
+                        }
+                    }
                     Divider()
                     Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
                         .disabled(model.show.outputs.count < 2)

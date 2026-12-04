@@ -774,6 +774,22 @@ final class AppModel: ObservableObject {
         notify(L("Seat「\(st.name)」を「\(c.name)」に複製", "Duplicated seat “\(st.name)” as “\(c.name)”"))
     }
 
+    /// Master only: a screen (with its layers and adjustments) goes from this Mac's seat to another seat,
+    /// so one show built on one Mac can be shared out: some screens stay, the rest go to the other PC (Akira 2026-12-04).
+    func moveOutput(_ outputID: String, toSeat seatID: String) {
+        guard isMaster else { notify(L("Screen を別の Seat へ移せるのはマスターの Mac だけ", "Only the master can move a screen to another seat")); return }
+        guard seatID != show.seatID, let to = show.seats.firstIndex(where: { $0.id == seatID }),
+              let from = show.seats.firstIndex(where: { $0.id == show.seatID }),
+              let o = show.seats[from].outputs.firstIndex(where: { $0.id == outputID }) else { return }
+        guard show.seats[from].outputs.count > 1 else { notify(L("Seat には Screen が 1 つ以上要ります", "A seat needs at least one screen")); return }
+        var s = show
+        let out = s.seats[from].outputs.remove(at: o)
+        s.seats[to].outputs.append(out)
+        show = s
+        if selectedOutput == outputID { selectedOutput = show.outputs.first?.id }
+        notify(L("Screen「\(out.name)」を Seat「\(s.seats[to].name)」へ移しました（⌘Z で戻せます）", "Moved screen “\(out.name)” to seat “\(s.seats[to].name)” (⌘Z brings it back)"))
+    }
+
     func renameSeat(_ id: String, _ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = show.seats.firstIndex(where: { $0.id == id }), show.seats[i].name != n else { return }
