@@ -376,6 +376,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
+        .modifier(WarnIf(text: status.tone == 2 ? status.headlineFull : nil))
         .help(L("\(status.headlineFull)\n（この Mac がいま何をしているか。緑はそろって再生中、灰色は停止中、橙は確かめること。映像ごとの数字は真ん中の下の「詳しい状態」。「マスター待ち」が続くときは、同じネットワークにつながっているか、マスターの Mac で SyncPlayer が開いているか、初めて開いたときのローカルネットワークの許可を確かめる）", "\(status.headlineFull)\n(What this Mac is doing. Green: playing in sync, grey: stopped, orange: needs a look. Per-clip numbers are in Status below the preview. If it keeps waiting for the master, check the network, that SyncPlayer is open on the master, and the Local Network permission.)"))
     }
 }
@@ -927,6 +928,7 @@ struct Sidebar: View {
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
                                 Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
+                                    .warningHelp("can't open")
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
@@ -1712,7 +1714,7 @@ struct FoldLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title).font(.system(size: 12, weight: .semibold))
-            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red) }
+            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red).warningHelp("can't read mask") }
             Spacer()
             if let h = help { HelpButton(anchor: h, shown: hover) }
         }
@@ -2024,6 +2026,7 @@ struct Inspector: View {
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
+                                .modifier(WarnIf(text: clash ? "same seat" : nil))
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
                                 .font(.system(size: 11, design: .monospaced))
@@ -2031,6 +2034,7 @@ struct Inspector: View {
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)
+                                .modifier(WarnIf(text: other ? (p.ver == "?" ? "old version" : "another version \(p.ver)") : p.warn))
                         }
                     }
                 }
@@ -2080,7 +2084,7 @@ struct Inspector: View {
         FoldSection("Checks and Troubleshooting", key: "trouble", help: "trouble") {
         if model.netBlocked {
             Text(L("⚠︎ この Mac からネットワークに届いていない。ローカルネットワークの許可が切れているか、ネットワークにつながっていない。", "⚠︎ This Mac can't reach the network. Local Network permission is off, or it isn't connected."))
-                .font(.caption).foregroundColor(.orange)
+                .font(.caption).foregroundColor(.orange).warningHelp("can't reach the network")
             Button(L("ローカルネットワークの設定を開く", "Open Local Network Settings")) { model.openLocalNetworkSettings() }
         }
         Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: $model.showIdent)
