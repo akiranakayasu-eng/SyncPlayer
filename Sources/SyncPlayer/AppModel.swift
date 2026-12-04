@@ -1509,6 +1509,33 @@ final class AppModel: ObservableObject {
         if cfg != show.outputs[o] { show.outputs[o] = cfg }
     }
 
+    /// Layers dragged to just above a folder, outside it.
+    func moveLayersAboveFolder(_ ids: Set<String>, _ fid: String) {
+        guard let o = selectedOutputIndex else { return }
+        let shown = Array(show.outputs[o].layers.reversed())
+        guard let i0 = shown.firstIndex(where: { $0.folder == fid }) else { return }
+        let moving = shown.filter { ids.contains($0.id) }
+        var rest = shown.filter { !ids.contains($0.id) }
+        let at = min(max(i0 - shown[..<i0].filter { ids.contains($0.id) }.count, 0), rest.count)
+        rest.insert(contentsOf: moving, at: at)
+        show.outputs[o].layers = Array(rest.reversed())
+        moveLayers(ids, toFolder: nil)
+    }
+    /// Layers dragged below the last row: the very back, outside folders.
+    func moveLayersToBack(_ ids: Set<String>) {
+        guard let o = selectedOutputIndex else { return }
+        let shown = Array(show.outputs[o].layers.reversed())
+        let rest = shown.filter { !ids.contains($0.id) } + shown.filter { ids.contains($0.id) }
+        show.outputs[o].layers = Array(rest.reversed())
+        moveLayers(ids, toFolder: nil)
+    }
+    func moveFolderToBack(_ fid: String) {
+        guard let o = selectedOutputIndex else { return }
+        let shown = Array(show.outputs[o].layers.reversed())
+        let rest = shown.filter { $0.folder != fid } + shown.filter { $0.folder == fid }
+        show.outputs[o].layers = Array(rest.reversed())
+    }
+
     /// A dragged folder: all its layers move together to above (or below) the row dropped on.
     func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
         guard let o = selectedOutputIndex else { return }
