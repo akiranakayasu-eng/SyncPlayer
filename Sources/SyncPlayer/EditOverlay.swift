@@ -319,8 +319,9 @@ final class EditOverlay: NSView {
         }
         if best >= 0 {
             select(best)
-            // ⌥ on a point scales the layer about its middle (a corner pin point otherwise).
-            if e.modifierFlags.contains(.option), let s = settings(), let c = layerCenter() {
+            // ⇧ or ⌥ on a point scales the whole layer (corners and mesh) with its aspect kept, about its
+            // middle (a corner pin point otherwise).
+            if e.modifierFlags.contains(.option) || e.modifierFlags.contains(.shift), let s = settings(), let c = layerCenter() {
                 let v = toView(c)
                 gesture = .scale(look: s.scale, dist0: max(1, Double(hypot(p.x - v.x, p.y - v.y))))
             } else { gesture = .point(best) }

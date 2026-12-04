@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⌥+角の点で拡大縮小、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⌥ on a point to scale, ⇧ for axis / 15°")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⇧ または ⌥ +角の点で縦横比を保って全体を拡大縮小（中心から）、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⇧ or ⌥ on a point to scale everything with the aspect kept (about the middle), ⇧ for axis / 15°")),
             KeyItem(key: "W / B", what: L("曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、四角いハンドルをドラッグで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles, drag a square one to bend the curve; 0 resets points and handles")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
@@ -689,11 +689,41 @@ final class AppModel: ObservableObject {
     /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
     private var lastSeatAssign: String?
 
+    /// Whether this Mac's seat was chosen (given with --seat, or picked and remembered); nil when the show
+    /// has one seat. A Mac that only took the first seat as a default says false, so the master can move it.
+    var seatIsChosen: Bool? {
+        guard show.seats.count > 1 else { return nil }
+        if opts.seat != nil { return true }
+        return ShowStore.rememberedSeat(show) == show.seatID
+    }
+
+    /// Master only: one machine to a seat. A machine that has not chosen a seat (it took the first one as
+    /// its default) goes to the first free seat when another machine is already in its seat; a seat chosen
+    /// on purpose (a spare placed beside another machine) is never moved (Akira 2026-12-04).
+    private func autoSeatPeers(_ ps: [Master.Peer]) {
+        guard isMaster, show.seats.count > 1 else { return }
+        var taken: [String: Int] = [show.seat.name: 1]
+        for p in ps where p.seatChosen != false { if let s = p.seat { taken[s, default: 0] += 1 } }
+        let unchosen = ps.filter { $0.seatChosen == false && $0.seat != nil && $0.os != "linux" }.sorted { $0.name < $1.name }
+        for p in unchosen {
+            guard let s = p.seat else { continue }
+            if let a = seatAssign[p.name], show.seats.contains(where: { $0.name == a }) {   // already told: count where it is going
+                taken[a, default: 0] += 1; continue
+            }
+            if taken[s, default: 0] == 0 { taken[s] = 1; continue }
+            if let free = show.seats.first(where: { taken[$0.name, default: 0] == 0 }) {
+                taken[free.name] = 1
+                assignSeat(machine: p.name, seat: free.name, automatic: true)
+            } else { taken[s, default: 0] += 1 }   // every seat is taken: it stays
+        }
+    }
+
     /// Master only: give another machine a seat. It switches within a second or two.
-    func assignSeat(machine: String, seat: String) {
+    func assignSeat(machine: String, seat: String, automatic: Bool = false) {
         guard isMaster else { notify(L("他の機器の Seat を変えられるのはマスターの Mac だけ", "Only the master can change another machine's seat")); return }
         seatAssign[machine] = seat
-        notify(L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
+        notify(automatic ? L("「\(machine)」は Seat を選んでいなかったので、空いている Seat「\(seat)」に入れました", "“\(machine)” had not chosen a seat: put it in the free seat “\(seat)”")
+                         : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
     }
 
     /// Follower: the master named this machine in a beacon.
@@ -2083,6 +2113,7 @@ final class AppModel: ObservableObject {
                         return (self.opts.name, AppModel.version, err, self.problemNow(), String(self.show.fileLabel.prefix(200)),
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
+                    f.seatChosen = { [weak self] in self?.seatIsChosen }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
@@ -2858,7 +2889,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced") }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {
