@@ -897,25 +897,12 @@ struct Sidebar: View {
             Button(L("フォルダを消す（中のレイヤーは外に出る）", "Delete Folder (layers move out)"), role: .destructive) { model.deleteLayerFolder(f.id) }
         }
         .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、レイヤーの行をドラッグして入れる。フォルダの中のレイヤーは重ね順でひとかたまり。右クリックで消す（レイヤーは残る）", "Folder: click to open or close, double-click to rename, drag layer rows onto it. Its layers stay together in the stack. Right-click to delete (layers stay)"))
-        .onDrop(of: [.utf8PlainText], isTargeted: nil) { providers in
-            guard let item = providers.first else { return false }
-            _ = item.loadObject(ofClass: NSString.self) { obj, _ in
-                guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
-                let id = String(text.dropFirst(LayerDrag.prefix.count))
-                DispatchQueue.main.async {
-                    model.draggingLayer = nil
-                    if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
-                        if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f.id }) {
-                            model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
-                        }
-                        return
-                    }
-                    let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
-                    model.moveLayers(ids, toFolder: f.id)
-                }
-            }
-            return true
+        // The upper part of the row puts the dragged layer (or folder) just above this folder, outside it
+        // (a blue line shows it); the rest of the row puts it inside.
+        .overlay(alignment: .top) {
+            if layerDropTarget == "folder:" + f.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
         }
+        .onDrop(of: [.utf8PlainText], delegate: FolderRowDrop(model: model, folderID: f.id, target: $layerDropTarget))
     }
 
     /// A movie (or the picked ones) dropped on a folder, a movie or the list.
@@ -1017,6 +1004,9 @@ struct Sidebar: View {
                     case .layer(let l, let inFolder): layerRowView(l, inFolder: inFolder)
                     }
                 }
+                // The end of the list: drop here to put a layer at the very back, outside any folder.
+                Color.clear.frame(height: 12).listRowSeparator(.hidden)
+                    .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
             }
             .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
@@ -1320,6 +1310,62 @@ struct HeightHandle: View {
 enum ClipDrag { static let prefix = "syncplayer-clip:" }
 /// A Layers row being dragged to change the front-to-back order.
 enum LayerDrag { static let prefix = "syncplayer-layer:" }
+
+/// A drop on a Layers folder's row: upper third = above the folder (outside it), else into it.
+struct FolderRowDrop: DropDelegate {
+    let model: AppModel
+    let folderID: String
+    @Binding var target: String?
+    private func top(_ info: DropInfo) -> Bool { info.location.y < 8 }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        target = top(info) ? "folder:" + folderID : nil
+        return DropProposal(operation: .move)
+    }
+    func dropExited(info: DropInfo) { if target == "folder:" + folderID { target = nil } }
+    func performDrop(info: DropInfo) -> Bool {
+        let above = top(info)
+        target = nil
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        let f = folderID
+        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+            let id = String(text.dropFirst(LayerDrag.prefix.count))
+            DispatchQueue.main.async {
+                model.draggingLayer = nil
+                if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
+                    if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f }) {
+                        model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
+                    }
+                    return
+                }
+                let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
+                if above { model.moveLayersAboveFolder(ids, f) } else { model.moveLayers(ids, toFolder: f) }
+            }
+        }
+        return true
+    }
+}
+
+/// The empty strip at the end of the Layers list: a layer dropped here goes to the very back, outside folders.
+struct LayersEndDrop: DropDelegate {
+    let model: AppModel
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+            let id = String(text.dropFirst(LayerDrag.prefix.count))
+            DispatchQueue.main.async {
+                model.draggingLayer = nil
+                if id.hasPrefix("folder:") { model.moveFolderToBack(String(id.dropFirst(7))) }
+                else { model.moveLayersToBack(model.layerPicks.contains(id) ? model.layerPicks : [id]) }
+            }
+        }
+        return true
+    }
+}
 
 /// A trace of the Layers drag and drop, written to ~/Library/Logs/SyncPlayer-dnd.log while the
 /// reorder is being tracked down (Akira 2026-12-03: it never worked on the real Mac).
