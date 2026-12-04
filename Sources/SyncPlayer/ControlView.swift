@@ -657,6 +657,9 @@ struct Sidebar: View {
 
     @State private var renamingOutput: String?
     @State private var renamingLayer: String?
+    /// The layer whose "Replace Clip" popover is open, and the clip under the pointer in it (small silent preview).
+    @State private var replaceFor: String?
+    @State private var replaceHover: String?
     @State private var folderRenaming: String?
     @State private var folderText = ""
     /// The Layers row a layer is being dragged over (drawn with a blue line).
@@ -734,15 +737,7 @@ struct Sidebar: View {
         }
         if !many {
             Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
-            Menu(L("映像を替える", "Replace Clip")) {
-                ForEach(model.show.clips) { c in
-                    Button { model.setLayerClip(l.id, c.id) } label: {
-                        if c.id == l.clipID { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
-                    }
-                }
-                Divider()
-                Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
-            }
+            Button(L("映像を替える…", "Replace Clip…")) { replaceFor = l.id }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
             Button { model.toggleLoopToClip(l.clipID) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
@@ -765,6 +760,47 @@ struct Sidebar: View {
         Button(many ? L("レイヤー \(model.layerPicks.count) つを消す…", "Delete \(model.layerPicks.count) Layers…") : L("レイヤーを消す…", "Delete Layer…"), role: .destructive) {
             layerTarget(l.id); model.removeLayer()
         }
+    }
+
+    /// "Replace Clip": the clip list, and beside it a small silent preview of the clip under the pointer.
+    @ViewBuilder private func replacePopover(_ l: Layer) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.show.clips) { c in
+                        Button {
+                            replaceFor = nil; replaceHover = nil
+                            model.setLayerClip(l.id, c.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark").opacity(c.id == l.clipID ? 1 : 0)
+                                Text(c.name).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 3).padding(.horizontal, 6)
+                            .background(replaceHover == c.id ? Color.accentColor.opacity(0.25) : Color.clear)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { h in if h { replaceHover = c.id } else if replaceHover == c.id { replaceHover = nil } }
+                    }
+                    Divider().padding(.vertical, 2)
+                    Button(L("ファイルから選ぶ…", "Choose a File…")) { replaceFor = nil; replaceHover = nil; model.addClipsForLayer(l.id) }
+                        .buttonStyle(.plain).padding(.horizontal, 6)
+                }
+            }
+            .frame(width: 200, height: min(CGFloat(model.show.clips.count) * 24 + 40, 320))
+            ZStack {
+                Color.black
+                if let id = replaceHover, let c = model.show.clip(id) {
+                    ClipPreview(path: c.path, sound: false).id(c.path)
+                } else {
+                    Text(L("映像に重ねると、ここに小さく再生", "Point at a clip to preview it here")).font(.caption).foregroundColor(.secondary)
+                }
+            }
+            .frame(width: 224, height: 126)
+        }
+        .padding(10)
     }
 
     /// One layer's row of the Layers list.
@@ -833,6 +869,7 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
+                    .popover(isPresented: Binding(get: { replaceFor == l.id }, set: { if !$0 { replaceFor = nil; replaceHover = nil } }), arrowEdge: .trailing) { replacePopover(l) }
                     // Dragging to reorder starts from the Name only (Akira 2026-12-05); the eye column only toggles.
                     // Drop on the row: the upper half puts the dragged layer above it, the lower half below
                     // it, with a blue line where it will go. A movie dragged from Footage onto a row
