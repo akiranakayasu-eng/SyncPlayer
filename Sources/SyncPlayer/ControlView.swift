@@ -686,16 +686,8 @@ struct Sidebar: View {
 
     // MARK: picking rows and the right-click menus
 
-    /// 1 = frontmost (like After Effects).
-    /// The # of a layer or folder row: 1, 2, … from the front; inside a folder 1.1, 1.2, … (the numbers
-    /// follow the folders, and cannot be edited; Akira 2026-12-04).
-    private func layerNumber(_ id: String) -> String { model.layerNumbering[id] ?? "" }
-
-    /// The # column's x range in the window, so a click there does not select (the number cannot be edited;
-    /// Akira 2026-12-04).
-    @State private var numberColumn: ClosedRange<CGFloat>?
+    // No # column: the numbers are not shown (Akira 2026-12-04). The order is still front-to-back.
     private func clickLayer(_ id: String) {
-        if let r = numberColumn, let w = NSApp.keyWindow, r.contains(w.mouseLocationOutsideOfEventStream.x) { return }
         let order = model.layersInListOrder.map(\.id)
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
@@ -774,11 +766,6 @@ struct Sidebar: View {
     @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
                         // The layer's place from the front, kept with it when the view is sorted.
-                        Text(layerNumber(l.id)).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                            .frame(width: Self.numberW, alignment: .trailing)
-                            .background(GeometryReader { g in
-                                Color.clear.onAppear { let f = g.frame(in: .global); numberColumn = (f.minX - 4)...(f.maxX + 2) }
-                            })
                         // An eye, like Adobe's layer panels (Akira 2026-11-25).
                         let vis = model.visibleBinding(l.id)
                         Button { vis.wrappedValue.toggle() } label: {
@@ -848,11 +835,8 @@ struct Sidebar: View {
     }
 
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
-    static let numberW: CGFloat = 30
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(layerNumber("folder:" + f.id)).font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                .frame(width: Self.numberW, alignment: .trailing)
             Button { model.toggleLayerFolder(f.id) } label: {
                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
                     .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
@@ -978,7 +962,7 @@ struct Sidebar: View {
     }
 
     private var layersHeader: some View {
-        ColumnHeader(numberWidth: Self.numberW, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+        ColumnHeader(numberWidth: nil, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
                      help: "", sortable: false)
     }
 
