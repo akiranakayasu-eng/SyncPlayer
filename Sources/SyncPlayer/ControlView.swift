@@ -659,6 +659,8 @@ struct Sidebar: View {
 
     @State private var renamingOutput: String?
     @State private var renamingLayer: String?
+    @State private var folderRenaming: String?
+    @State private var folderText = ""
     /// The Layers row a layer is being dragged over (drawn with a blue line).
     @State private var layerDropTarget: String?
     @State private var layerDropBelow = false
@@ -763,6 +765,44 @@ struct Sidebar: View {
         }
     }
 
+    /// A movie (or the picked ones) dropped on a folder, a movie or the list.
+    private func dropClips(_ items: [String], into folder: String?) -> Bool {
+        var ids = Set(items.compactMap { $0.hasPrefix(ClipDrag.prefix) ? String($0.dropFirst(ClipDrag.prefix.count)) : nil })
+        guard !ids.isEmpty else { return false }
+        if ids.count == 1, let one = ids.first, model.clipPicks.contains(one) { ids = model.clipPicks }
+        model.moveClips(ids, toFolder: folder)
+        return true
+    }
+
+    /// A Footage folder's row: open / close, the name (double-click to rename), the movie count.
+    @ViewBuilder private func footageFolderRow(_ f: Folder, count: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 10)
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary)
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .onSubmit { model.renameFootageFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 4)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if folderRenaming != f.id { model.toggleFootageFolder(f.id) } }
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleFootageFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中の映像は外に出る）", "Delete Folder (clips move out)"), role: .destructive) { model.deleteFootageFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、映像をドラッグして入れる。右クリックで消す（中身はショーに残る）", "Folder: click to open or close, double-click to rename, drag clips onto it. Right-click to delete (clips stay in the show)"))
+        .dropDestination(for: String.self) { items, _ in dropClips(items, into: f.id) }
+    }
+
     @ViewBuilder private func clipMenu(_ c: Clip) -> some View {
         let many = model.clipPicks.contains(c.id) && model.clipPicks.count > 1
         if !many {
@@ -775,6 +815,15 @@ struct Sidebar: View {
                 .disabled(!model.isMaster)
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
+        }
+        if !model.show.footageFolders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(model.show.footageFolders) { f in
+                    Button(f.name) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: f.id) }
+                }
+                Divider()
+                Button(L("フォルダから出す", "Take Out of Folder")) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: nil) }
+            }
         }
         Button(many ? L("映像 \(model.clipPicks.count) 本をショーから外す…", "Remove \(model.clipPicks.count) Clips from Show…") : L("ショーから外す…", "Remove from Show…"), role: .destructive) {
             clipTarget(c.id); model.removeSelectedClips()
@@ -923,7 +972,11 @@ struct Sidebar: View {
                                      "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"))
                 ScrollViewReader { proxy in
                 List {
-                    ForEach(model.clipsInListOrder) { c in
+                    ForEach(model.footageRows) { row in
+                    switch row {
+                    case .folder(let f, let n):
+                        footageFolderRow(f, count: n)
+                    case .clip(let c, let inFolder):
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
                                 Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
@@ -934,24 +987,34 @@ struct Sidebar: View {
                                        selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
+                        .padding(.leading, inFolder ? 16 : 0)
                         .tag(Optional(c.id))
                         .background(ListMark(kind: .clips))
                         .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
                         .contextMenu { clipMenu(c) }
-                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several"))
+                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる。フォルダへドラッグして入れる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several. Drag onto a folder to put it in"))
                         .draggable(ClipDrag.prefix + c.id)
+                        // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
+                        .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
+                    }
                     }
                 }
-                .frame(height: listH(hClips, model.show.clips.count, max: 6))
+                // Dropped on the empty part of the list: out of any folder.
+                .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
+                .frame(height: listH(hClips, model.footageRows.count, max: 6))
                 .scrollContentBackground(.hidden)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
                 .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
                 }
                 ListBar {
                     IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
+                    IconButton("folder.badge.plus", L("フォルダを作る（選んだ映像はその中へ）。映像をドラッグして入れる。Layers のフォルダとは別", "New folder (picked clips go in). Drag clips onto it. Separate from the Layers folders")) {
+                        let picks = model.clipPicks.isEmpty ? Set([model.selectedClip].compactMap { $0 }) : model.clipPicks
+                        folderRenaming = model.newFootageFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                    }
                     HelpButton(anchor: "clips")
                 }
-                HeightHandle(height: $hClips, auto: listHeight(model.show.clips.count, max: 6))
+                HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
                 if let id = model.selectedClip { clipDetails(id) }
                 }
             }
