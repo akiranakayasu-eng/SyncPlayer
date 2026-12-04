@@ -30,7 +30,10 @@ jobs:
       - name: Snapshot the bar
         continue-on-error: true
         run: |
-          "$APP/Contents/MacOS/SyncPlayer" --multi --snapshot-bar bar-snapshots || true
+          # A window-less runner may never start the app: stop it after 40 s.
+          "$APP/Contents/MacOS/SyncPlayer" --multi --snapshot-bar bar-snapshots & PID=$!
+          for i in $(seq 1 40); do kill -0 $PID 2>/dev/null || break; sleep 1; done
+          kill $PID 2>/dev/null || true
           ls bar-snapshots || true
       - uses: actions/upload-artifact@v4
         with:
