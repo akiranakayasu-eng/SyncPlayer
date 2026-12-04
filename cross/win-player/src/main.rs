@@ -459,15 +459,14 @@ impl Loaded {
                 };
                 let Some(i) = idx else { continue };
                 if !l.visible || l.opacity <= 0.0 { continue; }
-                // A Cut: the part of the frame it takes, and its outline as the mask (a layer's own mask image wins).
+                // A Cut: the part of the frame it takes, and its outline. A layer's own mask image works with it.
                 let cut = sh.cut(l);
                 let region = cut.map(|c| [c.x as f32, c.y as f32, c.w as f32, c.h as f32]).unwrap_or([0.0, 0.0, 1.0, 1.0]);
+                let outline = cut.filter(|c| c.shape.len() >= 3).map(|c| {
+                    let video = match found(&l.clip_id) { Some(Ok(m)) => m.width as f64 / (m.height.max(1)) as f64, _ => 16.0 / 9.0 };
+                    c.mask_picture(video, 1024)
+                });
                 let mask = match &l.mask {
-                    None if cut.is_some_and(|c| c.shape.len() >= 3) => {
-                        let c = cut.unwrap();
-                        let video = match found(&l.clip_id) { Some(Ok(m)) => m.width as f64 / (m.height.max(1)) as f64, _ => 16.0 / 9.0 };
-                        Some(c.mask_picture(video, 1024))
-                    }
                     None => None,
                     Some(m) => match sh.find(m).map(|p| gpu::load_mask_cached(&p)) {
                         Some(Ok(img)) => Some(img),
@@ -475,7 +474,7 @@ impl Loaded {
                         None => { missing.push(format!("missing mask {}", base(m))); None }
                     },
                 };
-                specs.push(gpu::LayerSpec { clip: i, look: l.look.clone(), opacity: l.opacity.min(1.0), mask, mask_invert: l.mask_invert && l.mask.is_some(), region });
+                specs.push(gpu::LayerSpec { clip: i, look: l.look.clone(), opacity: l.opacity.min(1.0), mask, mask_invert: l.mask_invert && l.mask.is_some(), region, cut: outline });
             }
             let looks = out.layers.iter().map(|l| (l.id.clone(), clips.iter().position(|c| c.id == l.clip_id), l.look.clone(), sh.cut(l).map(|c| c.aspect_factor()).unwrap_or(1.0))).collect();
             // front first, as on the Mac

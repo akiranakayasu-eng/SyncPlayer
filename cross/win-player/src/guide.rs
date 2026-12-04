@@ -394,6 +394,22 @@ mod tests {
         let mask = crate::gpu::load_mask(&sh.find(front.mask.as_ref().unwrap()).unwrap()).unwrap();
         let at = |x: u32, y: u32| mask.2[((y * mask.0 + x) * 4) as usize];
         assert_eq!((at(320, 180), at(5, 5)), (255, 0));
+
+        // A Cut with an outline on that layer: the outline and the layer's mask image both go to the Screen.
+        let clip = front.clip_id.clone();
+        let mut doc = doc.clone();
+        let c = doc["clips"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == clip.as_str()).unwrap();
+        c["cuts"] = serde_json::json!([{ "id": "k1", "name": "Cut", "x": 0.5, "y": 0.0, "w": 0.5, "h": 1.0,
+            "shape": [{ "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }, { "x": 0.0, "y": 1.0 }] }]);
+        doc["seats"][0]["outputs"][0]["layers"][3]["cutID"] = "k1".into();
+        std::fs::write(&show, doc.to_string()).unwrap();
+        let l = crate::Loaded::read(&show, Some("A"), 640, 360).unwrap();
+        let spec = &l.layers[0].1[3];
+        assert_eq!(spec.region, [0.5, 0.0, 0.5, 1.0]);
+        assert_eq!(spec.mask.as_ref().map(|m| (m.0, m.1)), Some((mask.0, mask.1)), "the mask image stays");
+        let k = spec.cut.as_ref().expect("the outline is not dropped for the mask image");
+        let at = |x: u32, y: u32| k.2[((y * k.0 + x) * 4) as usize];
+        assert_eq!((at(2, 2), at(k.0 - 3, k.1 - 3)), (255, 0));
         let _ = std::fs::remove_dir_all(folder);
     }
 }
