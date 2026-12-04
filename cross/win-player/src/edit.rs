@@ -663,9 +663,19 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
                     let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
-                    let j = k as i64 + *by as i64;
+                    let step = *by as i64;
+                    let mut j = k as i64 + step;
                     if j < 0 || j >= a.len() as i64 { return Err("it is already at that end".into()); }
-                    a.swap(k, j as usize);
+                    // A folder's layers stay together (AppModel.swift moveLayer): the arrows do not take
+                    // a layer out of its folder, and they jump a whole folder rather than into it.
+                    let folder = |i: i64| a.get(i as usize).map(|l| text(l, "folder").to_string()).unwrap_or_default();
+                    let (mine, other) = (folder(k as i64), folder(j));
+                    if !mine.is_empty() && other != mine { return Err("フォルダの端です（出すには右クリックの「フォルダから出す」） — at the edge of its folder".into()); }
+                    if !other.is_empty() && other != mine {
+                        while j + step >= 0 && j + step < a.len() as i64 && folder(j + step) == other { j += step; }
+                    }
+                    let l = a.remove(k);
+                    a.insert(j as usize, l);
                     return Ok(());
                 }
             }
@@ -1135,6 +1145,24 @@ mod tests {
     }
     fn ids_of_layers(d: &Value) -> Vec<String> {
         d["seats"][1]["outputs"][0]["layers"].as_array().unwrap().iter().map(|l| text(l, "id").to_string()).collect()
+    }
+    #[test]
+    fn the_arrows_keep_a_folders_layers_together() {
+        let mut d = sample();
+        let screen = first_screen(&d, 1);
+        for id in ["x", "y"] { apply(&mut d, &Change::AddLayer { screen: screen.clone(), clip: "c1".into(), id: id.into() }).unwrap(); }
+        // back first: p, q, x, y; q and x in a folder
+        let (p, q) = (id(&d, 1, 0), id(&d, 1, 1));
+        apply(&mut d, &Change::FolderNew { screen: Some(screen), id: "f".into(), name: "F".into(), members: vec![q.clone(), "x".into()] }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), q.clone(), "x".into(), "y".into()]);
+        assert!(apply(&mut d, &Change::MoveLayer { layer: "x".into(), by: 1 }).is_err(), "not out of its folder");
+        assert!(apply(&mut d, &Change::MoveLayer { layer: q.clone(), by: -1 }).is_err());
+        apply(&mut d, &Change::MoveLayer { layer: "x".into(), by: -1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), "x".into(), q.clone(), "y".into()], "inside it moves");
+        apply(&mut d, &Change::MoveLayer { layer: "y".into(), by: -1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), "y".into(), "x".into(), q.clone()], "over the whole folder");
+        apply(&mut d, &Change::MoveLayer { layer: "y".into(), by: 1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p, "x".into(), q, "y".into()]);
     }
     #[test]
     fn a_layer_is_dragged_to_a_place_and_names_are_set() {
