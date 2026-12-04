@@ -1376,12 +1376,26 @@ final class AppModel: ObservableObject {
               let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
         show.outputs[o2].layers.removeAll { ids.contains($0.id) }
         layerPicks = []
+        rearmLayerKeys()
         // The loop followed this layer's clip and no layer shows it any more: stop following, keep
         // the length as a typed one (nothing of the setting is left behind in the show).
         if let lc = show.loopClip, gone.contains(where: { $0.clipID == lc }),
            !show.seats.contains(where: { $0.outputs.contains { $0.layers.contains { $0.clipID == lc } } }) {
             var s = show; s.loopClip = nil; show = s
         }
+    }
+
+    /// After a delete the selection moves to another row by itself: Delete (and ↑ ↓) must keep working on
+    /// it without another click (Akira 2026-12-04).
+    private func rearmLayerKeys() {
+        guard selectedLayer != nil || !(selectedOutputConfig?.layers.isEmpty ?? true) else { return }
+        deleteTarget = { [weak self] in self?.removeLayer() }
+        arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
+    }
+    private func rearmClipKeys() {
+        guard !show.clips.isEmpty else { return }
+        deleteTarget = { [weak self] in self?.removeSelectedClips() }
+        arrowTarget = { [weak self] d in self?.stepClipRow(d) }
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
@@ -1793,6 +1807,7 @@ final class AppModel: ObservableObject {
         show = s
         clipPicks = []
         if let c = selectedClip, ids.contains(c) { selectedClip = nil }
+        rearmClipKeys()
     }
 
     /// What the footage library shows for the selected clip (like the top of After Effects' Project
