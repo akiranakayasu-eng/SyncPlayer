@@ -1499,13 +1499,11 @@ final class AppModel: ObservableObject {
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
     func setLayerClip(_ layerID: String, _ clipID: String) {
         guard show.clip(clipID) != nil else { return }
-        for o in show.outputs.indices {
-            if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].clipID != clipID {
-                show.outputs[o].layers[l].clipID = clipID
-                show.outputs[o].layers[l].cutID = nil
-                notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
-            }
-        }
+        // The layer keeps its Cut: it is copied onto the new movie (Akira 2026-12-04).
+        var s = show
+        guard s.replaceLayerClip(layerID, with: clipID), s != show else { return }
+        show = s
+        notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
     }
 
     /// Add movies from files and show the first one on a layer.
@@ -1515,9 +1513,7 @@ final class AppModel: ObservableObject {
         let c = Clip(id: show.newClipID(), path: u.path)
         var s = show
         s.clips.append(c)
-        for o in s.outputs.indices {
-            if let l = s.outputs[o].layers.firstIndex(where: { $0.id == layerID }) { s.outputs[o].layers[l].clipID = c.id }
-        }
+        s.replaceLayerClip(layerID, with: c.id)
         show = s
         learned("added")
         notify(L("映像: \(u.lastPathComponent)", "Clip: \(u.lastPathComponent)"))

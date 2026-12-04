@@ -417,6 +417,38 @@ struct Show: Codable, Equatable {
         return clip(l.clipID)?.cuts.first { $0.id == k }
     }
 
+    /// Show another movie on a layer and keep its Cut: the Cut (name, rectangle, outline, invert) is
+    /// copied onto the new movie, or an equal one already there is used. A layer without a Cut just
+    /// changes movie. Returns false when the layer or the movie is not there.
+    @discardableResult
+    mutating func replaceLayerClip(_ layerID: String, with clipID: String) -> Bool {
+        guard let ni = clips.firstIndex(where: { $0.id == clipID }) else { return false }
+        for o in outputs.indices {
+            guard let l = outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
+            let layer = outputs[o].layers[l]
+            if layer.clipID == clipID { return true }
+            var newCut: String?
+            if let k = cut(of: layer) {
+                func same(_ a: Cut) -> Bool { var b = k; b.id = a.id; b.name = a.name; return a == b }
+                if let e = clips[ni].cuts.first(where: { same($0) }) {
+                    newCut = e.id
+                } else {
+                    let taken = Set(clips.flatMap { $0.cuts.map(\.id) })
+                    var n = 1
+                    while taken.contains("k\(n)") { n += 1 }
+                    var c = k
+                    c.id = "k\(n)"
+                    clips[ni].cuts.append(c)
+                    newCut = c.id
+                }
+            }
+            outputs[o].layers[l].clipID = clipID
+            outputs[o].layers[l].cutID = newCut
+            return true
+        }
+        return false
+    }
+
     /// Movie names, as the master announces them (followers warn when theirs differ).
     /// Kept under ~400 bytes so the announcement fits one packet; long lists become a count,
     /// the start of the names and a short hash (the same on every Mac with the same clips).
