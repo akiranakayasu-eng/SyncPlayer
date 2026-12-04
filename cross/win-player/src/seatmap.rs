@@ -1,8 +1,10 @@
 //! The Seat Map (SeatMapView.swift): every seat of the show at a glance, with the machine in it,
-//! its offset, version, role and kind. Its own window, read only. On the master it shows every
-//! follower; on a follower only this PC (the master alone hears all of them). A second tab, Debug,
-//! has the control window's status per clip (as the Mac).
+//! its offset, version, role and kind. Seats are added, copied, renamed, deleted and switched here
+//! (on a follower only switched: the master owns the show). It is a tab under the preview and also
+//! its own window, whose second tab, Debug, has the control window's status per clip.
+use crate::edit::{self, Change};
 use crate::fonts::ICONS;
+use crate::panels::{Action, Edit, Prefs};
 use crate::theme::Theme;
 use crate::{theme, ui, App};
 use egui::{Color32, CornerRadius, RichText, Ui};
@@ -20,10 +22,15 @@ const I_SERVER: &str = "\u{e2a0}";
 const I_CARDS: &str = "\u{e464}";
 const I_LIST: &str = "\u{e2f2}";
 const I_WARNING: &str = "\u{e4e0}";
+const I_PLUS: &str = "\u{e3d4}";
+const I_SWITCH: &str = "\u{e094}";
+const I_TRASH: &str = "\u{e4a6}";
+const I_MORE: &str = "\u{e1fe}";
+const I_INFO: &str = "\u{e2ce}";
 
 /// A seat of the show: its Screens' names and how many layers they have together.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SeatInfo { pub name: String, pub screens: Vec<String>, pub layers: usize }
+pub struct SeatInfo { pub id: String, pub name: String, pub screens: Vec<String>, pub layers: usize }
 
 /// A machine, as it is heard (or as this PC is).
 #[derive(Debug, Clone, Default)]
@@ -102,7 +109,10 @@ pub fn peer_rows(peers: &[crate::master::Peer], own_seat: &str, several: bool, o
     }).collect()
 }
 
+#[derive(Clone)]
 pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub is_master: bool,
+    /// This PC's seat (name).
+    pub own: String,
     /// A follower with the master's list of every machine (devices.rs): it sees the whole picture too.
     pub listed: bool, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
 
@@ -128,18 +138,13 @@ fn err_text(m: &Machine, japanese: bool) -> String {
     m.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())
 }
 
-pub fn draw(root: &mut Ui, v: &MapView, list: &mut bool, tab: &mut u8) {
+pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, tab: &mut u8) {
     let t = theme::theme(root.visuals().dark_mode);
-    let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
     root.painter().rect_filled(root.max_rect(), 0.0, t.gap);
     let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10)).outer_margin(egui::Margin::same(3)).corner_radius(CornerRadius::same(t.radius));
-    egui::Panel::top("map top").show_separator_line(false).frame(frame).show(root, |ui| header(ui, v, &t, list));
+    egui::Panel::top("map top").show_separator_line(false).frame(frame).show(root, |ui| header(ui, v, &t, e, out, list));
     egui::CentralPanel::default().frame(frame).show(root, |ui| {
-        if !v.is_master && !v.listed {
-            ui.label(RichText::new(l("この PC だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Seat Map で見る。",
-                "Showing this PC only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat.")).small().color(t.weak));
-            ui.add_space(6.0);
-        }
+        notes(ui, v, &t, out);
         ui.horizontal(|ui| {
             for (k, name) in ["Seat Map", "Debug"].iter().enumerate() {
                 if ui.selectable_label(*tab == k as u8, *name).clicked() { *tab = k as u8; }
@@ -149,15 +154,104 @@ pub fn draw(root: &mut Ui, v: &MapView, list: &mut bool, tab: &mut u8) {
         if *tab == 1 {
             crate::panels::status_list(ui, &v.status, &t);
         } else {
-            egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-                if *list { rows(ui, v, &t) } else { cards(ui, v, &t) }
-                loose(ui, v, &t);
-            });
+            body(ui, v, &t, p, e, out, *list);
         }
     });
 }
 
-fn header(ui: &mut Ui, v: &MapView, t: &Theme, list: &mut bool) {
+/// The map as a tab of the control window, under the preview (no tabs of its own).
+pub fn embedded(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
+    let t = theme::theme(ui.visuals().dark_mode);
+    header(ui, v, &t, e, out, list);
+    notes(ui, v, &t, out);
+    body(ui, v, &t, p, e, out, *list);
+}
+
+/// A follower cannot change the show's seats (the master's show replaces its own): said where the
+/// buttons are, with the switch to become the master. Without the master's list, that too.
+fn notes(ui: &mut Ui, v: &MapView, t: &Theme, out: &mut Vec<Action>) {
+    let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    if !v.is_master {
+        egui::Frame::new().fill(t.warn.gamma_multiply(0.15)).inner_margin(egui::Margin::same(6)).corner_radius(CornerRadius::same(t.radius)).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                ui.label(glyph(I_INFO, 14.0).color(t.warn));
+                ui.label(RichText::new(l("この PC はフォロワーです。Seat の追加・複製・名前・削除は、マスターにして行います。",
+                    "This PC is a follower. Add, copy, rename and delete seats as the master.")).small());
+                if ui.button(RichText::new(format!("{I_CROWN} {}", l("マスターにする", "Make master"))).small().strong()).clicked() { out.push(Action::SetMaster(true)); }
+            });
+        });
+        ui.add_space(4.0);
+    }
+    if !v.is_master && !v.listed {
+        ui.label(RichText::new(l("この PC だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Seat Map で見る。",
+            "Showing this PC only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat.")).small().color(t.weak));
+        ui.add_space(4.0);
+    }
+}
+
+fn body(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: bool) {
+    egui::ScrollArea::vertical().id_salt("map body").auto_shrink(false).show(ui, |ui| {
+        if list { rows(ui, v, t, p, e, out) } else { cards(ui, v, t, p, e, out) }
+        loose(ui, v, t);
+    });
+}
+
+fn add_seat(e: &mut Edit, out: &mut Vec<Action>) {
+    let id = edit::new_id();
+    e.map_selected = Some(id.clone());
+    out.push(Action::Edit(Change::AddSeat { id }));
+}
+
+/// A seat's actions: the ⋯ menu and the right-click menu share them.
+fn seat_menu(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo) {
+    let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    if ui.add_enabled(v.is_master, egui::Button::new(l("名前を変える", "Rename"))).clicked() { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); ui.close(); }
+    if ui.add_enabled(v.is_master, egui::Button::new(l("複製", "Duplicate"))).clicked() {
+        let id = edit::new_id();
+        e.map_selected = Some(id.clone());
+        out.push(Action::Edit(Change::DuplicateSeat { seat: seat.id.clone(), id }));
+        ui.close();
+    }
+    if ui.add_enabled(seat.name != v.own, egui::Button::new(l("この PC をこの Seat にする", "Make This PC This Seat"))).clicked() {
+        crate::seats::ask_switch(p, &v.own, e, out, &seat.name);
+        ui.close();
+    }
+    ui.separator();
+    if ui.add_enabled(v.is_master && v.seats.len() > 1, egui::Button::new(l("Seat を消す…", "Delete Seat…"))).clicked() {
+        crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
+        ui.close();
+    }
+}
+
+/// The ⇄ (this PC becomes the seat) and the bin, as on a card and at the end of a row.
+fn seat_buttons(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo) {
+    let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    if ui.add_enabled(seat.name != v.own, egui::Button::new(glyph(I_SWITCH, 13.0))).on_hover_text(l("この PC をこの Seat にする（Screen・レイヤー・音がこの Seat のものになる）", "Make this PC this seat (its screens, layers and sound)")).clicked() {
+        crate::seats::ask_switch(p, &v.own, e, out, &seat.name);
+    }
+    if ui.add_enabled(v.is_master && v.seats.len() > 1, egui::Button::new(glyph(I_TRASH, 13.0))).on_hover_text(l("この Seat を消す（Ctrl+Z で戻せる）", "Delete this seat (Ctrl+Z brings it back)")).clicked() {
+        crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
+    }
+}
+
+/// The seat's name, or the field it is being typed in. A double click renames (on the master).
+fn seat_name(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo, text: RichText) -> Option<egui::Response> {
+    if e.renaming.as_ref().map(|r| r.0 == seat.id).unwrap_or(false) {
+        if let Some(name) = crate::panels::name_field(ui, e, &seat.name) {
+            let name = name.trim().to_string();
+            if v.seats.iter().any(|s| s.id != seat.id && s.name == name) {
+                out.push(Action::Notice(if v.japanese { format!("Seat「{name}」はもうあります") } else { format!("There is already a seat \"{name}\"") }));
+            } else if !name.is_empty() && name != seat.name { out.push(Action::Edit(Change::RenameSeat { seat: seat.id.clone(), name })); }
+        }
+        return None;
+    }
+    let r = ui.add(egui::Label::new(text).truncate().selectable(false).sense(egui::Sense::click()));
+    if r.double_clicked() && v.is_master { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); }
+    Some(r.on_hover_text(if v.japanese { "ダブルクリックで名前を変える" } else { "Double-click to rename" }))
+}
+
+fn header(ui: &mut Ui, v: &MapView, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
     let (filled, err, issues) = summary(&v.seats, &v.machines);
     let stat = |ui: &mut Ui, title: &str, value: String, bad: bool| {
         ui.label(RichText::new(title).color(t.weak));
@@ -178,39 +272,62 @@ fn header(ui: &mut Ui, v: &MapView, t: &Theme, list: &mut bool) {
             let (a, b) = if v.japanese { ("札で並べる", "一覧で並べる") } else { ("Cards", "List") };
             if ui.selectable_label(*list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
             if ui.selectable_label(!*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
+            let tip = match (v.is_master, v.japanese) { (true, true) => "Seat を足す（PC をもう 1 台使うとき）", (true, false) => "Add a seat (for another PC)",
+                (false, true) => "マスターにすると使える", (false, false) => "Available when this PC is the master" };
+            let add = ui.add_enabled(v.is_master, egui::Button::new(RichText::new(format!("{I_PLUS} Seat")).strong()));
+            if add.on_hover_text(tip).on_disabled_hover_text(tip).clicked() { add_seat(e, out); }
         });
     });
 }
 
+
 const CARD: f32 = 220.0;
 
-fn cards(ui: &mut Ui, v: &MapView, t: &Theme) {
+fn cards(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let columns = ((ui.available_width() / (CARD + 12.0)).floor() as usize).max(1);
     let width = ui.available_width() / columns as f32 - 12.0;
-    for (row, seats) in v.seats.chunks(columns).enumerate() {
+    // the dashed card that adds a seat comes after the last one (master only)
+    let n = v.seats.len() + v.is_master as usize;
+    for row in 0..n.div_ceil(columns) {
         ui.horizontal_top(|ui| {
-            for (k, seat) in seats.iter().enumerate() { card(ui, v, t, row * columns + k, seat, width); }
+            for k in row * columns..((row + 1) * columns).min(n) {
+                match v.seats.get(k) {
+                    Some(seat) => card(ui, v, t, p, e, out, k, seat, width),
+                    None => {
+                        let words = format!("{I_PLUS}\n{}", if v.japanese { "Seat を足す" } else { "Add seat" });
+                        let add = egui::Button::new(RichText::new(words).color(t.weak)).fill(Color32::TRANSPARENT).stroke(egui::Stroke::new(1.0, t.weak)).min_size(egui::vec2(width - 4.0, 80.0));
+                        if ui.add(add).clicked() { add_seat(e, out); }
+                    }
+                }
+            }
         });
         ui.add_space(8.0);
     }
 }
 
-fn card(ui: &mut Ui, v: &MapView, t: &Theme, index: usize, seat: &SeatInfo, width: f32) {
+#[allow(clippy::too_many_arguments)]
+fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, index: usize, seat: &SeatInfo, width: f32) {
     let here: Vec<&Machine> = v.machines.iter().filter(|m| m.seat.as_ref() == Some(&seat.name)).collect();
     let master = here.iter().any(|m| m.master);
     let issue = here.iter().any(|m| m.issue.is_some());
     let edge = if issue { t.warn } else if master { t.master_text } else { t.active };
-    egui::Frame::new().fill(if here.is_empty() { Color32::TRANSPARENT } else { t.header })
+    let frame = egui::Frame::new().fill(if here.is_empty() { Color32::TRANSPARENT } else { t.header })
         .stroke(egui::Stroke::new(if master || issue { 2.0 } else { 1.0 }, edge))
         .corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::same(8))
         .show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width - 20.0);
             ui.horizontal(|ui| {
-                if master { ui.label(glyph(I_CROWN, 13.0).color(t.master_text)); }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.menu_button(glyph(I_MORE, 13.0), |ui| seat_menu(ui, v, p, e, out, seat));
+                    if ui.add_enabled(v.is_master && v.seats.len() > 1, egui::Button::new(glyph(I_TRASH, 13.0)).frame(false)).clicked() {
+                        crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
+                    }
                     ui.label(RichText::new(format!("Seat {}", index + 1)).small().color(t.weak));
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                        ui.add(egui::Label::new(RichText::new(&seat.name).strong()).truncate());
+                        // the crown at the right of the name
+                        let room = ui.available_width() - if master { 20.0 } else { 0.0 };
+                        ui.scope(|ui| { ui.set_max_width(room.max(20.0)); seat_name(ui, v, e, out, seat, RichText::new(&seat.name).strong()); });
+                        if master { ui.label(glyph(I_CROWN, 13.0).color(t.master_text)); }
                     });
                 });
             });
@@ -233,8 +350,15 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, index: usize, seat: &SeatInfo, widt
                 ui.add(egui::Label::new(RichText::new(format!("{}   {}   Layers {}", err_text(m, v.japanese), m.ver, seat.layers)).monospace().size(10.5).color(t.weak)).truncate());
                 if let Some(w) = &m.issue { ui.label(RichText::new(w).small().color(t.warn)); }
             }
+            if seat.name != v.own {
+                let tip = if v.japanese { "この PC をこの Seat にする（Screen・レイヤー・音がこの Seat のものになる）" } else { "Make this PC this seat (its screens, layers and sound)" };
+                if ui.add(egui::Button::new(glyph(I_SWITCH, 13.0))).on_hover_text(tip).clicked() { crate::seats::ask_switch(p, &v.own, e, out, &seat.name); }
+            }
         }));
+    // a right click anywhere on the card
+    ui.interact(frame.response.rect, ui.scope_id().with(("seat card", &seat.id)), egui::Sense::click()).context_menu(|ui| seat_menu(ui, v, p, e, out, seat));
 }
+
 
 /// The seat's Screens as small 16:9 boxes (S1, S2 …), dim when no machine is in the seat.
 fn screen_boxes(ui: &mut Ui, v: &MapView, t: &Theme, seat: &SeatInfo, on: bool) {
@@ -250,36 +374,53 @@ fn screen_boxes(ui: &mut Ui, v: &MapView, t: &Theme, seat: &SeatInfo, on: bool) 
     });
 }
 
-fn rows(ui: &mut Ui, v: &MapView, t: &Theme) {
-    egui::Grid::new("seat list").num_columns(7).spacing([14.0, 6.0]).striped(true).show(ui, |ui| {
-        let titles = ["Seat", if v.japanese { "機器" } else { "Machine" }, if v.japanese { "種類" } else { "Kind" }, "Role", "Error", "Version", "Screens"];
-        for title in titles { ui.label(RichText::new(title).color(t.weak)); }
-        ui.end_row();
-        for seat in &v.seats {
-            let here: Vec<&Machine> = v.machines.iter().filter(|m| m.seat.as_ref() == Some(&seat.name)).collect();
-            if here.is_empty() {
-                ui.label(RichText::new(&seat.name).color(t.weak));
-                ui.horizontal(|ui| { dot(ui, t.weak); ui.label(RichText::new("—").color(t.weak)); });
-                for _ in 0..4 { ui.label(RichText::new("—").color(t.weak)); }
-                ui.label(RichText::new(seat.screens.len().to_string()).color(t.weak));
-                ui.end_row();
-            }
-            for m in here {
+fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    // one grid row for each seat and machine; the chosen seat's rows are one band
+    let lines: Vec<(&SeatInfo, Option<&Machine>, bool)> = v.seats.iter().flat_map(|seat| {
+        let here: Vec<&Machine> = v.machines.iter().filter(|m| m.seat.as_ref() == Some(&seat.name)).collect();
+        if here.is_empty() { vec![(seat, None, true)] } else { here.into_iter().enumerate().map(|(k, m)| (seat, Some(m), k == 0)).collect() }
+    }).collect();
+    let chosen = e.map_selected.clone();
+    let lit: Vec<bool> = lines.iter().map(|(s, ..)| chosen.as_ref() == Some(&s.id)).collect();
+    let band = t.select.gamma_multiply(0.35);
+    egui::Grid::new("seat list").num_columns(8).spacing([14.0, 4.0])
+        .with_row_color(move |row, _| (row > 0 && lit.get(row - 1).copied().unwrap_or(false)).then_some(band))
+        .show(ui, |ui| {
+            let titles = ["Seat", if v.japanese { "機器" } else { "Machine" }, if v.japanese { "種類" } else { "Kind" }, "Role", "Error", "Version", "Screens", ""];
+            for title in titles { ui.label(RichText::new(title).color(t.weak)); }
+            ui.end_row();
+            for (seat, m, first) in &lines {
+                let ink = if m.is_some() { t.text } else { t.weak };
+                let mut cells: Vec<egui::Response> = vec![];
                 ui.horizontal(|ui| {
-                    if m.master { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
-                    ui.label(&seat.name);
+                    cells.extend(seat_name(ui, v, e, out, seat, RichText::new(&seat.name).color(ink)));
+                    if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
                 });
-                ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); ui.label(&m.name); });
-                ui.label(kind(m.os.as_deref()).1);
-                ui.label(if m.master { "Master" } else { "Follower" });
-                ui.label(RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace());
-                match &m.issue { Some(w) => ui.label(RichText::new(w).color(t.warn)), None => ui.label(&m.ver) };
-                ui.label(seat.screens.len().to_string());
+                let cell = |ui: &mut Ui, text: RichText| ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
+                match m {
+                    Some(m) => {
+                        ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); });
+                        cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1)));
+                        cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" })));
+                        cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace()));
+                        cells.push(cell(ui, match &m.issue { Some(w) => RichText::new(w).color(t.warn), None => RichText::new(&m.ver) }));
+                    }
+                    None => {
+                        ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); });
+                        for _ in 0..4 { cells.push(cell(ui, RichText::new("—").color(t.weak))); }
+                    }
+                }
+                cells.push(cell(ui, RichText::new(seat.screens.len().to_string()).color(ink)));
+                ui.horizontal(|ui| if *first { seat_buttons(ui, v, p, e, out, seat) });
+                for r in cells {
+                    if r.clicked() || r.secondary_clicked() { e.map_selected = Some(seat.id.clone()); }
+                    r.context_menu(|ui| seat_menu(ui, v, p, e, out, seat));
+                }
                 ui.end_row();
             }
-        }
-    });
+        });
 }
+
 
 fn loose(ui: &mut Ui, v: &MapView, t: &Theme) {
     let out: Vec<&Machine> = v.machines.iter().filter(|m| !in_show(&v.seats, m)).collect();
@@ -310,10 +451,11 @@ impl App {
     }
 
     pub fn seat_infos(&self) -> Vec<SeatInfo> {
+        // (id and name from the open show)
         let list = |v: &serde_json::Value| v.as_array().cloned().unwrap_or_default();
         list(&self.doc["seats"]).iter().map(|s| {
             let outputs = list(&s["outputs"]);
-            SeatInfo { name: s["name"].as_str().unwrap_or("?").to_string(),
+            SeatInfo { id: s["id"].as_str().unwrap_or("").to_string(), name: s["name"].as_str().unwrap_or("?").to_string(),
                 screens: outputs.iter().map(|o| o["name"].as_str().unwrap_or("Screen").to_string()).collect(),
                 layers: outputs.iter().map(|o| list(&o["layers"]).len()).sum() }
         }).collect()
@@ -335,7 +477,7 @@ impl App {
         let japanese = self.prefs.japanese;
         let now = self.host();
         let peers = self.master.as_ref().map(|m| m.peers(now)).unwrap_or_default();
-        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, listed: !is_master && self.has_list(), japanese, status: self.status_lines(now, &peers) }
+        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, own: self.seat_name.clone(), listed: !is_master && self.has_list(), japanese, status: self.status_lines(now, &peers) }
     }
 
     /// True when a full-screen Screen is on that display (by the monitor the window is on).
@@ -383,10 +525,19 @@ impl App {
                 let view = self.map_view();
                 let mut list = self.prefs.seat_list;
                 let mut tab = self.prefs.seat_tab;
+                let mut e = std::mem::take(&mut self.map_edit);
+                let p = self.prefs.clone();
+                let mut out = vec![];
                 if let (Some(c), Some(g)) = (&mut self.seat_map, &self.gpu) {
                     c.set_pace(false, true); // words once a second, so the Screens keep their time
-                    c.paint_ui(g, self.prefs.theme, |ui| draw(ui, &view, &mut list, &mut tab));
+                    c.paint_ui(g, p.theme, |ui| {
+                        out.clear();
+                        draw(ui, &view, &p, &mut e, &mut out, &mut list, &mut tab);
+                        crate::settings::question(ui, &p, &mut e, &mut out);
+                    });
                 }
+                self.map_edit = e;
+                for a in out { self.apply(a); }
                 if (list, tab) != (self.prefs.seat_list, self.prefs.seat_tab) {
                     (self.prefs.seat_list, self.prefs.seat_tab) = (list, tab);
                     crate::control::save_prefs(&self.prefs);
@@ -405,7 +556,7 @@ mod tests {
     use egui::{pos2, Rect, Shape};
 
     fn seats() -> Vec<SeatInfo> {
-        ["A", "B", "C"].iter().map(|n| SeatInfo { name: n.to_string(), screens: vec!["Screen 1".into()], layers: 2 }).collect()
+        ["A", "B", "C"].iter().map(|n| SeatInfo { id: n.to_lowercase(), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 2 }).collect()
     }
     fn machine(name: &str, os: &str, seat: Option<&str>, err: Option<f64>, ver: &str) -> Machine {
         Machine { name: name.into(), os: Some(os.into()), seat: seat.map(String::from), err, ver: ver.into(), ..Default::default() }
@@ -445,13 +596,16 @@ mod tests {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let status = vec![crate::panels::StatusLine { text: "movie.mp4: 60.0 s  error +0.00 ms".into(), level: 1, fix: None }];
-        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, listed: false, japanese: false, status };
+        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), listed: false, japanese: false, status };
         let (mut as_list, mut at) = (list, tab);
         let mut out = None;
+        let (mut e, mut asked) = (crate::panels::Edit::default(), vec![]);
+        let p = crate::panels::tests::Ui2::new().prefs;
         for _ in 0..3 {
             let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(760.0, 500.0))), ..Default::default() };
-            out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &mut as_list, &mut at)));
+            out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &p, &mut e, &mut asked, &mut as_list, &mut at)));
         }
+        assert!(asked.is_empty(), "{asked:?}");
         assert_eq!((as_list, at), (list, tab), "nothing was pressed");
         let mut words = vec![];
         fn walk(s: &Shape, out: &mut Vec<String>) {
@@ -469,6 +623,15 @@ mod tests {
                 assert!(words.iter().any(|w| w == want), "list {list}: '{want}' is not shown in {words:?}");
             }
             assert!(!words.iter().any(|w| w.starts_with("movie.mp4")), "the status belongs to the Debug tab");
+        }
+    }
+
+    #[test]
+    fn seats_are_added_here_by_the_master_and_a_follower_can_only_become_one() {
+        for list in [false, true] {
+            let words = shown(list, 0);
+            assert!(words.iter().any(|w| w.ends_with(" Seat")), "the + Seat button: {words:?}");
+            assert!(!words.iter().any(|w| w.contains("This PC is a follower")), "{words:?}");
         }
     }
 

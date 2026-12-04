@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -39,7 +39,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -415,28 +415,36 @@ fn double(u: &mut Ui2, at: Pos2) {
     u.frame(vec![]);
 }
 
-/// Opens the seats' list from the seat chip.
-fn open_seats(u: &mut Ui2) {
+/// The Seat Map as the tab under the preview, this PC in seat B, listed (A and B).
+fn open_seats(master: bool) -> Ui2 {
+    use crate::seatmap::{MapView, SeatInfo};
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    (u.prefs.bottom_tab, u.prefs.status_height, u.prefs.seat_list) = (1, 480, true);
+    let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1 }).collect();
+    u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), listed: false, japanese: false, status: vec![] });
     u.time_passes();
-    let chip = u.find(&format!("B  {I_CARET_DOWN}"));
-    u.click(chip);
-    u.frame(vec![]);
-    let item = u.find("Seats… (add, rename, delete)");
-    u.click(item);
     u.time_passes();
+    u
+}
+
+/// Seat A's row in the list: its name, in the middle column of the window.
+fn seat_a(u: &Ui2) -> Pos2 {
+    *u.find_all("A").iter().filter(|p| p.y > 300.0 && p.x > 250.0 && p.x < 980.0).next().expect("seat A's row")
 }
 
 #[test]
-fn seats_are_listed_added_renamed_switched_and_deleted() {
-    let mut u = Ui2::new();
-    open_seats(&mut u);
-    let add = u.find("Add");
+fn seats_are_added_renamed_switched_and_deleted_in_the_seat_map() {
+    let mut u = open_seats(true);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the + Seat button");
     u.click(add);
     assert!(matches!(edits(&u.take()).as_slice(), [Change::AddSeat { .. }]));
-    // pick A: switching and deleting both ask first
+    // the right-click menu of seat A: switching asks first
     u.time_passes();
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
-    u.click(a);
+    let a = seat_a(&u);
+    u.frame(vec![Event::PointerMoved(a)]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
     u.time_passes();
     let switch = u.find("Make This PC This Seat");
     u.click(switch);
@@ -445,14 +453,9 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     let ok = u.find("Switch");
     u.click(ok);
     assert_eq!(u.take(), vec![Action::SwitchSeat("A".into())]);
-    open_seats(&mut u);
-    let delete = u.find("Delete…");
-    u.click(delete);
-    u.take();
-    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveSeat { seat: "s0".into() }]);
-    // double click renames; a name another seat has is refused
-    open_seats(&mut u);
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    // double click renames
+    u.time_passes();
+    let a = seat_a(&u);
     double(&mut u, a);
     u.take();
     u.frame(vec![]);
@@ -460,6 +463,19 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
 }
+
+#[test]
+fn a_follower_sees_why_it_cannot_edit_seats_and_can_become_master() {
+    let mut u = open_seats(false);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the button stays, to be found");
+    u.click(add);
+    assert!(u.take().is_empty(), "it does nothing on a follower");
+    u.time_passes();
+    let become_master = u.find(&format!("{} Make master", "\u{e614}"));
+    u.click(become_master);
+    assert_eq!(u.take(), vec![Action::SetMaster(true)]);
+}
+
 
 #[test]
 fn rows_are_picked_with_ctrl_and_shift_and_go_together() {

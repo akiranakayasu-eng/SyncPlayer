@@ -15,6 +15,7 @@ use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
 use std::collections::HashSet;
 
+#[derive(Clone)]
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
 pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
@@ -88,6 +89,8 @@ pub struct View {
     pub opens_at_login: bool,
     pub show_info: bool,
     pub show_ident: bool,
+    /// The Seat Map, when its tab under the preview is the one shown.
+    pub map: Option<crate::seatmap::MapView>,
     /// On a master: the machines it hears.
     pub peers: Vec<crate::seatmap::PeerRow>,
     /// The seats, and whether the question which one this PC is waits.
@@ -210,6 +213,8 @@ pub struct Prefs {
     pub right_tab: u8,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
+    /// The tab under the preview: 0 = Debug, 1 = Seat Map.
+    pub bottom_tab: u8,
     /// The Seat Map as a list, not cards.
     pub seat_list: bool,
     /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
@@ -263,8 +268,8 @@ pub struct Edit {
     pub question: Option<crate::settings::Question>,
     /// The seats' list: open, the row picked, a name being typed (in `renaming`),
     /// and the card picked in the chooser.
-    pub seats_open: bool,
-    pub seat_row: Option<String>,
+    /// The row chosen in the Seat Map's list (seat id).
+    pub map_selected: Option<String>,
     pub choosing: Option<usize>,
     /// Rows picked with Ctrl or Shift, and ↑ ↓ not yet taken.
     layer_picks: Picked,
@@ -400,7 +405,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
-        top_row(ui, v, p, &t, e, out);
+        top_row(ui, v, p, &t, out);
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
@@ -418,12 +423,11 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if !p.hide_status {
             let max = (ui.available_height() - 200.0).max(80.0);
             let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
-                .frame(area(&t, 6)).show(ui, |ui| status(ui, v, p, &t, out));
+                .frame(area(&t, 6)).show(ui, |ui| bottom(ui, v, p, &t, e, out));
             if !ui.input(|i| i.pointer.primary_down()) { p.status_height = r.response.rect.height().round().clamp(70.0, 2000.0) as u16; }
         }
         egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
     });
-    crate::seats::list_window(ui, v, p, e, out);
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
     // which sections are folded is kept (the Mac's ui.fold.*)
@@ -765,46 +769,19 @@ fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str,
 }
 
 
-fn seat_letter(i: usize) -> String {
-    if i < 26 { ((b'A' + i as u8) as char).to_string() } else { (i + 1).to_string() }
-}
-
-fn badge(ui: &mut Ui, text: &str) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(18.0, 18.0), egui::Sense::hover());
-    let (fill, ink) = (ui.visuals().selection.bg_fill, ui.visuals().selection.stroke.color);
-    ui.painter().rect_filled(rect, 4.0, fill);
-    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(11.0), ink);
-}
-
 /// A show / hide button for a column, lit while it is shown.
 fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Open / Save / Collect at the far left (Akira 2026-12-03).
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
         ui.separator();
-        // SeatChip (SeatsView.swift:23): this PC's seat, a menu to switch.
-        badge(ui, &seat_letter(v.seat_index));
-        let name = v.seats.get(v.seat_index).cloned().unwrap_or_default();
-        ui.add_enabled_ui(!v.busy, |ui| {
-            ui.menu_button(RichText::new(format!("{name}  {I_CARET_DOWN}")).strong(), |ui| {
-                ui.label(RichText::new(l(p, "この PC の Seat", "This PC's seat")).small());
-                for (k, s) in v.seats.iter().enumerate() {
-                    if ui.selectable_label(k == v.seat_index, format!("{}  {s}", seat_letter(k))).clicked() {
-                        if k != v.seat_index { crate::seats::ask_switch(p, v, e, out, s); }
-                        ui.close();
-                    }
-                }
-                ui.separator();
-                if ui.button(l(p, "Seat の一覧…（追加・名前・消す）", "Seats… (add, rename, delete)")).clicked() { e.seats_open = true; ui.close(); }
-            });
-        });
-        ui.separator();
+        // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
@@ -1547,8 +1524,26 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     if ui.button(words).clicked() { remove_clip(p, v, e, out, &c.id); ui.close(); }
 }
 
+/// Under the preview: Debug (the status per clip) and the Seat Map as two tabs of one place
+/// (ControlView.swift, "ui.bottomTab").
+fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    ui.horizontal(|ui| {
+        for (k, name) in ["Debug", "Seat Map"].iter().enumerate() {
+            if ui.selectable_label(p.bottom_tab == k as u8, *name).clicked() { p.bottom_tab = k as u8; }
+        }
+    });
+    if p.bottom_tab == 1 {
+        if let Some(map) = &v.map {
+            let mut list = p.seat_list;
+            crate::seatmap::embedded(ui, map, p, e, out, &mut list);
+            p.seat_list = list;
+        }
+    } else {
+        status(ui, v, p, t, out);
+    }
+}
+
 fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
-    header_bar(ui, t, None, l(p, "Status（映像ごと）", "Status (per clip)"));
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
