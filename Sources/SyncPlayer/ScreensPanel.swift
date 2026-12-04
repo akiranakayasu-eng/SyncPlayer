@@ -12,8 +12,8 @@ struct ScreensPanel: View {
     private func finishRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingOutput = nil
-        if !t.isEmpty, let i = model.show.outputs.firstIndex(where: { $0.id == id }), model.show.outputs[i].name != t {
-            model.show.outputs[i].name = t
+        if !t.isEmpty, let i = model.editOutputs.firstIndex(where: { $0.id == id }), model.editOutputs[i].name != t {
+            model.editOutputs[i].name = t
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
@@ -39,9 +39,9 @@ struct ScreensPanel: View {
                     }
                 } label: { Text("Seat " + model.viewSeatName).font(.caption.weight(.semibold)) }
                     .menuStyle(.borderlessButton).fixedSize()
-                    .help(L("別の Seat の Screen をプレビューで見る（見るだけ。再生はこの Mac の Seat のまま）", "Look at another seat's screens in the preview (view only; this Mac keeps playing its own seat)"))
+                    .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
                 if model.isViewingOtherSeat {
-                    Text(L("見るだけ", "view only")).font(.caption2.weight(.semibold)).foregroundColor(.orange)
+                    Text(L("編集中（再生はこの Mac の Seat）", "editing (this Mac plays its own seat)")).font(.caption2.weight(.semibold)).foregroundColor(.orange)
                     Button { model.viewSeat(nil) } label: { Text(L("この Mac の Seat に戻る", "Back to this Mac's seat")).font(.caption2) }
                         .buttonStyle(.link)
                 }
@@ -60,7 +60,7 @@ struct ScreensPanel: View {
                             .onAppear { renameFocused = true }
                     } else {
                         Text(o.name)
-                            .onTapGesture(count: 2) { if !model.isViewingOtherSeat { renameText = o.name; renamingOutput = o.id } }
+                            .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
                             .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
                             .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
                     }
