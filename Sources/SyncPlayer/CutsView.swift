@@ -144,6 +144,9 @@ struct CutShapeEditor: View {
     @State private var midBase: CGSize = .zero            // the wheel pressed in and dragged (middle button): where the pan started
     @State private var midMouse: CGPoint = .zero
     @State private var midOn = false
+    @State private var handOn = false                     // the hand tool: a drag moves the view
+    @State private var bgOpen = false
+    @State private var zoomOpen = false
     // The editor's own playback: independent of the show's play / stop and of the followers (nothing is sent anywhere).
     @State private var localPlaying = false
     @State private var edT: Double? = nil                 // the editor's own time (nil: follows the show's position)
@@ -170,12 +173,55 @@ struct CutShapeEditor: View {
                     }
                     .disabled(!localPlaying && edT == nil)
                     Spacer(minLength: 0)
-                    IconButton("minus.magnifyingglass", L("縮小（マウスのホイールを回す・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoomBy(1 / 1.5) }
-                        .disabled(zoom <= 0.501)
-                    IconButton("plus.magnifyingglass", L("拡大（マウスのホイールを回す・ピンチでも）。ホイールを押し込んでドラッグ、2 本指スクロール、⌘＋ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Press the wheel in and drag, two-finger scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
-                        .disabled(zoom >= 16)
-                    IconButton("arrow.counterclockwise", L("表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) { zoom = 1; pan = .zero }
-                        .disabled(zoom == 1 && pan == .zero)
+                    // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
+                    Button { zoomOpen.toggle() } label: {
+                        HStack(spacing: 3) {
+                            Text(abs(zoom - 1) < 0.001 ? L("全体", "Fit") : "\(Int((zoom * 100).rounded())) %").font(.system(size: 12).monospacedDigit())
+                            Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                        }
+                        .foregroundColor(Color(nsColor: UIColors.select))
+                        .frame(minWidth: 52, minHeight: 18)
+                    }
+                    .buttonStyle(BlenderButtonStyle(selected: zoomOpen))
+                    .popover(isPresented: $zoomOpen, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Button(L("全体（枠に合わせる）", "Fit")) { zoom = 1; pan = .zero; zoomOpen = false }
+                            Divider()
+                            ForEach([0.5, 2.0, 4.0, 8.0], id: \.self) { z in
+                                Button("\(Int(z * 100)) %") {
+                                    setZoom(z, anchor: CGPoint(x: boxSize.width / 2, y: boxSize.height / 2), box: boxSize); zoomOpen = false
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(10).frame(minWidth: 160, alignment: .leading)
+                    }
+                    .help(L("拡大率（全体 = 枠いっぱい。50 % まで縮小できる）。ホイールで拡大縮小、ホイールを押し込んでドラッグか手のひらで動かす", "Zoom (Fit = the frame fills the window; down to 50 %). The wheel zooms; press the wheel in and drag, or use the hand, to move the view"))
+                    BarIcon("hand.raised", on: handOn, L("手のひらツール。ドラッグで見る所を動かす。ダブルクリックで全体表示", "Hand tool. Drag to move the view. Double-click to fit")) { handOn.toggle() }
+                        .onDoubleClick { zoom = 1; pan = .zero }
+                    Button { bgOpen.toggle() } label: {
+                        BackgroundSwatch(mode: model.previewBackground).frame(width: 20, height: 18)
+                    }
+                    .buttonStyle(BlenderButtonStyle(selected: bgOpen))
+                    .help(L("背景色（黒・白・透明グリッド）。プレビューと同じ設定", "Background colour (black, white, transparency grid). The same setting as the preview"))
+                    .popover(isPresented: $bgOpen, arrowEdge: .bottom) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L("背景色", "Background")).font(.caption.bold()).foregroundColor(.secondary)
+                            ForEach([(0, L("黒", "Black")), (1, L("白", "White")), (2, L("透明グリッド", "Transparency grid"))], id: \.0) { m in
+                                Button { model.previewBackground = m.0; bgOpen = false } label: {
+                                    HStack(spacing: 8) {
+                                        BackgroundSwatch(mode: m.0).frame(width: 18, height: 18)
+                                        Text(m.1)
+                                        Spacer(minLength: 8)
+                                        if model.previewBackground == m.0 { Image(systemName: "checkmark") }
+                                    }
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(10).frame(minWidth: 170)
+                    }
                     IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
                         .disabled(c.shape.count < 3)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
@@ -186,7 +232,7 @@ struct CutShapeEditor: View {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
                     }
                     .disabled(c.shape.isEmpty)
-                    IconButton("arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", L("枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
+                    IconButton("crop", L("枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
                         pick(nil)
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
                     }
@@ -207,9 +253,11 @@ struct CutShapeEditor: View {
                            location: CGPoint(x: v.location.x - o.width, y: v.location.y - o.height), translation: v.translation)
                     }
                     Canvas { ctx, _ in
+                        paintBackground(ctx, CGSize(width: g.size.width, height: g.size.height))
                         var c2 = ctx
                         c2.translateBy(x: o.width, y: o.height)
                         paint(c2, sz, c)
+                        if zoom < 1 { c2.stroke(Path(CGRect(origin: .zero, size: sz)), with: .color(.gray.opacity(0.7)), lineWidth: 1) }
                     }
                         .frame(width: g.size.width, height: g.size.height)
                         .contentShape(Rectangle())
@@ -415,6 +463,21 @@ struct CutShapeEditor: View {
         }
         p.closeSubpath()
         return p
+    }
+
+    /// The window's background (the preview's setting: black, white or a transparency grid).
+    private func paintBackground(_ ctx: GraphicsContext, _ size: CGSize) {
+        let full = CGRect(origin: .zero, size: size)
+        switch model.previewBackground {
+        case 1: ctx.fill(Path(full), with: .color(.white))
+        case 2:
+            ctx.fill(Path(full), with: .color(Color(white: 0.8)))
+            let cell: CGFloat = 8
+            for j in 0..<Int(size.height / cell) + 1 { for i in 0..<Int(size.width / cell) + 1 where (i + j) % 2 == 1 {
+                ctx.fill(Path(CGRect(x: CGFloat(i) * cell, y: CGFloat(j) * cell, width: cell, height: cell)), with: .color(Color(white: 0.55)))
+            } }
+        default: ctx.fill(Path(full), with: .color(.black))
+        }
     }
 
     private func paint(_ ctx: GraphicsContext, _ size: CGSize, _ c: Cut) {
@@ -631,7 +694,7 @@ struct CutShapeEditor: View {
 
     private func change(_ v: DV, _ size: CGSize) {
         guard let c = cut else { return }
-        if drag == nil, NSEvent.modifierFlags.contains(.command) {   // ⌘ + drag moves the view (Space plays here)
+        if drag == nil, handOn || NSEvent.modifierFlags.contains(.command) {   // ⌘ + drag moves the view (Space plays here)
             model.cutEditorClickAt = Date()
             drag = .pan; panBase = pan; mouseBase = NSEvent.mouseLocation
         }
@@ -849,4 +912,12 @@ final class CutViewMonitors {
     var tokens: [Any] = []
     func remove() { for t in tokens { NSEvent.removeMonitor(t) }; tokens = [] }
     deinit { remove() }
+}
+
+
+extension View {
+    /// A double-click on this view, alongside its own click (the hand tool's double-click fits the view: the preview and the Cut editor).
+    func onDoubleClick(perform: @escaping () -> Void) -> some View {
+        simultaneousGesture(TapGesture(count: 2).onEnded { perform() })
+    }
 }
