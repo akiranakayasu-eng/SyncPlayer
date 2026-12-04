@@ -69,6 +69,26 @@ pub fn plan(order: &[usize], folder_of: impl Fn(usize) -> Option<String>, folder
     steps
 }
 
+/// The # of the Layers list: (each layer's, each folder's). `folder_of` = the layers front first.
+/// 1, 2, … from the front; a folder counts like a layer and numbers its own 1.1, 1.2, …; empty folders,
+/// shown first, are counted first. Open or closed does not matter (AppModel.swift layerNumbering).
+pub fn numbers(folder_of: &[Option<String>], folders: &[FolderView]) -> (Vec<String>, Vec<String>) {
+    let mut of_folder = vec![String::new(); folders.len()];
+    let mut inside = vec![0usize; folders.len()];
+    let mut number = vec![0usize; folders.len()];
+    let mut n = 0;
+    for (fi, f) in folders.iter().enumerate() {
+        if !folder_of.iter().any(|x| x.as_deref() == Some(f.id.as_str())) { n += 1; of_folder[fi] = n.to_string(); }
+    }
+    let of_layer = folder_of.iter().map(|id| {
+        let Some(fi) = id.as_deref().and_then(|id| folders.iter().position(|f| f.id == id)) else { n += 1; return n.to_string() };
+        if number[fi] == 0 { n += 1; number[fi] = n; of_folder[fi] = n.to_string(); }
+        inside[fi] += 1;
+        format!("{}.{}", number[fi], inside[fi])
+    }).collect();
+    (of_layer, of_folder)
+}
+
 /// A layer dragged in the Layers list and let go on a layer's row, above it or (`below`) under it:
 /// it goes there and takes that row's folder, or none (AppModel.swift moveLayer(toRowOf:)).
 /// `shown` = (layer id, folder id or ""), front first. None = nothing changes.
@@ -134,6 +154,18 @@ mod tests {
         assert_eq!(drop_folder(&shown, "g", "c", false), Some(rows("a e:g h:g b:f c:f d")), "above the whole folder");
         assert_eq!(drop_folder(&shown, "f", "c", true), None, "its own rows");
         assert_eq!(drop_folder(&shown, "empty", "a", false), None);
+    }
+
+    #[test]
+    fn numbers_follow_the_folders() {
+        let of = |s: &[&str]| s.iter().map(|x| (!x.is_empty()).then(|| x.to_string())).collect::<Vec<_>>();
+        // closed or open makes no difference
+        for open in [true, false] {
+            let (layers, folders) = numbers(&of(&["", "a", "a", "", "b"]), &[f("b", open), f("e", open), f("a", open)]);
+            assert_eq!(layers, ["2", "3.1", "3.2", "4", "5.1"]);
+            assert_eq!(folders, ["5", "1", "3"], "the empty one first");
+        }
+        assert_eq!(numbers(&of(&["", ""]), &[]).0, ["1", "2"]);
     }
 
     #[test]

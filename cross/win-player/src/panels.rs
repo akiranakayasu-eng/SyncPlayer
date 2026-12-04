@@ -1132,15 +1132,20 @@ const DURATION_W: f32 = 54.0;
 /// some room. The header and the rows use the same one.
 fn duration_width(set: f32, list: f32) -> f32 { if set > 0.0 { set.min((list - 110.0).max(DURATION_W)) } else { DURATION_W } }
 
-/// The Duration of a row. `followed`: the loop length follows this clip (LengthText): bold and, off
-/// the chosen row, cyan. The font has no bold, so it is drawn twice, half a point apart.
-fn length_text(ui: &mut Ui, seconds: f64, width: f32, followed: bool, chosen: bool, japanese: bool) {
+/// The Duration of a row. `followed`: the loop length follows this clip (LengthText): the loop mark
+/// and the time, bold, in the same light blue on every row, the chosen one too. The font has no bold,
+/// so it is drawn twice, half a point apart.
+fn length_text(ui: &mut Ui, seconds: f64, width: f32, followed: bool, japanese: bool) {
     let s = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
-    let color = if followed && !chosen { LOOP_CYAN } else { weak(ui) };
+    let color = if followed { LOOP_CYAN } else { weak(ui) };
     let text = RichText::new(s).monospace().small().color(color);
     let width = width.min(ui.available_width());
     ui.allocate_ui_with_layout(egui::vec2(width, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_width(width);
+        if followed {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            ui.add(egui::Label::new(icon(I_REPEAT, 10.0).color(color)).selectable(false));
+        }
         let r = ui.add(egui::Label::new(text.clone()).truncate());
         if !followed { return; }
         let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
@@ -1149,7 +1154,19 @@ fn length_text(ui: &mut Ui, seconds: f64, width: f32, followed: bool, chosen: bo
     });
 }
 
-const LOOP_CYAN: Color32 = Color32::from_rgb(50, 215, 235);
+/// The Mac's Color(0.42, 0.85, 1.0).
+pub(super) const LOOP_CYAN: Color32 = Color32::from_rgb(107, 217, 255);
+pub(super) const I_REPEAT: &str = "\u{e3f6}";
+/// The # column of the Layers list (ControlView.swift numberW).
+const NUMBER_W: f32 = 30.0;
+
+/// A number in the # column, right aligned. Returns the column's range, left and right.
+fn number_cell(ui: &mut Ui, text: &str, color: Color32) -> egui::Rangef {
+    ui.allocate_ui_with_layout(egui::vec2(NUMBER_W, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.set_min_width(NUMBER_W);
+        ui.add(egui::Label::new(RichText::new(text).monospace().small().color(color)).selectable(false));
+    }).response.rect.x_range()
+}
 
 /// The row menu's switch: the loop length follows this clip, with a check mark while it does.
 fn loop_switch(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, clip: &str) {
@@ -1191,8 +1208,12 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         if with_number {
-            ui.add(egui::Label::new(RichText::new("#").small().strong().color(t.weak)).selectable(false));
-            ui.add_space(10.0);
+            // over the rows' number column, then the room their eye takes
+            ui.allocate_ui_with_layout(egui::vec2(NUMBER_W, 16.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.set_min_width(NUMBER_W);
+                ui.add(egui::Label::new(RichText::new("#").small().strong().color(t.weak)).selectable(false));
+            });
+            ui.add_space(18.0);
         }
         head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1425,11 +1446,11 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
     let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
     // wrapped: a narrow column takes two rows of buttons instead of growing wider
     ui.horizontal_wrapped(|ui| {
-        // A new layer shows the chosen layer's movie, else the first (as the Mac's + takes the first).
-        let clip = chosen.as_ref().map(|c| c.2.clone()).or_else(|| v.clips.first().map(|c| c.id.clone()));
-        if tool(ui, I_PLUS, clip.is_some(), l(p, "レイヤーを足す（選んでいるレイヤーの映像で、いちばん手前に）", "Add a layer (in front, with the chosen layer's clip)")) {
+        // A new layer shows the movie chosen in Footage, else the first (AppModel.swift addLayer).
+        let clip = e.clip.clone().filter(|id| v.clips.iter().any(|c| &c.id == id)).or_else(|| v.clips.first().map(|c| c.id.clone()));
+        if tool(ui, I_PLUS, clip.is_some(), l(p, "レイヤーを足す（いちばん手前に。映像は Footage で選んでいるもの、無ければ最初の映像）", "Add a layer (in front, with the clip chosen in Footage, else the first)")) {
             let id = edit::new_id();
-            e.layer = Some(id.clone());
+            e.choose(id.clone());
             out.push(Action::Edit(Change::AddLayer { screen: o.id.clone(), clip: clip.unwrap_or_default(), id }));
         }
         if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだレイヤーを消す（Ctrl+Z で戻せる）", "Delete the chosen layer (Ctrl+Z brings it back)")) {
@@ -1521,7 +1542,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 p.layer_col = column;
                 let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
-                // Front first, numbered from the front (1 = frontmost), as on the Mac.
+                // Front first, numbered from the front (1 = frontmost), a folder's layers 1.1, 1.2, …
+                let of: Vec<Option<String>> = o.layers.iter().map(|l| l.folder.clone()).collect();
+                let (layer_numbers, folder_numbers) = crate::folders::numbers(&of, &o.folders);
                 let mut rows: Vec<(egui::Rect, String)> = vec![];
                 let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
                 let order = layer_order(v, e);
@@ -1533,7 +1556,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             let f = &o.folders[fi];
                             let members: Vec<&LayerView> = o.layers.iter().filter(|l| l.folder.as_deref() == Some(f.id.as_str())).collect();
                             let all_hidden = count > 0 && members.iter().all(|l| !l.visible);
-                            if let Some(rect) = folder_row(ui, p, t, e, out, Some(&o.id), f, count, Some(all_hidden)) { folder_rects.push((rect, f.id.clone())); }
+                            if let Some(rect) = folder_row(ui, p, t, e, out, Some(&o.id), f, count, Some(all_hidden), Some(&folder_numbers[fi])) { folder_rects.push((rect, f.id.clone())); }
                             continue;
                         }
                         crate::folders::Step::Item(k, inside) => (k, inside),
@@ -1549,10 +1572,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let cut = shows_cut(v, layer);
                     let r = row(ui, t, lit, |ui| {
                         if inside { ui.add_space(14.0); }
-                        number = ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false)).rect.x_range();
+                        number = number_cell(ui, &layer_numbers[k], weak(ui));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), lit, p.japanese);
+                            length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
                             // on the chosen row in the row's own ink (the accent on the accent would vanish)
                             // only the mark: the row has one name, the layer's (Mac #103)
@@ -1661,7 +1684,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let (k, inside) = match step {
                         crate::folders::Step::Folder(fi, count) => {
                             let f = &v.footage_folders[fi];
-                            if let Some(rect) = folder_row(ui, p, t, e, out, None, f, count, None) { folder_rects.push((rect, f.id.clone())); }
+                            if let Some(rect) = folder_row(ui, p, t, e, out, None, f, count, None, None) { folder_rects.push((rect, f.id.clone())); }
                             continue;
                         }
                         crate::folders::Step::Item(k, inside) => (k, inside),
@@ -1672,7 +1695,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, c.length, column, v.loop_clip.as_ref() == Some(&c.id), e.clip_picks.lit(&c.id, e.clip.as_deref()), p.japanese);
+                            length_text(ui, c.length, column, v.loop_clip.as_ref() == Some(&c.id), p.japanese);
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
                             });
@@ -1722,14 +1745,15 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
 /// its layers; in Footage a press opens or closes it. A double click renames, the right-click menu
 /// deletes it (its items stay). Returns its rectangle, the place to let a dragged item go.
 #[allow(clippy::too_many_arguments)]
-fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, f: &crate::folders::FolderView, count: usize, all_hidden: Option<bool>) -> Option<egui::Rect> {
+fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, f: &crate::folders::FolderView, count: usize, all_hidden: Option<bool>, number: Option<&str>) -> Option<egui::Rect> {
     let renaming = e.folder_renaming.as_ref().map(|r| r.0 == f.id).unwrap_or(false);
     let mut eye = egui::Rect::NOTHING;
     let mut caret = egui::Rect::NOTHING;
     let mut typed: Option<Option<String>> = None;
     let chosen = screen.is_some() && e.folder_chosen() == Some(f.id.as_str());
     let r = row(ui, t, chosen, |ui| {
-        caret = ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
+        if let Some(number) = number { number_cell(ui, number, weak(ui)); }
+        caret =ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
         ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
         if let Some(hidden) = all_hidden {
             eye = ui.add(egui::Label::new(icon(if hidden { I_EYE_OFF } else { I_EYE }, 14.0)).selectable(false)).rect.expand(3.0);
@@ -1853,6 +1877,19 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
 }
 
+/// A new layer for each of `clips`, in that order in front of the shown Screen; the last one is
+/// chosen (AppModel.swift addLayers).
+fn add_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, clips: Vec<String>) {
+    let Some(o) = v.shown() else { return };
+    let layers: Vec<(String, String)> = clips.into_iter().map(|c| (c, edit::new_id())).collect();
+    let Some(last) = layers.last().map(|l| l.1.clone()) else { return };
+    e.choose(last);
+    out.push(Action::Chosen);
+    let n = layers.len();
+    out.push(Action::Edit(Change::AddLayers { screen: o.id.clone(), layers }));
+    if n > 1 { out.push(Action::Notice(if p.japanese { format!("{n} 本を新しいレイヤーにしました") } else { format!("Added {n} layers") })); }
+}
+
 /// A footage row's menu (ControlView.swift clipMenu :777).
 fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView) {
     let many = e.clip_picks.picks.contains(&c.id) && e.clip_picks.picks.len() > 1;
@@ -1866,11 +1903,22 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
             if ui.button(l(p, "フォルダから出す", "Take Out of Folder")).clicked() { out.push(Action::Edit(Change::FolderMove { screen: None, items: items.clone(), folder: None })); ui.close(); }
         });
     }
+    if many && v.shown().is_some() {
+        let n = e.clip_picks.picks.len();
+        let words = if p.japanese { format!("選んだ {n} 本を新しいレイヤーに出す") } else { format!("Add {n} Clips as New Layers") };
+        if ui.button(words).clicked() {
+            // in the list's order, so the last one of the list is in front
+            let ids: Vec<String> = clip_order(v, e).into_iter().filter(|id| e.clip_picks.picks.contains(id)).collect();
+            add_layers(p, v, e, out, ids);
+            ui.close();
+        }
+    }
     if !many {
         if ui.button(l(p, "差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
         if let Some(layer) = e.chosen_layer(v).map(|l| l.id.clone()) {
             if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
         }
+        if v.shown().is_some() && ui.button(l(p, "新しいレイヤーに出す", "Add as New Layer")).clicked() { add_layers(p, v, e, out, vec![c.id.clone()]); ui.close(); }
         if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
         loop_switch(ui, v, p, out, &c.id);
         if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(c.id.clone())); ui.close(); }

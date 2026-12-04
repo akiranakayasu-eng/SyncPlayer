@@ -264,6 +264,9 @@ pub enum Change {
     LayerClip { layer: String, clip: String },
     /// A new layer in front of `screen`, showing `clip`.
     AddLayer { screen: String, clip: String, id: String },
+    /// A new layer for each (clip, new id), in that order, so the last one is in front (Mac #122).
+    /// One step to undo.
+    AddLayers { screen: String, layers: Vec<(String, String)> },
     /// A new Screen for the seat, with a layer showing the show's first movie (AppModel.swift :1126).
     AddScreen { seat: String, id: String, name: String, display: u64 },
     RemoveScreen { screen: String },
@@ -612,6 +615,11 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::AddLayer { screen, clip, id } => {
             if !has_clip(doc, clip) { return Err(gone()); }
             list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers").push(new_layer(id, clip));
+        }
+        Change::AddLayers { screen, layers } => {
+            if layers.iter().any(|(clip, _)| !has_clip(doc, clip)) { return Err(gone()); }
+            let list = list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers");
+            for (clip, id) in layers { list.push(new_layer(id, clip)); }
         }
         Change::DuplicateLayer { layer, id } | Change::RemoveLayer { layer: layer @ id } => {
             let duplicate = matches!(c, Change::DuplicateLayer { .. });
