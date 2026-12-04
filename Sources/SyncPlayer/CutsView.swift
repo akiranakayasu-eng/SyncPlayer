@@ -319,6 +319,12 @@ struct CutShapeEditor: View {
                             }
                         }
                         .overlay(CutContextMenu { p in contextItems(at: CGPoint(x: p.x - o.width, y: p.y - o.height), sz) })
+                        // The pointer's shape over the view: the hand tool's open hand everywhere, a rotate arrow just outside a
+                        // corner of the box around several picked points, a resize arrow on each handle. Cursor rects of views laid
+                        // over the picture, so they change by hovering alone (not only while dragging); the later layer wins.
+                        .overlay(CutCursorRects(rects: handOn ? [(CGRect(origin: .zero, size: g.size), CutCursorKind.hand)] : []))
+                        .overlay(CutCursorRects(rects: rotateCursorRects(c, sz, o)))
+                        .overlay(CutCursorRects(rects: scaleCursorRects(c, sz, o)))
                 }
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxHeight: 260)
@@ -602,6 +608,20 @@ struct CutShapeEditor: View {
     }
 
     // MARK: transform box of several picked points
+
+    /// Rotate zones: a square around each corner of the box (the handle's own square is covered by the scale layer).
+    private func rotateCursorRects(_ c: Cut, _ size: CGSize, _ o: CGSize) -> [(CGRect, CutCursorKind)] {
+        guard !handOn, picks.count >= 2, marquee == nil, let b = xformBox(c, size) else { return [] }
+        let hs = xformHandles(b)
+        return [0, 2, 4, 6].map { (CGRect(x: hs[$0].x + o.width - 22, y: hs[$0].y + o.height - 22, width: 44, height: 44), .rotate) }
+    }
+
+    /// Resize arrows on the 8 handles (the corner ones slanted, the side ones straight).
+    private func scaleCursorRects(_ c: Cut, _ size: CGSize, _ o: CGSize) -> [(CGRect, CutCursorKind)] {
+        guard !handOn, picks.count >= 2, marquee == nil, let b = xformBox(c, size) else { return [] }
+        let kinds: [CutCursorKind] = [.nwse, .ud, .nesw, .lr, .nwse, .ud, .nesw, .lr]
+        return xformHandles(b).enumerated().map { (CGRect(x: $0.element.x + o.width - 7, y: $0.element.y + o.height - 7, width: 14, height: 14), kinds[$0.offset]) }
+    }
 
     /// The box (in the editor's pixels) around the picked points' anchors; nil when it is flat.
     private func xformBox(_ c: Cut, _ size: CGSize) -> CGRect? {
@@ -1028,5 +1048,60 @@ extension View {
     /// A double-click on this view, alongside its own click (the hand tool's double-click fits the view: the preview and the Cut editor).
     func onDoubleClick(perform: @escaping () -> Void) -> some View {
         simultaneousGesture(TapGesture(count: 2).onEnded { perform() })
+    }
+}
+
+
+/// The pointer shapes of the Cut editor's transform box and hand tool.
+enum CutCursorKind: Int { case lr, ud, nwse, nesw, rotate, hand }
+
+/// Cursor rects laid over the editor (a view that takes no clicks), so the pointer changes by hovering alone.
+struct CutCursorRects: NSViewRepresentable {
+    let rects: [(CGRect, CutCursorKind)]
+
+    func makeNSView(context: Context) -> RectsView { RectsView() }
+    func updateNSView(_ v: RectsView, context: Context) { v.set(rects) }
+
+    /// A symbol drawn as a pointer: white with a black edge, so it shows on any picture.
+    static func symbolCursor(_ name: String) -> NSCursor {
+        let size = NSSize(width: 22, height: 22)
+        guard let sym = NSImage(systemSymbolName: name, accessibilityDescription: nil) else { return .crosshair }
+        func tinted(_ c: NSColor) -> NSImage {
+            sym.withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 15, weight: .bold).applying(.init(paletteColors: [c]))) ?? sym
+        }
+        let white = tinted(.white), black = tinted(.black)
+        let img = NSImage(size: size, flipped: false) { r in
+            for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                black.draw(in: r.offsetBy(dx: dx, dy: dy).insetBy(dx: 2, dy: 2))
+            }
+            white.draw(in: r.insetBy(dx: 2, dy: 2))
+            return true
+        }
+        return NSCursor(image: img, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }
+
+    static let cache: [CutCursorKind: NSCursor] = [
+        .lr: .resizeLeftRight, .ud: .resizeUpDown, .hand: .openHand,
+        .nwse: symbolCursor("arrow.up.left.and.arrow.down.right"),
+        .nesw: symbolCursor("arrow.up.right.and.arrow.down.left"),
+        .rotate: symbolCursor("arrow.clockwise"),
+    ]
+
+    final class RectsView: NSView {
+        private var current: [(CGRect, CutCursorKind)] = []
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        func set(_ r: [(CGRect, CutCursorKind)]) {
+            guard r.count != current.count || zip(r, current).contains(where: { $0.0 != $1.0 || $0.1 != $1.1 }) else { return }
+            current = r
+            window?.invalidateCursorRects(for: self)
+        }
+        override func resetCursorRects() {
+            for (r, k) in current {
+                let q = r.intersection(bounds)
+                if !q.isNull, !q.isEmpty, let c = CutCursorRects.cache[k] { addCursorRect(q, cursor: c) }
+            }
+        }
+        override func viewDidMoveToWindow() { window?.invalidateCursorRects(for: self) }
     }
 }
