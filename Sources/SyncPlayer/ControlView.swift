@@ -867,9 +867,16 @@ struct Sidebar: View {
             model.draggingLayer = "folder:" + f.id
             return NSItemProvider(object: (LayerDrag.prefix + "folder:" + f.id) as NSString)
         }
-        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } })
+        .foregroundColor(model.selectedLayerFolder == f.id ? Color(nsColor: UIColors.selectText) : nil)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(model.selectedLayerFolder == f.id ? Color(nsColor: UIColors.select) : Color.clear)
+                .padding(.horizontal, 4))
+        // A click picks the folder (highlighted; Delete takes the folder away, its layers stay); the
+        // arrow at the left opens and closes it.
+        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.clickLayerFolderRow(f.id) } })
         .contextMenu {
-            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(L("名前を変える", "Rename")) { model.clickLayerFolderRow(f.id); folderText = f.name; folderRenaming = f.id }
             Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
             Divider()
             Button(L("フォルダを消す（中のレイヤーは外に出る）", "Delete Folder (layers move out)"), role: .destructive) { model.deleteLayerFolder(f.id) }
