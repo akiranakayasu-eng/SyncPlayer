@@ -32,7 +32,8 @@ impl Geometry<'_> {
                 for j in 0..=rows {
                     for i in 0..=cols {
                         let k = (j * (cols + 1) + i) * 2;
-                        let p = h.map(i as f64 / cols as f64, j as f64 / rows as f64);
+                        let b = warp::node_base(self.look, i as i64, j as i64);
+                        let p = h.map(b.0, b.1);
                         out.push(place.map((p.0 + m[k], p.1 + m[k + 1])));
                     }
                 }
@@ -125,7 +126,8 @@ impl Geometry<'_> {
         let q = self.corners();
         let (h, place, m) = (Homography::new(&q), Place::new(self.look, &q, self.view), self.look.mesh_offsets());
         let at = |u: f64, v: f64| {
-            let o = h.map(u, v);
+            let c = warp::canvas(self.look, u, v);
+            let o = h.map(c.0, c.1);
             let d = warp::mesh_offset(self.look, &m, u, v);
             place.map((o.0 + d.0, o.1 + d.1))
         };
