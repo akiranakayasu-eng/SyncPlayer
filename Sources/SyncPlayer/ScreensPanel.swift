@@ -29,9 +29,26 @@ struct ScreensPanel: View {
 
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-        Text("Screens" + (model.show.seats.count > 1 ? " — " + model.show.seat.name : "")).font(.caption).foregroundColor(.secondary)
+        HStack(spacing: 6) {
+            Text("Screens").font(.caption).foregroundColor(.secondary)
+            if model.show.seats.count > 1 {
+                // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
+                Menu {
+                    ForEach(model.show.seats) { st in
+                        Button((st.id == model.show.seatID ? "● " : "") + "Seat「\(st.name)」" + (st.id == model.show.seatID ? L("（この Mac）", " (this Mac)") : "")) { model.viewSeat(st.id) }
+                    }
+                } label: { Text("Seat " + model.viewSeatName).font(.caption.weight(.semibold)) }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help(L("別の Seat の Screen をプレビューで見る（見るだけ。再生はこの Mac の Seat のまま）", "Look at another seat's screens in the preview (view only; this Mac keeps playing its own seat)"))
+                if model.isViewingOtherSeat {
+                    Text(L("見るだけ", "view only")).font(.caption2.weight(.semibold)).foregroundColor(.orange)
+                    Button { model.viewSeat(nil) } label: { Text(L("この Mac の Seat に戻る", "Back to this Mac's seat")).font(.caption2) }
+                        .buttonStyle(.link)
+                }
+            }
+        }
         List {
-            ForEach(model.show.outputs) { o in
+            ForEach(model.viewSeatOutputs) { o in
                 HStack {
                     // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
                     if renamingOutput == o.id {
@@ -43,7 +60,7 @@ struct ScreensPanel: View {
                             .onAppear { renameFocused = true }
                     } else {
                         Text(o.name)
-                            .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
+                            .onTapGesture(count: 2) { if !model.isViewingOtherSeat { renameText = o.name; renamingOutput = o.id } }
                             .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
                             .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
                     }
@@ -54,6 +71,7 @@ struct ScreensPanel: View {
                 // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
                 .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
                 .contextMenu {
+                    if !model.isViewingOtherSeat {
                     Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
                     if model.isMaster, model.show.seats.count > 1, model.show.outputs.count > 1 {
                         Menu(L("別の Seat へ移す", "Move to Seat")) {
@@ -65,6 +83,7 @@ struct ScreensPanel: View {
                     Divider()
                     Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
                         .disabled(model.show.outputs.count < 2)
+                    }
                 }
             }
         }
@@ -73,9 +92,11 @@ struct ScreensPanel: View {
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
         ListBar {
             IconButton("plus", L("Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) { model.addOutput() }
+                .disabled(model.isViewingOtherSeat)
             IconButton("minus", L("選んだ Screen を消す", "Delete the selected screen")) { model.removeOutput() }
+                .disabled(model.isViewingOtherSeat)
         }
-        if model.selectedOutputConfig != nil {
+        if model.selectedOutputConfig != nil && !model.isViewingOtherSeat {
             Picker("", selection: model.outputBinding(\.screen, 0)) {
                 ForEach(screenChoices, id: \.self) { i in
                     Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)

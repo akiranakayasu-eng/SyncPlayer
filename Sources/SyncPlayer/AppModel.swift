@@ -917,8 +917,10 @@ final class AppModel: ObservableObject {
     }
 
     private func fixSelection() {
-        if selectedOutput == nil || !show.outputs.contains(where: { $0.id == selectedOutput }) {
-            selectedOutput = show.outputs.first?.id
+        if let v = viewSeatID, !show.seats.contains(where: { $0.id == v }) || v == show.seatID { viewSeatID = nil }
+        let pool = viewSeatOutputs
+        if selectedOutput == nil || !pool.contains(where: { $0.id == selectedOutput }) {
+            selectedOutput = pool.first?.id
         }
         let layers = selectedOutputConfig?.layers ?? []
         if let sel = selectedLayer, !layers.contains(where: { $0.id == sel }) {
@@ -931,8 +933,30 @@ final class AppModel: ObservableObject {
         if let n = nudgeOverlay?.handleCount, selectedHandle >= n { selectedHandle = 0 }
     }
 
+    /// The seat whose screens the Screens list and the Preview show; nil = this Mac's own seat. Another seat's
+    /// screens are only looked at (stage 1 of "edit another seat's screens", Akira 2026-12-04): everything that
+    /// changes a screen goes through `selectedOutputIndex`, which is nil for them, so nothing is written.
+    /// This Mac still plays its own seat.
+    @Published var viewSeatID: String?
+    var viewSeatOutputs: [OutputConfig] {
+        if let v = viewSeatID, v != show.seatID, let s = show.seats.first(where: { $0.id == v }) { return s.outputs }
+        return show.outputs
+    }
+    var isViewingOtherSeat: Bool { if let v = viewSeatID { return v != show.seatID && show.seats.contains { $0.id == v } }; return false }
+    var viewSeatName: String { isViewingOtherSeat ? (show.seats.first { $0.id == viewSeatID }?.name ?? "") : show.seat.name }
+
+    /// Look at another seat's screens (nil or this Mac's seat: back to its own).
+    func viewSeat(_ id: String?) {
+        viewSeatID = (id == show.seatID) ? nil : id
+        selectedOutput = viewSeatOutputs.first?.id
+        redrawOverlays()
+    }
+
     var selectedOutputIndex: Int? { show.outputs.firstIndex { $0.id == selectedOutput } }
-    var selectedOutputConfig: OutputConfig? { selectedOutputIndex.map { show.outputs[$0] } }
+    var selectedOutputConfig: OutputConfig? {
+        if let i = selectedOutputIndex { return show.outputs[i] }
+        return isViewingOtherSeat ? viewSeatOutputs.first { $0.id == selectedOutput } : nil
+    }
     var selectedLayerIndex: (o: Int, l: Int)? {
         guard let o = selectedOutputIndex, let l = show.outputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
         else { return nil }
@@ -2007,6 +2031,7 @@ final class AppModel: ObservableObject {
     func applyShow(_ s: Show) {
         // Another show or seat (opened, the practice show): undo starts again from here.
         undoing = true; show = s; undoing = false
+        viewSeatID = nil
         undoStack.removeAll(); redoStack.removeAll()
         layerViewSort = nil; clipViewSort = nil   // another show: its own order (check 75 N2)
         fixSelection()
