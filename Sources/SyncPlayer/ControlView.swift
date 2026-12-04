@@ -59,7 +59,7 @@ struct ControlView: View {
                 GeometryReader { geo in
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Preview: " + (model.selectedOutputConfig?.name ?? L("Screen がありません", "No screens")))
+                        Text(model.previewTitle)
                             .font(.caption).foregroundColor(.secondary)
                         PreviewView(model: model)
                             .frame(minHeight: 160)
