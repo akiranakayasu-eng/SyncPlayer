@@ -1028,19 +1028,7 @@ struct Sidebar: View {
             }
     }
 
-    @ViewBuilder private var footageSection: some View {
-                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
-                VStack(alignment: .leading, spacing: 6) {
-                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
-                // remove act on the selected movie, like the layer buttons.
-                clipsHeader
-                ScrollViewReader { proxy in
-                List {
-                    ForEach(model.footageRows) { row in
-                    switch row {
-                    case .folder(let f, let n):
-                        footageFolderRow(f, count: n)
-                    case .clip(let c, let inFolder):
+    @ViewBuilder private func clipRow(_ c: Clip, inFolder: Bool) -> some View {
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
                                 Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
@@ -1061,6 +1049,22 @@ struct Sidebar: View {
                         .draggable(ClipDrag.prefix + c.id)
                         // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
                         .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
+    }
+
+    @ViewBuilder private var footageSection: some View {
+                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
+                VStack(alignment: .leading, spacing: 6) {
+                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
+                // remove act on the selected movie, like the layer buttons.
+                clipsHeader
+                ScrollViewReader { proxy in
+                List {
+                    ForEach(model.footageRows) { row in
+                    switch row {
+                    case .folder(let f, let n):
+                        footageFolderRow(f, count: n)
+                    case .clip(let c, let inFolder):
+                        clipRow(c, inFolder: inFolder)
                     }
                     }
                 }
