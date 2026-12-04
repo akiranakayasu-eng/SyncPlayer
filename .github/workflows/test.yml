@@ -1,0 +1,40 @@
+# Automatic checks on every pull request and every push to main (docs/check-items.md).
+# - mac-logic: swift test (Tests/SyncPlayerTests) on a macOS runner
+# - docs: tools/check-docs.py (guide / README / code do not drift apart)
+# - proto: cargo test of the shared protocol library (cross/proto)
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mac-logic:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        run: swift test 2>&1 | tee test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-test-log
+          path: test.log
+          retention-days: 14
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check-docs.py
+      - run: sh ios/check-shared.sh
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (cross/proto)
+        working-directory: cross/proto
+        run: cargo test --release

@@ -1,0 +1,142 @@
+# SyncPlayer チェック項目表 / Check Items
+
+[日本語](#日本語) | [English](#english)
+
+## 日本語
+
+地図（[map.md](map.md)）の機能と流れに結びついた、毎回通すチェック。Akira さんが画面で確かめなくても Claude 側で問題を拾えるようにするための表。項目の ID は試験のコメントとコミットに書いてあるので、`grep -rn "S-4" Tests` で試験が見つかる。
+
+### 回し方
+
+| 何を | どう回すか | いつ |
+|---|---|---|
+| 自動試験（S・C・N） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
+| ドキュメントのずれ（D） | `python3 tools/check-docs.py`。CI の `docs` ジョブ。ほかに `ios/check-shared.sh`（iOS と Mac の共通ファイルが同じ） | PR のたび（自動） |
+| Windows の共通の通信（proto） | `cargo test --release`（`cross/proto`）。CI の `proto` ジョブ。Windows 本体の試験は Windows スレッドの担当（`cross/win-player/回帰項目.md`） | PR のたび（自動） |
+| 画面を操作する確認（U） | Pro が空いているとき Claude が自分で操作する（手順は下）。起動の前に Akira さんへ「何を・何のため・何秒」を 1 行で知らせ、Cut スレッドと調整する | 版を出す前・大きな変更のあと |
+| 実機でしか分からないこと（P） | Akira さん向けの短い確認リスト（何を・どこで・何が見えればよいか）にして渡す | 公開の前 |
+
+見つけた不具合は、直せるものは PR にする。直さずに残すと決めたものは、試験の `XCTExpectFailure`（既知の穴）か `tools/check-docs.py` の `KNOWN` に理由つきで書く。そこに無い失敗は、CI が赤になる。
+
+### S: ショーのファイル（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| S-1 | 保存して読み直すと同じ。同じものを 2 度書いても同じバイト列 | `testRichShowRoundTrips`、`testEncodingIsStable` |
+| S-2 | 古いショー（Seat なし・版なし）が 1 つの Seat A として開く。古い既定の名前は Screen に、自分で付けた名前はそのまま | `testOldShowWithoutSeats`、`testTypedNameStays` |
+| S-3 | `clips` の無いファイルはショーとして読まない | `testClipsAreRequired` |
+| S-4 | 同じ id が重なっても落ちない。Seat は直す。レイヤー・Screen は**今は直さない**（既知の穴 F-2） | `testDuplicateSeatIDsAreFixed`、`testDuplicateLayerIDsAreFixed`、`testDuplicateClipIDsDoNotCrash` |
+| S-5 | フォルダ: 無いフォルダを指す映像・レイヤーはフォルダ無しに。同じフォルダのレイヤーは並びが隣どうし | `testDanglingFoldersAreCleared`、`testRegroupKeepsFolderLayersTogether` |
+| S-6 | ループ: 短すぎる固定長は最小に、消えた映像への追従は外す、負の値は 0 | `testLoopSettingsAreCleaned` |
+| S-7 | 新しい Seat の名前・映像の id は使われていない物 | `testNewSeatNameAndIDs` |
+| S-8 | 新しいショー（1 つなら全面、複数なら格子）。格子は重ならず 0〜1 に収まる（1〜20 枚） | `testMakeShow`、`testGridCornersTile` |
+| S-9 | 映像の名前の札は並び順に依らず同じで、400 バイト未満 | `testFileLabel` |
+| S-10 | Seat の音量は 0〜1 に収める | `testSeatVolumeClamp` |
+| S-11 | エッジブレンド: 足りない値は既定、ガンマは 0.5〜4、古い版のレイヤーごとの値は Screen に移る | `testEdgeBlendReading` |
+| S-12 | 手で壊した四隅・メッシュの値は使える範囲に直す | `testLookIsSanitised` |
+| S-13 | 古い変形（版 2 以下）の数え方 | `testOldTransformsCount` |
+| S-14 | ファイルに「この Mac の Seat」は入らない（2 台が別の Seat でも Seat の中身は同じバイト） | `testSeatChoiceIsNotInTheFile` |
+| S-15 | 読み書き: 映像が元の場所に無ければショーの隣・movies/ から探す、相対パス、壊れたファイルは nil | `testReadWriteOnDisk`、`testRelativePathsResolve` |
+| S-16 | 素材をまとめる: Seat だけに絞ると使う映像だけ、一覧に Seat 名と「見つからない」 | `testCollectScopeAndItems` |
+
+### C: Cut・メッシュ・変形（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| C-1 | Cut の矩形はコマの中・1 % 以上 | `testClamp` |
+| C-2 | 点が 3 つ未満の形は「形なし」 | `testShortOutlineIsDropped` |
+| C-3 | 形の線の途中に点を足しても形が変わらない | `testInsertPointKeepsTheCurve`、`testInsertPointClampsT` |
+| C-4 | 「形に合わせる」で矩形が縮んでも、形の映像上の位置は変わらない。反転の形は縮めない | `testFitRectToShapeKeepsPlace` |
+| C-5 | 形が変わると shapeKey が変わる（マスク絵の作り直し） | `testShapeKey` |
+| C-6 | 1 つの映像に Cut は 1 つ、レイヤーは映像の Cut を出す。四隅・メッシュは残る | `testEnforceOneCut`、`testEnforceOneCutKeepsTheLook` |
+| C-7 | 複数 Cut の古いショーは、Cut ごとの映像に分かれて見た目が変わらない | `testSplitLegacyCuts` |
+| C-8 | 複製した映像は自分の Cut（新しい id）を持つ | `testCloneClipWithCut` |
+| C-9 | 映像を替えたとき、新しい映像の Cut を取る（無ければ形を写す） | `testReplaceLayerClip` |
+| C-10 | 形に沿ったメッシュ: 点の数・0〜1・丸い形は警告 0 | `testMeshFitNodes` |
+| C-11 | 深いへこみの形では警告の数が 0 より大きい | `testMeshFitWarnsOnDeepU` |
+| C-12 | 形の輪郭は点の順に依らず反時計回り | `testOutlineWinding` |
+| C-13 | 最初の四隅は縦横比を保って Screen に収まる | `testFitCorners` |
+| C-14 | 四隅の変換と逆変換が合う | `testHomographyRoundTrip` |
+
+### N: 同期・通信（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| N-1 | 知らせの往復。新しい版の知らない項目は無視。null を書かない（他の OS が同じバイトを読む） | `testMessageRoundTripAndForwardCompat`、`testNoNulls` |
+| N-2 | ループの長さの無い古い知らせが読める | `testScheduleWithoutCycle` |
+| N-3 | 時計: 時刻のずれを 0.5 ms 以内で出す。往復が長い・負のサンプルは捨てる。120 個まで | `testClockSyncEstimatesOffset` |
+| N-4 | 時間軸: 止まっていれば起点、再生中は起点＋経過、起点より前に戻らない | `testTimeline` |
+| N-5 | 共通のループ長が最長の映像より優先 | `testTransportDuration` |
+| N-6 | 版の比べ方は Mac だけ（Windows・iOS・Linux は除く） | `testComparesVersion` |
+| N-7 | 列見出し: 昇順 → 降順 → 元の順 | `testNextSort` |
+| N-8 | ポートは 47800・47801 のまま | `testPorts` |
+
+### D: ドキュメントと仕様のずれ（自動、`tools/check-docs.py`）
+
+| ID | 守ること |
+|---|---|
+| D-1 | ガイドの「対象の版」が CHANGELOG の最新リリース |
+| D-2 | コードが受けるキーが、ガイドのキー表にある |
+| D-3 | キー表に同じ行が 2 つない |
+| D-4 | コマンドの引数（試験用を除く）がガイドにある |
+| D-5 | 外から操作の命令（/play など）がガイドにある |
+| D-6 | ポート番号が Protocol.swift・protocol.md・README・ガイドで同じ |
+| D-7 | README が和英併記（公開リポの決まり） |
+| D-8 | README・ガイドのリンク先がリポジトリにある |
+| D-9 | どこからも始まらない編集モードが無い（今は `.mesh` が既知） |
+| D-10 | 主な機能の名前（Cut・Seat Map・Mesh・Edge Blend・素材をまとめる）がガイドにある（今は Cut が既知） |
+
+### U: 画面を操作する確認（Claude が Pro で行う）
+
+起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Cut スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
+
+| ID | 流れ | 見るもの（操作 → 期待する結果） |
+|---|---|---|
+| U-1 | ショーを作る | 練習用のショーを開く → 窓の題に版が出て、Screen が 1 つ、レイヤーが 4 つ |
+| U-2 | 素材を入れる | Footage で映像を足す・フォルダに入れる・外す → 一覧と Layers の表示が合う、外す前に使っている所が出る |
+| U-3 | Cut | Footage の Cuts で矩形を作る → Layers に出す → プレビューで形が出る。点の追加・削除・形ごと動かす |
+| U-4 | 画面の調整 | E・W で点を動かす、0 で戻す → プレビューと Screen の窓が同じ形。ラベル・格子・Esc で終える |
+| U-5 | Seat | Seat Map で Seat を足す・名前・消す。別の機器を動かす（機器が無いときは確認できる範囲のみ） |
+| U-6 | 同期 | マスターで再生・停止・←→・↑↓ → 時刻とフォロワーの表示（もう 1 台があるとき） |
+| U-7 | 保存と開き直し | 触る → ⌘S の別名保存 → 閉じて開く → 同じ。控え（backups）が変える前と同じ |
+| U-8 | 展示 | 全画面・S で窓を隠す・点検の画面 |
+| U-9 | 画面の幅 | 窓の幅を 800〜1600 px で細かく変えて（100 px 刻み）撮り、はみ出し・重なり・押せない所を探す。Seat Map・列の幅・タブも |
+
+### P: 実機でしか分からないこと（Akira さん向けの短い確認リスト）
+
+| ID | 何を | どこで | 何が見えれば良いか |
+|---|---|---|---|
+| P-1 | 複数台で同時に同じ絵 | 展示の機器 | 絵が変わる瞬間が 1 コマ以内でそろう |
+| P-2 | ループの継ぎ目 | 展示の機器 | 継ぎ目で止まらない・飛ばない |
+| P-3 | 音と映像 | 音の出る機器 | 白い光とビープが同時 |
+| P-4 | ネットワーク | 展示の LAN | フォロワーがマスターを見つける。Wi-Fi 断で戻る |
+| P-5 | 見た目の判断 | Pro・Windows | 色・文字の大きさ・押しやすさ（目でしか決められない） |
+| P-6 | Mac と Windows で同じ結果 | 同じショーを両方で | 共通の試験用ショー（`cross/win-player/test/*.syncshow`）で Cut・四隅・メッシュの形が同じ |
+
+### 初回チェックの結果
+
+最初の実行の結果は [map.md](map.md) の「仕様の食い違い」と、このスレッドの報告にある。
+
+## English
+
+Checks tied to the features and flows of [map.md](map.md), run every time, so problems are found without Akira checking screens by hand. Each test names its item ID in a comment (`grep -rn "S-4" Tests`).
+
+### How they run
+
+| What | How | When |
+|---|---|---|
+| Automatic tests (S, C, N) | `swift test` (macOS, `Tests/SyncPlayerTests`); CI workflow `test`, job `mac-logic` | every PR and push to main |
+| Docs drift (D) | `python3 tools/check-docs.py` plus `ios/check-shared.sh`; CI job `docs` | every PR |
+| Shared protocol (Rust) | `cargo test --release` in `cross/proto`; CI job `proto`. Windows player tests belong to the Windows thread (`cross/win-player/回帰項目.md`) | every PR |
+| UI checks (U) | Claude drives the app on the Pro when it is free (see above); announce first, coordinate with the Cut thread, never send anything to the real box (10.7.157.223) | before a release and after big changes |
+| Real-device checks (P) | a short list for Akira (what / where / what should be visible) | before publishing |
+
+A defect that is found is fixed in a PR where possible. A gap that is knowingly left is recorded with its reason as `XCTExpectFailure` (tests) or in `KNOWN` of `tools/check-docs.py`; any other failure turns CI red.
+
+### Items
+
+The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+
+### First run
+
+Results of the first run are in the "Spec drift" section of [map.md](map.md) and in this thread's report.
