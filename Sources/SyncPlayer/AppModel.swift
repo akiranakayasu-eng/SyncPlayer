@@ -1595,6 +1595,17 @@ final class AppModel: ObservableObject {
         if cfg != show.outputs[o] { show.outputs[o] = cfg }
     }
 
+    /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
+    var layerRowFrames: [String: CGRect] = [:]
+    var eyeDragTarget: Bool?
+    var lastEyeAt = Date.distantPast
+    /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
+    func setLayerVisible(atGlobalY y: CGFloat, to visible: Bool, fallback: String) {
+        let id = layerRowFrames.first { $0.value.minY <= y && y < $0.value.maxY }?.key ?? fallback
+        let b = visibleBinding(id)
+        if b.wrappedValue != visible { b.wrappedValue = visible }
+    }
+
     /// Layers dragged to just above a folder, outside it.
     func moveLayersAboveFolder(_ ids: Set<String>, _ fid: String) {
         guard let o = selectedOutputIndex else { return }
