@@ -638,12 +638,8 @@ struct Show: Codable, Equatable {
                 guard let l = seats[k].outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
                 let layer = seats[k].outputs[o].layers[l]
                 if layer.clipID == clipID { return true }
-                if clips[ni].cuts.isEmpty, let old = cut(of: layer),
-                   !seats.flatMap(\.outputs).flatMap(\.layers).contains(where: { $0.clipID == clipID && $0.id != layerID }) {
-                    var c = old
-                    c.id = newCutID()
-                    clips[ni].cuts = [c]
-                }
+                // Only the source changes: position, scale, corners, mesh, opacity... stay. The Cut is the one
+                // exception: it belongs to the movie, so a movie without it leaves the layer with no Cut (Akira 2026-12-04).
                 seats[k].outputs[o].layers[l].clipID = clipID
                 seats[k].outputs[o].layers[l].cutID = clips[ni].cuts.first?.id
                 return true

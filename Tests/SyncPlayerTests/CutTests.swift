@@ -143,13 +143,15 @@ final class CutTests: XCTestCase {
         var s = Fixtures.richShow()
         XCTAssertFalse(s.replaceLayerClip("l2", with: "nope"))
         XCTAssertFalse(s.replaceLayerClip("nolayer", with: "c1"))
-        // a movie that no other layer uses and that has no Cut takes the layer's Cut along
+        // only the source changes; a movie without a Cut leaves the layer with no Cut (Akira 2026-12-04)
         s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        let before = s.seats[0].outputs[0].layers[1]
         XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"))
         let l = s.seats[0].outputs[0].layers[1]
         XCTAssertEqual(l.clipID, "c9")
-        XCTAssertNotNil(l.cutID, "the Cut was copied onto the new movie (nothing else uses it)")
-        XCTAssertEqual(s.cut(of: l)?.shape, Fixtures.richShow().clips[1].cuts[0].shape)
+        XCTAssertNil(l.cutID, "the new movie has no Cut")
+        XCTAssertEqual(l.look, before.look, "every other property is kept")
+        XCTAssertTrue(s.clip("c9")!.cuts.isEmpty)
         XCTAssertEqual(Fixtures.problems(s), [])
         XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"), "same movie is a no-op that succeeds")
         // a movie that another layer already uses keeps its own (no) Cut: the layer then shows the whole movie
@@ -291,5 +293,28 @@ final class CutTests: XCTestCase {
         c.resetRectToFrame()
         XCTAssertEqual(c.x, 0); XCTAssertEqual(c.y, 0); XCTAssertEqual(c.w, 1); XCTAssertEqual(c.h, 1)
         for (a, b) in zip(before, c.shape.map { ($0.x, $0.y) }) { XCTAssertEqual(a.0, b.0, accuracy: 1e-9); XCTAssertEqual(a.1, b.1, accuracy: 1e-9) }
+    }
+
+    // The Cut paths on the preview: a point of the cut's picture goes to the window and the inverse brings it back
+    // (so a dragged point lands under the pointer), also through a corner pin and a mesh.
+    func testCutPathMapRoundTrip() {
+        var look = DisplaySettings()
+        func check(_ look: DisplaySettings, _ label: String) {
+            let ctx = CutPathOverlay.Context(clipID: "c", cut: Fixtures.rect(), look: look, viewAspect: 16.0 / 9, videoAspect: 16.0 / 9)
+            let m = CutPathOverlay.Map(ctx)
+            for (x, y) in [(0.2, 0.3), (0.8, 0.9), (0.5, 0.5), (0.1, 0.7)] {
+                let b = m.inverse(m.forward(x, y))
+                XCTAssertEqual(b.x, x, accuracy: 2e-3, label)
+                XCTAssertEqual(b.y, y, accuracy: 2e-3, label)
+            }
+        }
+        check(look, "plain")
+        look.corners = [0.1, 0.1, 0.9, 0.15, 0.85, 0.9, 0.15, 0.8]
+        check(look, "corner pin")
+        look.rotation = 20; look.scale = 0.7; look.posX = 0.05
+        check(look, "placed")
+        look.setMeshSize(3)
+        look.mesh = (0..<look.meshPointCount * 2).map { 0.01 * Double($0 % 3) }
+        check(look, "mesh")
     }
 }

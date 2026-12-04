@@ -186,6 +186,8 @@ final class PictureView: NSView {
     let mtk: MTKView
     let renderer: OutputRenderer
     let overlay = EditOverlay()
+    /// The Cut paths of the selected layer, editable on the preview (only the preview turns it on).
+    let cutOverlay = CutPathOverlay()
     /// Shown on the preview while it rests during playback (Akira 2026-11-26).
     let restNote = PassThroughLabel(labelWithString: "")
 
@@ -202,6 +204,9 @@ final class PictureView: NSView {
         overlay.frame = bounds
         overlay.autoresizingMask = [.width, .height]
         addSubview(overlay)
+        cutOverlay.frame = bounds
+        cutOverlay.autoresizingMask = [.width, .height]
+        addSubview(cutOverlay)
         restNote.font = .systemFont(ofSize: 13, weight: .medium)
         restNote.textColor = .white
         restNote.drawsBackground = true

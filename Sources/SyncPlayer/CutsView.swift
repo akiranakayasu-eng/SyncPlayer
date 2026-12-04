@@ -24,7 +24,7 @@ extension AppModel {
         var cut = show.clips[ci].cuts[k]
         change(&cut)
         cut.clamp()
-        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut }
+        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut; redrawOverlays() }
     }
 
     /// Delete the movie's Cut; its layers show the whole movie again.
