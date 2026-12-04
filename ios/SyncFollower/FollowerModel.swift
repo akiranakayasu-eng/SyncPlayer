@@ -62,6 +62,8 @@ final class FollowerModel: ObservableObject {
 
     /// The seat the master last gave this iPad (so a seat chosen by hand afterwards stays).
     private var lastAssign: String?
+    /// Whether the seat was chosen (false: only the default); sent in pings.
+    private var seatIsChosen = true
     var seatName: String { seats.first(where: { $0.id == seatID })?.name ?? "test" }
 
     init() {
@@ -145,20 +147,26 @@ final class FollowerModel: ObservableObject {
     private func use(_ sh: ShowFile) {
         show = sh; showTitle = sh.title; seats = sh.seats
         var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
+        // A seat counts as chosen when it was remembered or given at launch; the first seat taken as a default
+        // is not remembered, so the master may move this iPad off a seat another machine already has.
+        let wasChosen = UserDefaults.standard.string(forKey: "seat") != nil || remembered[sh.id].map { id in sh.seats.contains { $0.id == id } } == true
         // Launch argument `-seat B` (devicectl ... process launch ... -seat B) wins over the remembered seat.
         let asked = UserDefaults.standard.string(forKey: "seat").flatMap { n in sh.seats.first { $0.name == n }?.id }
         let sid = asked ?? remembered[sh.id].flatMap { id in sh.seats.contains { $0.id == id } ? id : nil } ?? sh.seats[0].id
-        remembered[sh.id] = sid
-        UserDefaults.standard.set(remembered, forKey: "seats")
-        chooseSeat(sid)
+        if wasChosen { remembered[sh.id] = sid; UserDefaults.standard.set(remembered, forKey: "seats") }
+        chooseSeat(sid, chosen: wasChosen)
     }
 
-    func chooseSeat(_ id: String) {
+    /// `chosen`: false for the default seat taken when a show arrives (not remembered, reported as unchosen).
+    func chooseSeat(_ id: String, chosen: Bool = true) {
         guard let sh = show, let seat = sh.seats.first(where: { $0.id == id }) else { return }
         seatID = id
-        var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
-        remembered[sh.id] = id
-        UserDefaults.standard.set(remembered, forKey: "seats")
+        seatIsChosen = chosen
+        if chosen {
+            var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
+            remembered[sh.id] = id
+            UserDefaults.standard.set(remembered, forKey: "seats")
+        }
         let out = seat.outputs.first
         let used = (out?.layers ?? []).map(\.clipID)
         var ids: [String] = []
@@ -296,7 +304,7 @@ final class FollowerModel: ObservableObject {
         let longest = nodes.map(\.duration).max() ?? 0
         lock.lock()
         let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
-                             errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, tick: tick)
+                             errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
         let addr = masterAddr
         let alive = f.masterAlive(now: now)
         let ready = f.clock.ready, offset = f.clock.offset, rtt = f.clock.rtt, count = f.clock.count

@@ -71,6 +71,7 @@ struct Message: Codable {
     var os: String? = nil   // ping: the follower's kind of machine: "mac", "win", "ios", "linux" (Seat Map)
     var sh: ShowRef? = nil  // beacon: the master's show, fetched with GET /show on sh.port (docs/protocol.md "Show sharing")
 
+    var sc: Bool? = nil     // ping: the follower's seat was chosen (remembered or given), false = it is the default; the master moves unchosen ones off a seat that is already taken (2026-12-04)
     var sa: [String: String]? = nil // beacon: the master moves machines to seats (machine name → seat name); a machine named here switches to that seat (Seat Map, 2026-12-04)
 
     var dv: Int? = nil      // beacon: the TCP port that answers GET /devices (docs/protocol.md "Device list")

@@ -135,7 +135,10 @@ impl App {
                 self.set_doc(doc);
                 self.store.due = None;
                 self.store.backed_up.insert(self.path.clone()); // just made here
-                if !self.args.local { crate::memory::remember(&self.path, &self.seat_name); }
+                if !self.args.local {
+                    crate::memory::remember_show(&self.path);
+                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_name); }
+                }
                 let t = format!("{}: {name}", self.tr("保存", "Saved"));
                 self.notify(t);
             }

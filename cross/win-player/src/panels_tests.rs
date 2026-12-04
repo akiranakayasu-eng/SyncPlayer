@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], layer_col: 0.0, clip_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -948,4 +948,53 @@ fn a_rows_loop_item_is_a_switch() {
         u.click(item);
         assert_eq!(u.take(), vec![Action::ToggleLoopToClip("c2".into())]);
     }
+}
+
+/// The three tabs of a movie's details: the Cuts are inside the third one (no section of their own),
+/// the chosen tab is kept, and a drag changes the order without opening another.
+#[test]
+fn the_cuts_of_a_movie_are_in_its_third_tab() {
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.find_all(I_SCISSORS).is_empty() && u.find_all("Cuts").len() == 1, "no Cuts section under the details");
+    let at = u.find("Cuts"); u.click(at);
+    assert_eq!(u.prefs.clip_tab, 2);
+    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut list's own row is there");
+    let (cuts, preview) = (u.find("Cuts"), u.find("Preview"));
+    u.drag(cuts, preview - egui::vec2(20.0, 0.0));
+    assert!(u.find("Cuts").x < u.find("Preview").x, "{}", u.prefs.tab_order);
+    assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (2, "clipdetail:2,0,1"));
+}
+
+/// The line between Name and Duration (Layers and Footage, each its own width) and the lines of
+/// Setup's table of machines are dragged; a double press makes the column automatic again.
+#[test]
+fn the_list_and_table_columns_are_dragged() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let gap = u.ctx.global_style().spacing.item_spacing.x;
+    let grip = |u: &Ui2| egui::pos2(u.left_of("Duration") - gap - 4.0, u.find("Duration").y);
+    let from = grip(&u);
+    u.drag(from, from - egui::vec2(30.0, 0.0));
+    let wide = u.prefs.layer_col;
+    assert!(wide > 70.0 && u.prefs.clip_col == 0.0, "{wide}");
+    u.frame(vec![]);
+    assert!((grip(&u).x - (from.x - 30.0)).abs() < 8.0, "the line goes with the pointer: {:?} from {from:?}", grip(&u));
+    u.time_passes();
+    let at = grip(&u);
+    u.click(at);
+    u.click(at);
+    assert_eq!(u.prefs.layer_col, 0.0);
+
+    u.prefs.right_tab = 1;
+    u.view.peers = vec![crate::seatmap::PeerRow { name: "MacBook Air".into(), seat: Some("B".into()), clash: false, err: Some(0.4), note: "OK".into(), bad: false }];
+    for _ in 0..3 { u.time_passes(); }
+    // the line at the right of "Seat": just before the next column's name
+    let from = egui::pos2(u.left_of("Error") - 8.0 - 4.0, u.find("Version / Notes").y);
+    u.drag(from, from + egui::vec2(30.0, 0.0));
+    assert!(u.prefs.peer_cols[1] > 50.0 && u.prefs.peer_cols[0] == 0.0, "{:?}", u.prefs.peer_cols);
 }
