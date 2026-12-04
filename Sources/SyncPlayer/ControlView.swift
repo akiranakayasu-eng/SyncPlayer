@@ -1640,9 +1640,11 @@ struct PreviewBar: View {
             BarIcon("cursorarrow", on: !model.handTool, L("選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) {
                 model.handTool = false
             }
-            BarIcon("hand.raised", on: model.handTool, L("手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). Left drag pans the preview")) {
+            BarIcon("hand.raised", on: model.handTool, L("手のひらツール（P）。左ドラッグでプレビューを動かす。ダブルクリックで全体表示", "Hand tool (P). Left drag pans the preview. Double-click: fit the whole picture")) {
                 model.handTool.toggle()
             }
+            // Double-click = Fit (the two single clicks cancel out, so the tool stays as it was; Akira 2026-12-05).
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.setPreviewZoom(nil) })
             BarIcon("tag", on: model.showLabels, L("レイヤー名とファイル名（T）", "Layer and file names (T)")) {
                 model.showLabels.toggle()
             }
