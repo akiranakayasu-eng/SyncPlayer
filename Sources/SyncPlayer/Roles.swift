@@ -39,6 +39,8 @@ final class Master {
     var ver = ""
     /// What each follower last told in its pings (by address and port), for the list of all Macs.
     struct Peer: Equatable { var name: String; var ver: String; var err: Double?; var warn: String?; var file: String?; var seat: String? = nil
+        /// false: the follower says this seat is only its default (nil: it does not say, so treat it as chosen).
+        var seatChosen: Bool? = nil
         /// "mac", "win", "ios", "linux"; nil from a follower that does not say (a Mac before the Seat Map).
         var os: String? = nil
         var at: Double }
@@ -94,7 +96,7 @@ final class Master {
                 let os = (m.os ?? (ver.hasSuffix("-ios") ? "ios" : nil)).map { String($0.prefix(8)) }
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
-                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, os: os, at: t2)
+                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, os: os, at: t2)
                 self.lock.lock(); self.peerTable[key] = p; self.lock.unlock()
             }
             var reply = Message(k: "q")
@@ -274,6 +276,8 @@ final class Follower {
     /// The master's app version (nil from a master older than v0.3.3).
     private(set) var masterVer: String?
     /// What this Mac tells the master in each ping (main thread): name, version, offset, problem, movies.
+    /// Whether this Mac's seat was chosen (nil: the show has one seat), sent in pings as `sc`.
+    var seatChosen: () -> Bool? = { nil }
     var report: () -> (name: String, ver: String, err: Double?, warn: String?, file: String, seat: String?) = { ("", "", nil, nil, "", nil) }
     private var lastBeacon: Double = 0
     /// Show sharing: called on the main thread with the show fetched from the master.
@@ -444,6 +448,7 @@ final class Follower {
         lock.unlock()
         let dur = transport.longest
         let rep = report()
+        let sc = seatChosen()
         let sock = clockSock
         // Stamp and send on the network queue (off the main thread, no wait between them).
         queue.async {
@@ -451,7 +456,7 @@ final class Follower {
             m.id = id
             m.dur = dur > 0 ? dur : nil
             m.os = "mac"
-            if !rep.name.isEmpty { m.name = rep.name; m.ver = rep.ver; m.err = rep.err; m.warn = rep.warn; m.file = rep.file; m.seat = rep.seat }
+            if !rep.name.isEmpty { m.name = rep.name; m.ver = rep.ver; m.err = rep.err; m.warn = rep.warn; m.file = rep.file; m.seat = rep.seat; m.sc = sc }
             m.t1 = hostNow()
             sock.send(m.encoded(), to: addr)
         }
