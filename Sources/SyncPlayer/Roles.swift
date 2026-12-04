@@ -32,6 +32,8 @@ final class Master {
     private var sharedRef: ShowRef?
     /// Ask every Mac to show its name and screen numbers (read when announcing).
     var ident: () -> Bool = { false }
+    /// Seats the master has given to machines (name → seat name), sent in every beacon.
+    var assign: () -> [String: String] = { [:] }
     /// This Mac's name and app version, sent in the beacon.
     var name = ""
     var ver = ""
@@ -159,6 +161,7 @@ final class Master {
         var m = Message(k: "b", s: schedule)
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
+        let a = assign(); if !a.isEmpty { m.sa = a }
         if let r = sharedRef { m.sh = r }
         if showServer != nil { m.dv = Int(ShowShare.port) }
         if !name.isEmpty { m.name = name }
@@ -282,6 +285,8 @@ final class Follower {
     var onDevices: (([DeviceInfo]?) -> Void)?
     /// The master's address and its TCP service port, on every beacon (main thread): footage is fetched from there.
     var onMasterHost: ((String, Int) -> Void)?
+    /// The seats the master gave to machines (beacon `sa`).
+    var onSeatAssign: (([String: String]) -> Void)?
     private var fetchingDevices = false
     private var nextDevicesAt = 0.0
     private var fetching = false
@@ -342,6 +347,7 @@ final class Follower {
                 self.masterFile = m.file
                 self.masterIdent = m.ident ?? false
                 self.masterName = m.name
+                if let a = m.sa { self.onSeatAssign?(a) }
                 self.masterVer = m.ver
                 self.masterAddr = UDPSocket.withPort(from, Ports.clock)
                 if let sh = m.sh { self.fetchShow(sh, host: host) }

@@ -60,6 +60,8 @@ final class FollowerModel: ObservableObject {
     private var devGotAt = 0.0
     private var lastLog = 0.0
 
+    /// The seat the master last gave this iPad (so a seat chosen by hand afterwards stays).
+    private var lastAssign: String?
     var seatName: String { seats.first(where: { $0.id == seatID })?.name ?? "test" }
 
     init() {
@@ -301,7 +303,13 @@ final class FollowerModel: ObservableObject {
         let sched = f.schedule
         let mname = f.masterName ?? f.masterHost
         let ident = alive && f.masterIdent
+        let wantSeat = alive ? f.masterAssign[deviceName] : nil
         lock.unlock()
+        // The master moved this iPad to a seat (Seat Map): switch once per new value.
+        if let w = wantSeat, w != lastAssign, let st = show?.seats.first(where: { $0.name == w }) {
+            lastAssign = w
+            if st.id != seatID { chooseSeat(st.id) }
+        }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }
         if let ping, let addr { let s = clockSock; queue.async { s.send(ping.encoded(), to: addr) } }
