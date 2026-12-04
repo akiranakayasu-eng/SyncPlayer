@@ -207,6 +207,8 @@ pub struct Prefs {
     pub seat_list: bool,
     /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
     pub seat_tab: u8,
+    /// The Seat Map list's column widths (points; 0 = as wide as the words).
+    pub seat_cols: [f32; 7],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
     pub rest_after: u16,
