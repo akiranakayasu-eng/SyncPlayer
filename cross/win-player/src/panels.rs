@@ -1045,10 +1045,10 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
     ui.columns(names.len(), |cols| {
         for (slot, &k) in order.iter().enumerate() {
             cols[slot].vertical_centered_justified(|ui| {
-                let r = ui.selectable_label(*current == k as u8, names[k]);
-                if r.clicked() { *current = k as u8; }
-                rects[slot] = r.rect;
-                let d = ui.interact(r.rect, r.id.with("tab drag"), egui::Sense::drag());
+                // one widget for both: a separate drag area laid over the label took its clicks
+                let d = ui.add(egui::Button::selectable(*current == k as u8, names[k]).sense(egui::Sense::click_and_drag()));
+                if d.clicked() { *current = k as u8; }
+                rects[slot] = d.rect;
                 if d.dragged() {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if let Some(at) = d.interact_pointer_pos() { dragging = Some((k, at.x)); }

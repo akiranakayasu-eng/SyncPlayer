@@ -867,3 +867,18 @@ fn the_debug_text_is_copied_whole_with_what_to_do() {
     assert_eq!(status_text("Playing", &lines), "Playing\npos 1.0 s\nmissing movie a.mp4\n  → put it next to the show");
     assert_eq!(status_text("", &lines[..1]), "pos 1.0 s");
 }
+
+/// A press on a tab's name opens it, and a drag along the bar reorders (it once did neither the first).
+#[test]
+fn a_press_on_a_tab_opens_it() {
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.find("Footage"); u.click(at);
+    assert_eq!(u.prefs.left_tab, 1);
+    let at = u.find("Debug"); u.click(at);
+    assert_eq!(u.prefs.bottom_tab, 2);
+    let at = u.find("Setup"); u.click(at);
+    assert_eq!(u.prefs.right_tab, 1);
+}
