@@ -58,13 +58,13 @@ enum FootageFetch {
         if have > size { try? FileManager.default.removeItem(atPath: part); have = 0 }
         if have == size { return .done }
         guard let enc = name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-              let fd = openSocket(host: host, port: port) else { return .failed("つながらない") }
+              let fd = openSocket(host: host, port: port) else { return .failed(L("つながらない", "Can't connect")) }
         defer { Darwin.close(fd) }
         var req = "GET /footage/\(enc) HTTP/1.1\r\nHost: \(host)\r\n"
         if have > 0 { req += "Range: bytes=\(have)-\r\n" }
         req += "Connection: close\r\n\r\n"
         let rq = Data(req.utf8)
-        guard rq.withUnsafeBytes({ send(fd, $0.baseAddress!, rq.count, 0) == rq.count }) else { return .failed("送れない") }
+        guard rq.withUnsafeBytes({ send(fd, $0.baseAddress!, rq.count, 0) == rq.count }) else { return .failed(L("送れない", "Can't send the request")) }
 
         // The answer's head.
         var all = Data()
@@ -72,33 +72,33 @@ enum FootageFetch {
         var split: Range<Data.Index>?
         while split == nil && all.count < 8192 {
             let n = recv(fd, &buf, buf.count, 0)
-            if n <= 0 { return .failed("答えが来ない") }
+            if n <= 0 { return .failed(L("答えが来ない", "No answer")) }
             all.append(contentsOf: buf[0..<n])
             split = all.range(of: Data("\r\n\r\n".utf8))
         }
-        guard let sp = split else { return .failed("答えが読めない") }
+        guard let sp = split else { return .failed(L("答えが読めない", "Can't read the answer")) }
         let head = String(decoding: all[all.startIndex..<sp.lowerBound], as: UTF8.self)
         let code = head.split(separator: " ").dropFirst().first.flatMap { Int($0) } ?? 0
         switch code {
         case 503: return .busy
         case 416: try? FileManager.default.removeItem(atPath: part); return .rangeLost
         case 200, 206: break
-        default: return .failed("答え \(code)")
+        default: return .failed(L("答え \(code)", "Answer \(code)"))
         }
         var start: Int64 = 0
         if code == 206 {
             // Content-Range: bytes a-b/size — must continue exactly where the file ends.
             guard let cr = FootageServe.header(head, "Content-Range"), cr.lowercased().hasPrefix("bytes "),
-                  let a = cr.dropFirst(6).split(separator: "-").first.flatMap({ Int64($0) }), a == have else { return .failed("続きの位置がちがう") }
+                  let a = cr.dropFirst(6).split(separator: "-").first.flatMap({ Int64($0) }), a == have else { return .failed(L("続きの位置がちがう", "Wrong resume position")) }
             start = have
         }
         guard let lenText = FootageServe.header(head, "Content-Length"), let length = Int64(lenText),
-              start + length == size else { return .failed("大きさがちがう") }
+              start + length == size else { return .failed(L("大きさがちがう", "Size differs")) }
 
         let out = open(part, O_WRONLY | O_CREAT, 0o644)
-        guard out >= 0 else { return .failed("書けない") }
+        guard out >= 0 else { return .failed(L("書けない", "Can't write the file")) }
         defer { Darwin.close(out) }
-        guard ftruncate(out, off_t(start)) == 0, lseek(out, off_t(start), SEEK_SET) >= 0 else { return .failed("書けない") }
+        guard ftruncate(out, off_t(start)) == 0, lseek(out, off_t(start), SEEK_SET) >= 0 else { return .failed(L("書けない", "Can't write the file")) }
 
         var got: Int64 = 0
         func write(_ p: UnsafeRawPointer, _ n: Int) -> Bool {
@@ -113,14 +113,14 @@ enum FootageFetch {
         }
         let first = all[sp.upperBound...]
         if !first.isEmpty {
-            guard first.withUnsafeBytes({ write($0.baseAddress!, first.count) }) else { return .failed("書けない") }
+            guard first.withUnsafeBytes({ write($0.baseAddress!, first.count) }) else { return .failed(L("書けない", "Can't write the file")) }
         }
         progress(start + got)
         while got < length {
-            if cancelled() { return .failed("やめた") }
+            if cancelled() { return .failed(L("やめた", "Cancelled")) }
             let n = recv(fd, &buf, buf.count, 0)
-            if n <= 0 { return .failed("切れた") }          // the .part stays: the next try continues it
-            guard buf.withUnsafeBytes({ write($0.baseAddress!, min(n, Int(length - got))) }) else { return .failed("書けない") }
+            if n <= 0 { return .failed(L("切れた", "Connection lost")) }          // the .part stays: the next try continues it
+            guard buf.withUnsafeBytes({ write($0.baseAddress!, min(n, Int(length - got))) }) else { return .failed(L("書けない", "Can't write the file")) }
             progress(start + got)
         }
         return .done
