@@ -282,4 +282,27 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(c.x, 0.2, accuracy: 1e-9); XCTAssertEqual(c.w, 0.6, accuracy: 1e-9)
         XCTAssertEqual(c.y, 0.2, accuracy: 1e-9); XCTAssertEqual(c.h, 0.7, accuracy: 1e-9)
     }
+
+    // The Cut paths on the preview: a point of the cut's picture goes to the window and the inverse brings it back
+    // (so a dragged point lands under the pointer), also through a corner pin and a mesh.
+    func testCutPathMapRoundTrip() {
+        var look = DisplaySettings()
+        func check(_ look: DisplaySettings, _ label: String) {
+            let ctx = CutPathOverlay.Context(clipID: "c", cut: Fixtures.rect(), look: look, viewAspect: 16.0 / 9, videoAspect: 16.0 / 9)
+            let m = CutPathOverlay.Map(ctx)
+            for (x, y) in [(0.2, 0.3), (0.8, 0.9), (0.5, 0.5), (0.1, 0.7)] {
+                let b = m.inverse(m.forward(x, y))
+                XCTAssertEqual(b.x, x, accuracy: 2e-3, label)
+                XCTAssertEqual(b.y, y, accuracy: 2e-3, label)
+            }
+        }
+        check(look, "plain")
+        look.corners = [0.1, 0.1, 0.9, 0.15, 0.85, 0.9, 0.15, 0.8]
+        check(look, "corner pin")
+        look.rotation = 20; look.scale = 0.7; look.posX = 0.05
+        check(look, "placed")
+        look.setMeshSize(3)
+        look.mesh = (0..<look.meshPointCount * 2).map { 0.01 * Double($0 % 3) }
+        check(look, "mesh")
+    }
 }
