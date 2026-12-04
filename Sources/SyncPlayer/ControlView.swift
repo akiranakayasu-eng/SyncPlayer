@@ -976,20 +976,7 @@ struct Sidebar: View {
                              colKey: "clips")
     }
 
-    var body: some View {
-        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
-        // as their rows (they do not scroll themselves), so the wheel moves this column.
-        ScrollView {
-        VStack(alignment: .leading, spacing: 6) {
-            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
-            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
-            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Layers"),
-                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab, reorderKey: "left")
-            .padding(.bottom, 2)
-            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
-            if leftTab == 0 {
+    @ViewBuilder private var layersSection: some View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
@@ -1032,7 +1019,9 @@ struct Sidebar: View {
                 clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
             }
             }
-            } else {
+    }
+
+    @ViewBuilder private var footageSection: some View {
                 // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
                 VStack(alignment: .leading, spacing: 6) {
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
@@ -1086,6 +1075,25 @@ struct Sidebar: View {
                 HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
                 if let id = model.selectedClip { clipDetails(id) }
                 }
+    }
+
+    var body: some View {
+        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
+        // as their rows (they do not scroll themselves), so the wheel moves this column.
+        ScrollView {
+        VStack(alignment: .leading, spacing: 6) {
+            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
+            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
+            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
+            BlenderTabs(items: [(0, "Layers"),
+                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
+                        selection: $leftTab, reorderKey: "left")
+            .padding(.bottom, 2)
+            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
+            if leftTab == 0 {
+            layersSection
+            } else {
+            footageSection
             }
         }
         .padding(8)
