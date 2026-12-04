@@ -945,6 +945,14 @@ final class AppModel: ObservableObject {
     var isViewingOtherSeat: Bool { if let v = viewSeatID { return v != show.seatID && show.seats.contains { $0.id == v } }; return false }
     var viewSeatName: String { isViewingOtherSeat ? (show.seats.first { $0.id == viewSeatID }?.name ?? "") : show.seat.name }
 
+    /// The line over the Preview.
+    var previewTitle: String {
+        let name: String = selectedOutputConfig?.name ?? L("Screen がありません", "No screens")
+        guard isViewingOtherSeat else { return "Preview: " + name }
+        let note: String = L("（見るだけ）", " (view only)")
+        return "Preview: Seat " + viewSeatName + " / " + name + note
+    }
+
     /// Look at another seat's screens (nil or this Mac's seat: back to its own).
     func viewSeat(_ id: String?) {
         viewSeatID = (id == show.seatID) ? nil : id
