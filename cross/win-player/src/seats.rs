@@ -56,6 +56,12 @@ pub fn assigned(sa: &std::collections::BTreeMap<String, String>, name: &str, las
     sa.get(name).filter(|w| Some(w.as_str()) != last && seats.contains(w)).cloned()
 }
 
+/// The ping's `sc` (the Mac's seatIsChosen): the seat was given at launch or is the remembered one;
+/// nothing for a show with one seat.
+pub fn chosen(seats: usize, given: bool, remembered: Option<&str>, current: &str) -> Option<bool> {
+    (seats > 1).then(|| given || remembered == Some(current))
+}
+
 /// Asks, then switches (the seat menu and the list).
 pub fn ask_switch(p: &Prefs, from: &str, e: &mut Edit, out: &mut Vec<Action>, to: &str) {
     settings::ask(p, e, out, switch_question(p, from, to));
@@ -131,6 +137,19 @@ mod tests {
         let r = rows(&doc, &[("air".into(), "Left".into()), ("pc".into(), "Other".into())], false);
         assert_eq!((r[0].summary.as_str(), r[0].who.clone()), ("2 screen(s) · 2 layer(s)\nSky, back.mp4", vec!["air".to_string()]));
         assert_eq!((letter(0), letter(27)), ("A".to_string(), "28".to_string()));
+    }
+
+    #[test]
+    fn a_seat_only_taken_by_default_says_it_was_not_chosen() {
+        assert_eq!(chosen(1, true, Some("A"), "A"), None);
+        assert_eq!(chosen(2, false, None, "A"), Some(false));
+        assert_eq!(chosen(2, false, Some("B"), "A"), Some(false));
+        assert_eq!(chosen(2, false, Some("B"), "B"), Some(true));
+        assert_eq!(chosen(2, true, None, "A"), Some(true));
+        let mut ping = syncplayer_proto::Message::default();
+        assert!(!String::from_utf8(ping.encode()).unwrap().contains("\"sc\""));
+        ping.sc = Some(false);
+        assert!(String::from_utf8(ping.encode()).unwrap().contains("\"sc\":false"));
     }
 
     #[test]
