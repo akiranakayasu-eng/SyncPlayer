@@ -1092,7 +1092,7 @@ struct CutCursorRects: NSViewRepresentable {
         override var isFlipped: Bool { true }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         func set(_ r: [(CGRect, CutCursorKind)]) {
-            guard r.count != current.count || zip(r, current).contains(where: { $0.0 != $1.0 || $0.1 != $1.1 }) else { return }
+            guard r.count != current.count || zip(r, current).contains(where: { $0.0.0 != $0.1.0 || $0.0.1 != $0.1.1 }) else { return }
             current = r
             window?.invalidateCursorRects(for: self)
         }
