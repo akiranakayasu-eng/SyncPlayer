@@ -738,7 +738,7 @@ struct Sidebar: View {
         }
         if !many {
             Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
-            Button(L("映像を替える…", "Replace Clip…")) { replaceFor = l.id }
+            Button(L("映像を替える…", "Replace Clip…")) { layerTarget(l.id); replaceFor = l.id }   // select the layer first, so Properties shows the layer that is being changed
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
             Button { model.toggleLoopToClip(l.clipID) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
