@@ -110,7 +110,7 @@ struct CutShapeEditor: View {
     let frameAspect: Double
 
     enum Tool { case move, pen }
-    enum Drag { case point(Int), out(Int), inn(Int), pen(Int) }
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape }
 
     @State private var tool: Tool = .pen
     @State private var picked: Int? = nil
@@ -180,7 +180,7 @@ struct CutShapeEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text(c.shape.count < 3
                      ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
-                     : L("\(c.shape.count) 点。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
+                     : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
@@ -370,6 +370,10 @@ struct CutShapeEditor: View {
                 // A click on the line adds a point there (pen or arrow); dragging it right away moves it.
                 addPoint(l.seg, l.t)
                 if let i = picked { drag = .point(i) }
+            } else if c.shape.count >= 3, curve(c.shape, size).contains(v.startLocation) {
+                // Dragging inside the outline moves the whole shape (a plain click there does nothing).
+                picked = nil
+                drag = .shape
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
                 model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
@@ -408,6 +412,24 @@ struct CutShapeEditor: View {
                 if !NSEvent.modifierFlags.contains(.option) {
                     let p = cut.shape[i]
                     cut.shape[i].ox = 2 * p.x - u.x; cut.shape[i].oy = 2 * p.y - u.y
+                }
+            case .shape:
+                guard s.shape.count == cut.shape.count, !s.shape.isEmpty else { return }
+                // Everything (points and handles) moves together, and stays inside the frame.
+                var xs: [Double] = [], ys: [Double] = []
+                for p in s.shape {
+                    xs.append(p.x); ys.append(p.y)
+                    if let a = p.ox, let b = p.oy { xs.append(a); ys.append(b) }
+                    if let a = p.ix, let b = p.iy { xs.append(a); ys.append(b) }
+                }
+                let mx = max(-(xs.min() ?? 0), min(1 - (xs.max() ?? 1), dx))
+                let my = max(-(ys.min() ?? 0), min(1 - (ys.max() ?? 1), dy))
+                for i in s.shape.indices {
+                    var p = s.shape[i]
+                    p.x += mx; p.y += my
+                    if let a = p.ox, let b = p.oy { p.ox = a + mx; p.oy = b + my }
+                    if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
+                    cut.shape[i] = p
                 }
             case .pen(let i):
                 guard i < cut.shape.count else { return }

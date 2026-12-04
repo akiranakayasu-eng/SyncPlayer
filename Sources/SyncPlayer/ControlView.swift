@@ -322,7 +322,7 @@ struct SelectedLayerHeader: View {
                     Text(l.name ?? model.clipName(l.clipID))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.cutName(of: l).isEmpty ? "" : " ・ ✂ " + model.cutName(of: l)))
+                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.cutName(of: l).isEmpty ? "" : " ・ ✂"))
                         .font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
@@ -796,7 +796,7 @@ struct Sidebar: View {
                         if let k = model.show.cut(of: l) {
                             // On the selected (orange) row the text takes the row's own light colour: the accent
                             // colour would be orange on orange.
-                            Text("✂ " + k.name).font(.caption)
+                            Text("✂").font(.caption).help(L("このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)"))
                                 .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
                                 .lineLimit(1).truncationMode(.middle)
                         }

@@ -9,7 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Seat Map:** devices that do not name a Seat are shown separately as "No Seat selected" instead of being counted in Seat A (Mac and Windows). The warning for two devices in one Seat now reads "2 devices in the same Seat (fine for a spare)". Selected rows in the list are drawn as one continuous band.
-- **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Choosing or removing a Cut resets the layer's corners and mesh to fit the new frame, and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
+- **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Creating, removing or changing a Cut keeps the layer's corner pin and mesh (Mac and Windows), and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
 - **Seats:** adding, duplicating, renaming, deleting and "make this Mac this Seat" now live in the Seat Map (card menus, right-click, double-click to rename, "+" card). On followers these controls are greyed out with an explanation. Per-Seat audio volume and output device (`audioVolume`, `audioDevice`).
 - Readability fixes for selected rows, and a clearer heading to collapse/expand the footage info panel.
 
@@ -37,9 +37,13 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **レイヤーにマスク画像があっても、Cut の形が効く**（Akira さんの指摘 2026-12-04）: 今までは、レイヤーに自分のマスク画像（丸いマスク.png など）があると、Cut の形（輪郭）が無視されて Preview にも出力にも映らなかった。Cut の形とマスク画像を両方かけるようにした（形の内側かつマスクの白い所だけ出る）。マスク画像は映像の枠全体にかかり（Cut は枠の一部分を使うので、マスクもその部分に当たる）。Mac のみ（Windows も同じ。Windows スレッドに伝える）。まだ手元でビルドしていない（CI で確認）。
+- **Cut の形の中をドラッグして、形ごと動かす**（Akira さんの依頼 2026-12-04）: 形（パス）で囲まれた中をドラッグすると、点とハンドルをまとめて動かす（枠の外には出ない。点・ハンドル・線の上は今まで通り）。ペンツールでも、形の中のクリックは何もしない（点は線の上か形の外で足す）。Mac のみ（Windows に Cut の形の編集が入ったら同じ操作をそろえる）。まだ手元でビルドしていない（CI で確認）。
+- **Layers の行で名前を二重に出さない**（Akira さんの依頼 2026-12-04）: Cut の付いたレイヤーの行は、右に「✂ Cut 1」のように Cut の名前を出さず、レイヤーの名前だけにして、Cut があることを「✂」の印だけで示す（印にカーソルを置くと説明）。選んだレイヤーの上の見出しも同じ。Mac のみ（Windows は別スレッドで合わせる）。まだ手元でビルドしていない（CI で確認）。
 - **Seat Map が狭い幅で崩れない**（Akira さんの依頼 2026-12-04、Mac）: 上の「Seats / Online / Max error / ＋ Seat」は折り返さず 1 行のまま、入りきらないときは項目名を省いて数字だけ・「＋」だけにする。リストは列名と行を同じ幅で揃え、狭いときは横にスクロールする。Seat 列は名前が先に短くなり、クラウンと ⚠︎ は名前の右に決まった位置で残る。まだ手元でビルドしていない（CI で確認）。
 - **一覧・表の列幅をドラッグで変えられる（共通の部品）**（Akira さんの依頼 2026-12-04、Mac）: 列名の右の区切り線にカーソルを置くと左右矢印になり、ドラッグで幅を変え、ダブルクリックで自動の幅に戻る。幅は Mac に保存され、再起動後も残る。Seat Map のリスト（#81）と同じ部品を、Layers と Footage の Name / Duration の境目、Setup の Connected Macs の表（名前・Seat・ずれ・版）にも使った。Debug の行と Screens の一覧には列名が無いので対象外。まだ手元でビルドしていない（CI で確認）。Windows は Windows スレッドへ連絡。
 - **Windows: Seat Map が狭い幅で崩れない**（2026-12-04、Mac の #101 に合わせた）: 上の数字の行は 1 行のまま（狭いときは項目名を省き、「＋」だけ。もっと狭いと横にスクロール）。タブ名は縦に並ばず「…」で切れる。一覧の Seat の列を狭くすると名前が先に短くなり、王冠と ⚠ は残る。札の中の行も 1 行で「…」。NAKA-MOUSE の画面で確かめた。
+- **Cut を作る・消す・替えても、レイヤーの四隅合わせとメッシュを残す**（Akira さんの依頼 2026-12-04、Mac は #100、Windows も同じ）: 映像の差し替えで Cut が変わるときも残る。確認の窓は出ない。「メッシュを Cut の形に合わせる」がオンのレイヤーは、これまでどおり新しい形で自動で作り直す。
 - **Windows: 手前へ・奥へでフォルダがばらけない**（2026-12-04）: フォルダの端のレイヤーは矢印では外へ出ず、隣のフォルダは全体を飛び越す（Mac の #98 と同じ）。
 - **Windows: Shift か Alt + 角の点で全体を拡大・縮小**（2026-12-04）: 縦横比を保って中心から（Mac の ⇧ / ⌥ と同じ）。プレビューと Screen の窓の両方。NAKA-MOUSE の画面で確かめた。
 - **Windows: Layers のフォルダ**（2026-12-04）: 開閉は矢印だけ。行を押すと選べて、Delete でフォルダだけ消える（レイヤーは残る）。行のドラッグで中のレイヤーごと移動。レイヤーを落とした行のフォルダに入る・出る（Mac と同じ）。右クリックのいちばん上に「フォルダから出す」。NAKA-MOUSE の画面で確かめた。
