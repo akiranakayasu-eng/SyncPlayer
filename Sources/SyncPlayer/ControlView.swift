@@ -1661,6 +1661,10 @@ struct PreviewBar: View {
                 .disabled(model.selectedLook == nil)
             BarIcon("squareshape.split.3x3", on: model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
+            BarIcon("scissors", on: model.cutPathMode, L("Cut のパス。選んだレイヤーの Cut のパス（閉じた形は白、開いた線は黄）がこの絵の上に出て、点やハンドルをドラッグで動かせる（Shift で複数選択、Delete で点を消す）。新しいパスは Cut の編集窓でペンで描く", "Cut paths. The selected layer's Cut paths (closed shapes white, open lines yellow) show on this picture; drag points and handles (Shift picks several, Delete removes points). Draw new paths with the pen in the Cut editor")) {
+                model.cutPathMode.toggle()
+            }
+            .disabled(!model.selectedLayerHasCutPath)
             BarSep()
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
                 model.toggleFullscreen()
