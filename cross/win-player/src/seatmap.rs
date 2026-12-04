@@ -261,6 +261,7 @@ fn header(ui: &mut Ui, v: &MapView, t: &Theme, e: &mut Edit, out: &mut Vec<Actio
         ui.label(RichText::new(value).monospace().strong().color(if bad { t.warn } else { t.text }));
         ui.add_space(10.0);
     };
+    let mut narrow = false;
     ui.horizontal(|ui| {
         stat(ui, "Seats", v.seats.len().to_string(), false);
         // A follower hears only itself: the other seats are not "offline", they are unknown.
@@ -271,15 +272,25 @@ fn header(ui: &mut Ui, v: &MapView, t: &Theme, e: &mut Edit, out: &mut Vec<Actio
             ui.label(glyph(I_WARNING, 14.0).color(t.warn));
             ui.label(RichText::new(issues.to_string()).strong().color(t.warn));
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let (a, b) = if v.japanese { ("札で並べる", "一覧で並べる") } else { ("Cards", "List") };
-            if ui.selectable_label(*list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
-            if ui.selectable_label(!*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
-            let tip = match (v.is_master, v.japanese) { (true, true) => "Seat を足す（PC をもう 1 台使うとき）", (true, false) => "Add a seat (for another PC)",
-                (false, true) => "マスターにすると使える", (false, false) => "Available when this PC is the master" };
-            let add = ui.add_enabled(v.is_master, egui::Button::new(RichText::new(format!("{I_PLUS} Seat")).strong()));
-            if add.on_hover_text(tip).on_disabled_hover_text(tip).clicked() { add_seat(e, out); }
-        });
+        narrow = ui.available_width() < HEADER_BUTTONS;
+        if !narrow { header_buttons(ui, v, e, out, list); }
+    });
+    // little room (a narrow middle): the buttons take a row of their own
+    if narrow { ui.horizontal(|ui| header_buttons(ui, v, e, out, list)); }
+}
+
+/// What the list / cards switches and "+ Seat" need.
+const HEADER_BUTTONS: f32 = 140.0;
+
+fn header_buttons(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let (a, b) = if v.japanese { ("札で並べる", "一覧で並べる") } else { ("Cards", "List") };
+        if ui.selectable_label(*list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
+        if ui.selectable_label(!*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
+        let tip = match (v.is_master, v.japanese) { (true, true) => "Seat を足す（PC をもう 1 台使うとき）", (true, false) => "Add a seat (for another PC)",
+            (false, true) => "マスターにすると使える", (false, false) => "Available when this PC is the master" };
+        let add = ui.add_enabled(v.is_master, egui::Button::new(RichText::new(format!("{I_PLUS} Seat")).strong()));
+        if add.on_hover_text(tip).on_disabled_hover_text(tip).clicked() { add_seat(e, out); }
     });
 }
 

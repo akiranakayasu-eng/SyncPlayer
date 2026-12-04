@@ -14,6 +14,7 @@ pub struct Ui2 {
     pub modifiers: Modifiers,
     /// The window's height (the right column scrolls: what is below it is not drawn).
     pub height: f32,
+    pub width: f32,
     /// Everything asked for since `take`.
     asked: Vec<Action>,
     shapes: Vec<egui::epaint::ClippedShape>,
@@ -40,7 +41,7 @@ impl Ui2 {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -48,7 +49,7 @@ impl Ui2 {
 
     pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.05;
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(self.width, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
         let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
         let mut out = vec![];
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
@@ -68,6 +69,11 @@ impl Ui2 {
         let mut out = vec![];
         for c in &self.shapes { walk(&c.shape, lo, hi, &mut out); }
         out
+    }
+
+    /// The first piece of text reading `word` is inside what is drawn (not cut off).
+    pub fn uncut(&self, word: &str) -> bool {
+        self.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && c.clip_rect.contains_rect(t.galley.rect.translate(t.pos.to_vec2()).shrink(1.0))))
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
@@ -881,4 +887,18 @@ fn a_press_on_a_tab_opens_it() {
     assert_eq!(u.prefs.bottom_tab, 2);
     let at = u.find("Setup"); u.click(at);
     assert_eq!(u.prefs.right_tab, 1);
+}
+/// With little room between the columns the preview's bar takes a second row that is still shown, and the Seat
+/// Map's counts do not run under its buttons.
+#[test]
+fn narrow_bars_wrap_and_stay_on_screen() {
+    let mut u = open_seats(true);
+    (u.width, u.height) = (760.0, 900.0);
+    u.prefs.right_tab = 0;
+    for _ in 0..3 { u.frame(vec![]); }
+    let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{e1d0}"), u.find("Seat Map"));
+    assert!(full.y > fit.y + 10.0, "the bar did not wrap: {fit:?} {full:?}");
+    assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
+    let (add, err) = (u.find(&format!("{I_PLUS} Seat")), u.find("Max error"));
+    assert!((add.y - err.y).abs() > 10.0 || add.x - err.x > 110.0, "{add:?} over {err:?}");
 }

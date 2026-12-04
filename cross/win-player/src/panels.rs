@@ -258,6 +258,8 @@ pub struct Edit {
     clip_dragging: Option<String>,
     /// The folder whose name is being typed (and the text).
     folder_renaming: Option<(String, String)>,
+    /// How tall the preview's bar was (it takes a second row when the middle is narrow).
+    bar_height: f32,
     time: Option<String>,
     looplen: Option<String>,
     focus_field: bool,
@@ -461,7 +463,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
     let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     header_bar(ui, t, None, &format!("Preview: {name}"));
     let mut rect = ui.available_rect_before_wrap();
-    rect.max.y -= BAR_HEIGHT;
+    rect.max.y -= e.bar_height.max(BAR_HEIGHT);
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
     let mut frame = None;
     match v.preview {
@@ -522,7 +524,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
     ui.advance_cursor_after_rect(rect);
-    preview_bar(ui, v, p, t, e, frame, out);
+    let bar = ui.scope(|ui| preview_bar(ui, v, p, t, e, frame, out)).response.rect.height();
+    if (bar.max(BAR_HEIGHT) - e.bar_height.max(BAR_HEIGHT)).abs() > 0.5 { e.bar_height = bar; ui.ctx().request_repaint(); }
 }
 
 const BAR_HEIGHT: f32 = 26.0;

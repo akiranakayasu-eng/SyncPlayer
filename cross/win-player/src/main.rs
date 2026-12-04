@@ -61,6 +61,8 @@ mod seats;
 mod settings;
 mod sharing;
 mod show;
+#[cfg(windows)]
+mod single;
 mod store;
 mod theme;
 mod thumbs;
@@ -1189,21 +1191,20 @@ impl App {
     }
 }
 
-/// Holds a file nobody else may open until this process ends (a crash frees it too). A second
-/// SyncPlayer cannot take it and says so (Akira 2026-12-03).
+/// A second SyncPlayer brings the first one's windows to the front and ends (single.rs).
 #[cfg(windows)]
 fn single_instance() -> Option<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    let path = std::env::temp_dir().join("SyncPlayer-win-player.lock");
-    match std::fs::OpenOptions::new().write(true).create(true).share_mode(0).open(&path) {
-        Ok(f) => Some(f),
-        Err(e) if e.raw_os_error() == Some(32) || e.raw_os_error() == Some(33) => fail("SyncPlayer is already running on this PC. Use that window (a test copy: start it with --multi)."),
-        Err(_) => None,
+    match single::claim(&std::env::temp_dir().join("SyncPlayer-win-player.lock")) {
+        Ok(held) => held,
+        Err(Some(pid)) if single::bring_to_front(pid) => {
+            eprintln!("SyncPlayer is already running (pid {pid}); brought it to the front. Use --multi for a test copy.");
+            std::process::exit(0)
+        }
+        Err(_) => fail("SyncPlayer is already running on this PC. Use that window (a test copy: start it with --multi)."),
     }
 }
 #[cfg(not(windows))]
 fn single_instance() -> Option<std::fs::File> { None }
-
 fn main() {
     let args = parse_args().unwrap_or_else(|e| fail(&e));
     // One SyncPlayer per PC: the second one tells and quits (--multi, --local and a test beacon port are exempt).
