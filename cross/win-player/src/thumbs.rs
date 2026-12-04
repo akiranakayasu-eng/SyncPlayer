@@ -85,18 +85,23 @@ pub struct Live {
     asked: Option<std::time::Instant>,
     reading: bool,
     texture: Option<egui::TextureHandle>,
+    /// Widest the picture is read at.
+    width: u32,
     send: Sender<(PathBuf, Option<egui::ColorImage>)>,
     got: Receiver<(PathBuf, Option<egui::ColorImage>)>,
 }
 
 impl Default for Live {
-    fn default() -> Self {
-        let (send, got) = channel();
-        Live { path: PathBuf::new(), at: -1.0, asked: None, reading: false, texture: None, send, got }
-    }
+    fn default() -> Self { Live::of_width(LIVE_WIDTH) }
 }
 
 impl Live {
+    /// A player whose picture is read at most `width` wide (the "Replace Clip" preview is small).
+    pub fn of_width(width: u32) -> Self {
+        let (send, got) = channel();
+        Live { path: PathBuf::new(), at: -1.0, asked: None, reading: false, texture: None, width, send, got }
+    }
+
     /// `size` is the movie's picture (None: not read yet, nothing to ask for).
     pub fn get(&mut self, ctx: &egui::Context, path: &str, size: Option<(u32, u32)>, position: f64, length: f64) -> Option<egui::TextureId> {
         if self.path != std::path::Path::new(path) { (self.path, self.at, self.texture) = (PathBuf::from(path), -1.0, None); }
@@ -111,7 +116,7 @@ impl Live {
         let want = spot(position, length);
         if let (Some((mw, mh)), false) = (size, self.reading) {
             if (want - self.at).abs() > 0.03 && self.asked.is_none_or(|t| t.elapsed() >= EVERY) {
-                let w = mw.min(LIVE_WIDTH).max(2) & !1;
+                let w = mw.min(self.width).max(2) & !1;
                 let h = ((w as u64 * mh.max(1) as u64 / mw.max(1) as u64) as u32).max(2) & !1;
                 (self.at, self.asked, self.reading) = (want, Some(std::time::Instant::now()), true);
                 let (send, key, ctx) = (self.send.clone(), self.path.clone(), ctx.clone());

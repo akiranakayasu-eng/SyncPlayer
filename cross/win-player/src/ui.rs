@@ -30,6 +30,9 @@ pub struct Control {
     stills: crate::thumbs::Thumbs,
     /// The Cut editor's picture, following the playing position.
     live: crate::thumbs::Live,
+    /// "Replace Clip": the movie under the pointer, played small and silent (Mac #168), and since when.
+    hover_live: crate::thumbs::Live,
+    hover_since: Option<(String, Instant)>,
     visible: bool,
     last_paint: Instant,
     next_paint: Instant,
@@ -81,7 +84,7 @@ impl Control {
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
         let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -202,6 +205,16 @@ impl Control {
         // the Cut editor's picture: at its own playing position, or the show's (Mac #149)
         let at = self.edit.cuts.shown_position(view.position);
         view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|id| (c.id.clone(), id)));
+        // "Replace Clip" (Mac #168): the movie under the pointer plays small from its start, silent;
+        // the menu names it again on every frame it is drawn, so it stops when the menu closes
+        let hover = self.edit.replace_hover.take();
+        if self.hover_since.as_ref().map(|(id, _)| id) != hover.as_ref() { self.hover_since = hover.clone().map(|id| (id, Instant::now())); }
+        view.replace_still = self.hover_since.as_ref().and_then(|(id, since)| {
+            let c = view.clips.iter().find(|c| &c.id == id)?;
+            let at = since.elapsed().as_secs_f64() + 0.02;
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            self.hover_live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|t| (id.clone(), t))
+        });
         let view = &*view;
         let mut edit = std::mem::take(&mut self.edit);
         let theme = prefs.theme;
