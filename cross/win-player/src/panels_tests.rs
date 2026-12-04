@@ -736,6 +736,121 @@ fn delete_takes_the_row_pressed_last() {
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
 }
 
+/// The show as it is after that layer is gone.
+fn gone(u: &mut Ui2, id: &str) {
+    u.view.outputs[0].layers.retain(|l| l.id != id);
+    for (k, l) in u.view.outputs[0].layers.iter_mut().enumerate() { l.number = k + 1; }
+    u.time_passes();
+}
+
+/// Mac #119: the row chosen by itself after a delete takes the next Delete and ↑ ↓ without a press.
+#[test]
+fn delete_goes_on_with_the_row_chosen_after_a_delete() {
+    let mut u = Ui2::new();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
+    gone(&mut u, "l2");
+    assert!(u.edit.list_takes_arrows(), "↑ ↓ are still the list's");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    gone(&mut u, "l1");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l3".into() }]);
+    // none left: Delete asks nothing
+    gone(&mut u, "l3");
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none());
+}
+
+#[test]
+fn a_cancelled_delete_keeps_the_row_and_a_delete_by_button_arms_the_list() {
+    let mut u = Ui2::new();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(answer(&mut u, "Cancel").is_empty());
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"), "still chosen");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
+    // the − button, with the preview pressed last: the list takes Delete afterwards
+    gone(&mut u, "l2");
+    u.click(pos2(640.0, 300.0));
+    assert!(!u.edit.list_takes_arrows());
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.take();
+    assert_eq!(answer(&mut u, "Delete").len(), 1);
+    assert!(u.edit.list_takes_arrows());
+    // not asked: the same
+    ConfirmKind::Layer.set_asked(&mut u.prefs, false);
+    gone(&mut u, "l1");
+    u.click(pos2(640.0, 300.0));
+    u.take();
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    assert_eq!(edits(&u.take()), vec![Change::RemoveLayer { layer: "l3".into() }]);
+    assert!(u.edit.list_takes_arrows());
+}
+
+#[test]
+fn the_footage_list_keeps_the_keys_after_a_delete() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Remove"), vec![Change::RemoveClip { clip: "c2".into() }]);
+    u.view.clips.retain(|c| c.id != "c2");
+    u.time_passes();
+    assert!(u.edit.list_takes_arrows());
+    // no footage row is chosen by itself (as on the Mac): Delete takes nothing
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none());
+}
+
+/// Mac #120: a press on a row's number chooses nothing.
+#[test]
+fn a_press_on_the_number_column_does_not_choose_the_layer() {
+    let mut u = Ui2::new();
+    let number = |u: &Ui2, n: &str, name: &str| pos2(u.find_all(n).into_iter().find(|p| p.x < 60.0 && (p.y - in_list(u, name).y).abs() < 6.0).expect("the number").x, in_list(u, name).y);
+    for m in [Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT] {
+        u.modifiers = m;
+        u.time_passes();
+        let at = number(&u, "2", "alpha.mp4");
+        u.click(at);
+        assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l1"), "{m:?}");
+        assert!(u.edit.layer_picks.picks.is_empty() && !u.edit.list_takes_arrows());
+        assert!(u.take().is_empty());
+    }
+    u.modifiers = Modifiers::NONE;
+    u.time_passes();
+    let at = number(&u, "2", "alpha.mp4");
+    double(&mut u, at);
+    assert!(u.edit.renaming.is_none(), "nor renames it");
+    // the rest of the row chooses as before
+    u.time_passes();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
+}
+
 #[test]
 fn setup_has_the_exhibition_switches() {
     let mut u = Ui2::new();
