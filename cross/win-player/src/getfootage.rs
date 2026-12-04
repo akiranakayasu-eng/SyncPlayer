@@ -324,7 +324,11 @@ mod tests {
         assert!(!is_copy(&p, &rf, &"0".repeat(64)));
         assert!(!is_copy(&dir.join("none.bin"), &rf, sha));
         // the same name with other bytes is read again, not taken from memory
+        // (a new modified time, as a real copy has: two writes in the same clock tick keep the
+        // old time on some file systems, and the cache keys on size + modified time)
         std::fs::write(&p, b"abd").unwrap();
+        let later = std::fs::metadata(&p).unwrap().modified().unwrap() + std::time::Duration::from_secs(2);
+        std::fs::OpenOptions::new().write(true).open(&p).unwrap().set_modified(later).unwrap();
         assert!(!is_copy(&p, &rf, sha));
         let _ = std::fs::remove_dir_all(&dir);
     }
