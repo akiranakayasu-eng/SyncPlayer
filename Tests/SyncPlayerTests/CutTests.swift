@@ -159,6 +159,50 @@ final class CutTests: XCTestCase {
         XCTAssertNil(s.seats[0].outputs[0].layers[1].cutID)
     }
 
+    // C-9b Replacing a layer's movie keeps EVERY property of the layer (regression: Akira 2026-12-05 saw them vanish).
+    func testReplaceLayerClipKeepsEveryProperty() {
+        var s = Fixtures.richShow()
+        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        var l = s.seats[0].outputs[0].layers[1]
+        l.opacity = 0.37; l.visible = false; l.name = "My layer"; l.mask = "/m/mask.png"; l.maskInvert = true
+        l.look.posX = 0.2; l.look.posY = -0.1; l.look.scale = 1.4; l.look.rotation = 12
+        s.seats[0].outputs[0].layers[1] = l
+        let before = l
+        for target in ["c9", "c3", "c1"] {   // a clip without a Cut, with none, and a plain one
+            XCTAssertTrue(s.replaceLayerClip("l2", with: target))
+            let a = s.seats[0].outputs[0].layers[1]
+            XCTAssertEqual(a.clipID, target)
+            XCTAssertEqual(a.look, before.look, "look kept (\(target))")
+            XCTAssertEqual(a.opacity, before.opacity); XCTAssertEqual(a.visible, before.visible)
+            XCTAssertEqual(a.name, before.name); XCTAssertEqual(a.mask, before.mask)
+            XCTAssertEqual(a.maskInvert, before.maskInvert); XCTAssertEqual(a.folder, before.folder)
+            XCTAssertEqual(a.id, before.id)
+        }
+        // the old movie keeps its Cut; the others were not touched
+        XCTAssertEqual(s.clip("c2")?.cuts.count, 1)
+        XCTAssertEqual(s.seats[0].outputs[0].layers[0].opacity, 0.5)
+    }
+
+    // C-9c The same through the app's own entry points (menu, popover, drag all call setLayerClip), including
+    // everything that runs after the show changes (one Cut per movie, mesh follow, selection).
+    func testSetLayerClipKeepsPropertiesInTheApp() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")   // the theme lookup needs NSApp otherwise
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        s.seats[0].outputs[0].layers[1].look.posX = 0.2
+        s.seats[0].outputs[0].layers[1].look.scale = 1.4
+        m.show = s
+        let before = m.show.seats[0].outputs[0].layers[1]
+        m.setLayerClip("l2", "c9")
+        let a = m.show.seats[0].outputs[0].layers[1]
+        XCTAssertEqual(a.clipID, "c9")
+        XCTAssertNil(a.cutID)
+        XCTAssertEqual(a.look, before.look)
+        XCTAssertEqual(a.folder, before.folder)
+        XCTAssertEqual(a.opacity, before.opacity)
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
