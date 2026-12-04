@@ -60,6 +60,47 @@ struct CutPoint: Codable, Equatable {
     var hasIn: Bool { ix != nil && iy != nil }
 }
 
+extension Cut {
+    /// A point on the outline's segment `seg` (from point seg to the next) at t in 0...1, as unit x/y.
+    func segmentPoint(_ seg: Int, _ t: Double) -> (x: Double, y: Double)? {
+        guard shape.count >= 2, seg >= 0, seg < shape.count else { return nil }
+        let a = shape[seg], b = shape[(seg + 1) % shape.count]
+        let c1 = a.hasOut ? (a.ox!, a.oy!) : (a.x, a.y), c2 = b.hasIn ? (b.ix!, b.iy!) : (b.x, b.y)
+        let u = 1 - t
+        func f(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double) -> Double {
+            u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+        }
+        return (f(a.x, c1.0, c2.0, b.x), f(a.y, c1.1, c2.1, b.y))
+    }
+
+    /// Adds a point on segment `seg` at t (0..1) without changing the outline's look (the curve is split
+    /// there, Adobe's Add Anchor Point). Returns the new point's index.
+    @discardableResult
+    mutating func insertPoint(onSegment seg: Int, at t: Double) -> Int? {
+        guard shape.count >= 2, seg >= 0, seg < shape.count else { return nil }
+        let t = min(0.98, max(0.02, t))
+        let j = (seg + 1) % shape.count
+        let a = shape[seg], b = shape[j]
+        let curved = a.hasOut || b.hasIn
+        func lerp(_ p: (Double, Double), _ q: (Double, Double)) -> (Double, Double) {
+            (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t)
+        }
+        let p0 = (a.x, a.y), p3 = (b.x, b.y)
+        let c1 = a.hasOut ? (a.ox!, a.oy!) : p0, c2 = b.hasIn ? (b.ix!, b.iy!) : p3
+        let p01 = lerp(p0, c1), p12 = lerp(c1, c2), p23 = lerp(c2, p3)
+        let p012 = lerp(p01, p12), p123 = lerp(p12, p23)
+        let m = lerp(p012, p123)
+        var q = CutPoint(m.0, m.1)
+        if curved {
+            q.ix = p012.0; q.iy = p012.1; q.ox = p123.0; q.oy = p123.1
+            if a.hasOut { shape[seg].ox = p01.0; shape[seg].oy = p01.1 }
+            if b.hasIn { shape[j].ix = p23.0; shape[j].iy = p23.1 }
+        }
+        shape.insert(q, at: seg + 1)
+        return seg + 1
+    }
+}
+
 /// A named part of a movie: a rectangle of its frame and, optionally, a polygon / Bezier outline
 /// inside it. A layer that uses a Cut shows only that part, as if it were a movie of its own.
 struct Cut: Codable, Equatable, Identifiable {
@@ -463,36 +504,102 @@ struct Show: Codable, Equatable {
         return clip(l.clipID)?.cuts.first { $0.id == k }
     }
 
-    /// Show another movie on a layer and keep its Cut: the Cut (name, rectangle, outline, invert) is
-    /// copied onto the new movie, or an equal one already there is used. A layer without a Cut just
-    /// changes movie. Returns false when the layer or the movie is not there.
+    /// Show another movie on a layer. One Cut per movie (Akira 2026-12-04): the layer takes the new
+    /// movie's Cut. When the layer had a Cut and the new movie has none (and no other layer uses it),
+    /// the Cut is copied over so replacing the movie keeps the shape. Returns false when the layer or
+    /// the movie is not there.
     @discardableResult
     mutating func replaceLayerClip(_ layerID: String, with clipID: String) -> Bool {
         guard let ni = clips.firstIndex(where: { $0.id == clipID }) else { return false }
-        for o in outputs.indices {
-            guard let l = outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
-            let layer = outputs[o].layers[l]
-            if layer.clipID == clipID { return true }
-            var newCut: String?
-            if let k = cut(of: layer) {
-                func same(_ a: Cut) -> Bool { var b = k; b.id = a.id; b.name = a.name; return a == b }
-                if let e = clips[ni].cuts.first(where: { same($0) }) {
-                    newCut = e.id
-                } else {
-                    let taken = Set(clips.flatMap { $0.cuts.map(\.id) })
-                    var n = 1
-                    while taken.contains("k\(n)") { n += 1 }
-                    var c = k
-                    c.id = "k\(n)"
-                    clips[ni].cuts.append(c)
-                    newCut = c.id
+        for k in seats.indices {
+            for o in seats[k].outputs.indices {
+                guard let l = seats[k].outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
+                let layer = seats[k].outputs[o].layers[l]
+                if layer.clipID == clipID { return true }
+                if clips[ni].cuts.isEmpty, let old = cut(of: layer),
+                   !seats.flatMap(\.outputs).flatMap(\.layers).contains(where: { $0.clipID == clipID && $0.id != layerID }) {
+                    var c = old
+                    c.id = newCutID()
+                    clips[ni].cuts = [c]
                 }
+                seats[k].outputs[o].layers[l].clipID = clipID
+                seats[k].outputs[o].layers[l].cutID = clips[ni].cuts.first?.id
+                return true
             }
-            outputs[o].layers[l].clipID = clipID
-            outputs[o].layers[l].cutID = newCut
-            return true
         }
         return false
+    }
+
+    func newCutID() -> String {
+        let taken = Set(clips.flatMap { $0.cuts.map(\.id) })
+        var n = 1
+        while taken.contains("k\(n)") { n += 1 }
+        return "k\(n)"
+    }
+
+    /// One Cut per movie, and every layer shows its movie's Cut (Akira 2026-12-04). Returns true when
+    /// something changed. A layer that takes up a Cut (or loses it) starts again from the frame.
+    @discardableResult
+    mutating func enforceOneCut() -> Bool {
+        var changed = false
+        for i in clips.indices where clips[i].cuts.count > 1 { clips[i].cuts = [clips[i].cuts[0]]; changed = true }
+        let want = Dictionary(uniqueKeysWithValues: clips.map { ($0.id, $0.cuts.first?.id) })
+        for k in seats.indices {
+            for o in seats[k].outputs.indices {
+                for l in seats[k].outputs[o].layers.indices {
+                    let w = want[seats[k].outputs[o].layers[l].clipID] ?? nil
+                    if seats[k].outputs[o].layers[l].cutID != w {
+                        seats[k].outputs[o].layers[l].cutID = w
+                        seats[k].outputs[o].layers[l].look.corners = nil
+                        seats[k].outputs[o].layers[l].look.resetMesh()
+                        changed = true
+                    }
+                }
+            }
+        }
+        return changed
+    }
+
+    /// Opening a show made when a movie could have several Cuts: the first Cut stays on the movie; each
+    /// other Cut that a layer shows moves, with those layers, onto a copy of the movie; layers that showed
+    /// the whole movie go onto a copy without a Cut. Nothing looks different. Cuts no layer used are dropped.
+    mutating func splitLegacyCuts() {
+        for ci in clips.indices {
+            let clip = clips[ci]
+            guard let first = clip.cuts.first else { continue }
+            var copies: [String: String] = [:]   // old cutID ("" = whole movie) -> new clip id
+            for k in seats.indices {
+                for o in seats[k].outputs.indices {
+                    for l in seats[k].outputs[o].layers.indices where seats[k].outputs[o].layers[l].clipID == clip.id {
+                        let key = seats[k].outputs[o].layers[l].cutID ?? ""
+                        guard key != first.id else { continue }
+                        let extra = clip.cuts.first { $0.id == key }
+                        if key != "", extra == nil { seats[k].outputs[o].layers[l].cutID = nil; continue }   // a Cut that is gone
+                        if copies[key] == nil {
+                            var c = Clip(id: newClipID(), path: clip.path, cuts: extra.map { [$0] } ?? [])
+                            c.folder = clip.folder
+                            clips.append(c)
+                            copies[key] = c.id
+                        }
+                        seats[k].outputs[o].layers[l].clipID = copies[key]!
+                    }
+                }
+            }
+        }
+        for i in clips.indices where clips[i].cuts.count > 1 { clips[i].cuts = [clips[i].cuts[0]] }
+    }
+
+    /// A copy of a movie's entry (same file) that has its own copy of the Cut, for a duplicated layer.
+    mutating func cloneClipWithCut(_ clipID: String) -> String? {
+        guard let src = clip(clipID) else { return nil }
+        var c = Clip(id: newClipID(), path: src.path)
+        c.folder = src.folder
+        clips.append(c)
+        if var k = src.cuts.first {
+            k.id = newCutID()
+            clips[clips.count - 1].cuts = [k]
+        }
+        return c.id
     }
 
     /// Movie names, as the master announces them (followers warn when theirs differ).
@@ -582,6 +689,8 @@ enum ShowStore {
     /// masks/ folders (so a folder with the show and its files can be copied to another Mac).
     static func read(_ url: URL) -> Show? {
         guard let d = try? Data(contentsOf: url), var s = try? JSONDecoder().decode(Show.self, from: d) else { return nil }
+        s.splitLegacyCuts()
+        s.enforceOneCut()
         let folder = url.deletingLastPathComponent()
         let fm = FileManager.default
         func find(_ p: String, _ sub: String) -> String {

@@ -564,6 +564,9 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        // One Cut per movie, shown by every layer of the movie (re-assigns once, in the same undo step).
+        var rule = show
+        if rule.enforceOneCut() { show = rule }
         refreshMeshFits()
         if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
         // A show opened or another seat brings this Mac's sound setting with it.
@@ -1350,7 +1353,15 @@ final class AppModel: ObservableObject {
         guard let i = selectedLayerIndex else { return }
         var l = show.outputs[i.o].layers[i.l]
         l.id = UUID().uuidString
-        show.outputs[i.o].layers.insert(l, at: i.l + 1)
+        var s = show
+        // One Cut per movie: a layer with a Cut gets its own copy of the movie's entry with its own copy
+        // of the Cut, so the copy's Cut can be edited on its own (Akira 2026-12-04).
+        if l.cutID != nil, let c = s.cloneClipWithCut(l.clipID) {
+            l.clipID = c
+            l.cutID = s.clip(c)?.cuts.first?.id
+        }
+        s.outputs[i.o].layers.insert(l, at: i.l + 1)
+        show = s
         selectedLayer = l.id
         layerPicks = []
     }
