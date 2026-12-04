@@ -28,6 +28,13 @@ struct StatusLine: Equatable, Identifiable {
     var fix: String? = nil
 }
 
+/// A row of the Footage list: a folder (with its movie count) or a movie.
+enum FootageRow: Identifiable {
+    case folder(Folder, Int)
+    case clip(Clip, inFolder: Bool)
+    var id: String { switch self { case .folder(let f, _): return "folder:" + f.id; case .clip(let c, _): return c.id } }
+}
+
 /// The app: the show, the playback (transport + master/follower), the output windows and the control window.
 final class AppModel: ObservableObject {
     var opts: Options
@@ -1417,6 +1424,53 @@ final class AppModel: ObservableObject {
     var layersInListOrder: [Layer] {
         sortedForView(Array((selectedOutputConfig?.layers ?? []).reversed()), layerViewSort,
                       length: { self.clipLength($0.clipID) }, name: { $0.name ?? self.clipName($0.clipID) })
+    }
+
+    /// Footage as shown: each folder (with its movies when open), then the movies in no folder. Sorting
+    /// applies inside each folder and outside them.
+    var footageRows: [FootageRow] {
+        let sorted = clipsInListOrder
+        var rows: [FootageRow] = []
+        for f in show.footageFolders {
+            let items = sorted.filter { $0.folder == f.id }
+            rows.append(.folder(f, items.count))
+            if f.open { rows += items.map { .clip($0, inFolder: true) } }
+        }
+        rows += sorted.filter { $0.folder == nil }.map { .clip($0, inFolder: false) }
+        return rows
+    }
+
+    /// A new Footage folder; the picked movies (if any) go into it. Returns its id (to type its name).
+    @discardableResult func newFootageFolder(with ids: Set<String> = []) -> String {
+        var s = show
+        let f = Folder(name: L("新しいフォルダ", "New Folder"))
+        s.footageFolders.append(f)
+        for i in s.clips.indices where ids.contains(s.clips[i].id) { s.clips[i].folder = f.id }
+        show = s
+        return f.id
+    }
+    func renameFootageFolder(_ id: String, _ name: String) {
+        guard let i = show.footageFolders.firstIndex(where: { $0.id == id }) else { return }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty && show.footageFolders[i].name != n { show.footageFolders[i].name = n }
+    }
+    func toggleFootageFolder(_ id: String) {
+        guard let i = show.footageFolders.firstIndex(where: { $0.id == id }) else { return }
+        show.footageFolders[i].open.toggle()
+    }
+    /// Deletes the folder; its movies go out to the list (they are not removed from the show).
+    func deleteFootageFolder(_ id: String) {
+        var s = show
+        for i in s.clips.indices where s.clips[i].folder == id { s.clips[i].folder = nil }
+        s.footageFolders.removeAll { $0.id == id }
+        show = s
+    }
+    /// Puts movies into a folder (nil = out of any folder).
+    func moveClips(_ ids: Set<String>, toFolder f: String?) {
+        guard f == nil || show.footageFolders.contains(where: { $0.id == f }) else { return }
+        var s = show
+        for i in s.clips.indices where ids.contains(s.clips[i].id) && s.clips[i].folder != f { s.clips[i].folder = f }
+        if s != show { show = s }
     }
 
     /// The same for Footage.
