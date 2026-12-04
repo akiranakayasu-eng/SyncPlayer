@@ -257,42 +257,68 @@ fn seat_name(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, seat
     Some(r.on_hover_text(if v.japanese { "ダブルクリックで名前を変える" } else { "Double-click to rename" }))
 }
 
+/// One line, never wrapped (as the Mac's, Akira 2026-12-04): when the full words do not fit, the
+/// names of the numbers and the word on "+ Seat" go; narrower still, the line scrolls sideways.
 fn header(ui: &mut Ui, v: &MapView, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
     let (filled, err, issues) = summary(&v.seats, &v.machines);
-    let stat = |ui: &mut Ui, title: &str, value: String, bad: bool| {
-        ui.label(RichText::new(title).color(t.weak));
-        ui.label(RichText::new(value).monospace().strong().color(if bad { t.warn } else { t.text }));
-        ui.add_space(10.0);
-    };
-    let mut narrow = false;
-    ui.horizontal(|ui| {
-        stat(ui, "Seats", v.seats.len().to_string(), false);
-        // A follower hears only itself: the other seats are not "offline", they are unknown.
-        let heard = v.is_master || v.listed;
-        stat(ui, "Online", if heard { format!("{filled}/{}", v.seats.len()) } else { "—".into() }, heard && filled < v.seats.len());
-        stat(ui, "Max error", err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into()), err.unwrap_or(0.0) > ERR_LIMIT);
-        if issues > 0 {
-            ui.label(glyph(I_WARNING, 14.0).color(t.warn));
-            ui.label(RichText::new(issues.to_string()).strong().color(t.warn));
+    // A follower hears only itself: the other seats are not "offline", they are unknown.
+    let heard = v.is_master || v.listed;
+    let stats = [
+        ("Seats", v.seats.len().to_string(), false),
+        ("Online", if heard { format!("{filled}/{}", v.seats.len()) } else { "\u{2014}".into() }, heard && filled < v.seats.len()),
+        ("Max error", err.map(|e| format!("{e:.1} ms")).unwrap_or("\u{2014}".into()), err.unwrap_or(0.0) > ERR_LIMIT),
+    ];
+    let value = |text: &str, bad: bool| RichText::new(text).monospace().strong().color(if bad { t.warn } else { t.text });
+    let wide = |ui: &Ui, text: egui::WidgetText| text.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x;
+    let gap = ui.spacing().item_spacing.x;
+    let need = |ui: &Ui, compact: bool| {
+        let (mut w, gap) = (0.0, if compact { COMPACT_GAP } else { gap });
+        for (title, text, bad) in &stats {
+            if !compact { w += wide(ui, (*title).into()) + gap; }
+            w += wide(ui, value(text, *bad).into()) + gap + if compact { COMPACT_SPACE } else { STAT_SPACE } + gap;
         }
-        narrow = ui.available_width() < HEADER_BUTTONS;
-        if !narrow { header_buttons(ui, v, e, out, list); }
+        if issues > 0 { w += wide(ui, glyph(I_WARNING, 14.0).into()) + wide(ui, RichText::new(issues.to_string()).strong().into()) + 2.0 * gap; }
+        w + if compact { COMPACT_BUTTONS } else { HEADER_BUTTONS }
+    };
+    let compact = need(ui, false) > ui.available_width();
+    let width = if compact { need(ui, true).max(ui.available_width()) } else { ui.available_width() };
+    let height = ui.spacing().interact_size.y;
+    egui::ScrollArea::horizontal().id_salt("map header").auto_shrink([false, true]).show(ui, |ui| {
+        ui.allocate_ui_with_layout(egui::vec2(width, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_width(width);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            if compact { ui.spacing_mut().item_spacing.x = COMPACT_GAP; }
+            for (title, text, bad) in &stats {
+                if !compact { ui.label(RichText::new(*title).color(t.weak)); }
+                let r = ui.label(value(text, *bad));
+                if compact { r.on_hover_text(*title); }
+                ui.add_space(if compact { COMPACT_SPACE } else { STAT_SPACE });
+            }
+            if issues > 0 {
+                ui.label(glyph(I_WARNING, 14.0).color(t.warn));
+                ui.label(RichText::new(issues.to_string()).strong().color(t.warn));
+            }
+            header_buttons(ui, v, e, out, list, compact);
+        });
     });
-    // little room (a narrow middle): the buttons take a row of their own
-    if narrow { ui.horizontal(|ui| header_buttons(ui, v, e, out, list)); }
 }
 
-/// What the list / cards switches and "+ Seat" need.
+/// What the list / cards switches and "+ Seat" (or "+") need, and the room after each number.
 const HEADER_BUTTONS: f32 = 140.0;
+const COMPACT_BUTTONS: f32 = 90.0;
+const STAT_SPACE: f32 = 10.0;
+const COMPACT_SPACE: f32 = 2.0;
+const COMPACT_GAP: f32 = 4.0;
 
-fn header_buttons(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
+fn header_buttons(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, compact: bool) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let (a, b) = if v.japanese { ("札で並べる", "一覧で並べる") } else { ("Cards", "List") };
         if ui.selectable_label(*list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
         if ui.selectable_label(!*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
         let tip = match (v.is_master, v.japanese) { (true, true) => "Seat を足す（PC をもう 1 台使うとき）", (true, false) => "Add a seat (for another PC)",
             (false, true) => "マスターにすると使える", (false, false) => "Available when this PC is the master" };
-        let add = ui.add_enabled(v.is_master, egui::Button::new(RichText::new(format!("{I_PLUS} Seat")).strong()));
+        let words = if compact { I_PLUS.to_string() } else { format!("{I_PLUS} Seat") };
+        let add = ui.add_enabled(v.is_master, egui::Button::new(RichText::new(words).strong()));
         if add.on_hover_text(tip).on_disabled_hover_text(tip).clicked() { add_seat(e, out); }
     });
 }
@@ -333,6 +359,8 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
         .corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::same(8))
         .show(ui, |ui| ui.vertical(|ui| {
             ui.set_width(width - 20.0);
+            // one line each, cut with … when the card is narrow (as the Mac's)
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button(glyph(I_MORE, 13.0), |ui| seat_menu(ui, v, p, e, out, seat));
@@ -385,19 +413,26 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
 fn screen_boxes(ui: &mut Ui, v: &MapView, t: &Theme, seat: &SeatInfo, on: bool) {
     ui.horizontal(|ui| {
         if seat.screens.is_empty() { ui.label(RichText::new(if v.japanese { "Screen なし" } else { "No screens" }).small().color(t.weak)); }
-        for (i, name) in seat.screens.iter().take(6).enumerate() {
+        let step = 40.0 + ui.spacing().item_spacing.x;
+        let fit = ((ui.available_width() / step) as usize).max(1);
+        let shown = if seat.screens.len() <= fit.min(6) { seat.screens.len() } else { fit.saturating_sub(1).clamp(1, 6) };
+        for (i, name) in seat.screens.iter().take(shown).enumerate() {
             let (r, resp) = ui.allocate_exact_size(egui::vec2(40.0, 22.5), egui::Sense::hover());
             ui.painter().rect(r, 3.0, if on { t.select.gamma_multiply(0.35) } else { t.well }, egui::Stroke::new(1.0, t.active), egui::StrokeKind::Inside);
             ui.painter().text(r.center(), egui::Align2::CENTER_CENTER, format!("S{}", i + 1), egui::FontId::proportional(10.0), t.text);
             resp.on_hover_text(name);
         }
-        if seat.screens.len() > 6 { ui.label(RichText::new(format!("+{}", seat.screens.len() - 6)).small().color(t.weak)); }
+        if seat.screens.len() > shown { ui.label(RichText::new(format!("+{}", seat.screens.len() - shown)).small().color(t.weak)); }
     });
 }
 
 /// The list's column widths (0 = as wide as the words) are kept in `Prefs::seat_cols`; drag the line at
 /// the right of a column name to change one, double-click it for the automatic width.
 pub const COLS: usize = 7;
+/// Room kept in the Seat column for the crown and the warning, and the least left for the name.
+const CROWN_ROOM: f32 = 20.0;
+const WARN_ROOM: f32 = 19.0;
+const NAME_LEAST: f32 = 12.0;
 
 fn seen_id() -> egui::Id { egui::Id::unique("seat list column widths seen") }
 
@@ -425,7 +460,11 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                 let ink = if m.is_some() { t.text } else { t.weak };
                 let mut cells: Vec<egui::Response> = vec![];
                 crate::cols::cell(ui, cw[0], &mut seen[0], |ui| { ui.horizontal(|ui| {
-                    cells.extend(seat_name(ui, v, e, out, seat, RichText::new(&seat.name).color(ink)));
+                    // the column set narrow: the name gives way, the icons stay inside it
+                    let icons = m.map(|m| m.master as u8 as f32 * CROWN_ROOM + m.clash as u8 as f32 * WARN_ROOM).unwrap_or(0.0);
+                    let name = RichText::new(&seat.name).color(ink);
+                    if cw[0] > 0.0 { ui.scope(|ui| { ui.set_max_width((cw[0] - icons).max(NAME_LEAST)); cells.extend(seat_name(ui, v, e, out, seat, name)); }); }
+                    else { cells.extend(seat_name(ui, v, e, out, seat, name)); }
                     if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
                     if m.map(|m| m.clash).unwrap_or(false) { crate::warnhelp::warning(ui, RichText::new("⚠").color(t.warn), "same seat", t.warn, v.japanese); }
                 }); });
@@ -473,7 +512,7 @@ fn loose(ui: &mut Ui, v: &MapView, t: &Theme) {
                 None if v.japanese => "Seat 未選択（Seat を言っていない。古い版か、別の展示も）".into(),
                 None => "no seat chosen (names no seat: an old version or another show)".into(),
             };
-            ui.label(RichText::new(why).color(t.weak));
+            ui.add(egui::Label::new(RichText::new(why).color(t.weak)).truncate());
             if let Some(w) = &m.issue { crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese); }
         });
     }
@@ -649,6 +688,87 @@ mod tests {
         }
         for c in &out.unwrap().shapes { walk(&c.shape, &mut words); }
         words
+    }
+
+    /// The words (and icons) of the tab under the preview, with where they are seen and how many
+    /// lines each took, for a map with long names in a place `width` wide.
+    fn laid_out(width: f32, list: bool, japanese: bool, column: f32) -> Vec<(String, Rect, usize)> {
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
+        let long = "Left projector wall";
+        let mut named = seats();
+        named[0].name = long.into();
+        named[0].screens = (1..=6).map(|n| format!("Screen {n}")).collect();
+        let mut me = machine("NAKA-MOUSE-DESKTOP", "win", Some(long), None, "0.1.0-win");
+        (me.this_pc, me.master, me.warn) = (true, true, Some("missing mask".into()));
+        let all = vec![me, machine("air", "mac", Some(long), Some(-12.4), "0.3.9"), machine("quiet", "mac", None, Some(2.5), "0.3.9")];
+        let v = MapView { machines: judge(&named, all, "0.1.0-win", japanese), seats: named, is_master: true, own: "A".into(), listed: false, japanese, status: vec![] };
+        let (mut e, mut asked, mut as_list) = (crate::panels::Edit::default(), vec![], list);
+        let p = crate::panels::tests::Ui2::new().prefs;
+        let mut out = None;
+        for _ in 0..4 {
+            let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(width, 700.0))), ..Default::default() };
+            out = Some(ctx.run_ui(raw, |ui| embedded(ui, &v, &p, &mut e, &mut asked, &mut as_list, &mut [column; COLS])));
+        }
+        fn walk(s: &Shape, clip: Rect, out: &mut Vec<(String, Rect, usize)>) {
+            match s {
+                Shape::Text(t) => {
+                    let seen = t.galley.rect.translate(t.pos.to_vec2()).intersect(clip);
+                    if seen.is_positive() { out.push((t.galley.text().to_string(), seen, t.galley.rows.len())) }
+                }
+                Shape::Vec(v) => for s in v { walk(s, clip, out) },
+                _ => {}
+            }
+        }
+        let mut words = vec![];
+        for c in &out.unwrap().shapes { walk(&c.shape, c.clip_rect, &mut words); }
+        words
+    }
+
+    fn nothing_over_anything(words: &[(String, Rect, usize)], at: &str) {
+        for (i, a) in words.iter().enumerate() {
+            for b in &words[i + 1..] {
+                let both = a.1.intersect(b.1);
+                assert!(!(both.width() > 1.0 && both.height() > 2.0), "{at}: {:?} {:?} over {:?} {:?}", a.0, a.1, b.0, b.1);
+            }
+        }
+    }
+
+    #[test]
+    fn the_seat_map_keeps_one_header_line_and_nothing_overlaps_from_narrow_to_wide() {
+        let plus = |s: &str| s.starts_with(I_PLUS) && !s.contains('\n');
+        for japanese in [true, false] {
+            for list in [false, true] {
+                for width in (160..=1200).step_by(4) {
+                    let words = laid_out(width as f32, list, japanese, 0.0);
+                    let at = format!("width {width}, list {list}, japanese {japanese}");
+                    nothing_over_anything(&words, &at);
+                    for (s, _, lines) in &words { assert!(*lines == 1 || s.contains('\n'), "{at}: {s:?} took {lines} lines"); }
+                    // "2" seats .. "+": one line at the top
+                    let first = words.iter().map(|w| w.1.top()).fold(f32::MAX, f32::min);
+                    for (s, r, _) in words.iter().filter(|w| plus(&w.0)) { assert!(r.top() < first + 8.0, "{at}: {s:?} left the header line: {r:?}"); }
+                    // wide: the names are there; narrow: only the numbers and "+"
+                    if width >= 600 { assert!(words.iter().any(|w| w.0 == "Max error") && words.iter().any(|w| w.0 == format!("{I_PLUS} Seat")), "{at}"); }
+                    if width <= 300 { assert!(!words.iter().any(|w| w.0 == "Max error" || w.0 == format!("{I_PLUS} Seat")), "{at}"); }
+                    if width >= 240 { assert!(words.iter().any(|w| w.0 == I_PLUS || plus(&w.0)), "{at}: no + in sight"); }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_seat_column_shortens_the_name_and_keeps_the_icons_inside_it() {
+        for column in [60.0, 90.0, 140.0] {
+            let words = laid_out(1100.0, true, false, column);
+            nothing_over_anything(&words, &format!("column {column}"));
+            let seat = words.iter().find(|w| w.0 == "Seat").unwrap().1.left();
+            let name = words.iter().find(|w| w.0 == "Left projector wall").unwrap().1;
+            let crown = words.iter().find(|w| w.0 == I_CROWN).unwrap().1;
+            let warning = words.iter().find(|w| w.0 == "\u{26a0}").unwrap().1;
+            assert!(name.right() <= crown.left() + 0.5, "column {column}: {name:?} {crown:?}");
+            assert!(warning.right() <= seat + column + 1.0, "column {column}: the icons run out: {warning:?}, column from {seat}");
+        }
     }
 
     #[test]

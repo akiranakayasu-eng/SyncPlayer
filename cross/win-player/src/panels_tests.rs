@@ -929,8 +929,12 @@ fn narrow_bars_wrap_and_stay_on_screen() {
     let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{e1d0}"), u.find("Seat Map"));
     assert!(full.y > fit.y + 10.0, "the bar did not wrap: {fit:?} {full:?}");
     assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
-    let (add, err) = (u.find(&format!("{I_PLUS} Seat")), u.find("Max error"));
-    assert!((add.y - err.y).abs() > 10.0 || add.x - err.x > 110.0, "{add:?} over {err:?}");
+    // one line: the numbers without their names, and "+" at its end
+    // (the Layers list has a "+" too)
+    let online = u.find("0/2");
+    let adds = u.find_all(I_PLUS);
+    assert!(adds.iter().any(|add| (add.y - online.y).abs() < 8.0 && add.x > online.x + 30.0), "{adds:?} {online:?}");
+    assert!(u.find_all("Max error").is_empty());
 }
 /// The line at the right of a column name drags the column; a double press makes it automatic again.
 #[test]
