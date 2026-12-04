@@ -2576,6 +2576,7 @@ final class AppModel: ObservableObject {
     /// The Cut outline editor's selected point: Delete / Backspace remove it while that editor was the
     /// last thing clicked (set by CutShapeEditor; a click anywhere else makes it stale).
     var cutPointDelete: (() -> Void)?
+    var cutSelectAll: (() -> Void)?
     var cutEditorClickAt = Date.distantPast
     var lastClickAt = Date.distantPast
     /// What ↑ ↓ move through, set with deleteTarget when a layer or footage row is clicked and
@@ -2704,6 +2705,9 @@ final class AppModel: ObservableObject {
         if cmd {
             guard let c = e.charactersIgnoringModifiers?.lowercased(), let ch = c.first else { return false }
             switch ch {
+            case "a" where cutSelectAll != nil && cutEditorClickAt >= lastClickAt && NSApp.keyWindow === control
+                           && !(NSApp.keyWindow?.firstResponder is NSTextView):
+                cutSelectAll?(); return true      // ⌘A in the Cut outline editor: all points (Illustrator)
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true
