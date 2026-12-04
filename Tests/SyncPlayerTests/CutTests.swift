@@ -186,6 +186,7 @@ final class CutTests: XCTestCase {
     // C-9c The same through the app's own entry points (menu, popover, drag all call setLayerClip), including
     // everything that runs after the show changes (one Cut per movie, mesh follow, selection).
     func testSetLayerClipKeepsPropertiesInTheApp() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")   // the theme lookup needs NSApp otherwise
         let m = AppModel(opts: Options(["SyncPlayer"]))
         var s = Fixtures.richShow()
         s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
