@@ -1778,6 +1778,12 @@ fn footage_is_the_store_and_its_menu_has_no_sound_or_loop() {
     assert!(!u.find_all("Reveal Source in Explorer").is_empty(), "the menu is open");
     assert!(u.find_all("Play This Clip's Sound").is_empty());
     assert!(u.find_all("Loop to This Clip's Length").is_empty());
+    // no loop mark in its rows, whichever movie the loop follows (Mac #161): the Layers rows have it
+    for id in u.view.clips.iter().map(|c| c.id.clone()).collect::<Vec<_>>() {
+        u.view.loop_clip = Some(id);
+        u.time_passes();
+        assert!(u.find_all(I_REPEAT).iter().all(|q| q.x > 250.0), "{:?}", u.view.loop_clip);
+    }
 }
 
 /// Mac #152: a right click on the preview chooses the layer under it and opens the layer's menu:

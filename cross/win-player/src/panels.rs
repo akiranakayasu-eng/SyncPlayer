@@ -1866,7 +1866,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, c.length, column, v.loop_clip.as_ref() == Some(&c.id), p.japanese);
+                            length_text(ui, c.length, column, false, p.japanese);   // the loop mark is the Layers rows' only (Mac #161)
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
                             });

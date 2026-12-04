@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Cut paths on the preview (Windows):** a scissors switch under the preview shows the chosen layer's Cut paths on the picture (closed white, open yellow) through its position, rotation, corners and mesh; points and handles are dragged there (the point stays under the pointer, found back through the mesh by Newton's method), Shift picks several, Delete removes the picked points (a closed path under 3 points goes), a click on the line adds a point. Other presses are the preview's own (choosing, moving, turning layers, the hand). New paths are still drawn with the Cut editor's pen (Mac #167).
+- **Footage rows (Windows):** no loop mark (repeat icon and cyan length) any more; the plain grey length stays, and the loop mark is shown in the Layers rows only (Mac #161).
 - **Cut closed paths (Windows):** a Cut can hold several paths, read and written as the Mac does (`open`, `paths`; one closed path is written as before). Only closed paths cut, all of them together (swap inside/outside for the whole); open paths are only lines. In the editor the pen starts an open path (yellow), clicking its first point (green ring) closes it, and after that a pen click elsewhere starts another path; other paths are drawn thin, pressing one of their points or inside one edits that path. The menu has "Delete This Path" and "Delete Every Path"; fit-to-shape uses the box around every closed path; the mesh fit follows the first closed path (Mac #158).
 - **Cut editor pointer (Windows):** with several points picked, the pointer already changes when it is only over the box: two-way arrows on its handles (straight on the sides, slanted on the corners), a turning arrow just outside a corner; the hand tool shows an open hand (closed while dragging) (Mac #158).
 - **Right column (Windows):** Properties is never narrower than 380, so its tools are not cut at the left (Mac #154).
@@ -46,6 +47,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: Preview の上で Cut のパスを直接直す**（Mac の #167 と同じ）: Preview の下のはさみのボタンで、選んだレイヤーの Cut のパス（閉じた形は白、開いた線は黄）を、位置・回転・四隅・メッシュを通した形で絵の上に出す。点とハンドルをドラッグで動かす（メッシュのときも点がポインタの下に来るよう逆算する）。Shift で複数選ぶ、Delete で選んだ点を消す（閉じたパスは 3 点未満で消える）、線の上をクリックで点を足す。そのほかの押し方はいつもの Preview の操作。新しいパスは Cut の編集窓のペンで描く。
+- **Windows: Footage の行からループの青い印を外した**（Mac の #161 と同じ）: ループのアイコンと青い長さは Layers の行だけに出す。Footage の行は普通のグレーの長さ。
 - **Mac: レイヤーを消すと、そのレイヤーの Cut も消えるようにした**（2026-12-05）: レイヤーを消したとき（キー・右クリック・＋－ボタンのどれでも）、その映像をほかのレイヤーが使っていなければ、映像に付いていた Cut も一緒に消える。もう一度 Footage から入れたレイヤーは、Cut なし・既定のプロパティで始まる。ほかのレイヤーが使っている映像の Cut は残る。⌘Z でレイヤーと Cut が一緒に戻る。確認の文にも書いた。
 - **Windows: Cut のクローズパス（1 つの Cut に複数のパス）**（Mac の #158 と同じ）: ファイルの `open` と `paths` を Mac と同じに読み書きする（パスが 1 つで閉じていれば前と同じ書き方）。切り抜きに使うのは閉じたパスだけで、全部を合わせた形になる（内外の入れ替えも全体に）。開いたパスは線だけ。編集窓ではペンで打つと開いたパス（黄色）になり、最初の点（緑の輪）をクリックすると閉じる。閉じたあとにペンで別の所をクリックすると別のパスを描ける。ほかのパスは細い線で描き、その点か中を押すとそのパスの編集に移る。メニューに「このパスを削除」「パス（形）を全部削除」。「枠を形に合わせる」は閉じたパス全部を囲む。メッシュを形に合わせるのは最初の閉じたパス。
 - **Windows: Cut 編集窓のポインタを、乗せただけで変える**（Mac の #158 と同じ）: 複数の点を選んだときの囲みのつまみの上では拡大縮小の矢印（辺は上下か左右、角は斜め）、角の少し外では回転の矢印、手のひらツールでは開いた手（ドラッグ中は握った手）。
