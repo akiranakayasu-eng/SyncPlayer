@@ -72,6 +72,8 @@ pub fn plan(order: &[usize], folder_of: impl Fn(usize) -> Option<String>, folder
 /// The # of the Layers list: (each layer's, each folder's). `folder_of` = the layers front first.
 /// 1, 2, … from the front; a folder counts like a layer and numbers its own 1.1, 1.2, …; empty folders,
 /// shown first, are counted first. Open or closed does not matter (AppModel.swift layerNumbering).
+// Not shown now (Mac #140 hid the # column); kept so the numbering can come back as it was.
+#[allow(dead_code)]
 pub fn numbers(folder_of: &[Option<String>], folders: &[FolderView]) -> (Vec<String>, Vec<String>) {
     let mut of_folder = vec![String::new(); folders.len()];
     let mut inside = vec![0usize; folders.len()];

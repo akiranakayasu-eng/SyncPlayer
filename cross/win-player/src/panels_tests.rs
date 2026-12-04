@@ -374,7 +374,7 @@ fn a_column_header_sorts_only_what_the_list_shows() {
     assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
     // Layers: front first, whatever heading is pressed
     let mut u = Ui2::new();
-    for head in ["Name", "Duration", "#"] {
+    for head in ["Name", "Duration"] {
         let at = u.find(head);
         u.click(at);
         u.frame(vec![]);
@@ -829,29 +829,21 @@ fn the_footage_list_keeps_the_keys_after_a_delete() {
     assert!(u.take().is_empty() && u.edit.question.is_none());
 }
 
-/// Mac #120: a press on a row's number chooses nothing.
+/// Mac #140: Layers shows no # column and no numbers; the rows stay front first.
 #[test]
-fn a_press_on_the_number_column_does_not_choose_the_layer() {
+fn layers_show_no_number_column() {
     let mut u = Ui2::new();
-    let number = |u: &Ui2, n: &str, name: &str| pos2(u.find_all(n).into_iter().find(|p| p.x < 60.0 && (p.y - in_list(u, name).y).abs() < 6.0).expect("the number").x, in_list(u, name).y);
-    for m in [Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT] {
-        u.modifiers = m;
-        u.time_passes();
-        let at = number(&u, "2", "alpha.mp4");
-        u.click(at);
-        assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l1"), "{m:?}");
-        assert!(u.edit.layer_picks.picks.is_empty() && !u.edit.list_takes_arrows());
-        assert!(u.take().is_empty());
+    assert!(u.find_all("#").is_empty(), "no # heading");
+    for name in ["bravo.mp4", "alpha.mp4", "charlie.mp4"] {
+        let y = in_list(&u, name).y;
+        for n in ["1", "2", "3"] { assert!(!u.find_all(n).into_iter().any(|p| p.x < 60.0 && (p.y - y).abs() < 6.0), "{n} beside {name}"); }
     }
-    u.modifiers = Modifiers::NONE;
-    u.time_passes();
-    let at = number(&u, "2", "alpha.mp4");
-    double(&mut u, at);
-    assert!(u.edit.renaming.is_none(), "nor renames it");
-    // the rest of the row chooses as before
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    // the whole row chooses, the left end too
     u.time_passes();
     let row = in_list(&u, "alpha.mp4");
-    u.click(row);
+    u.click(pos2(20.0, row.y));
+    u.time_passes();
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
 
@@ -914,17 +906,12 @@ fn footage_becomes_new_layers() {
     }
 }
 
-/// Mac #128: the # follows the folders, and the followed Duration has the loop mark.
+/// Mac #128 / #140: no numbers beside the folders either, and the followed Duration has the loop mark.
 #[test]
 fn the_number_column_follows_the_folders_and_the_loop_is_marked() {
     let mut u = with_a_folder();
     let beside = |u: &Ui2, n: &str, name: &str| u.find_all(n).into_iter().any(|p| p.x < 50.0 + 20.0 && (p.y - in_list(u, name).y).abs() < 6.0);
-    for (n, name) in [("1", "bravo.mp4"), ("2", "Group"), ("2.1", "alpha.mp4"), ("2.2", "charlie.mp4")] { assert!(beside(&u, n, name), "{n} {name}"); }
-    // closed: the folder keeps its number
-    u.view.outputs[0].folders[0].open = false;
-    u.view.outputs[0].folders.push(crate::folders::FolderView { id: "e".into(), name: "Empty".into(), open: true });
-    u.time_passes();
-    for (n, name) in [("1", "Empty"), ("2", "bravo.mp4"), ("3", "Group")] { assert!(beside(&u, n, name), "{n} {name}"); }
+    for (n, name) in [("1", "bravo.mp4"), ("2", "Group"), ("2.1", "alpha.mp4"), ("2.2", "charlie.mp4")] { assert!(!beside(&u, n, name), "{n} {name}"); }
     // the loop mark stands in the row of the clip the loop follows, the chosen row too
     assert!(u.find_all(I_REPEAT).iter().all(|p| p.x > 250.0));
     u.view.loop_clip = Some("c1".into());
