@@ -189,8 +189,13 @@ struct CutShapeEditor: View {
                             .onChanged { v in change(v, sz) }
                             .onEnded { v in
                                 let still = hypot(v.translation.width, v.translation.height) < 3
+                                var onHandle = false
+                                if case .scale? = drag { onHandle = true }
                                 if let k = penTap, still { pick(k); deletePoint() }
                                 else if let k = tapReduce, still { pick(k) }
+                                else if onHandle, still, let k = pointIndex(at: v.startLocation, sz) {
+                                    pick(k, add: NSEvent.modifierFlags.contains(.shift))   // a click (no drag) on a point under a handle still picks it
+                                }
                                 penTap = nil; tapReduce = nil; marquee = nil; drag = nil; start = nil
                             })
                         .simultaneousGesture(MagnificationGesture()
