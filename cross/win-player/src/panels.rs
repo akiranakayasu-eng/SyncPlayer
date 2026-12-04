@@ -1513,9 +1513,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
+                    let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
-                    // The name of the Cut it shows (the picture is only that part of the movie).
-                    let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id)?.cuts.iter().find(|c| &c.id == k)).map(|c| c.name.clone());
+                    // It shows a Cut: the picture is only that part of the movie.
+                    let cut = shows_cut(v, layer);
                     let r = row(ui, t, lit, |ui| {
                         if inside { ui.add_space(14.0); }
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
@@ -1524,9 +1525,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), lit, p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
                             // on the chosen row in the row's own ink (the accent on the accent would vanish)
-                            if let Some(name) = &cut {
-                                let text = RichText::new(format!("{I_SCISSORS} {name}")).small();
-                                ui.add(egui::Label::new(if lit { text } else { text.color(t.select) }).selectable(false).truncate());
+                            // only the mark: the row has one name, the layer's (Mac #103)
+                            if cut {
+                                let text = RichText::new(I_SCISSORS).small();
+                                mark = ui.add(egui::Label::new(if lit { text } else { text.color(t.select) }).selectable(false)).rect.expand(3.0);
                             }
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 if renaming {
@@ -1551,6 +1553,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         else if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
                     }
                     if r.drag_started() && !renaming { e.dragging = Some(Dragged::Layer(layer.id.clone())); e.layer = Some(layer.id.clone()); }
+                    // The row takes the pointer, so it says what the mark under it is.
+                    let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
@@ -1962,13 +1966,22 @@ fn number(ui: &mut Ui, t: &Theme, p: &Prefs, out: &mut Vec<Action>, layer: &str,
 
 
 
+fn shows_cut(v: &View, layer: &LayerView) -> bool {
+    layer.cut.as_ref().is_some_and(|k| v.clips.iter().find(|c| c.id == layer.clip_id).is_some_and(|c| c.cuts.iter().any(|x| &x.id == k)))
+}
+
+fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)") }
+
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     if e.chosen_layer(v).is_none() {
         ui.add(egui::Label::new(RichText::new(l(p, "左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できます", "Select a layer at the left to adjust its transform, crop, mask and corner pin here")).color(weak(ui))).wrap());
     }
     if let Some(layer) = e.chosen_layer(v) {
-        ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
+            if shows_cut(v, layer) { ui.label(RichText::new(format!("·  {I_SCISSORS}")).strong()).on_hover_text(cut_words(p)); }
+        });
         ui.horizontal(|ui| {
             ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new(l(p, "映像", "Clip")).color(weak(ui))));
             ui.menu_button(format!("{}  {I_CARET_DOWN}", layer.clip), |ui| {
