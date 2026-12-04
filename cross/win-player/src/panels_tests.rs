@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, cut_still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -1238,10 +1238,10 @@ fn the_cut_of_a_layer_is_in_its_properties() {
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|p| p.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
     let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Cut"), right(&u, "Transform"));
     assert!(opacity.y < cut.y && cut.y < transform.y);
-    assert!(u.find_all(I_SCISSORS).is_empty(), "closed at first");
+    assert!(off_the_bar(&u, I_SCISSORS).is_empty(), "closed at first");
     u.click(cut);
     u.frame(vec![]);
-    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut's own row is there");
+    assert!(!off_the_bar(&u, I_SCISSORS).is_empty(), "the Cut's own row is there");
     assert!(u.prefs.folded.iter().any(|f| f == "cut:open"), "{:?}", u.prefs.folded);
     // + makes the Cut of the layer's movie
     u.take();
@@ -1423,6 +1423,13 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     assert_eq!(edits(&u.take()), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
     assert!(u.find_all("notch is too deep").is_empty());
 }
+/// Where `word` is drawn, leaving out the preview's tool bar (its "Cut paths" button is scissors too):
+/// the bar is the row of the grid button.
+fn off_the_bar(u: &Ui2, word: &str) -> Vec<Pos2> {
+    let bar = u.find_all("\u{e296}");
+    u.find_all(word).into_iter().filter(|q| !bar.iter().any(|b| (b.y - q.y).abs() < 4.0)).collect()
+}
+
 /// A layer with a Cut is marked with the scissors only: its row and its header have one name.
 #[test]
 fn a_layer_with_a_cut_is_only_marked() {
@@ -1432,7 +1439,7 @@ fn a_layer_with_a_cut_is_only_marked() {
     u.height = 900.0;
     (u.edit.layer, u.prefs.right_tab) = (Some("l1".into()), 0);
     for _ in 0..3 { u.frame(vec![]); }
-    assert_eq!(u.find_all(I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
+    assert_eq!(off_the_bar(&u, I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
     assert!(u.find_all(&format!("{I_SCISSORS} face")).is_empty() && u.find_all("face").is_empty());
     assert!(!u.find_all(&format!("·  {I_SCISSORS}")).is_empty(), "the header of the chosen layer");
     // the pointer on the row's mark says what it is
@@ -1886,4 +1893,55 @@ fn the_pen_closes_a_path_on_its_first_point_and_draws_another() {
     assert!((c.shape[0].x - 0.25).abs() < 0.02, "{c:?}");
     assert_eq!(c.more.len(), 2);
     assert_eq!(c.more[0].points.len(), 3);
+}
+/// Mac #167: the Cut's paths on the preview. A press on a point takes it (Shift adds), a drag
+/// sends where it goes, a press on the line adds a point there, Delete takes the picked ones;
+/// presses elsewhere are the preview's own (choosing a layer).
+#[test]
+fn the_cut_paths_on_the_preview_take_their_points_and_lines() {
+    use crate::editing::{CutOverlay, CutTarget};
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    let square = [(0.3f32, 0.3f32), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)];
+    let mut line: Vec<(f32, f32)> = square.to_vec();
+    line.push(square[0]);
+    let sides = (0..4).flat_map(|s| (1..24).map(move |k| {
+        let t = k as f32 / 24.0;
+        let (a, b) = (square[s], square[(s + 1) % 4]);
+        (0usize, s, t as f64, (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t))
+    })).collect();
+    u.view.cut_overlay = Some(CutOverlay { paths: vec![(line, false)], points: square.iter().enumerate().map(|(i, q)| (0, i, *q, false)).collect(), handles: vec![], sides });
+    u.view.cut_path_on = true;
+    u.time_passes();
+    u.take();
+    let mut m = u.squares(7.0);
+    assert_eq!(m.len(), 4, "{m:?}");
+    // y up: the first point (0.3, 0.3) is the bottom left one on the screen
+    m.sort_by(|a, b| (b.y, a.x).partial_cmp(&(a.y, b.x)).unwrap());
+    let first = m[0];
+    u.drag(first, first + egui::vec2(20.0, -10.0));
+    let asked = u.take();
+    assert_eq!(asked.first(), Some(&Action::CutGrab(CutTarget::Point(0, 0), false)), "{asked:?}");
+    assert!(asked.iter().any(|a| matches!(a, Action::CutDragTo(..))));
+    assert_eq!(asked.last(), Some(&Action::CutRelease));
+    assert!(!asked.iter().any(|a| matches!(a, Action::PressLayer(..) | Action::PickLayer(..))), "the layer is not moved too");
+    // Shift adds a point
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    u.click(m[1]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::CutGrab(CutTarget::Point(0, _), true))));
+    u.modifiers = Modifiers::NONE;
+    // on the line between two points: a point is added there
+    u.time_passes();
+    u.click(m[0] + (m[1] - m[0]) * 0.5);
+    assert!(u.take().iter().any(|a| matches!(a, Action::CutGrab(CutTarget::Side(0, _, _), false))));
+    // Delete takes the picked points
+    u.edit.delete_wanted = true;
+    u.time_passes();
+    assert!(u.take().contains(&Action::CutDelete));
+    // elsewhere the preview is as always
+    u.time_passes();
+    let inside = m[0] + (m[3] - m[0]) * 0.5;
+    u.click(inside);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))));
 }

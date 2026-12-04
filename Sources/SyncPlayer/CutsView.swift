@@ -24,7 +24,7 @@ extension AppModel {
         var cut = show.clips[ci].cuts[k]
         change(&cut)
         cut.clamp()
-        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut }
+        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut; redrawOverlays() }
     }
 
     /// Delete the movie's Cut; its layers show the whole movie again.
@@ -178,7 +178,7 @@ struct CutShapeEditor: View {
         if let c = cut {
             let aspect = max(0.2, min(5, frameAspect * c.w / c.h))
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
+                WrapRow(spacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
                     IconButton(localPlaying ? "pause.fill" : "play.fill",
@@ -189,7 +189,6 @@ struct CutShapeEditor: View {
                     IconButton("backward.end.fill", L("この窓の再生を最初に戻す（全体の再生や位置は変わらない）", "Back to the start of this window's own playback (the show's playback and position do not change)")) {
                         edT = 0
                     }
-                    Spacer(minLength: 0)
                     // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
                     Button { zoomOpen.toggle() } label: {
                         HStack(spacing: 3) {
@@ -1103,5 +1102,30 @@ struct CutCursorRects: NSViewRepresentable {
             }
         }
         override func viewDidMoveToWindow() { window?.invalidateCursorRects(for: self) }
+    }
+}
+
+/// A row of small controls that wraps onto a second line when the panel is narrow (the Cut editor's toolbar), so no icon is cut off.
+struct WrapRow: Layout {
+    var spacing: CGFloat = 4
+    private func rows(_ subviews: Subviews, width: CGFloat) -> (frames: [CGRect], size: CGSize) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxW: CGFloat = 0
+        for v in subviews {
+            let s = v.sizeThatFits(.unspecified)
+            if x > 0, x + s.width > width { x = 0; y += rowH + spacing; rowH = 0 }
+            frames.append(CGRect(x: x, y: y, width: s.width, height: s.height))
+            x += s.width + spacing; rowH = max(rowH, s.height); maxW = max(maxW, x - spacing)
+        }
+        return (frames, CGSize(width: maxW, height: y + rowH))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(subviews, width: proposal.width ?? .infinity).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let r = rows(subviews, width: bounds.width)
+        for (v, f) in zip(subviews, r.frames) {
+            v.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), proposal: .unspecified)
+        }
     }
 }

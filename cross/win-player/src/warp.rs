@@ -200,6 +200,50 @@ impl Place {
     }
 }
 
+/// Newton's method on a map of the plane: the x with f(x) = target, from `start` (a numeric
+/// Jacobian; steps limited so a fold cannot throw it far).
+fn solve(f: impl Fn((f64, f64)) -> (f64, f64), target: (f64, f64), start: (f64, f64)) -> (f64, f64) {
+    let mut x = start;
+    for _ in 0..40 {
+        let y = f(x);
+        let r = (target.0 - y.0, target.1 - y.1);
+        if r.0.abs() + r.1.abs() < 1e-10 { break; }
+        let e = 1e-6;
+        let (fx, fy) = (f((x.0 + e, x.1)), f((x.0, x.1 + e)));
+        let (a, b, c, d) = ((fx.0 - y.0) / e, (fy.0 - y.0) / e, (fx.1 - y.1) / e, (fy.1 - y.1) / e);
+        let det = a * d - b * c;
+        if det.abs() < 1e-14 { break; }
+        let (mut dx, mut dy) = ((d * r.0 - b * r.1) / det, (-c * r.0 + a * r.1) / det);
+        let len = dx.hypot(dy);
+        if len > 0.25 { (dx, dy) = (dx * 0.25 / len, dy * 0.25 / len); }
+        x = (x.0 + dx, x.1 + dy);
+    }
+    x
+}
+
+/// The mesh position whose place in the picture is `c` (the inverse of `canvas`).
+pub fn mesh_param(s: &Look, c: (f64, f64)) -> (f64, f64) {
+    if s.fit_nodes().is_none() { return c; }
+    solve(|q| canvas(s, q.0.clamp(0.0, 1.0), q.1.clamp(0.0, 1.0)), c, c)
+}
+
+/// Where a place of the picture (u, v as fractions, v up) shows on the Screen: through the corner
+/// pin, the mesh and the layer's place (the same as `vertices`), for drawing a Cut's paths there.
+pub fn picture_to_screen(s: &Look, view: f64, video: f64, c: (f64, f64)) -> (f64, f64) {
+    let q = corners(s, view, video);
+    let (h, p, m) = (Homography::new(&q), Place::new(s, &q, view), s.mesh_offsets());
+    let uv = mesh_param(s, c);
+    let o = h.map(c.0, c.1);
+    let d = mesh_offset(s, &m, uv.0, uv.1);
+    p.map((o.0 + d.0, o.1 + d.1))
+}
+
+/// The place of the picture shown at `at` on the Screen (the inverse of `picture_to_screen`, by
+/// Newton's method from `near`, a place close to it: the point being dragged), Mac #167.
+pub fn screen_to_picture(s: &Look, view: f64, video: f64, at: (f64, f64), near: (f64, f64)) -> (f64, f64) {
+    solve(|c| picture_to_screen(s, view, video, c), at, near)
+}
+
 /// Grid vertices (output x,y + source u,v) for one layer's look, (N+1)² of them, row by row.
 pub fn vertices(s: &Look, view: f64, video: f64) -> Vec<[f32; 4]> {
     let q = corners(s, view, video);
@@ -237,6 +281,30 @@ pub fn indices() -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_place_of_the_picture_goes_to_the_screen_and_back() {
+        let mut s = Look::default();
+        s.rotation = 20.0;
+        s.scale = 0.8;
+        s.pos_x = 0.05;
+        s.corners = Some([0.1, 0.1, 0.9, 0.15, 0.85, 0.9, 0.12, 0.8]);
+        s.mesh_cols = 2;
+        s.mesh_rows = 2;
+        s.mesh = vec![0.0; 18];
+        s.mesh[8] = 0.05;   // the middle point pushed right
+        s.mesh[9] = -0.03;
+        for c in [(0.5, 0.5), (0.2, 0.7), (0.9, 0.1), (0.33, 0.41)] {
+            let at = picture_to_screen(&s, 16.0 / 9.0, 16.0 / 9.0, c);
+            let back = screen_to_picture(&s, 16.0 / 9.0, 16.0 / 9.0, at, (c.0 + 0.08, c.1 - 0.06));
+            assert!((back.0 - c.0).abs() < 1e-6 && (back.1 - c.1).abs() < 1e-6, "{c:?} {back:?}");
+        }
+        // with nothing set the picture fills the Screen as `vertices` draws it
+        let plain = Look::default();
+        let v = vertices(&plain, 16.0 / 9.0, 16.0 / 9.0);
+        let k = (N / 2) * (N + 1) + N / 4;
+        let (x, y) = picture_to_screen(&plain, 16.0 / 9.0, 16.0 / 9.0, (v[k][2] as f64, v[k][3] as f64));
+        assert!((x - v[k][0] as f64).abs() < 1e-5 && (y - v[k][1] as f64).abs() < 1e-5);
+    }
     #[test]
     fn a_shape_following_lattice_moves_the_pictures_points() {
         let mut s = Look::default();

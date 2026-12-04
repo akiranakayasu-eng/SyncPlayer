@@ -4,10 +4,10 @@
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
 #[path = "cuts.rs"]
-mod cuts;
+pub(crate) mod cuts;
 
 use crate::edit::{self, Change, Edge, Field};
-use crate::editing::Drawing;
+use crate::editing::{CutOverlay, CutTarget, Drawing};
 use crate::handles::Mode;
 use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
@@ -80,6 +80,9 @@ pub struct View {
     pub cut_still: Option<(String, egui::TextureId)>,
     /// The points being edited, drawn over the preview.
     pub editing: Option<Drawing>,
+    /// The chosen layer's Cut paths while their mode is on (Mac #167), and whether it is on.
+    pub cut_overlay: Option<CutOverlay>,
+    pub cut_path_on: bool,
     /// This PC plays sound, and the clip (id) it plays.
     pub audio_on: bool,
     /// This seat's volume (0...1) and output device name (None = the system's default).
@@ -189,6 +192,13 @@ pub enum Action {
     /// The pointer is at (x, y) while that drag goes on; shift held.
     DragLayer(f64, f64, bool),
     ReleaseLayer,
+    /// The preview's Cut paths (Mac #167): the mode on or off; a press on a point, handle or line
+    /// (Shift: picks several); the held one dragged to (x, y) (fractions, y up); let go; Delete.
+    CutPathMode,
+    CutGrab(CutTarget, bool),
+    CutDragTo(f64, f64),
+    CutRelease,
+    CutDelete,
     /// The hand tool (P).
     ToggleHand,
     /// The selection (arrow) tool (V): the hand tool off.
@@ -327,12 +337,14 @@ pub struct Edit {
     point: Option<usize>,
     /// A left drag on the picture (move, turn, scale) is going on; the editing gestures of the App.
     gesturing: bool,
+    /// A Cut point or handle is held on the preview (Mac #167).
+    cut_held: bool,
     /// The Cuts of the footage whose details are open (cuts.rs).
     pub(crate) cuts: cuts::CutUi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum List { Layers, Footage, Folder, CutPoints }
+enum List { Layers, Footage, Folder, CutPoints, PreviewCut }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
@@ -508,7 +520,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // A press outside the left column: Delete and ↑ ↓ are no longer the lists'. (The Cut's outline,
     // in the right column, takes them itself just after.)
     if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
-        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() { e.last_list = None; }
+        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() && !e.cut_held { e.last_list = None; }
     }
     if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
@@ -559,7 +571,9 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             crate::marks::labels(&painter, at, &v.labels);
             let held = e.point.is_some();
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
-            if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
+            // the Cut's paths take presses on their points, handles and lines first (Mac #167)
+            let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
+            if let Some(d) = v.editing.as_ref().filter(|_| !cut_took) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
             else if !v.hand {
                 // Mac #152: a right click chooses the layer under the pointer and opens its menu
@@ -575,7 +589,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
             // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
             // layer (inside it), turns it (just outside a corner) or picks another; a press picks.
-            if !held && e.point.is_none() {
+            if !held && e.point.is_none() && !cut_took {
                 let primary = r.dragged_by(egui::PointerButton::Primary);
                 if r.dragged_by(egui::PointerButton::Middle) || (v.hand && primary) {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -669,6 +683,8 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        let has_cut = e.chosen_layer(v).is_some_and(|l| l.cut.is_some());
+        if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Cut のパス。選んだレイヤーの Cut のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Cut の編集窓のペンで", "Cut paths. Shows the chosen layer's Cut paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Cut editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
@@ -722,6 +738,61 @@ fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &
     ui.add_enabled(enabled, egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked()
 }
 
+
+/// The Cut's paths over the preview (Mac #167): closed white, open yellow; points as squares (picked
+/// cyan), the picked points' handles.
+fn draw_cut_paths(ui: &Ui, o: &CutOverlay, at: egui::Rect, room: egui::Rect) {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let painter = ui.painter().with_clip_rect(room);
+    let cyan = Color32::from_rgb(0, 220, 230);
+    for (line, open) in &o.paths {
+        painter.add(egui::Shape::line(line.iter().map(|q| on(*q)).collect(), egui::Stroke::new(1.5, if *open { Color32::YELLOW } else { Color32::WHITE })));
+    }
+    for (_, _, _, end, from) in &o.handles {
+        painter.line_segment([on(*from), on(*end)], egui::Stroke::new(1.0, cyan));
+        painter.circle_filled(on(*end), 3.5, cyan);
+    }
+    for (_, _, q, picked) in &o.points {
+        let sq = egui::Rect::from_center_size(on(*q), egui::vec2(7.0, 7.0));
+        painter.rect(sq, 0.0, if *picked { cyan } else { Color32::WHITE }, egui::Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
+    }
+}
+
+/// What of the Cut's paths lies under `pos`: a handle end, a point, then a line (within 8 points).
+fn cut_target(o: &CutOverlay, at: egui::Rect, pos: egui::Pos2) -> Option<CutTarget> {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let near = |q: (f32, f32), r: f32| on(q).distance(pos) <= r;
+    if let Some(h) = o.handles.iter().rev().find(|h| near(h.3, 8.0)) { return Some(if h.2 { CutTarget::Out(h.0, h.1) } else { CutTarget::In(h.0, h.1) }); }
+    if let Some(p) = o.points.iter().rev().find(|p| near(p.2, 8.0)) { return Some(CutTarget::Point(p.0, p.1)); }
+    o.sides.iter().map(|s| (s, on(s.3).distance(pos))).filter(|x| x.1 <= 6.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(s, _)| CutTarget::Side(s.0, s.1, s.2))
+}
+
+/// Draws the Cut's paths and takes a press on them; everything else is left to the preview's own
+/// handling (choosing, moving, turning layers, the hand). True while a press is theirs.
+fn cut_paths(ui: &mut Ui, o: &CutOverlay, at: egui::Rect, room: egui::Rect, r: &egui::Response, e: &mut Edit, out: &mut Vec<Action>) -> bool {
+    draw_cut_paths(ui, o, at, room);
+    let was = e.cut_held;
+    let (pressed, down, pos, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.shift));
+    if pressed && r.hovered() {
+        if let Some(target) = pos.and_then(|q| cut_target(o, at, q)) {
+            out.push(Action::CutGrab(target, shift));
+            (e.cut_held, e.last_list) = (true, Some(List::PreviewCut));
+            return true;
+        }
+    }
+    if let Some(q) = pos.filter(|_| r.hovered() && !e.cut_held) {
+        if cut_target(o, at, q).is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand); }
+    }
+    if e.cut_held {
+        if down {
+            if let Some(q) = pos.filter(|_| r.dragged()) { let f = crate::zoom::fraction(at, q); out.push(Action::CutDragTo(f.0, f.1)); }
+        } else {
+            e.cut_held = false;
+            out.push(Action::CutRelease);
+        }
+    }
+    was || e.cut_held
+}
 
 /// Right click on the Mesh: a menu for the point under the pointer (or the open ground), after Adobe's
 /// point menus. Each item says what it does.
@@ -1458,6 +1529,7 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
             (e.chosen_folder, e.last_list) = (None, None);
         },
         // The outline pressed last: its picked points go (not the footage row behind it).
+        Some(List::PreviewCut) => out.push(Action::CutDelete),
         Some(List::CutPoints) => {
             let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
             if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
