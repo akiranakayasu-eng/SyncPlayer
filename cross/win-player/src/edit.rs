@@ -629,6 +629,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 k["id"] = json!(kid);
                 Some((copy_of_clip(doc, &clip, Some(k))?, kid))
             });
+            let mut removed: Option<String> = None;
             let mut found = false;
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
@@ -639,13 +640,20 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                         copy["id"] = json!(id);
                         if let Some((clip, cut)) = &own { copy["clipID"] = json!(clip); copy["cutID"] = json!(cut); }
                         a.insert(k + 1, copy);
-                    } else { a.remove(k); }
+                    } else { removed = Some(text(&a.remove(k), "clipID").to_string()); }
                     found = true;
                     break;
                 }
                 if found { break; }
             }
             if !found { return Err(gone()); }
+            // the loop followed this layer's movie and no layer shows it any more: stop following,
+            // the length stays as a typed one (AppModel.swift removeLayers)
+            if let Some(clip) = removed.filter(|clip| text(doc, "loopClip") == clip) {
+                let mut used = false;
+                each_layer(doc, |l| used |= text(l, "clipID") == clip);
+                if !used { doc.as_object_mut().map(|o| o.remove("loopClip")); }
+            }
         }
         Change::MoveLayer { layer, by } => {
             for s in list_mut(doc, "seats") {
@@ -1045,7 +1053,15 @@ mod tests {
         to(&mut d, "c4");
         assert_eq!((layer(&d, 0).get("cutID"), layer(&d, 1).get("cutID"), d["clips"][3].get("cuts")), (None, None, None));
     }
-    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
+    #[test]
+    fn the_loop_stops_following_a_movie_with_its_last_layer() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::Loop { together: true, length: 4.0, clip: Some("c1".into()) }).unwrap();
+        apply(&mut d, &Change::RemoveLayer { layer: "l1".into() }).unwrap();
+        assert_eq!(d["loopClip"], "c1", "another layer still shows it");
+        apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
+        assert_eq!((d.get("loopClip"), d["loopLength"].as_f64(), d["clips"].as_array().map(|a| a.len())), (None, Some(4.0), Some(2)));
+    }    fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
     #[test]
     fn screens_are_added_moved_and_removed_with_one_full_to_a_display() {
         let mut d = sample();

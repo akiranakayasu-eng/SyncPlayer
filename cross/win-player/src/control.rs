@@ -292,6 +292,14 @@ impl App {
                 let clip = if v { self.loop_clip.clone() } else { None };
                 self.change(Change::Loop { together: v, length: self.loop_fixed, clip });
             }
+            Action::ToggleLoopToClip(id) => {
+                // off keeps the length as a typed one (AppModel.swift toggleLoopToClip)
+                if self.loop_clip.as_ref() == Some(&id) {
+                    self.change(Change::Loop { together: self.loop_together, length: self.loop_fixed, clip: None });
+                    let t = self.tr("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)");
+                    self.notify(t);
+                } else { self.apply(Action::LoopToClip(Some(id))); }
+            }
             Action::LoopToClip(id) => {
                 // AppModel.swift loopToClip (:1296)
                 let length = id.as_ref().map(|i| self.clip_length(i)).unwrap_or(0.0);

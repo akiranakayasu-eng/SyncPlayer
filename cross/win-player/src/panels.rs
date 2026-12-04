@@ -131,6 +131,8 @@ pub enum Action {
     SetLoopTogether(bool),
     /// The loop follows this clip's length (None: the longest clip).
     LoopToClip(Option<String>),
+    /// A row's menu: the loop follows this clip, or stops following it (toggleLoopToClip).
+    ToggleLoopToClip(String),
     SwitchSeat(String),
     /// Sound on this PC, and which clip's.
     SetAudio(bool),
@@ -384,6 +386,7 @@ const I_UP: &str = "\u{e08e}";
 const I_DOWN: &str = "\u{e03e}";
 const I_SWAP: &str = "\u{e094}";
 const I_CARET_DOWN: &str = "\u{e136}";
+const I_CHECK: &str = "\u{e182}";
 const I_CARET_RIGHT: &str = "\u{e13a}";
 const I_FILM: &str = "\u{e792}";
 const I_MONITOR: &str = "\u{e32e}";
@@ -1078,9 +1081,28 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
     ui.add_space(2.0);
 }
 
-fn length_text(ui: &mut Ui, seconds: f64) {
+/// The Duration of a row. `followed`: the loop length follows this clip (LengthText): bold and, off
+/// the chosen row, cyan. The font has no bold, so it is drawn twice, half a point apart.
+fn length_text(ui: &mut Ui, seconds: f64, followed: bool, chosen: bool, japanese: bool) {
     let s = if seconds > 0.0 { time_string(seconds) } else { "—".into() };
-    ui.label(RichText::new(s).monospace().small().color(weak(ui)));
+    let color = if followed && !chosen { LOOP_CYAN } else { weak(ui) };
+    let text = RichText::new(&s).monospace().small().color(color);
+    if !followed { ui.label(text); return; }
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
+    let (rect, r) = ui.allocate_exact_size(galley.size() + egui::vec2(0.6, 0.0), egui::Sense::hover());
+    ui.painter().galley(rect.min, galley.clone(), color);
+    ui.painter().galley(rect.min + egui::vec2(0.6, 0.0), galley, color);
+    r.on_hover_text(if japanese { "長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）" } else { "Duration (the loop length follows this clip; right-click to turn off)" });
+}
+
+const LOOP_CYAN: Color32 = Color32::from_rgb(50, 215, 235);
+
+/// The row menu's switch: the loop length follows this clip, with a check mark while it does.
+fn loop_switch(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, clip: &str) {
+    let words = l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length");
+    let on = v.loop_clip.as_deref() == Some(clip);
+    let words = if on { format!("{I_CHECK} {words}") } else { words.to_string() };
+    if ui.add_enabled(v.is_master, egui::Button::new(words)).clicked() { out.push(Action::ToggleLoopToClip(clip.to_string())); ui.close(); }
 }
 
 /// A list row with the chosen one filled, text in the matching ink. Returns the whole row's presses.
@@ -1452,7 +1474,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, layer.length);
+                            length_text(ui, layer.length, v.loop_clip.as_ref() == Some(&layer.clip_id), lit, p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
                             // on the chosen row in the row's own ink (the accent on the accent would vanish)
                             if let Some(name) = &cut {
@@ -1558,7 +1580,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { crate::warnhelp::warning(ui, RichText::new(l(p, "⚠ 開けない", "⚠ can't open")).color(t.bad), "can't open", t.bad, p.japanese); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            length_text(ui, c.length);
+                            length_text(ui, c.length, v.loop_clip.as_ref() == Some(&c.id), e.clip_picks.lit(&c.id, e.clip.as_deref()), p.japanese);
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
                             });
@@ -1694,7 +1716,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
             if ui.button(l(p, "ファイルから選ぶ…", "Choose a File…")).clicked() { out.push(Action::LayerFromFile(layer.id.clone())); ui.close(); }
         });
         if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(layer.clip_id.clone())); ui.close(); }
-        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(layer.clip_id.clone()))); ui.close(); }
+        loop_switch(ui, v, p, out, &layer.clip_id);
         if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); ui.close(); }
         if ui.button(l(p, "複製", "Duplicate")).clicked() {
             let id = edit::new_id();
@@ -1733,7 +1755,7 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
             if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
         }
         if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
-        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "ループの長さをこの映像に合わせる", "Loop to This Clip's Length"))).clicked() { out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close(); }
+        loop_switch(ui, v, p, out, &c.id);
         if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(c.id.clone())); ui.close(); }
         ui.separator();
     }
