@@ -49,8 +49,8 @@ impl App {
     pub fn set_doc(&mut self, doc: Value) -> bool {
         // This PC's seat by id: renamed, it goes on under its new name; removed, the first one.
         let seats = doc["seats"].as_array();
-        let name = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["name"].as_str()).map(String::from);
-        match Loaded::build(self.path.clone(), doc, name.as_deref(), self.args.w, self.args.h) {
+        let id = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["id"].as_str()).map(String::from);
+        match Loaded::build(self.path.clone(), doc, id.as_deref(), self.args.w, self.args.h) {
             Ok(l) => {
                 self.update_show(l);
                 self.store.due = Some(Instant::now() + AFTER);
@@ -93,9 +93,10 @@ impl App {
         let mut doc = self.doc.clone();
         if let Ok(mut disk) = edit::read(&path) {
             if edit::normalize(&mut disk).is_ok() && disk["id"] == doc["id"] {
-                let mine = edit::for_file(&doc, &self.seat_name);
-                if edit::for_file(&self.store.base, &self.seat_name) != edit::for_file(&disk, &self.seat_name) && disk != mine {
-                    doc = edit::merge_from_disk(&self.store.base, &doc, &disk, &self.seat_name);
+                // by id: this PC's seat may have another name here or in the file
+                let mine = edit::for_file(&doc, &self.seat_id);
+                if edit::for_file(&self.store.base, &self.seat_id) != edit::for_file(&disk, &self.seat_id) && disk != mine {
+                    doc = edit::merge_from_disk(&self.store.base, &doc, &disk, &self.seat_id);
                 }
             }
         }
@@ -106,7 +107,7 @@ impl App {
                 Err(e) => { let t = format!("{}: {e}", self.tr("控えを作れないので書いていません", "Not written: no backup could be made")); return self.notify(t); }
             }
         }
-        match edit::write(&path, &edit::for_file(&doc, &self.seat_name)) {
+        match edit::write(&path, &edit::for_file(&doc, &self.seat_id)) {
             Ok(()) => {
                 if doc != self.doc { let d = doc.clone(); self.set_doc(d); self.store.due = None; }
                 self.store.base = doc;
@@ -128,7 +129,7 @@ impl App {
             }
         }
         let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        match edit::write(&to, &edit::for_file(&doc, &self.seat_name)) {
+        match edit::write(&to, &edit::for_file(&doc, &self.seat_id)) {
             Ok(()) => {
                 self.path = to;
                 self.store.base = doc.clone();
@@ -137,7 +138,7 @@ impl App {
                 self.store.backed_up.insert(self.path.clone()); // just made here
                 if !self.args.local {
                     crate::memory::remember_show(&self.path);
-                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_name); }
+                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_id, &self.seat_name); }
                 }
                 let t = format!("{}: {name}", self.tr("保存", "Saved"));
                 self.notify(t);

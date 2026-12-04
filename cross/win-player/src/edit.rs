@@ -826,7 +826,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
 pub fn for_file(doc: &Value, seat: &str) -> Value {
     let mut d = doc.clone();
     d["version"] = json!(3);
-    let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat).or_else(|| a.first())).cloned().unwrap_or(json!({}));
+    let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "id") == seat).or_else(|| a.iter().find(|s| text(s, "name") == seat)).or_else(|| a.first())).cloned().unwrap_or(json!({}));
     d["outputs"] = mine.get("outputs").cloned().unwrap_or(json!([]));
     for k in ["audioClip", "audioOn", "audioVolume", "audioDevice"] {
         match mine.get(k) {
@@ -845,9 +845,11 @@ pub fn merge_from_disk(base: &Value, mine: &Value, disk: &Value, my_seat: &str) 
     let find = |a: &[Value], id: &str| a.iter().find(|s| text(s, "id") == id).cloned();
     let (bs, ds) = (arr(base, "seats"), arr(disk, "seats"));
     let mut seats = arr(mine, "seats");
+    // this PC's seat (`my_seat`: its id, or its name) is known by id, whatever it is called there
+    let my_id = seats.iter().find(|s| text(s, "id") == my_seat).or_else(|| seats.iter().find(|s| text(s, "name") == my_seat)).map(|s| text(s, "id").to_string()).unwrap_or_default();
     for d in &ds {
         let id = text(d, "id");
-        if text(d, "name") == my_seat { continue; }
+        if id == my_id { continue; }
         match seats.iter().position(|s| text(s, "id") == id) {
             Some(i) => if find(&bs, id).as_ref() == Some(&seats[i]) { seats[i] = d.clone(); },
             None => if find(&bs, id).is_none() { seats.push(d.clone()); },
@@ -856,7 +858,7 @@ pub fn merge_from_disk(base: &Value, mine: &Value, disk: &Value, my_seat: &str) 
     // A seat deleted elsewhere and not changed here goes too; never this PC's seat.
     seats.retain(|s| {
         let id = text(s, "id");
-        !(text(s, "name") != my_seat && find(&ds, id).is_none() && find(&bs, id).as_ref() == Some(s))
+        !(id != my_id && find(&ds, id).is_none() && find(&bs, id).as_ref() == Some(s))
     });
     let mut clips = arr(mine, "clips");
     let bc = arr(base, "clips");
@@ -1399,6 +1401,25 @@ mod tests {
         assert_eq!(ids(&m, 0), ["c1", "c2"]);
         assert_eq!(ids(&m, 1), ["c1", "c2", "c1"]);
         assert_eq!(m["clips"].as_array().unwrap().len(), 3);
+    }
+    #[test]
+    fn this_pcs_seat_is_merged_by_its_id_when_renamed() {
+        let mut base = sample();
+        normalize(&mut base).unwrap();
+        let id = text(&base["seats"][1], "id").to_string();
+        // renamed here, its name taken by the other seat; the file has changes to that other seat
+        let mut mine = base.clone();
+        apply(&mut mine, &Change::RenameSeat { seat: id.clone(), name: "Left".into() }).unwrap();
+        mine["seats"][0]["name"] = json!("B");
+        let mut disk = base.clone();
+        disk["seats"][1]["audioOn"] = json!(true);
+        let m = merge_from_disk(&base, &mine, &disk, &id);
+        assert_eq!((text(&m["seats"][1], "name"), m["seats"][1].get("audioOn")), ("Left", None), "this PC's seat is not replaced");
+        assert_eq!(m["seats"].as_array().unwrap().len(), 2);
+        // the top level of the file (for old versions) is this PC's seat, found by id
+        let mut doc = m.clone();
+        doc["seats"][1]["audioVolume"] = json!(0.25);
+        assert_eq!(for_file(&doc, &id)["audioVolume"].as_f64(), Some(0.25));
     }
     #[test]
     fn writing_replaces_the_file_whole_and_a_backup_keeps_the_old_one() {

@@ -700,10 +700,10 @@ mod tests {
         let mut named = seats();
         named[0].name = long.into();
         named[0].screens = (1..=6).map(|n| format!("Screen {n}")).collect();
-        let mut me = machine("NAKA-MOUSE-DESKTOP", "win", Some(long), None, "0.1.0-win");
+        let mut me = machine("NAKA-MOUSE-DESKTOP", "win", Some(long), None, "0.2.0-win");
         (me.this_pc, me.master, me.warn) = (true, true, Some("missing mask".into()));
         let all = vec![me, machine("air", "mac", Some(long), Some(-12.4), "0.3.9"), machine("quiet", "mac", None, Some(2.5), "0.3.9")];
-        let v = MapView { machines: judge(&named, all, "0.1.0-win", japanese), seats: named, is_master: true, own: "A".into(), listed: false, japanese, status: vec![] };
+        let v = MapView { machines: judge(&named, all, "0.2.0-win", japanese), seats: named, is_master: true, own: "A".into(), listed: false, japanese, status: vec![] };
         let (mut e, mut asked, mut as_list) = (crate::panels::Edit::default(), vec![], list);
         let p = crate::panels::tests::Ui2::new().prefs;
         let mut out = None;
