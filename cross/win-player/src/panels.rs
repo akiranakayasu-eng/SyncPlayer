@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 #[derive(Clone)]
-pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
     /// Position (fractions of the Screen), scale, rotation (degrees).
     pub pos: [f64; 2], pub scale: f64, pub rotation: f64,
     /// Crop (left, right, top, bottom) and feather as fractions of the movie.
@@ -25,13 +25,13 @@ pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, p
     /// The mask image is there and reads (true with no mask).
     pub mask_ok: bool }
 #[derive(Clone)]
-pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
+pub struct OutputView { pub folders: Vec<crate::folders::FolderView>, pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// The display it is on (0 = main) and whether it is full screen there.
     pub display: usize, pub full: bool,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
     pub blend: [f64; 5] }
 #[derive(Clone)]
-pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
+pub struct ClipView { pub folder: Option<String>, pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
     /// Width, height, frames a second, and whether the spacing varies.
     pub info: Option<(u32, u32, f64, bool)> }
 
@@ -57,6 +57,7 @@ pub struct View {
     pub resting: bool,
     pub outputs: Vec<OutputView>,
     pub clips: Vec<ClipView>,
+    pub footage_folders: Vec<crate::folders::FolderView>,
     pub status: Vec<StatusLine>,
     /// A show is being opened (the file dialog is up, or movies are being read).
     pub busy: bool,
@@ -236,6 +237,10 @@ pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize),
 pub struct Edit {
     /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
     menu_point: Option<usize>,
+    /// A movie being dragged toward a Footage folder.
+    clip_dragging: Option<String>,
+    /// The folder whose name is being typed (and the text).
+    folder_renaming: Option<(String, String)>,
     time: Option<String>,
     looplen: Option<String>,
     focus_field: bool,
@@ -1242,6 +1247,7 @@ fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
 /// The buttons under Layers (the Mac's ListBar: add, delete, forward, backward) and duplicate.
 fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
+    let picked: Vec<String> = if e.layer_picks.picks.is_empty() { e.chosen_layer(v).map(|l| l.id.clone()).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() };
     let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
     ui.horizontal(|ui| {
         // A new layer shows the chosen layer's movie, else the first (as the Mac's + takes the first).
@@ -1264,6 +1270,7 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         if tool(ui, I_TILE, o.layers.len() > 1, l(p, "4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) {
             out.push(Action::Edit(Change::Tile { screen: o.id.clone() }));
         }
+        new_folder_button(ui, p, e, out, Some(&o.id), picked.clone());
         ui.add_space(6.0);
         // number 1 is the front
         let (front, back) = chosen.as_ref().map(|c| (c.1 == 1, c.1 == o.layers.len())).unwrap_or((true, true));
@@ -1315,6 +1322,8 @@ fn remove_clip(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &st
 
 fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
+        let picked: Vec<String> = if e.clip_picks.picks.is_empty() { e.clip.clone().into_iter().collect() } else { e.clip_picks.picks.iter().cloned().collect() };
+        new_folder_button(ui, p, e, out, None, picked);
         if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。それぞれレイヤーもできる）", "Add clips… (each also gets a layer)")) { out.push(Action::AddClips); }
         let chosen = e.clip.clone().filter(|id| v.clips.iter().any(|c| &c.id == id));
         if tool(ui, I_SWAP, !v.busy && chosen.is_some(), l(p, "選んだ映像を別のファイルに差し替える…", "Replace the chosen clip's file…")) {
@@ -1340,13 +1349,29 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 // Numbered from the front (1 = frontmost), as on the Mac; the number stays with the
                 // layer when the view is sorted.
                 let mut rows: Vec<egui::Rect> = vec![];
+                let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
                 let order = layer_order(v, e);
-                for k in lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length) {
+                let shown_order = lists::order(&o.layers, e.layer_sort, |l| &l.name, |l| l.length);
+                let steps = crate::folders::plan(&shown_order, |i| o.layers[i].folder.clone(), &o.folders);
+                // Dragging reorders only when every layer has a row (a closed folder hides its layers).
+                let can_drag = steps.iter().filter(|s| matches!(s, crate::folders::Step::Item(..))).count() == o.layers.len();
+                for step in steps {
+                    let (k, inside) = match step {
+                        crate::folders::Step::Folder(fi, count) => {
+                            let f = &o.folders[fi];
+                            let members: Vec<&LayerView> = o.layers.iter().filter(|l| l.folder.as_deref() == Some(f.id.as_str())).collect();
+                            let all_hidden = count > 0 && members.iter().all(|l| !l.visible);
+                            if let Some(rect) = folder_row(ui, p, t, e, out, Some(&o.id), f, count, Some(all_hidden)) { folder_rects.push((rect, f.id.clone())); }
+                            continue;
+                        }
+                        crate::folders::Step::Item(k, inside) => (k, inside),
+                    };
                     let layer = &o.layers[k];
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
                     let r = row(ui, t, e.layer_picks.lit(&layer.id, chosen.as_deref()), |ui| {
+                        if inside { ui.add_space(14.0); }
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1371,11 +1396,11 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // front to back).
                     let r = r.interact(egui::Sense::click_and_drag());
                     // A hand over the row where it can be grabbed (open; closed while dragging; Akira 2026-12-03).
-                    if e.layer_sort.is_none() && !renaming {
+                    if e.layer_sort.is_none() && !renaming && can_drag {
                         if r.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing); }
                         else if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
                     }
-                    if r.drag_started() && e.layer_sort.is_none() && !renaming { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
+                    if r.drag_started() && e.layer_sort.is_none() && !renaming && can_drag { e.dragging = Some((layer.id.clone(), rows.len() - 1)); e.layer = Some(layer.id.clone()); }
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
@@ -1413,8 +1438,13 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if !ui.input(|i| i.pointer.primary_down()) {
                         e.dragging = None;
+                        // Let go over a folder's row: into that folder.
+                        let over = pointer.and_then(|at| folder_rects.iter().find(|(r, _)| r.contains(at)).map(|(_, f)| f.clone()));
+                        if let Some(folder) = over {
+                            let items = if e.layer_picks.picks.contains(&id) { e.layer_picks.picks.iter().cloned().collect() } else { vec![id.clone()] };
+                            out.push(Action::Edit(Change::FolderMove { screen: Some(o.id.clone()), items, folder: Some(folder) }));
                         // From row `from` to the gap `place`: the number it ends up with.
-                        if let Some(from) = o.layers.iter().position(|l| l.id == id) {
+                        } else if let Some(from) = o.layers.iter().position(|l| l.id == id) {
                             let number = if place > from { place } else { place + 1 };
                             if number != from + 1 { out.push(Action::Edit(Change::PlaceLayer { layer: id, number })); }
                         }
@@ -1427,9 +1457,22 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 column_header(ui, p, t, &mut e.clip_sort, false);
                 let order = clip_order(v, e);
-                for k in lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length) {
+                let shown_order = lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length);
+                let steps = crate::folders::plan(&shown_order, |i| v.clips[i].folder.clone(), &v.footage_folders);
+                let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
+                let mut clip_rects: Vec<(egui::Rect, String)> = vec![];
+                for step in steps {
+                    let (k, inside) = match step {
+                        crate::folders::Step::Folder(fi, count) => {
+                            let f = &v.footage_folders[fi];
+                            if let Some(rect) = folder_row(ui, p, t, e, out, None, f, count, None) { folder_rects.push((rect, f.id.clone())); }
+                            continue;
+                        }
+                        crate::folders::Step::Item(k, inside) => (k, inside),
+                    };
                     let c = &v.clips[k];
                     let r = row(ui, t, e.clip_picks.lit(&c.id, e.clip.as_deref()), |ui| {
+                        if inside { ui.add_space(14.0); }
                         ui.add(egui::Label::new(icon(I_FILM, 14.0)).selectable(false));
                         if c.broken { ui.colored_label(t.bad, l(p, "⚠ 開けない", "⚠ can't open")); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1439,6 +1482,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                             });
                         });
                     });
+                    clip_rects.push((r.rect, c.id.clone()));
+                    let r = r.interact(egui::Sense::click_and_drag());
+                    if r.drag_started() { e.clip_dragging = Some(c.id.clone()); e.clip = Some(c.id.clone()); }
                     if r.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.clip_picks.click(&c.id, e.clip.as_deref(), &order, m.command, m.shift);
@@ -1452,6 +1498,22 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     r.context_menu(|ui| footage_menu(ui, v, p, e, out, c));
 
                 }
+                // A movie dragged and let go: over a folder's row it goes in; over a movie, into that
+                // movie's folder (or out of folders).
+                if let Some(id) = e.clip_dragging.clone() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                    if !ui.input(|i| i.pointer.primary_down()) {
+                        e.clip_dragging = None;
+                        if let Some(at) = ui.input(|i| i.pointer.latest_pos()) {
+                            let target = folder_rects.iter().find(|(r, _)| r.contains(at)).map(|(_, f)| Some(f.clone()))
+                                .or_else(|| clip_rects.iter().find(|(r, _)| r.contains(at)).map(|(_, cid)| v.clips.iter().find(|c| &c.id == cid).and_then(|c| c.folder.clone())));
+                            if let Some(folder) = target {
+                                let items = if e.clip_picks.picks.contains(&id) { e.clip_picks.picks.iter().cloned().collect() } else { vec![id.clone()] };
+                                out.push(Action::Edit(Change::FolderMove { screen: None, items, folder }));
+                            }
+                        }
+                    }
+                }
                 clip_buttons(ui, v, p, e, out);
             });
             if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
@@ -1459,9 +1521,89 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
     });
 }
 
+/// A folder's row in the Layers (`screen` Some, with an eye) or Footage list: a press opens or closes it,
+/// a double click renames, the right-click menu deletes it (its items stay). Returns its rectangle, the
+/// place to let a dragged item go.
+#[allow(clippy::too_many_arguments)]
+fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, f: &crate::folders::FolderView, count: usize, all_hidden: Option<bool>) -> Option<egui::Rect> {
+    let renaming = e.folder_renaming.as_ref().map(|r| r.0 == f.id).unwrap_or(false);
+    let mut eye = egui::Rect::NOTHING;
+    let mut typed: Option<Option<String>> = None;
+    let r = row(ui, t, false, |ui| {
+        ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false));
+        ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
+        if let Some(hidden) = all_hidden {
+            eye = ui.add(egui::Label::new(icon(if hidden { I_EYE_OFF } else { I_EYE }, 14.0)).selectable(false)).rect.expand(3.0);
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.label(RichText::new(count.to_string()).small().color(weak(ui)));
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                if renaming {
+                    if let Some((_, text)) = e.folder_renaming.as_mut() {
+                        let edit = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                        edit.request_focus();
+                        if ui.input(|i| i.key_pressed(egui::Key::Enter)) { typed = Some(Some(text.clone())); }
+                        else if ui.input(|i| i.key_pressed(egui::Key::Escape)) { typed = Some(None); }
+                    }
+                } else {
+                    ui.add(egui::Label::new(RichText::new(&f.name).strong()).truncate().selectable(false));
+                }
+            });
+        });
+    });
+    let rect = r.rect;
+    if let Some(done) = typed {
+        if let Some(name) = done { out.push(Action::Edit(Change::FolderRename { screen: screen.map(String::from), folder: f.id.clone(), name })); }
+        e.folder_renaming = None;
+    }
+    let r = r.interact(egui::Sense::click());
+    let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
+    if r.clicked() && !renaming {
+        match (screen, on_eye) {
+            (Some(sid), true) => out.push(Action::Edit(Change::FolderEye { screen: sid.to_string(), folder: f.id.clone() })),
+            _ => out.push(Action::Edit(Change::FolderToggle { screen: screen.map(String::from), folder: f.id.clone() })),
+        }
+    }
+    if r.double_clicked() && !on_eye && !renaming { e.folder_renaming = Some((f.id.clone(), f.name.clone())); }
+    let tip = if on_eye { l(p, "フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once") }
+        else { l(p, "フォルダ: 押すと開閉、ダブルクリックで名前、行をドラッグして入れる。右クリックで消す（中身は残る）", "Folder: click to open or close, double-click to rename, drag rows onto it. Right-click to delete (its items stay)") };
+    r.on_hover_text(tip).context_menu(|ui| {
+        if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.folder_renaming = Some((f.id.clone(), f.name.clone())); ui.close(); }
+        if ui.button(if f.open { l(p, "閉じる", "Close") } else { l(p, "開く", "Open") }).clicked() {
+            out.push(Action::Edit(Change::FolderToggle { screen: screen.map(String::from), folder: f.id.clone() })); ui.close();
+        }
+        ui.separator();
+        if ui.button(l(p, "フォルダを消す（中身は外に出る）", "Delete Folder (items move out)")).clicked() {
+            out.push(Action::Edit(Change::FolderDelete { screen: screen.map(String::from), folder: f.id.clone() })); ui.close();
+        }
+    });
+    Some(rect)
+}
+
+/// The "new folder" button under a list: the chosen items (if any) go into it.
+fn new_folder_button(ui: &mut Ui, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, screen: Option<&str>, picked: Vec<String>) {
+    if ui.small_button(format!("+ {}", l(p, "フォルダ", "Folder")))
+        .on_hover_text(l(p, "フォルダを作る（選んだ行はその中へ）。行をドラッグして入れる。Layers と Footage のフォルダは別", "New folder (picked rows go in). Drag rows onto it. Layers and Footage folders are separate")).clicked() {
+        let id = edit::new_id();
+        let name = l(p, "新しいフォルダ", "New Folder").to_string();
+        out.push(Action::Edit(Change::FolderNew { screen: screen.map(String::from), id: id.clone(), name: name.clone(), members: picked }));
+        e.folder_renaming = Some((id, name));
+    }
+}
+
 /// A layer row's menu (ControlView.swift layerMenu :749).
 fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, layer: &LayerView, chosen: Option<&str>) {
     let many = e.layer_picks.picks.contains(&layer.id) && e.layer_picks.picks.len() > 1;
+    if let Some(o) = v.shown().filter(|o| !o.folders.is_empty()) {
+        let items: Vec<String> = if e.layer_picks.picks.contains(&layer.id) { e.layer_picks.picks.iter().cloned().collect() } else { vec![layer.id.clone()] };
+        ui.menu_button(l(p, "フォルダへ入れる", "Move to Folder"), |ui| {
+            for f in &o.folders {
+                if ui.button(&f.name).clicked() { out.push(Action::Edit(Change::FolderMove { screen: Some(o.id.clone()), items: items.clone(), folder: Some(f.id.clone()) })); ui.close(); }
+            }
+            ui.separator();
+            if ui.button(l(p, "フォルダから出す", "Take Out of Folder")).clicked() { out.push(Action::Edit(Change::FolderMove { screen: Some(o.id.clone()), items: items.clone(), folder: None })); ui.close(); }
+        });
+    }
     if !many {
         if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
         ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
@@ -1493,6 +1635,16 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
 /// A footage row's menu (ControlView.swift clipMenu :777).
 fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView) {
     let many = e.clip_picks.picks.contains(&c.id) && e.clip_picks.picks.len() > 1;
+    if !v.footage_folders.is_empty() {
+        let items: Vec<String> = if e.clip_picks.picks.contains(&c.id) { e.clip_picks.picks.iter().cloned().collect() } else { vec![c.id.clone()] };
+        ui.menu_button(l(p, "フォルダへ入れる", "Move to Folder"), |ui| {
+            for f in &v.footage_folders {
+                if ui.button(&f.name).clicked() { out.push(Action::Edit(Change::FolderMove { screen: None, items: items.clone(), folder: Some(f.id.clone()) })); ui.close(); }
+            }
+            ui.separator();
+            if ui.button(l(p, "フォルダから出す", "Take Out of Folder")).clicked() { out.push(Action::Edit(Change::FolderMove { screen: None, items: items.clone(), folder: None })); ui.close(); }
+        });
+    }
     if !many {
         if ui.button(l(p, "差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
         if let Some(layer) = e.chosen_layer(v).map(|l| l.id.clone()) {
