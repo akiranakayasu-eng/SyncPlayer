@@ -141,6 +141,9 @@ struct CutShapeEditor: View {
     @State private var pinchBase: CGFloat? = nil
     @State private var panBase: CGSize = .zero
     @State private var mouseBase: CGPoint = .zero
+    @State private var midBase: CGSize = .zero            // the wheel pressed in and dragged (middle button): where the pan started
+    @State private var midMouse: CGPoint = .zero
+    @State private var midOn = false
     @State private var boxSize: CGSize = .zero            // the visible window
     @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
     @State private var monitors = CutViewMonitors()
@@ -552,13 +555,15 @@ struct CutShapeEditor: View {
         setZoom(zoom * f, anchor: hoverBox ?? CGPoint(x: boxSize.width / 2, y: boxSize.height / 2), box: boxSize)
     }
 
-    /// Scroll (two fingers or wheel) moves the view; ⌥ or ⌘ + scroll zooms; ⌘ + drag also moves it.
+    /// The mouse wheel turned zooms (around the pointer); two-finger scroll on a trackpad moves the view (⌥ or ⌘ + it zooms);
+    /// the wheel pressed in (middle button) and dragged moves the view; ⌘ + drag also moves it.
     private func installMonitors() {
         monitors.remove()
         let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
             guard let at = hoverBox, boxSize.width > 0, NSApp.keyWindow === model.control else { return e }
-            if e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
-                let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 20
+            let trackpad = e.hasPreciseScrollingDeltas || !e.phase.isEmpty || !e.momentumPhase.isEmpty
+            if !trackpad || e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
+                let d = trackpad ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 12
                 setZoom(zoom * exp(d), anchor: at, box: boxSize)
             } else if zoom > 1.001 {
                 pan = clampPan(CGSize(width: pan.width + e.scrollingDeltaX, height: pan.height + e.scrollingDeltaY), boxSize)
@@ -566,6 +571,25 @@ struct CutShapeEditor: View {
             return nil
         }
         if let scroll = scroll { monitors.tokens.append(scroll) }
+        let mid = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseDragged, .otherMouseUp]) { e in
+            guard e.buttonNumber == 2 else { return e }
+            switch e.type {
+            case .otherMouseDown:
+                guard hoverBox != nil, boxSize.width > 0, NSApp.keyWindow === model.control else { return e }
+                midBase = pan; midMouse = NSEvent.mouseLocation; midOn = true
+                return nil
+            case .otherMouseDragged:
+                guard midOn else { return e }
+                let m = NSEvent.mouseLocation
+                pan = clampPan(CGSize(width: midBase.width + (m.x - midMouse.x), height: midBase.height - (m.y - midMouse.y)), boxSize)
+                return nil
+            default:
+                guard midOn else { return e }
+                midOn = false
+                return nil
+            }
+        }
+        if let mid = mid { monitors.tokens.append(mid) }
     }
 
     // MARK: editing
