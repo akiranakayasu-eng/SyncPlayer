@@ -146,7 +146,9 @@ impl App {
                 let first = self.sharing.have.is_none();
                 self.sharing.have = Some(r.rev.clone());
                 self.sharing.failed = None;
-                self.take_show(l);
+                // Another show than the one open: the master's seat for this PC counts again.
+                if crate::seats::apply_assign_again(&self.doc, &l.doc) { self.last_assign = None; }
+                self.take_show(l, true);
                 if first {
                     let t = self.tr("マスターのショーを受け取って開きました", "Opened the master's show");
                     self.notify(t.into());

@@ -62,6 +62,48 @@ pub fn chosen(seats: usize, given: bool, remembered: Option<&str>, current: &str
     (seats > 1).then(|| given || remembered == Some(current))
 }
 
+/// A seat switch asked for on this PC: it waits while a file dialog or another read is under way,
+/// is remembered only once it can be shown, and is read again if the show changed under the read.
+#[derive(Default)]
+pub struct Switch { wanted: Option<String>, reading: Option<(u64, String)>, 
+    /// Counts the times the open show was put up or changed.
+    pub shows: u64 }
+
+#[derive(Debug, PartialEq)]
+pub enum Next { Nothing,
+    /// Already in it: only remembered.
+    Stay(String),
+    /// Read the show again for this seat.
+    Load(String),
+    /// The open show no longer has it.
+    Gone(String) }
+
+impl Switch {
+    /// The latest one asked wins.
+    pub fn ask(&mut self, name: String) { self.wanted = Some(name); }
+    /// What to do now. `busy`: a dialog or a read is under way (the seat stays waiting).
+    pub fn next(&mut self, busy: bool, current: &str, seats: &[String]) -> Next {
+        if busy { return Next::Nothing; }
+        let Some(w) = self.wanted.take() else { return Next::Nothing };
+        if !seats.contains(&w) { return Next::Gone(w); }
+        if w == current { return Next::Stay(w); }
+        self.reading = Some((self.shows, w.clone()));
+        Next::Load(w)
+    }
+    /// The read ended. true: show it. false: the open show changed meanwhile (the master's arrived,
+    /// say), so what was read is old: the seat is asked for again, unless another was asked since.
+    pub fn finished(&mut self) -> bool {
+        match self.reading.take() {
+            Some((at, w)) if at != self.shows => { self.wanted.get_or_insert(w); false }
+            _ => true,
+        }
+    }
+}
+
+/// The master's show replaced one with another id: the seat it gives this PC is applied afresh,
+/// even when the same value was taken before (it was taken in another show).
+pub fn apply_assign_again(open: &serde_json::Value, arrived: &serde_json::Value) -> bool { open["id"] != arrived["id"] }
+
 /// Asks, then switches (the seat menu and the list).
 pub fn ask_switch(p: &Prefs, from: &str, e: &mut Edit, out: &mut Vec<Action>, to: &str) {
     settings::ask(p, e, out, switch_question(p, from, to));
@@ -150,6 +192,54 @@ mod tests {
         assert!(!String::from_utf8(ping.encode()).unwrap().contains("\"sc\""));
         ping.sc = Some(false);
         assert!(String::from_utf8(ping.encode()).unwrap().contains("\"sc\":false"));
+    }
+
+    fn names(a: &[&str]) -> Vec<String> { a.iter().map(|s| s.to_string()).collect() }
+
+    #[test]
+    fn a_seat_asked_while_something_is_read_waits_and_is_not_lost() {
+        let (mut s, seats) = (Switch::default(), names(&["A", "B", "C"]));
+        s.ask("B".into());
+        // a file dialog is up: nothing happens, however often it is looked at
+        assert_eq!(s.next(true, "A", &seats), Next::Nothing);
+        s.ask("C".into());
+        assert_eq!(s.next(false, "A", &seats), Next::Load("C".into()));
+        assert_eq!(s.next(false, "A", &seats), Next::Nothing);
+        assert!(s.finished(), "nothing changed: shown");
+        // already there: only remembered; a seat the show lost is said so
+        s.ask("C".into());
+        assert_eq!(s.next(false, "C", &seats), Next::Stay("C".into()));
+        s.ask("Z".into());
+        assert_eq!(s.next(false, "C", &seats), Next::Gone("Z".into()));
+    }
+
+    #[test]
+    fn a_show_that_arrived_during_the_read_is_not_overwritten() {
+        let (mut s, seats) = (Switch::default(), names(&["A", "B"]));
+        s.ask("B".into());
+        assert_eq!(s.next(false, "A", &seats), Next::Load("B".into()));
+        s.shows += 1; // the master's show was put up
+        assert!(!s.finished(), "what was read is old");
+        // asked again, of the show that is open now
+        assert_eq!(s.next(false, "A", &seats), Next::Load("B".into()));
+        assert!(s.finished());
+        // another seat asked during the read: that one wins
+        s.ask("B".into());
+        s.next(false, "A", &seats);
+        (s.shows, _) = (s.shows + 1, s.ask("A".into()));
+        assert!(!s.finished());
+        assert_eq!(s.next(false, "B", &seats), Next::Load("A".into()));
+    }
+
+    #[test]
+    fn the_masters_seat_counts_again_in_another_show() {
+        let show = |id: &str| serde_json::json!({ "id": id });
+        assert!(apply_assign_again(&show("mine"), &show("theirs")));
+        assert!(!apply_assign_again(&show("theirs"), &show("theirs")), "a seat chosen by hand stays while the show is the same");
+        // given again in the new show, though the value was taken in the old one
+        let sa: std::collections::BTreeMap<String, String> = [("pc".to_string(), "B".to_string())].into();
+        assert_eq!(assigned(&sa, "pc", Some("B"), &names(&["A", "B"])), None);
+        assert_eq!(assigned(&sa, "pc", None, &names(&["A", "B"])), Some("B".into()));
     }
 
     #[test]
