@@ -253,7 +253,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⌥+角の点で拡大縮小、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⌥ on a point to scale, ⇧ for axis / 15°")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⇧ または ⌥ +角の点で縦横比を保って全体を拡大縮小（中心から）、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⇧ or ⌥ on a point to scale everything with the aspect kept (about the middle), ⇧ for axis / 15°")),
             KeyItem(key: "W / B", what: L("曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、四角いハンドルをドラッグで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles, drag a square one to bend the curve; 0 resets points and handles")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
