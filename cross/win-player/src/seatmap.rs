@@ -152,7 +152,7 @@ pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         });
         ui.add_space(6.0);
         if *tab == 1 {
-            crate::panels::status_list(ui, &v.status, &t);
+            crate::panels::status_list(ui, &v.status, &t, p.debug_wrap);
         } else {
             body(ui, v, &t, p, e, out, *list);
         }

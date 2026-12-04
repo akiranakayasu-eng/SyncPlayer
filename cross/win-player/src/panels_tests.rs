@@ -39,7 +39,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, debug_wrap: true, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -858,4 +858,11 @@ fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
     let id = v.shown().unwrap().layers[0].id.clone();
     e.choose(id.clone());
     assert_eq!(e.chosen_layer(&v).map(|l| l.id.clone()), Some(id));
+}
+
+#[test]
+fn the_debug_text_is_copied_whole_with_what_to_do() {
+    let lines = vec![StatusLine { text: "pos 1.0 s".into(), level: 0, fix: None }, StatusLine { text: "missing movie a.mp4".into(), level: 3, fix: Some("put it next to the show".into()) }];
+    assert_eq!(status_text("Playing", &lines), "Playing\npos 1.0 s\nmissing movie a.mp4\n  → put it next to the show");
+    assert_eq!(status_text("", &lines[..1]), "pos 1.0 s");
 }

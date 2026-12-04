@@ -215,6 +215,8 @@ pub struct Prefs {
     pub preview_size: f32,
     /// The tab under the preview: 0 = Debug, 1 = Seat Map.
     pub bottom_tab: u8,
+    /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
+    pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
     pub seat_list: bool,
     /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
@@ -358,6 +360,10 @@ const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
+const I_GRIP: &str = "\u{e2f0}";
+const I_WRAP: &str = "\u{e484}";
+/// The line where a dragged layer will go (blue, as the Mac's).
+const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
 const I_PLUS: &str = "\u{e3d4}";
@@ -1341,6 +1347,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // The name of the Cut it shows (the picture is only that part of the movie).
                     let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id)?.cuts.iter().find(|c| &c.id == k)).map(|c| c.name.clone());
                     let r = row(ui, t, lit, |ui| {
+                        // the grip: the row is dragged by it (or anywhere on the row) to change the order
+                        let grip = if e.layer_sort.is_none() { weak(ui) } else { weak(ui).gamma_multiply(0.3) };
+                        ui.add(egui::Label::new(icon(I_GRIP, 11.0).color(grip)).selectable(false));
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1408,7 +1417,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                     let place = e.dragging.as_ref().map(|d| d.1).unwrap_or(0).min(rows.len());
                     let y = if place < rows.len() { rows[place].top() - 1.0 } else { rows.last().map(|r| r.bottom() + 1.0).unwrap_or(0.0) };
-                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(2.0, t.select)); }
+                    if let Some(first) = rows.first() { ui.painter().hline(first.x_range(), y, egui::Stroke::new(3.0, DROP_LINE)); }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if !ui.input(|i| i.pointer.primary_down()) {
                         e.dragging = None;
@@ -1543,10 +1552,23 @@ fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &m
     }
 }
 
-fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+/// The Debug text as it is copied: the headline, then every line with its "→ fix".
+pub fn status_text(headline: &str, lines: &[StatusLine]) -> String {
+    let rows = lines.iter().map(|s| match &s.fix { Some(f) => format!("{}\n  → {f}", s.text), None => s.text.clone() });
+    std::iter::once(headline.to_string()).filter(|h| !h.is_empty()).chain(rows).collect::<Vec<_>>().join("\n")
+}
+
+fn status(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button(l(p, "数を 0 に", "Clear")).clicked() { out.push(Action::ClearCounts); }
+            if ui.small_button(icon(I_COPY, 13.0)).on_hover_text(l(p, "Debug の全文をコピー（報告に貼れる）", "Copy the whole Debug text (to paste in a report)")).clicked() {
+                ui.ctx().copy_text(status_text(&v.headline, &v.status));
+                out.push(Action::Notice(l(p, "Debug の全文をコピーしました", "Copied the Debug text").into()));
+            }
+            let tip = if p.debug_wrap { l(p, "折り返し中: 長い行を全部見せる。押すと 1 行に省略（…）", "Wrapping: long lines show in full. Click for one line with …") }
+                else { l(p, "1 行に省略中（…）: 全文は行にポインタを乗せる。押すと折り返す", "One line with …: hover a row for the full text. Click to wrap") };
+            if ui.selectable_label(p.debug_wrap, icon(I_WRAP, 13.0)).on_hover_text(tip).clicked() { p.debug_wrap = !p.debug_wrap; }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 // The same marks and colors as the rows (see status_list).
                 ui.spacing_mut().item_spacing.x = 3.0;
@@ -1560,12 +1582,13 @@ fn status(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
             });
         });
     });
-    status_list(ui, &v.status, t);
+    status_list(ui, &v.status, t, p.debug_wrap);
 }
 
 /// The lines of the status, scrolled both ways (also the Seat Map's Debug tab).
-pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
-    egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme, wrap: bool) {
+    egui::ScrollArea::vertical().id_salt("status lines").auto_shrink(false).show(ui, |ui| {
+        let fit = |text: RichText| { let l = egui::Label::new(text); if wrap { l.wrap() } else { l.truncate() } };
         for s in lines {
             let color = match s.level { 1 => t.good, 2 => t.warn, 3 => t.bad, _ => weak(ui) };
             ui.horizontal(|ui| {
@@ -1573,9 +1596,10 @@ pub fn status_list(ui: &mut Ui, lines: &[StatusLine], t: &Theme) {
                 if s.level == 0 { ui.painter().circle_stroke(rect.center(), 3.5, egui::Stroke::new(1.0, color)); }
                 else { ui.painter().circle_filled(rect.center(), 4.0, color); }
                 let text = RichText::new(&s.text).monospace().size(t.small + 0.5);
-                ui.add(egui::Label::new(if s.level >= 2 { text.strong() } else { text }).extend());
+                let r = ui.add(fit(if s.level >= 2 { text.strong() } else { text }));
+                if !wrap { r.on_hover_text(&s.text); }
             });
-            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(egui::Label::new(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color)).extend()); }); }
+            if let Some(fix) = &s.fix { ui.indent("fix", |ui| { ui.add(fit(RichText::new(format!("→ {fix}")).size(t.small + 0.5).color(color))); }); }
         }
     });
 }
