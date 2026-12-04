@@ -189,6 +189,27 @@ impl Cut {
         self.clamp();
     }
 
+    /// Undoes `fit_rect_to_shape`: the rectangle goes back to the whole movie frame and every path
+    /// keeps its place in the movie (points and handles re-expressed against the frame; Show.swift
+    /// resetRectToFrame, Mac #169). Nothing happens when the rectangle already is the frame.
+    pub fn reset_rect_to_frame(&mut self) {
+        if self.is_whole_frame() { return; }
+        let (ox, oy, ow, oh) = (self.x, self.y, self.w, self.h);
+        let mx = |v: f64| ox + v * ow;
+        let my = |v: f64| oy + v * oh;
+        let remap = |pts: &mut Vec<CutPoint>| for p in pts {
+            (p.x, p.y) = (mx(p.x), my(p.y));
+            p.out = p.out.map(|(x, y)| (mx(x), my(y)));
+            p.inn = p.inn.map(|(x, y)| (mx(x), my(y)));
+        };
+        remap(&mut self.shape);
+        for q in &mut self.more { remap(&mut q.points); }
+        (self.x, self.y, self.w, self.h) = (0.0, 0.0, 1.0, 1.0);
+    }
+
+    /// The rectangle is the whole movie frame (0, 0, 1, 1).
+    pub fn is_whole_frame(&self) -> bool { self.x == 0.0 && self.y == 0.0 && self.w == 1.0 && self.h == 1.0 }
+
     /// The closed paths together as a mask picture of the cut's aspect (RGBA, white inside any of
     /// them, premultiplied like a loaded mask), long side `size`. Curves are flattened; filled with
     /// 4×4 supersampling. `invert` swaps inside and outside of the whole.
@@ -538,6 +559,21 @@ mod tests {
         f.fit_rect_to_shape();
         assert!((f.x - 0.1).abs() < 1e-9 && (f.w - 0.8).abs() < 1e-9, "{f:?}");
         assert!((f.more[0].points[2].x - 1.0).abs() < 1e-9);
+        // and goes back to the whole frame, every point and handle at its old place in the movie (Mac #169)
+        let mut b = Cut { more: vec![CutPath { points: sq(0.6, 0.6), open: false }], shape: sq(0.1, 0.1), ..c.clone() };
+        b.shape[1].out = Some((0.3, 0.05));
+        let before = b.clone();
+        assert!(before.is_whole_frame());
+        b.fit_rect_to_shape();
+        assert!(!b.is_whole_frame());
+        b.reset_rect_to_frame();
+        assert!(b.is_whole_frame());
+        let near = |a: f64, c: f64| (a - c).abs() < 1e-9;
+        for (p, q) in b.shape.iter().chain(&b.more[0].points).zip(before.shape.iter().chain(&before.more[0].points)) {
+            assert!(near(p.x, q.x) && near(p.y, q.y), "{p:?} {q:?}");
+        }
+        let (o, o0) = (b.shape[1].out.unwrap(), before.shape[1].out.unwrap());
+        assert!(near(o.0, o0.0) && near(o.1, o0.1));
     }
     #[test]
     fn reads_v3_seats() {
