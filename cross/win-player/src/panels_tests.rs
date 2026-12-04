@@ -1753,3 +1753,30 @@ fn footage_is_the_store_and_its_menu_has_no_sound_or_loop() {
     assert!(u.find_all("Play This Clip's Sound").is_empty());
     assert!(u.find_all("Loop to This Clip's Length").is_empty());
 }
+
+/// Mac #152: a right click on the preview chooses the layer under it and opens the layer's menu:
+/// clear properties, hide, duplicate, forward / backward, delete (the movie stays in Footage).
+#[test]
+fn a_right_click_on_the_preview_has_the_layers_menu() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    u.take();
+    let middle = pos2(640.0, 300.0);
+    u.frame(vec![Event::PointerMoved(middle)]);
+    for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: middle, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))), "the layer under the pointer is chosen");
+    for words in ["Clear Properties", "Hide", "Duplicate", "Bring Forward", "Send Backward", "Delete Layer… (the movie stays in Footage)"] {
+        assert!(!u.find_all(words).is_empty(), "{words}");
+    }
+    let chosen = u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).expect("a chosen layer");
+    let clear = u.find("Clear Properties");
+    u.frame(vec![Event::PointerMoved(clear)]);
+    for _ in 0..3 { u.frame(vec![]); }
+    let all = u.find("All Transforms");
+    u.click(all);
+    let asked = edits(&u.take());
+    assert_eq!(asked, vec![Change::ResetTransform { layer: chosen.clone() }, Change::Corners { layer: chosen.clone(), corners: None }, Change::Mesh { layer: chosen, mesh: vec![] }]);
+}

@@ -20,6 +20,8 @@ const I_ZOOM_OUT: &str = "\u{e30e}";
 pub(super) const I_ZOOM_IN: &str = "\u{e310}";
 const I_LINK: &str = "\u{e2e2}";
 const MAX_ZOOM: f32 = 16.0;
+/// Zoomed out down to half the window (Mac, Akira 2026-12-04); the picture can then be moved inside it.
+const MIN_ZOOM: f32 = 0.5;
 
 /// How near (points) a press must be to take a point or a handle.
 const NEAR: f32 = 8.0;
@@ -99,19 +101,23 @@ impl CutUi {
     /// Back to following the show's position.
     pub fn follow_show(&mut self) { (self.own_at, self.own_playing, self.own_tick) = (None, false, None); }
     pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
-    pub fn zoomed(&self) -> f32 { self.zoom.max(1.0) }
+    /// How many times the window the picture is drawn (0, as at first, means 1).
+    pub fn zoomed(&self) -> f32 { if self.zoom <= 0.0 { 1.0 } else { self.zoom } }
     /// Zooms to `to` keeping the spot under `anchor` (from the window's top left) where it is.
     fn set_zoom(&mut self, to: f32, anchor: egui::Vec2, window: egui::Vec2) {
-        let (now, to) = (self.zoomed(), to.clamp(1.0, MAX_ZOOM));
+        let (now, to) = (self.zoomed(), to.clamp(MIN_ZOOM, MAX_ZOOM));
         let spot = (anchor - self.pan) / now;
         self.zoom = to;
         self.pan = clamp_pan(anchor - spot * to, to, window);
     }
 }
 
-/// The view moved no further than keeps the window covered.
+/// The view moved no further than keeps the window covered (zoomed in), or the picture inside the
+/// window (zoomed out).
 fn clamp_pan(pan: egui::Vec2, zoom: f32, window: egui::Vec2) -> egui::Vec2 {
-    vec2(pan.x.clamp(window.x * (1.0 - zoom), 0.0), pan.y.clamp(window.y * (1.0 - zoom), 0.0))
+    let range = |w: f32| { let e = w * (1.0 - zoom); (e.min(0.0), e.max(0.0)) };
+    let ((x0, x1), (y0, y1)) = (range(window.x), range(window.y));
+    vec2(pan.x.clamp(x0, x1), pan.y.clamp(y0, y1))
 }
 
 /// How much one wheel event zooms the Cut window, or None when it moves the view instead (Mac #144):
@@ -235,9 +241,9 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             s.follow_show();
         }
         if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-        if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（マウスのホイール・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
+        if tool(ui, I_ZOOM_OUT, s.zoomed() > MIN_ZOOM + 0.001, l(p, "縮小（50% まで。マウスのホイール・ピンチでも）", "Zoom out (down to 50 %; also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
         if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（マウスのホイール・ピンチでも）。ホイールを押してドラッグ、2 本指のスクロール、Ctrl+ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Drag with the wheel pressed, scroll with two fingers, or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
-        if tool(ui, I_RESET, s.zoomed() > 1.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) {
+        if tool(ui, I_RESET, (s.zoomed() - 1.0).abs() > 0.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（100%、移動もやめる）", "Reset the view (100 %, no pan)")) {
             (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
         }
     });
@@ -257,13 +263,13 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             if let Some(by) = wheel_zoom(unit, delta, modifiers.command || modifiers.alt) {
                 s.set_zoom(s.zoomed() * by, over - window.min, window.size());
                 taken = true;
-            } else if s.zoomed() > 1.001 && delta != egui::Vec2::ZERO {
+            } else if (s.zoomed() - 1.0).abs() > 0.001 && delta != egui::Vec2::ZERO {
                 s.pan = clamp_pan(s.pan + delta, s.zoomed(), window.size());
                 taken = true;
             }
         }
         // taken here: the column does not scroll with it
-        if taken || s.zoomed() > 1.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
+        if taken || (s.zoomed() - 1.0).abs() > 0.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
     }
     // the wheel pressed in (the middle button) and dragged moves the view (Mac #144)
     if r.dragged_by(egui::PointerButton::Middle) {
@@ -694,6 +700,20 @@ pub fn delete_points(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_view_zooms_out_to_half_and_moves_inside_the_window() {
+        let window = vec2(400.0, 200.0);
+        let mut s = CutUi::default();
+        assert_eq!(s.zoomed(), 1.0);
+        s.set_zoom(0.1, window / 2.0, window);
+        assert_eq!(s.zoomed(), MIN_ZOOM);
+        // the half-size picture stays inside the window, wherever it is moved
+        assert_eq!(clamp_pan(vec2(-50.0, 500.0), MIN_ZOOM, window), vec2(0.0, 100.0));
+        assert_eq!(clamp_pan(vec2(120.0, 30.0), MIN_ZOOM, window), vec2(120.0, 30.0));
+        // zoomed in it still covers the window
+        assert_eq!(clamp_pan(vec2(10.0, -500.0), 2.0, window), vec2(0.0, -200.0));
+    }
 
     #[test]
     fn a_mouse_wheel_zooms_and_a_touchpad_moves() {
