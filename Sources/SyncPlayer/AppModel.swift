@@ -1924,7 +1924,15 @@ final class AppModel: ObservableObject {
     func removeClips(_ given: Set<String>) {
         let ids = given.filter { id in show.clips.contains { $0.id == id } }
         guard !ids.isEmpty else { return }
-        guard show.clips.count > ids.count else { notify(L("映像は 1 つ以上要ります", "At least one clip is needed")); return }
+        guard show.clips.count > ids.count else {
+            // Shown as a window, not a passing toast: this looked like "Delete does nothing" (Akira 2026-12-05).
+            let a = NSAlert()
+            a.messageText = L("ショーから外せません", "Can't remove")
+            a.informativeText = L("ショーには映像が 1 つ以上要ります。残す映像を 1 つ選び外して、それ以外を外してください。", "A show needs at least one clip. Leave one clip out of the selection and remove the others.")
+            a.addButton(withTitle: "OK")
+            a.runModal()
+            return
+        }
         let users = show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { ids.contains($0.clipID) }.count }
         // Where they are used: seat, output and layer number (1 = front), so it is clear what goes.
         var places: [String] = []
