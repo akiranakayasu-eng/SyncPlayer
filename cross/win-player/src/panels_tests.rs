@@ -520,7 +520,8 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
     assert!(zoomed > 0.2, "{zoomed}");
     // without the hand tool a plain drag does not move the picture; with it, it does
     u.drag(middle, middle + egui::vec2(60.0, 20.0));
-    assert!(u.take().is_empty());
+    // (it drags the layer instead: PR #34)
+    assert!(u.take().iter().all(|a| matches!(a, Action::PressLayer(..) | Action::DragLayer(..) | Action::ReleaseLayer)));
     assert!(u.edit.zoom.pan.x < 1.0, "{:?}", u.edit.zoom.pan);
     u.view.hand = true;
     u.frame(vec![]);
