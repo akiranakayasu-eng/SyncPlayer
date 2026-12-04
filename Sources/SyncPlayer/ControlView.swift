@@ -327,15 +327,6 @@ struct SelectedLayerHeader: View {
                         .lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 0)
-                if let cs = model.show.clip(l.clipID)?.cuts, !cs.isEmpty {
-                    Menu {
-                        Button(L("映像全体", "Whole clip")) { model.setLayerCut(l.id, nil) }
-                        Divider()
-                        ForEach(cs) { k in Button(k.name) { model.setLayerCut(l.id, k.id) } }
-                    } label: { Image(systemName: "scissors") }
-                    .menuStyle(.borderlessButton).fixedSize()
-                    .help(L("このレイヤーに出す Cut（映像の一部分）を選ぶ", "Choose the Cut (part of the clip) this layer shows"))
-                }
             }
             .padding(8)
             .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.14)))
@@ -748,19 +739,6 @@ struct Sidebar: View {
                 }
                 Divider()
                 Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
-            }
-            if let cs = model.show.clip(l.clipID)?.cuts, !cs.isEmpty {
-                Menu(L("Cut（映像の一部分）", "Cut (part of the clip)")) {
-                    Button { model.setLayerCut(l.id, nil) } label: {
-                        if l.cutID == nil { Label(L("映像全体", "Whole clip"), systemImage: "checkmark") } else { Text(L("映像全体", "Whole clip")) }
-                    }
-                    Divider()
-                    ForEach(cs) { k in
-                        Button { model.setLayerCut(l.id, k.id) } label: {
-                            if k.id == l.cutID { Label(k.name, systemImage: "checkmark") } else { Text(k.name) }
-                        }
-                    }
-                }
             }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
             Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(l.clipID) }

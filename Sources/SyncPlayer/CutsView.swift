@@ -1,24 +1,19 @@
 import AVFoundation
 import SwiftUI
 
-// Cuts: named parts of one movie ("virtual footage"). A Cut is a rectangle of the movie frame and,
+// Cut: one part of a movie (one Cut per movie since 2026-12-04). A Cut is a rectangle of the movie frame and,
 // inside it, an outline made of corners and Bezier curves. A layer can show a Cut instead of the
 // whole movie; the movie is still decoded once. Added 2026-12-03 (Akira's request).
 
 extension AppModel {
-    /// A new Cut on a movie (a quarter of the frame); it becomes the selected one.
+    /// The movie's Cut (a movie has at most one; Akira 2026-12-04). Every layer of the movie shows it at once.
+    /// It starts as the whole frame, so nothing jumps; the rectangle and the outline are edited from there.
     @discardableResult
     func addCut(clipID: String) -> String? {
         guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return nil }
-        let taken = Set(show.clips.flatMap { $0.cuts.map(\.id) })
-        var n = 1
-        while taken.contains("k\(n)") { n += 1 }
-        // Each new Cut takes the next quarter of the frame (top left, top right, bottom left, bottom
-        // right, then again), so two Cuts never start out as the same picture.
-        let k = show.clips[ci].cuts.count % 4
-        let cut = Cut(id: "k\(n)", name: "Cut \(show.clips[ci].cuts.count + 1)",
-                      x: k % 2 == 0 ? 0 : 0.5, y: k < 2 ? 0 : 0.5, w: 0.5, h: 0.5)
-        show.clips[ci].cuts.append(cut)
+        if let e = show.clips[ci].cuts.first { selectedCut = e.id; return e.id }
+        let cut = Cut(id: show.newCutID(), name: "Cut")
+        show.clips[ci].cuts = [cut]
         selectedCut = cut.id
         return cut.id
     }
@@ -32,102 +27,47 @@ extension AppModel {
         if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut }
     }
 
-    /// Delete a Cut; layers that showed it show the whole movie again.
+    /// Delete the movie's Cut; its layers show the whole movie again.
     func removeCut(clipID: String, cutID: String) {
-        var s = show
-        guard let ci = s.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        s.clips[ci].cuts.removeAll { $0.id == cutID }
-        for k in s.seats.indices {
-            for o in s.seats[k].outputs.indices {
-                for l in s.seats[k].outputs[o].layers.indices where s.seats[k].outputs[o].layers[l].cutID == cutID {
-                    s.seats[k].outputs[o].layers[l].cutID = nil
-                }
-            }
-        }
-        show = s
+        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        show.clips[ci].cuts.removeAll { $0.id == cutID }   // the layers follow (enforceOneCut)
         if selectedCut == cutID { selectedCut = nil }
-    }
-
-    /// Show a Cut of the layer's movie on a layer (nil = the whole movie).
-    func setLayerCut(_ layerID: String, _ cutID: String?) {
-        for o in show.outputs.indices {
-            if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].cutID != cutID {
-                show.outputs[o].layers[l].cutID = cutID
-                // Corners and mesh were set for the old picture: start again from the new shape's frame.
-                show.outputs[o].layers[l].look.corners = nil
-                show.outputs[o].layers[l].look.resetMesh()
-            }
-        }
-    }
-
-    /// A new layer on the selected Screen that shows a Cut (named like it), in front; it becomes the selected layer.
-    func addLayer(clipID: String, cutID: String) {
-        guard let o = selectedOutputIndex, let cut = show.clip(clipID)?.cuts.first(where: { $0.id == cutID }) else {
-            notify(L("先に Screen を選んでください", "Select a Screen first"))
-            return
-        }
-        var l = Layer(clipID: clipID)
-        l.cutID = cutID
-        l.name = cut.name
-        show.outputs[o].layers.append(l)
-        selectedLayer = l.id
-        notify(L("レイヤーに追加: \(cut.name)", "Added as a layer: \(cut.name)"))
     }
 
     /// Name of the Cut a layer shows ("" for the whole movie).
     func cutName(of l: Layer) -> String { show.cut(of: l)?.name ?? "" }
 }
 
-/// The Cuts of the selected footage: a list, the rectangle's numbers and the outline editor.
+/// The selected footage's Cut: make it, then the rectangle's numbers and the outline editor.
 struct CutsSection: View {
     @ObservedObject var model: AppModel
     let clipID: String
     let path: String
     let frameAspect: Double   // width / height of the movie frame (16/9 when not known)
 
-    private var cuts: [Cut] { model.show.clip(clipID)?.cuts ?? [] }
-    private var selected: Cut? { cuts.first { $0.id == model.selectedCut } }
+    private var cut: Cut? { model.show.clip(clipID)?.cuts.first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: "scissors").font(.system(size: 10)).foregroundColor(.secondary)
-                Text("Cuts").font(.caption.bold())
-                Spacer(minLength: 0)
-                IconButton("plus", L("この映像から Cut（一部分を 1 つの映像として扱うもの）を足す", "Add a Cut: a part of this movie used like a movie of its own")) {
-                    model.addCut(clipID: clipID)
-                }
-                IconButton("rectangle.stack.badge.plus", L("選んだ Cut を、選んでいる Screen の新しいレイヤーとして出す（Cut の行のダブルクリック、右クリックでも）", "Show the selected Cut as a new layer on the selected Screen (also: double-click a Cut, or right-click it)")) {
-                    if let c = selected { model.addLayer(clipID: clipID, cutID: c.id) }
-                }
-                .disabled(selected == nil)
-                IconButton("minus", L("選んだ Cut を消す（使っているレイヤーは映像全体に戻る）", "Delete the selected Cut (layers using it show the whole movie again)")) {
-                    if let c = selected { model.removeCut(clipID: clipID, cutID: c.id) }
-                }
-                .disabled(selected == nil)
-            }
-            if cuts.isEmpty {
-                Text(L("＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。Cut の行をダブルクリックか右クリックで、レイヤーとして出せる。", "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. Double-click a Cut (or right-click) to show it as a layer."))
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            ForEach(cuts) { c in
-                HStack(spacing: 4) {
-                    Image(systemName: "scissors").font(.system(size: 9)).foregroundColor(.secondary)
-                    Text(c.name).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
+                Text("Cut").font(.caption.bold())
+                if let c = cut {
                     let n = usedBy(c.id)
-                    if n > 0 { Text("×\(n)").font(.caption2).opacity(0.7) }
+                    Text(L("使うレイヤー ×\(n)", "Layers ×\(n)")).font(.caption2).opacity(0.7)
                 }
-                .padding(.leading, 12).padding(.vertical, 1)
-                .selectedRow(model.selectedCut == c.id) { model.selectedCut = c.id }
-                .onTapGesture(count: 2) { model.selectedCut = c.id; model.addLayer(clipID: clipID, cutID: c.id) }
-                .contextMenu {
-                    Button(L("レイヤーに追加", "Add as Layer")) { model.addLayer(clipID: clipID, cutID: c.id) }
-                    Button(L("Cut を消す", "Delete Cut")) { model.removeCut(clipID: clipID, cutID: c.id) }
+                Spacer(minLength: 0)
+                if let c = cut {
+                    IconButton("minus", L("Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
+                        model.removeCut(clipID: clipID, cutID: c.id)
+                    }
+                } else {
+                    IconButton("plus", L("この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
+                        model.addCut(clipID: clipID)
+                    }
                 }
-                .background(RoundedRectangle(cornerRadius: 4).fill(model.selectedCut == c.id ? Color.accentColor.opacity(0.25) : Color.clear))
             }
-            if let c = selected {
+            if let c = cut {
                 TextField("Name", text: Binding(
                     get: { c.name },
                     set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0.name = v } }))
@@ -137,9 +77,14 @@ struct CutsSection: View {
                 rectRow("W", c, \.w, 0.01...1, def: 1)
                 rectRow("H", c, \.h, 0.01...1, def: 1)
                 CutShapeEditor(model: model, clipID: clipID, cutID: c.id, path: path, frameAspect: frameAspect)
+                Text(L("別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。", "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut."))
+                    .font(.caption2).foregroundColor(.secondary)
+            } else {
+                Text(L("＋で Cut を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、この映像を使うレイヤーにすぐ反映される。", "Press + to make a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on layers using this movie."))
+                    .font(.caption).foregroundColor(.secondary)
             }
         }
-        .onAppear { if selected == nil { model.selectedCut = cuts.first?.id } }
+        .onAppear { model.selectedCut = cut?.id }
     }
 
     private func usedBy(_ cutID: String) -> Int {
