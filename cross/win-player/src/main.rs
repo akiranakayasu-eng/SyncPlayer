@@ -87,7 +87,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
-const VERSION: &str = "0.1.0-win";
+const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-win");
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
     master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool }
@@ -383,14 +383,12 @@ struct App {
 #[derive(Clone, Default)]
 struct Source { id: String, path: Option<std::path::PathBuf>, len: f64 }
 
-fn seat_id_of(doc: &serde_json::Value, name: &str) -> String {
-    doc["seats"].as_array().and_then(|a| a.iter().find(|s| s["name"] == name)).and_then(|s| s["id"].as_str()).unwrap_or("").to_string()
-}
 
 /// A show read from disk for one seat (no GPU or network needed, so it can be read on any thread).
 struct Loaded {
     path: std::path::PathBuf,
     seat_name: String,
+    seat_id: String,
     seats: Vec<String>,
     file_label: String,
     clips: Vec<ClipPlayer>,
@@ -410,7 +408,8 @@ struct Loaded {
 }
 
 impl Loaded {
-    /// `want`: the seat asked for; None = the one chosen last time for this show, else the first.
+    /// `want`: the seat asked for, by name or id (as the Mac's --seat); None = the one chosen last
+    /// time for this show, else the first.
     fn read(path: &std::path::Path, want: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
         // Full path (remembered for the next launch), without Windows' \\?\ prefix.
         let path = std::fs::canonicalize(path)
@@ -424,9 +423,9 @@ impl Loaded {
     fn build(path: std::path::PathBuf, doc: serde_json::Value, want: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
         let sh = show::ShowFile::parse(&doc.to_string(), &path)?;
         let seat = match want {
-            Some(n) => sh.seats.iter().find(|s| s.name == n).ok_or_else(|| format!(
+            Some(n) => sh.seats.iter().find(|s| s.name == n || s.id == n).ok_or_else(|| format!(
                 "no seat '{n}' in the show (seats: {})", sh.seats.iter().map(|s| s.name.clone()).collect::<Vec<_>>().join(", ")))?,
-            None => memory::seat_for(&path).and_then(|n| sh.seats.iter().find(|s| s.name == n)).unwrap_or(&sh.seats[0]),
+            None => memory::seat_for(&path).and_then(|r| r.pick(sh.seats.iter().map(|s| (s.id.as_str(), s.name.as_str())))).map(|i| &sh.seats[i]).unwrap_or(&sh.seats[0]),
         };
         // Every movie of the show is read once, for the lengths in the lists.
         let media: Vec<(String, Option<Result<decoder::Media, String>>)> = sh.clips.iter()
@@ -528,7 +527,7 @@ impl Loaded {
             .unwrap_or_default();
         let audio = Source { path: sh.clip_path(&id), len: length(&id), id };
         let audio_saved = saved.and_then(|s| s["audioOn"].as_bool());
-        Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, screens, layers, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
+        Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seat_id: seat.id.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, screens, layers, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
             outputs, clip_views, serial, doc })
     }
 }
@@ -541,9 +540,8 @@ impl App {
         // Several seats and none chosen for this show yet: ask (AppModel.swift chooseSeat).
         let unsettled = !args.local && args.seat.is_none() && !args.master && !args.follower && loaded.seats.len() > 1 && memory::seat_for(&loaded.path).is_none();
         // The first seat taken as a default is not remembered: only a seat that was chosen is.
-        if !args.local { memory::remember_show(&loaded.path); if args.seat.is_some() { memory::remember(&loaded.path, &loaded.seat_name) } }
-        let seat_id = seat_id_of(&loaded.doc, &loaded.seat_name);
-        let Loaded { path, seat_name, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
+        if !args.local { memory::remember_show(&loaded.path); if args.seat.is_some() { memory::remember(&loaded.path, &loaded.seat_id, &loaded.seat_name) } }
+        let Loaded { path, seat_name, seat_id, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
         let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
@@ -594,7 +592,14 @@ impl App {
 
     /// Looks again at whether this PC's seat was chosen (the file is not read at every ping).
     fn note_seat_chosen(&mut self) {
-        self.seat_chosen = seats::chosen(self.seats.len(), self.args.seat.is_some(), memory::seat_for(&self.path).as_deref(), &self.seat_name);
+        let seats = || self.doc["seats"].as_array().into_iter().flatten().map(|s| (s["id"].as_str().unwrap_or(""), s["name"].as_str().unwrap_or("")));
+        let kept = memory::seat_for(&self.path);
+        let remembered = kept.as_ref().and_then(|r| r.pick(seats())).and_then(|i| seats().nth(i)).map(|s| s.0);
+        self.seat_chosen = seats::chosen(self.seats.len(), self.args.seat.is_some(), remembered, &self.seat_id);
+        // a memory with only the name (an older version's) gets the id now, before a rename
+        if !self.args.local && remembered == Some(self.seat_id.as_str()) && kept.is_some_and(|r| r.id.is_none()) {
+            memory::remember(&self.path, &self.seat_id, &self.seat_name);
+        }
     }
 
     /// A seat picked here or given by the master: switched to, and remembered once it is there.
@@ -608,7 +613,7 @@ impl App {
         match self.switch.next(self.picking.is_some(), &self.seat_name, &self.seats) {
             seats::Next::Nothing => {}
             seats::Next::Stay(w) => {
-                if !self.args.local { memory::remember(&self.path, &w); }
+                if !self.args.local { memory::remember(&self.path, &self.seat_id, &w); }
                 self.note_seat_chosen();
             }
             seats::Next::Load(w) => self.read_seat(w),
@@ -641,7 +646,7 @@ impl App {
     /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
     /// on without a break, so a change to the show does not stop the picture.
     fn update_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seats, file_label, mut clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, audio, audio_saved } = l;
+        let Loaded { path, seat_name, seat_id, seats, file_label, mut clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, audio, audio_saved } = l;
         // A show opened, another seat or an undo brings its sound setting with it (AppModel.swift :505).
         if audio_saved != self.audio_saved && self.args.audio.is_none() { if let Some(on) = audio_saved { self.sound.on = on; } }
         (self.audio, self.audio_saved) = (audio, audio_saved);
@@ -660,9 +665,10 @@ impl App {
         }
         self.pending_layers = layers;
         self.flush_layers();
-        let renamed = seat_name != self.seat_name && path == self.path;
-        self.seat_id = seat_id_of(&doc, &seat_name);
-        if renamed && !self.args.local && self.seat_chosen == Some(true) { memory::remember(&path, &seat_name); }
+        // the same seat under a new name: the name kept beside its id follows
+        let renamed = seat_id == self.seat_id && seat_name != self.seat_name && path == self.path;
+        if renamed && !self.args.local && self.seat_chosen == Some(true) { memory::remember(&path, &seat_id, &seat_name); }
+        self.seat_id = seat_id;
         self.windows_dirty = true;
         if !screens.iter().any(|s| s.id == self.selected) { self.selected = screens.first().map(|s| s.id.clone()).unwrap_or_default(); }
         self.screens = screens;

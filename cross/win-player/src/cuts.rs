@@ -28,10 +28,10 @@ const CYAN: Color32 = Color32::from_rgb(0, 220, 230);
 pub enum Tool { Move, #[default] Pen }
 
 /// What a held press is dragging: a point, one of its handles, the handles of a new pen point, the
-/// whole outline, the picked points together, a box around points, the view (Ctrl), or nothing (a
-/// Shift-click).
+/// whole outline, the picked points together, a box around points, the view (Ctrl), a handle of the
+/// transform box (0 top left, then clockwise to 7 left) or a turn of it, or nothing (a Shift-click).
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize), Shape, Points, Marquee, Pan, Idle }
+pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize), Shape, Points, Marquee, Pan, Scale(usize), Rotate, Idle }
 
 #[derive(Default)]
 pub struct CutUi {
@@ -47,6 +47,8 @@ pub struct CutUi {
     /// A press without a drag: with the pen it deletes the point; on one of several picked points it picks only that one.
     pen_tap: Option<usize>,
     tap_reduce: Option<usize>,
+    /// A Shift-press on a point under the transform box: without a drag it adds or takes away the point.
+    tap_toggle: Option<usize>,
     /// Where the right-click menu was opened (the spot its items work on).
     menu_at: Option<Pos2>,
     /// The outline was pressed just now: Delete and Ctrl+A are its own (taken by `draw`).
@@ -227,11 +229,17 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     if let Some(pointer) = pointer {
         if pressed && r.contains_pointer() && s.drag.is_none() {
             s.pressed_here = true;
-            (s.pen_tap, s.tap_reduce) = (None, None);
+            (s.pen_tap, s.tap_reduce, s.tap_toggle) = (None, None, None);
             let mut start = cut.clone();
             let grip = if ctrl {
                 s.pan_from = s.pan;
                 Grip::Pan
+            } else if let Some(grip) = xform_hit(cut, &s.picks, pointer, area) {
+                // the box is taken before the points; a click (no drag) on a point under it still picks as before
+                if let Some(Grip::Point(i)) = hit(cut, &s.picks, pointer, area) {
+                    if shift { s.tap_toggle = Some(i); } else { s.tap_reduce = Some(i); }
+                }
+                grip
             } else if let Some(grip) = hit(cut, &s.picks, pointer, area) {
                 match grip {
                     // Shift-click adds or takes away a point
@@ -280,7 +288,10 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                     s.picks = s.marquee.0.iter().copied().chain(start.shape.iter().enumerate().filter(|(_, q)| r.contains(at(q.x, q.y))).map(|(i, _)| i)).collect();
                     s.picked = s.picks.iter().next_back().copied();
                 } else if grip != Grip::Idle {
-                    let next = dragged(start, grip, &s.picks, ((moved.x / area.width()) as f64, (moved.y / area.height()) as f64), unit(pointer, area), alt);
+                    let next = match grip {
+                        Grip::Scale(_) | Grip::Rotate => transformed(start, &s.picks, grip, from, pointer, area, shift, alt),
+                        _ => dragged(start, grip, &s.picks, ((moved.x / area.width()) as f64, (moved.y / area.height()) as f64), unit(pointer, area), alt),
+                    };
                     if next != *cut { set(out, clip, next); }
                 }
             }
@@ -291,9 +302,10 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             if pointer.map(|q| q.distance(from) < 3.0).unwrap_or(true) {
                 if let Some(i) = s.pen_tap { set(out, clip, delete_points(cut, &[i].into())); s.pick(None, false); }
                 else if let Some(i) = s.tap_reduce { s.pick(Some(i), false); }
+                else if let Some(i) = s.tap_toggle { s.pick(Some(i), true); }
             }
         }
-        (s.pen_tap, s.tap_reduce, s.marquee.1) = (None, None, None);
+        (s.pen_tap, s.tap_reduce, s.tap_toggle, s.marquee.1) = (None, None, None, None);
     }
 
     let picture = ui.painter_at(window);
@@ -329,11 +341,17 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         let square = Rect::from_center_size(here, vec2(8.0, 8.0));
         painter.rect(square, 0.0, if s.picks.contains(&i) { CYAN } else { Color32::WHITE }, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
     }
+    // the box around the picked points (Illustrator's bounding box): a handle scales them (Shift keeps
+    // the proportions, Alt scales about the centre), a drag just outside a corner turns them
+    if let Some(b) = xform_box(cut, &s.picks, area).filter(|_| s.marquee.1.is_none()) {
+        painter.rect_stroke(b, 0.0, Stroke::new(1.0, CYAN), egui::StrokeKind::Middle);
+        for h in xform_handles(b) { painter.rect(Rect::from_center_size(h, vec2(8.0, 8.0)), 0.0, Color32::WHITE, Stroke::new(1.0, CYAN), egui::StrokeKind::Middle); }
+    }
     if let Some(m) = s.marquee.1 {
         painter.rect(m, 0.0, Color32::from_rgba_unmultiplied(0, 220, 230, 30), Stroke::new(1.0, CYAN), egui::StrokeKind::Middle);
     }
     // where a click would add a point (+ on the line) or, with the pen, delete one (- on the point)
-    if let Some(q) = r.hover_pos().filter(|_| s.drag.is_none() && cut.shape.len() >= 3) {
+    if let Some(q) = r.hover_pos().filter(|&q| s.drag.is_none() && cut.shape.len() >= 3 && xform_hit(cut, &s.picks, q, area).is_none()) {
         let point = hit(cut, &s.picks, q, area);
         if let (None, Some((seg, at_t))) = (point, line_hit(cut, q, area)) {
             let (x, y) = segment_point(cut, seg, at_t);
@@ -406,6 +424,73 @@ pub fn hit(cut: &Cut, picks: &BTreeSet<usize>, at: Pos2, area: Rect) -> Option<G
     }
     cut.shape.iter().enumerate().rev().find(|(_, p)| near(p.x, p.y)).map(|(i, _)| Grip::Point(i))
 }
+
+/// The box (on screen) around the picked points, when there are two or more (CutsView.swift xformBox).
+pub fn xform_box(cut: &Cut, picks: &BTreeSet<usize>, area: Rect) -> Option<Rect> {
+    let at: Vec<Pos2> = picks.iter().filter_map(|&i| cut.shape.get(i)).map(|p| on_screen((p.x, p.y), area)).collect();
+    if at.len() < 2 { return None; }
+    let b = at.iter().fold(Rect::NOTHING, |mut b, &p| { b.extend_with(p); b });
+    Some(Rect::from_min_size(b.min, vec2(b.width().max(1.0), b.height().max(1.0))))
+}
+
+/// The 8 handles: 0 top left, 1 top, 2 top right, 3 right, 4 bottom right, 5 bottom, 6 bottom left, 7 left.
+pub fn xform_handles(b: Rect) -> [Pos2; 8] {
+    [b.left_top(), b.center_top(), b.right_top(), b.right_center(), b.right_bottom(), b.center_bottom(), b.left_bottom(), b.left_center()]
+}
+
+/// A handle of the box under the press, or just outside a corner (7 to 22 points): a turn.
+pub fn xform_hit(cut: &Cut, picks: &BTreeSet<usize>, at: Pos2, area: Rect) -> Option<Grip> {
+    let b = xform_box(cut, picks, area)?;
+    let handles = xform_handles(b);
+    if let Some(i) = handles.iter().position(|h| h.distance(at) <= 7.0) { return Some(Grip::Scale(i)); }
+    let outside = !b.expand(1.0).contains(at);
+    [0, 2, 4, 6].iter().any(|&i| { let d = handles[i].distance(at); d > 7.0 && d <= 22.0 && outside }).then_some(Grip::Rotate)
+}
+
+/// The picked points and their handles scaled or turned, from the Cut as it was at the press; the
+/// results are kept inside the frame (CutsView.swift applyXform).
+#[allow(clippy::too_many_arguments)]
+pub fn transformed(start: &Cut, picks: &BTreeSet<usize>, grip: Grip, from: Pos2, to: Pos2, area: Rect, shift: bool, alt: bool) -> Cut {
+    let mut cut = start.clone();
+    let Some(b) = xform_box(start, picks, area) else { return cut };
+    let (middle, handles) = (b.center(), xform_handles(b));
+    let map: Box<dyn Fn(Pos2) -> Pos2> = match grip {
+        Grip::Scale(h) if h < 8 => {
+            let corner = h % 2 == 0;
+            let (upright, sideways) = (h == 1 || h == 5, h == 3 || h == 7);
+            // the opposite handle stays (Alt: the centre)
+            let anchor = if alt { middle } else { handles[(h + 4) % 8] };
+            let grabbed = handles[h];
+            let by = |to: f32, a: f32, g: f32| if (g - a).abs() > 0.5 { (to - a) / (g - a) } else { 1.0 };
+            let mut sx = if corner || sideways { by(to.x, anchor.x, grabbed.x) } else { 1.0 };
+            let mut sy = if corner || upright { by(to.y, anchor.y, grabbed.y) } else { 1.0 };
+            if shift {
+                let u = if corner { if sx.abs() > sy.abs() { sx } else { sy } } else if upright { sy } else { sx };
+                (sx, sy) = if corner { (u.abs().copysign(sx), u.abs().copysign(sy)) } else { (u, u) };
+            }
+            let a = pos2(if upright { middle.x } else { anchor.x }, if sideways { middle.y } else { anchor.y });
+            Box::new(move |p: Pos2| pos2(a.x + (p.x - a.x) * sx, a.y + (p.y - a.y) * sy))
+        }
+        Grip::Rotate => {
+            let mut angle = (to - middle).angle() - (from - middle).angle();
+            if shift { let step = std::f32::consts::PI / 12.0; angle = (angle / step).round() * step; }
+            let (sin, cos) = angle.sin_cos();
+            Box::new(move |p: Pos2| { let d = p - middle; pos2(middle.x + d.x * cos - d.y * sin, middle.y + d.x * sin + d.y * cos) })
+        }
+        _ => return cut,
+    };
+    let go = |p: (f64, f64)| unit(map(on_screen(p, area)), area);
+    for &i in picks {
+        if let Some(p) = cut.shape.get_mut(i) {
+            (p.x, p.y) = go((p.x, p.y));
+            p.out = p.out.map(go);
+            p.inn = p.inn.map(go);
+        }
+    }
+    cut
+}
+
+fn on_screen(p: (f64, f64), area: Rect) -> Pos2 { pos2(area.min.x + p.0 as f32 * area.width(), area.min.y + p.1 as f32 * area.height()) }
 
 /// The four Bezier points of the line from point seg to the next.
 fn controls(cut: &Cut, seg: usize) -> [(f64, f64); 4] {
@@ -515,7 +600,8 @@ pub fn dragged(start: &Cut, grip: Grip, picks: &BTreeSet<usize>, by: (f64, f64),
         },
         Grip::Shape => { let all = (0..cut.shape.len()).collect(); shift_points(&mut cut, &all, by); }
         Grip::Points => shift_points(&mut cut, picks, by),
-        Grip::Marquee | Grip::Pan | Grip::Idle => {}
+        // the box's drags are `transformed`
+        Grip::Marquee | Grip::Pan | Grip::Scale(_) | Grip::Rotate | Grip::Idle => {}
     }
     cut
 }
@@ -556,6 +642,46 @@ mod tests {
     fn square() -> Cut {
         let p = |x, y| CutPoint { x, y, out: None, inn: None };
         Cut { id: "k1".into(), name: "Cut 1".into(), x: 0.0, y: 0.0, w: 0.5, h: 0.5, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] }
+    }
+
+    #[test]
+    fn the_box_of_the_picked_points_scales_and_turns_them() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
+        let mut c = square();
+        c.shape[0].out = Some((0.3, 0.2));
+        let all: BTreeSet<usize> = (0..4).collect();
+        // the box is 20..80: handles, then just outside a corner, nothing inside or far off
+        assert_eq!(xform_box(&c, &all, area), Some(Rect::from_min_max(pos2(20.0, 20.0), pos2(80.0, 80.0))));
+        assert_eq!(xform_box(&c, &[0].into(), area), None, "one point has no box");
+        assert_eq!(xform_hit(&c, &all, pos2(82.0, 83.0), area), Some(Grip::Scale(4)));
+        assert_eq!(xform_hit(&c, &all, pos2(50.0, 18.0), area), Some(Grip::Scale(1)));
+        assert_eq!(xform_hit(&c, &all, pos2(90.0, 90.0), area), Some(Grip::Rotate));
+        assert_eq!(xform_hit(&c, &all, pos2(70.0, 70.0), area), None);
+        assert_eq!(xform_hit(&c, &all, pos2(99.0, 99.0), area), None);
+        let near = |c: &Cut, i: usize, x: f64, y: f64| assert!((c.shape[i].x - x).abs() < 1e-4 && (c.shape[i].y - y).abs() < 1e-4, "{i}: {:?} not {x} {y}", c.shape[i]);
+        let go = |grip, from: (f32, f32), to: (f32, f32), shift, alt| transformed(&c, &all, grip, pos2(from.0, from.1), pos2(to.0, to.1), area, shift, alt);
+        // the bottom right corner: the top left stays, the handle goes along
+        let s = go(Grip::Scale(4), (80.0, 80.0), (50.0, 65.0), false, false);
+        near(&s, 0, 0.2, 0.2); near(&s, 2, 0.5, 0.65);
+        assert!((s.shape[0].out.unwrap().0 - 0.25).abs() < 1e-4);
+        // Shift: the larger of the two for both
+        near(&go(Grip::Scale(4), (80.0, 80.0), (50.0, 65.0), true, false), 2, 0.65, 0.65);
+        // Alt: about the centre
+        let a = go(Grip::Scale(4), (80.0, 80.0), (65.0, 65.0), false, true);
+        near(&a, 0, 0.35, 0.35); near(&a, 2, 0.65, 0.65);
+        // a side changes one direction; with Shift the other follows about its middle
+        let side = go(Grip::Scale(3), (80.0, 50.0), (50.0, 10.0), false, false);
+        near(&side, 2, 0.5, 0.8);
+        near(&go(Grip::Scale(3), (80.0, 50.0), (50.0, 10.0), true, false), 2, 0.5, 0.65);
+        // results stay in the frame
+        near(&go(Grip::Scale(4), (80.0, 80.0), (500.0, 500.0), false, false), 2, 1.0, 1.0);
+        // a quarter turn about the centre; Shift keeps to 15 degrees
+        let r = go(Grip::Rotate, (90.0, 50.0), (50.0, 90.0), false, false);
+        near(&r, 0, 0.8, 0.2); near(&r, 1, 0.8, 0.8);
+        near(&go(Grip::Rotate, (90.0, 50.0), (90.0, 53.0), true, false), 0, 0.2, 0.2); // under half a step: no turn
+        // points that are not picked stay
+        let two = transformed(&c, &[0, 1].into(), Grip::Scale(5), pos2(50.0, 20.0), pos2(50.0, 50.0), area, false, false);
+        near(&two, 2, 0.8, 0.8);
     }
 
     #[test]

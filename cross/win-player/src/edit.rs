@@ -170,6 +170,26 @@ fn regroup_layers(o: &mut Value) {
     *a = out;
 }
 
+/// A Screen's (layer id, folder id or ""), front first as the list shows them; the file keeps the
+/// back first.
+fn front_first(o: &mut Value) -> Vec<(String, String)> {
+    list_mut(o, "layers").iter().rev().map(|l| (text(l, "id").to_string(), text(l, "folder").to_string())).collect()
+}
+
+/// Puts a Screen's layers in that order and those folders.
+fn restack(o: &mut Value, front: &[(String, String)]) {
+    let a = list_mut(o, "layers");
+    let mut left = std::mem::take(a);
+    for (id, folder) in front.iter().rev() {
+        let Some(k) = left.iter().position(|l| text(l, "id") == id) else { continue };
+        let mut l = left.remove(k);
+        if folder.is_empty() { if let Some(m) = l.as_object_mut() { m.remove("folder"); } }
+        else { l["folder"] = json!(folder); }
+        a.push(l);
+    }
+    regroup_layers(o);
+}
+
 /// The folder changes, on a Screen's layers (`screen` Some) or on the clips of the show (None).
 fn apply_folder(doc: &mut Value, c: &Change) -> Result<(), String> {
     let gone = || "that folder is no longer in the show".to_string();
@@ -283,6 +303,10 @@ pub enum Change {
     DropLayer { layer: String, target: String, below: bool },
     /// A folder dragged, with its layers, onto a layer's row (folders.rs drop_folder).
     DropFolder { folder: String, target: String, below: bool },
+    /// Layers dragged out of the folders: above that folder, or (None) to the back (folders.rs drop_out).
+    DropOut { screen: String, layers: Vec<String>, above: Option<String> },
+    /// A folder dragged to the end of the list (folders.rs folder_to_back).
+    FolderToBack { screen: String, folder: String },
     /// The layer's own name; empty = shown by its movie's name again (ControlView.swift :642).
     RenameLayer { layer: String, name: String },
     /// A Screen's name; it cannot be empty (ControlView.swift :656).
@@ -707,13 +731,20 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::FolderNew { .. } | Change::FolderRename { .. } | Change::FolderToggle { .. } | Change::FolderDelete { .. }
         | Change::FolderMove { .. } | Change::FolderEye { .. } => return apply_folder(doc, c),
+        Change::DropOut { screen, layers, above } => {
+            let o = screen_mut(doc, screen).ok_or_else(gone)?;
+            if let Some(new) = crate::folders::drop_out(&front_first(o), layers, above.as_deref()) { restack(o, &new); }
+        }
+        Change::FolderToBack { screen, folder } => {
+            let o = screen_mut(doc, screen).ok_or_else(gone)?;
+            if let Some(new) = crate::folders::folder_to_back(&front_first(o), folder) { restack(o, &new); }
+        }
         Change::DropLayer { target, .. } | Change::DropFolder { target, .. } => {
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
                     if !a.iter().any(|l| text(l, "id") == target) { continue; }
-                    // front first, as the list shows them; the file keeps the back first
-                    let shown: Vec<(String, String)> = a.iter().rev().map(|l| (text(l, "id").to_string(), text(l, "folder").to_string())).collect();
+                    let shown = front_first(o);
                     let new = match c {
                         Change::DropLayer { layer, below, .. } => {
                             if !shown.iter().any(|x| &x.0 == layer) { return Err(gone()); }
@@ -722,16 +753,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                         Change::DropFolder { folder, below, .. } => crate::folders::drop_folder(&shown, folder, target, *below),
                         _ => None,
                     };
-                    let Some(new) = new else { return Ok(()) };
-                    let mut left = std::mem::take(a);
-                    for (id, folder) in new.iter().rev() {
-                        let Some(k) = left.iter().position(|l| text(l, "id") == id) else { continue };
-                        let mut l = left.remove(k);
-                        if folder.is_empty() { if let Some(m) = l.as_object_mut() { m.remove("folder"); } }
-                        else { l["folder"] = json!(folder); }
-                        a.push(l);
-                    }
-                    regroup_layers(o);
+                    if let Some(new) = new { restack(o, &new); }
                     return Ok(());
                 }
             }
@@ -817,7 +839,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
 pub fn for_file(doc: &Value, seat: &str) -> Value {
     let mut d = doc.clone();
     d["version"] = json!(3);
-    let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat).or_else(|| a.first())).cloned().unwrap_or(json!({}));
+    let mine = d["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "id") == seat).or_else(|| a.iter().find(|s| text(s, "name") == seat)).or_else(|| a.first())).cloned().unwrap_or(json!({}));
     d["outputs"] = mine.get("outputs").cloned().unwrap_or(json!([]));
     for k in ["audioClip", "audioOn", "audioVolume", "audioDevice"] {
         match mine.get(k) {
@@ -836,9 +858,11 @@ pub fn merge_from_disk(base: &Value, mine: &Value, disk: &Value, my_seat: &str) 
     let find = |a: &[Value], id: &str| a.iter().find(|s| text(s, "id") == id).cloned();
     let (bs, ds) = (arr(base, "seats"), arr(disk, "seats"));
     let mut seats = arr(mine, "seats");
+    // this PC's seat (`my_seat`: its id, or its name) is known by id, whatever it is called there
+    let my_id = seats.iter().find(|s| text(s, "id") == my_seat).or_else(|| seats.iter().find(|s| text(s, "name") == my_seat)).map(|s| text(s, "id").to_string()).unwrap_or_default();
     for d in &ds {
         let id = text(d, "id");
-        if text(d, "name") == my_seat { continue; }
+        if id == my_id { continue; }
         match seats.iter().position(|s| text(s, "id") == id) {
             Some(i) => if find(&bs, id).as_ref() == Some(&seats[i]) { seats[i] = d.clone(); },
             None => if find(&bs, id).is_none() { seats.push(d.clone()); },
@@ -847,7 +871,7 @@ pub fn merge_from_disk(base: &Value, mine: &Value, disk: &Value, my_seat: &str) 
     // A seat deleted elsewhere and not changed here goes too; never this PC's seat.
     seats.retain(|s| {
         let id = text(s, "id");
-        !(text(s, "name") != my_seat && find(&ds, id).is_none() && find(&bs, id).as_ref() == Some(s))
+        !(id != my_id && find(&ds, id).is_none() && find(&bs, id).as_ref() == Some(s))
     });
     let mut clips = arr(mine, "clips");
     let bc = arr(base, "clips");
@@ -1407,6 +1431,25 @@ mod tests {
         assert_eq!(ids(&m, 0), ["c1", "c2"]);
         assert_eq!(ids(&m, 1), ["c1", "c2", "c1"]);
         assert_eq!(m["clips"].as_array().unwrap().len(), 3);
+    }
+    #[test]
+    fn this_pcs_seat_is_merged_by_its_id_when_renamed() {
+        let mut base = sample();
+        normalize(&mut base).unwrap();
+        let id = text(&base["seats"][1], "id").to_string();
+        // renamed here, its name taken by the other seat; the file has changes to that other seat
+        let mut mine = base.clone();
+        apply(&mut mine, &Change::RenameSeat { seat: id.clone(), name: "Left".into() }).unwrap();
+        mine["seats"][0]["name"] = json!("B");
+        let mut disk = base.clone();
+        disk["seats"][1]["audioOn"] = json!(true);
+        let m = merge_from_disk(&base, &mine, &disk, &id);
+        assert_eq!((text(&m["seats"][1], "name"), m["seats"][1].get("audioOn")), ("Left", None), "this PC's seat is not replaced");
+        assert_eq!(m["seats"].as_array().unwrap().len(), 2);
+        // the top level of the file (for old versions) is this PC's seat, found by id
+        let mut doc = m.clone();
+        doc["seats"][1]["audioVolume"] = json!(0.25);
+        assert_eq!(for_file(&doc, &id)["audioVolume"].as_f64(), Some(0.25));
     }
     #[test]
     fn writing_replaces_the_file_whole_and_a_backup_keeps_the_old_one() {

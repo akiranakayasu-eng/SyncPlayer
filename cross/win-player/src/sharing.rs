@@ -51,12 +51,17 @@ fn safe_copy(bytes: &[u8]) -> Result<Vec<u8>, String> {
     std::str::from_utf8(bytes).ok().and_then(share::shareable).ok_or_else(|| "not a show".to_string())
 }
 
-/// The seat to stay in: this PC's, when the received show is the same show and still has it.
-fn seat_to_keep(now: &serde_json::Value, seat: &str, received: &[u8]) -> Option<String> {
-    let new: serde_json::Value = serde_json::from_slice(received).ok()?;
+/// The seat to stay in when a show arrives and none is remembered for it (AppModel.swift
+/// receiveShow): in the same show this PC's seat by id, whatever it is called now; else the seat
+/// of the same name. Gives its id and name there, and whether it is the same seat by id.
+fn seat_to_keep(now: &serde_json::Value, id: &str, name: &str, received: &[u8]) -> Option<(String, String, bool)> {
+    let mut new: serde_json::Value = serde_json::from_slice(received).ok()?;
+    crate::edit::normalize(&mut new).ok();
     let same = now["id"].as_str().is_some() && now["id"] == new["id"];
-    let has = new["seats"].as_array().map(|a| a.iter().any(|s| s["name"] == seat)).unwrap_or(false);
-    (same && has).then(|| seat.to_string())
+    let seats = new["seats"].as_array()?;
+    let by_id = seats.iter().find(|s| same && !id.is_empty() && s["id"] == id);
+    let found = by_id.or_else(|| seats.iter().find(|s| s["name"] == name))?;
+    Some((found["id"].as_str()?.to_string(), found["name"].as_str()?.to_string(), by_id.is_some()))
 }
 
 impl Sharing {
@@ -137,9 +142,10 @@ impl App {
                 if self.sharing.own_folder.is_none() && !is_received(&self.path) { self.sharing.own_folder = self.path.parent().map(PathBuf::from); }
                 crate::show::set_footage_folders(crate::getfootage::folders(self.sharing.own_folder.as_ref()));
                 // the seat chosen for this copy before, else the one this PC is in now
-                let keep = if crate::memory::seat_for(&path).is_none() { seat_to_keep(&self.doc, &self.seat_name, &b) } else { None };
-                if let (Some(s), false, Some(true) | None) = (&keep, self.args.local, self.seat_chosen) { crate::memory::remember(&path, s); }
-                Loaded::read(&path, keep.as_deref(), self.args.w, self.args.h)
+                let keep = if crate::memory::seat_for(&path).is_none() { seat_to_keep(&self.doc, &self.seat_id, &self.seat_name, &b) } else { None };
+                // a seat taken only for its name is not remembered, as on the Mac
+                if let (Some((id, name, true)), false, Some(true) | None) = (&keep, self.args.local, self.seat_chosen) { crate::memory::remember(&path, id, name); }
+                Loaded::read(&path, keep.as_ref().map(|k| k.0.as_str()), self.args.w, self.args.h)
             });
         match opened {
             Ok(l) => {
@@ -209,9 +215,14 @@ mod tests {
     #[test]
     fn the_seat_stays_when_the_same_show_comes_back() {
         let now = serde_json::json!({ "id": "S" });
-        let new = br#"{"id":"S","seats":[{"name":"A"},{"name":"B"}]}"#;
-        assert_eq!(seat_to_keep(&now, "B", new).as_deref(), Some("B"));
-        assert_eq!(seat_to_keep(&now, "C", new), None);
-        assert_eq!(seat_to_keep(&serde_json::json!({ "id": "T" }), "B", new), None);
+        let new = br#"{"id":"S","clips":[],"seats":[{"id":"1","name":"A"},{"id":"2","name":"Left"},{"id":"3","name":"B"}]}"#;
+        let kept = |now: &serde_json::Value, id: &str, name: &str| seat_to_keep(now, id, name, new);
+        // renamed on the master (and another seat took the old name): still this seat
+        assert_eq!(kept(&now, "2", "B"), Some(("2".into(), "Left".into(), true)));
+        // the seat is gone: one of the same name, else none
+        assert_eq!(kept(&now, "9", "A"), Some(("1".into(), "A".into(), false)));
+        assert_eq!(kept(&now, "9", "C"), None);
+        // another show: by name only
+        assert_eq!(kept(&serde_json::json!({ "id": "T" }), "2", "B"), Some(("3".into(), "B".into(), false)));
     }
 }
