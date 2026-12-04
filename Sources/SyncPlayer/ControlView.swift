@@ -965,9 +965,8 @@ struct Sidebar: View {
     }
 
     private var layersHeader: some View {
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
+        ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+                     help: "", sortable: false)
     }
 
     private var clipsHeader: some View {
@@ -994,12 +993,7 @@ struct Sidebar: View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-<<<<<<< HEAD
             layersHeader
-=======
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
-                         help: "", sortable: false)
->>>>>>> origin/main
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -2445,16 +2439,10 @@ struct LengthText: View {
             if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
-<<<<<<< HEAD
         .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
-        .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
-=======
         .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
         .foregroundColor(loop && !selected ? Color.cyan : selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
->>>>>>> origin/main
     }
 }
 
@@ -2470,7 +2458,6 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
-<<<<<<< HEAD
     /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
     var colKey = "layers"
     static let durationDefault: CGFloat = 64
@@ -2478,10 +2465,8 @@ struct ColumnHeader: View {
     @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
     private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
-=======
     /// false: plain column names (Layers: the order is the stack, set by dragging rows).
     var sortable = true
->>>>>>> origin/main
     var body: some View {
         HStack(spacing: spacing) {
             if let w = numberWidth, !sortable {
