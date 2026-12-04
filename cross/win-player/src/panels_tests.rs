@@ -1463,6 +1463,26 @@ fn a_layers_folder_is_dragged_with_its_layers() {
 }
 
 #[test]
+fn a_row_in_a_folder_is_dragged_out_of_it() {
+    let mut u = with_a_folder();
+    let out = |layers: &str, above: Option<&str>| vec![Change::DropOut { screen: "o1".into(), layers: vec![layers.into()], above: above.map(String::from) }];
+    // the top of the folder's row: just above the folder; the rest of the row: into it (nothing, being in it)
+    let (from, folder) = (in_list(&u, "charlie.mp4"), in_list(&u, "Group"));
+    u.drag(from, folder - egui::vec2(0.0, 7.0));
+    assert_eq!(edits(&u.take()), out("l3", Some("f")));
+    // the strip under the last row: to the back
+    u.time_passes();
+    let (from, last) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, last + egui::vec2(0.0, 17.0));
+    assert_eq!(edits(&u.take()), out("l2", None));
+    // a folder dragged there goes to the back with its layers (already there: nothing)
+    u.time_passes();
+    let (from, last) = (in_list(&u, "Group"), in_list(&u, "charlie.mp4"));
+    u.drag(from, last + egui::vec2(0.0, 17.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
 fn taking_a_layer_out_of_its_folder_is_first_in_its_menu() {
     let mut u = with_a_folder();
     let row = in_list(&u, "alpha.mp4");

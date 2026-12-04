@@ -102,6 +102,32 @@ pub fn drop_layer(shown: &[(String, String)], id: &str, target: &str, below: boo
     (out != shown).then_some(out)
 }
 
+/// Layers dragged out of the folders: `above` = just above that folder (a drop on the top of its
+/// row), None = to the very back (the strip under the list). They keep their order and are in no
+/// folder (AppModel.swift moveLayersAboveFolder, moveLayersToBack).
+pub fn drop_out(shown: &[(String, String)], ids: &[String], above: Option<&str>) -> Option<Vec<(String, String)>> {
+    let moving: Vec<(String, String)> = shown.iter().filter(|x| ids.contains(&x.0)).map(|x| (x.0.clone(), String::new())).collect();
+    if moving.is_empty() { return None; }
+    let mut out: Vec<(String, String)> = shown.iter().filter(|x| !ids.contains(&x.0)).cloned().collect();
+    let at = match above {
+        Some(folder) => {
+            let first = shown.iter().position(|x| x.1 == folder)?;
+            first - shown[..first].iter().filter(|x| ids.contains(&x.0)).count()
+        }
+        None => out.len(),
+    };
+    let at = at.min(out.len());
+    out.splice(at..at, moving);
+    (out != shown).then_some(out)
+}
+
+/// A folder dragged to the strip under the list: it and its layers go to the back.
+pub fn folder_to_back(shown: &[(String, String)], folder: &str) -> Option<Vec<(String, String)>> {
+    let (block, mut out): (Vec<(String, String)>, Vec<(String, String)>) = shown.iter().cloned().partition(|x| x.1 == folder);
+    out.extend(block);
+    (out != shown).then_some(out)
+}
+
 /// A folder dragged with all its layers onto a layer's row. A row inside another folder means above
 /// or below that whole folder, never into it; its own rows mean nothing (AppModel.swift moveFolder).
 pub fn drop_folder(shown: &[(String, String)], folder: &str, target: &str, below: bool) -> Option<Vec<(String, String)>> {
@@ -133,6 +159,22 @@ mod tests {
 
     fn rows(s: &str) -> Vec<(String, String)> {
         s.split(' ').map(|w| { let (id, f) = w.split_once(':').unwrap_or((w, "")); (id.to_string(), f.to_string()) }).collect()
+    }
+
+    #[test]
+    fn layers_are_dragged_out_of_a_folder() {
+        let shown = rows("a b:f c:f d");
+        let ids = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+        // just above the folder, outside it: its first layer stays where it is and only leaves it
+        assert_eq!(drop_out(&shown, &ids("c"), Some("f")), Some(rows("a c b:f d")));
+        assert_eq!(drop_out(&shown, &ids("b"), Some("f")), Some(rows("a b c:f d")));
+        assert_eq!(drop_out(&shown, &ids("a d"), Some("f")), Some(rows("a d b:f c:f")), "picked ones keep their order");
+        // to the very back
+        assert_eq!(drop_out(&shown, &ids("b"), None), Some(rows("a c:f d b")));
+        assert_eq!(drop_out(&shown, &ids("d"), None), None);
+        assert_eq!(drop_out(&shown, &ids("c"), Some("gone")), None);
+        assert_eq!(folder_to_back(&shown, "f"), Some(rows("a d b:f c:f")));
+        assert_eq!(folder_to_back(&rows("a b:f"), "f"), None);
     }
 
     #[test]
