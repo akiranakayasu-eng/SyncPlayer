@@ -213,8 +213,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 #[allow(clippy::too_many_arguments)]
 fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, video: f64, still: Option<egui::TextureId>) {
     // one path at a time (Mac #158): the editor's Cut has the active path as its shape; changes go back into it
-    s.ap = s.ap.min(full.path_count() - 1);
-    let ap = s.ap;
+    // (not written back: a new path's number is kept until the show has it, a frame later)
+    let ap = s.ap.min(full.path_count() - 1);
     let view = full.viewing(ap);
     let cut = &view;
     let set = |out: &mut Vec<Action>, clip: &str, next: Cut| put(out, clip, full.merged(ap, next));

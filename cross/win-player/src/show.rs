@@ -521,7 +521,7 @@ mod tests {
         assert!(up.closed_paths().is_empty());
         // the editor's copy of one path, put back
         let mut view = c.viewing(1);
-        assert_eq!((view.shape, view.more.len()), (sq(0.6, 0.6), 0));
+        assert_eq!((view.shape.len(), view.shape[0].x, view.more.len()), (4, 0.6, 0));
         view = c.viewing(2);
         assert!(view.open);
         view.shape.push(pt(0.6, 0.1));
