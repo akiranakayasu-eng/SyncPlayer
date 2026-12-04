@@ -8,7 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
-- **Cut editor (Windows):** the mouse wheel zooms about the pointer with no key held, and dragging with the wheel pressed moves the view, as on the Mac (#144). A touchpad's two-finger scroll still moves the view (Ctrl or Alt zooms).
+- **Cut editor (Windows):** its play / stop button now plays inside the window only (nothing is sent, followers can use it; the link button follows the show again; Space still plays the show), as on the Mac (#149). The mouse wheel zooms about the pointer with no key held, and dragging with the wheel pressed moves the view, as on the Mac (#144). A touchpad's two-finger scroll still moves the view (Ctrl or Alt zooms).
 - **Seat Map:** devices that do not name a Seat are shown separately as "No Seat selected" instead of being counted in Seat A (Mac and Windows). The warning for two devices in one Seat now reads "2 devices in the same Seat (fine for a spare)". Selected rows in the list are drawn as one continuous band.
 - **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Creating, removing or changing a Cut keeps the layer's corner pin and mesh (Mac and Windows), and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
 - **Seats:** adding, duplicating, renaming, deleting and "make this Mac this Seat" now live in the Seat Map (card menus, right-click, double-click to rename, "+" card). On followers these controls are greyed out with an explanation. Per-Seat audio volume and output device (`audioVolume`, `audioDevice`).
@@ -38,7 +38,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
-- **Windows: Cut の編集ウィンドウでホイールだけで拡大縮小、ホイールを押してドラッグで移動**（2026-12-04、Mac の #144 と同じ）: マウスのホイールはカーソル位置を中心に拡大・縮小。タッチパッドの 2 本指スクロールは移動のまま（Ctrl か Alt を押すと拡大・縮小）。CI の自動試験で確認（実機のマウスではまだ）。
+- **Windows: Cut の編集ウィンドウの再生・停止を窓の中だけにした（Mac の #149 と同じ。何も送らず、フォロワーでも使える。リンクのボタンで全体の位置に戻る。スペースは全体の再生のまま）。ホイールだけで拡大縮小、ホイールを押してドラッグで移動**（2026-12-04、Mac の #144 と同じ）: マウスのホイールはカーソル位置を中心に拡大・縮小。タッチパッドの 2 本指スクロールは移動のまま（Ctrl か Alt を押すと拡大・縮小）。CI の自動試験で確認（実機のマウスではまだ）。
 - **Seat Map のリスト⇄アイコン切り替えが効かない不具合を直した**（Akira さんの報告 2026-12-04、Mac）: #101 で上の行に入れた「幅に合わせて切り替える」部品が、右上の表示切り替えボタンの反応を奪っていた疑い。幅を測って決める方式に替えた（見た目は同じ）。まだ手元でビルドしていない（CI で確認）。
 - **Cut の編集ウィンドウの拡大縮小が効かない・重い不具合を直した**（Akira さんの報告 2026-12-04、Mac）: ＋/− ボタンは、窓の上にカーソルを一度入れるまで何も起きなかった（窓の大きさを、カーソルが入ったときにしか覚えていなかった）。また拡大すると、拡大した大きさの絵を毎回丸ごと描いていたので、拡大するほど重くなり、カーソルを動かすだけで固まることがあった。描くのは窓の大きさだけにして（ずらして描く）、拡大しても軽くした。さらに、カーソルが編集ウィンドウの上にあるあいだ主スレッドが 100 % になり数十秒止まる原因（Pro の sample で確認）を直した: ホバーの状態を、値が変わっていなくても毎回書き直していたため、画面の作り直し → ホバー更新 → また書き直し、がくり返されていた。変わったときだけ書く。まだ手元でビルドしていない（CI で確認）。
 - **Windows: Screen を別の Seat へ移せる**（2026-12-04、Mac の #133 と同じ、マスターのみ）: Screens の一覧で右クリック →「別の Seat へ移す」。レイヤーと調整ごと移り、Ctrl+Z で戻せる。今の Seat には Screen が 1 つは残る。受け取った側の Screen の増減は自動の試験で確かめた（2 台の実機では未確認）。

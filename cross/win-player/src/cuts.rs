@@ -18,6 +18,7 @@ const I_FIT: &str = "\u{e09a}";
 const I_CLEAR: &str = "\u{e69a}";
 const I_ZOOM_OUT: &str = "\u{e30e}";
 pub(super) const I_ZOOM_IN: &str = "\u{e310}";
+const I_LINK: &str = "\u{e2e2}";
 const MAX_ZOOM: f32 = 16.0;
 
 /// How near (points) a press must be to take a point or a handle.
@@ -62,6 +63,11 @@ pub struct CutUi {
     pan_from: egui::Vec2,
     /// The dimmed part drawn over the picture, and what it was made for.
     overlay: Option<(String, egui::TextureHandle)>,
+    /// The window's own playback (Mac #149): where it is (None: it follows the show's position),
+    /// whether it runs, and when it was last moved on. Nothing of it is sent anywhere.
+    pub own_at: Option<f64>,
+    pub own_playing: bool,
+    own_tick: Option<std::time::Instant>,
 }
 
 impl CutUi {
@@ -73,6 +79,25 @@ impl CutUi {
             Some(i) => { self.picks = [i].into(); self.picked = Some(i); }
         }
     }
+    /// The position the window's picture is read at: its own, moved on while it plays, else the show's.
+    pub fn shown_position(&mut self, show: f64) -> f64 {
+        let now = std::time::Instant::now();
+        if self.own_playing {
+            let by = self.own_tick.map(|t| now.duration_since(t).as_secs_f64()).unwrap_or(0.0);
+            self.own_at = Some(self.own_at.unwrap_or(show) + by);
+        }
+        self.own_tick = Some(now);
+        self.own_at.unwrap_or(show)
+    }
+    /// The play / stop of the window alone: from the show's position the first time, then on from
+    /// where it stopped.
+    pub fn toggle_own_play(&mut self, show: f64) {
+        if !self.own_playing && self.own_at.is_none() { self.own_at = Some(show); }
+        self.own_playing = !self.own_playing;
+        self.own_tick = Some(std::time::Instant::now());
+    }
+    /// Back to following the show's position.
+    pub fn follow_show(&mut self) { (self.own_at, self.own_playing, self.own_tick) = (None, false, None); }
     pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
     pub fn zoomed(&self) -> f32 { self.zoom.max(1.0) }
     /// Zooms to `to` keeping the spot under `anchor` (from the window's top left) where it is.
@@ -112,6 +137,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         (e.cuts.picked, e.cuts.drag) = (None, None);
         e.cuts.picks.clear();
         (e.cuts.zoom, e.cuts.pan) = (1.0, egui::Vec2::ZERO);
+        e.cuts.follow_show();
         // An outline that is there already is for moving its points: start with the arrow.
         if cut.is_some_and(|k| k.shape.len() >= 3) { e.cuts.tool = Tool::Move; }
     }
@@ -201,10 +227,14 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
         }
         ui.separator();
-        // the picture follows the playing position, so the shape is seen on moving video (Mac #121)
-        if tool(ui, if v.playing { I_PAUSE } else { I_PLAY }, v.is_master, l(p, "再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
-            out.push(Action::TogglePlay);
+        // the window's own play / stop (Mac #149): not the show's, so a follower can use it and nothing is sent
+        if tool(ui, if s.own_playing { I_PAUSE } else { I_PLAY }, true, l(p, "この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
+            s.toggle_own_play(v.position);
         }
+        if tool(ui, I_LINK, s.own_playing || s.own_at.is_some(), l(p, "全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
+            s.follow_show();
+        }
+        if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（マウスのホイール・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
         if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（マウスのホイール・ピンチでも）。ホイールを押してドラッグ、2 本指のスクロール、Ctrl+ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Drag with the wheel pressed, scroll with two fingers, or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
         if tool(ui, I_RESET, s.zoomed() > 1.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) {

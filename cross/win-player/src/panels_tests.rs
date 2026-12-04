@@ -1267,10 +1267,26 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.edit.folded.remove("cut");
     for _ in 0..3 { u.frame(vec![]); }
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|q| q.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    // Mac #149: the window plays by itself; nothing is sent, the show does not play
     let play = right(&u, I_PLAY);
     u.take();
+    u.view.position = 3.0;
     u.click(play);
-    assert_eq!(u.take(), vec![Action::TogglePlay]);
+    assert!(u.take().is_empty());
+    assert!(u.edit.cuts.own_playing && u.edit.cuts.own_at == Some(3.0));
+    // stopped: it stays where it stopped, while the show goes on
+    u.time_passes();
+    let pause = right(&u, I_PAUSE);
+    u.click(pause);
+    assert!(!u.edit.cuts.own_playing);
+    let stopped = u.edit.cuts.shown_position(9.0);
+    assert!(stopped >= 3.0 && stopped < 9.0, "{stopped}");
+    // the link: back to the show's position
+    u.time_passes();
+    let link = right(&u, "\u{e2e2}");
+    u.click(link);
+    assert!(u.edit.cuts.own_at.is_none() && u.edit.cuts.shown_position(9.0) == 9.0);
+    assert!(u.take().is_empty());
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);
     let wide = before[1].x - before[0].x;
@@ -1326,13 +1342,13 @@ fn the_cut_editor_plays_zooms_and_pans() {
     let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");
     u.click(reset);
     assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
-    // a follower cannot play
+    // a follower plays the window too, and sends nothing
     u.view.is_master = false;
     u.time_passes();
     u.take();
     let play = right(&u, I_PLAY);
     u.click(play);
-    assert!(u.take().is_empty());
+    assert!(u.take().is_empty() && u.edit.cuts.own_playing);
 }
 
 /// The layer menu and Corner Pin and Mesh have the same switch for the mesh to follow the Cut's shape.
