@@ -28,6 +28,8 @@ pub struct Control {
     renderer: egui_wgpu::Renderer,
     edit: Edit,
     stills: crate::thumbs::Thumbs,
+    /// The Cut editor's picture, following the playing position.
+    live: crate::thumbs::Live,
     visible: bool,
     last_paint: Instant,
     next_paint: Instant,
@@ -79,7 +81,7 @@ impl Control {
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
         let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -197,6 +199,7 @@ impl Control {
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
+        view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), view.position, c.length).map(|id| (c.id.clone(), id)));
         let view = &*view;
         let mut edit = std::mem::take(&mut self.edit);
         let theme = prefs.theme;

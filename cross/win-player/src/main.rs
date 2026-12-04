@@ -500,6 +500,7 @@ impl Loaded {
                     mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, folder: None,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
                     cut: sh.cut(l).map(|c| c.id.clone()),
+                    mesh_fit_on: l.look.mesh_fit_on, mesh_fit_trouble: sh.cut(l).is_some_and(|c| l.look.fit_nodes().is_some_and(|n| crate::meshfit::trouble(c, n, l.look.mesh_cols, l.look.mesh_rows) > 0)),
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),

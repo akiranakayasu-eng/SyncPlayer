@@ -26,6 +26,8 @@ pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: 
     pub mask: Option<String>, pub mask_invert: bool,
     /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
     pub mesh_points: u64, pub pinned: bool, pub curved: bool,
+    /// The mesh follows the Cut's outline, and whether it cannot do so cleanly (a deep notch).
+    pub mesh_fit_on: bool, pub mesh_fit_trouble: bool,
     /// The mask image is there and reads (true with no mask).
     pub mask_ok: bool,
     /// The Cut it shows (id).
@@ -74,6 +76,8 @@ pub struct View {
     pub serial: u64,
     /// The still picture of the movie whose details are open: (clip id, texture, size).
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
+    /// For the Cut editor: the chosen layer's movie at the playing position (clip id, texture).
+    pub cut_still: Option<(String, egui::TextureId)>,
     /// The points being edited, drawn over the preview.
     pub editing: Option<Drawing>,
     /// This PC plays sound, and the clip (id) it plays.
@@ -220,7 +224,7 @@ pub struct Prefs {
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
     pub tab_order: String,
-    /// The tab of a movie's details: 0 = Preview, 1 = Info, 2 = Cuts (the Mac's clipDetailTab).
+    /// The tab of a movie's details: 0 = Preview, 1 = Info (the Mac's clipDetailTab).
     pub clip_tab: u8,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
@@ -360,6 +364,13 @@ impl Edit {
         layers.iter().find(|l| Some(&l.id) == self.layer.as_ref()).or_else(|| layers.first())
     }
 
+    /// The movie of the Cut editor, when it is on screen: the chosen layer's, in Properties.
+    pub fn cut_clip_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
+        if p.hide_right || p.right_tab == 1 || p.right_tab == 2 || self.folded.contains("cut") { return None; }
+        let id = &self.chosen_layer(v)?.clip_id;
+        v.clips.iter().find(|c| &c.id == id && !c.cuts.is_empty())
+    }
+
     /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
         // the Cut editor draws on the picture too
@@ -374,10 +385,12 @@ impl Edit {
 struct Scrub { from: f64, points: f64, value: f64 }
 
 const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
+/// Kept among the folded sections when the Cut section was opened.
+const CUT_OPEN: &str = "cut:open";
 /// A section bar folds with a press.
 const FOLD: bool = true;
 /// Every section that folds.
-const SECTIONS: &[&str] = &["screens", "layers", "footage", "details", "transform", "look", "crop", "mask", "warp", "blend", "check", "appearance", "machines", "thispc", "exhibit", "trouble"];
+const SECTIONS: &[&str] = &["screens", "layers", "footage", "details", "cut", "transform", "crop", "mask", "warp", "blend", "check", "appearance", "machines", "thispc", "exhibit", "trouble"];
 
 use crate::fonts::ICONS;
 use crate::settings::ConfirmKind;
@@ -437,6 +450,8 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if !e.folded_loaded {
         e.folded_loaded = true;
         e.folded = SECTIONS.iter().copied().filter(|k| p.folded.iter().any(|f| f == k)).collect();
+        // the Cut section starts closed (as the Mac's), so what is kept is that it was opened
+        if !p.folded.iter().any(|f| f == CUT_OPEN) { e.folded.insert("cut"); }
     }
     if e.serial != v.serial {
         // Another show or seat: its own order, nothing chosen.
@@ -474,15 +489,18 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
     // which sections are folded is kept (the Mac's ui.fold.*)
-    let mut folded: Vec<String> = e.folded.iter().map(|s| s.to_string()).collect();
+    let mut folded: Vec<String> = e.folded.iter().filter(|s| **s != "cut").map(|s| s.to_string()).collect();
+    if !e.folded.contains("cut") { folded.push(CUT_OPEN.to_string()); }
     folded.sort();
     p.folded = folded;
     let step = std::mem::take(&mut e.arrow_step);
     if step != 0 { step_row(v, e, step, out); }
-    // A press outside the left column: Delete and ↑ ↓ are no longer the lists'.
+    // A press outside the left column: Delete and ↑ ↓ are no longer the lists'. (The Cut's outline,
+    // in the right column, takes them itself just after.)
     if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
         if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() { e.last_list = None; }
     }
+    if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     // Ctrl+A with the outline pressed last: all its points.
     if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
@@ -1209,14 +1227,13 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
 
 /// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
 /// what the file is (ControlView.swift `clipDetails`).
-fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
-    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
-    section(ui, t, e, "details", &c.name, |ui, e| {
-        // Three tabs (Akira 2026-12-04; the Mac's clipDetailTab): 0 Preview, 1 Info, 2 Cuts.
-        let mut tab = p.clip_tab.min(2);
-        tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info", "Cuts"]);
+    section(ui, t, e, "details", &c.name, |ui, _| {
+        // The Mac's clipDetailTab: 0 Preview, 1 Info (the Cut is in the layer's Properties).
+        let mut tab = u8::from(p.clip_tab == 1);
+        tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info"]);
         p.clip_tab = tab;
         match tab {
             1 => {
@@ -1229,7 +1246,6 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
                 }
                 ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
             }
-            2 => cuts::section(ui, v, p, t, e, out, c, still),
             _ => {
                 let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
@@ -1645,7 +1661,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                 }                layer_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, out, &id); }
+            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 let (mut column, list) = (p.clip_col, ui.available_width());
@@ -1712,7 +1728,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 clip_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, out, &id); }
+            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
         }
     });
 }
@@ -1839,6 +1855,12 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
             let id = edit::new_id();
             e.choose(id.clone());
             out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
+            ui.close();
+        }
+        // The same switch as in Corner Pin and Mesh (Mac #126); greyed with no outline to follow.
+        let words = if layer.mesh_fit_on { format!("✓ {}", l(p, MESH_FIT.0, MESH_FIT.1)) } else { l(p, MESH_FIT.0, MESH_FIT.1).to_string() };
+        if ui.add_enabled(can_fit_mesh(v, layer), egui::Button::new(words)).clicked() {
+            out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: !layer.mesh_fit_on }));
             ui.close();
         }
         ui.separator();
@@ -2002,6 +2024,16 @@ fn shows_cut(v: &View, layer: &LayerView) -> bool {
     layer.cut.as_ref().is_some_and(|k| v.clips.iter().find(|c| c.id == layer.clip_id).is_some_and(|c| c.cuts.iter().any(|x| &x.id == k)))
 }
 
+/// (Japanese, English)
+const MESH_FIT: (&str, &str) = ("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape");
+
+/// The switch can be turned on for a layer whose Cut has an outline (not swapped inside out); one
+/// that is on can always be turned off.
+fn can_fit_mesh(v: &View, layer: &LayerView) -> bool {
+    layer.mesh_fit_on || layer.cut.as_ref().is_some_and(|k| v.clips.iter().find(|c| c.id == layer.clip_id)
+        .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && x.shape.len() >= 3 && !x.invert)))
+}
+
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)") }
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
@@ -2020,15 +2052,21 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                 if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             });
         });
+        // As the Mac's Inspector: Source, Opacity, then the Cut of the footage (Akira 2026-12-04).
+        number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
+        section(ui, t, e, "cut", "Cut", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
+            Some(c) => {
+                let still = v.cut_still.as_ref().filter(|(of, _)| *of == c.id).map(|(_, tex)| *tex);
+                cuts::section(ui, v, p, t, e, out, c, still);
+            }
+            None => { ui.label(RichText::new(l(p, "このレイヤーには映像がありません", "This layer has no footage")).small().color(weak(ui))); }
+        });
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
-        });
-        section(ui, t, e, "look", l(p, "不透明度", "Opacity"), |ui, _| {
-            number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
         });
         section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
             let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
@@ -2076,6 +2114,15 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                     }
                 }).response.on_hover_text(l(p, "分割を変えると、曲げた形は平らに戻る", "A new size starts flat"));
             });
+            let mut fit = layer.mesh_fit_on;
+            if ui.add_enabled(can_fit_mesh(v, layer), egui::Checkbox::new(&mut fit, l(p, MESH_FIT.0, MESH_FIT.1)))
+                .on_hover_text(l(p, "形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves")).changed() {
+                out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: fit }));
+            }
+            if layer.mesh_fit_on && layer.mesh_fit_trouble {
+                ui.add(egui::Label::new(RichText::new(l(p, "⚠ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。",
+                    "⚠ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers.")).small().color(t.warn)).wrap());
+            }
         });
     }
     section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
