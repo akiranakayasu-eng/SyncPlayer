@@ -1247,7 +1247,8 @@ struct WidthHandle: View {
                 .onChanged { g in
                     NSCursor.resizeLeftRight.set()
                     if start == nil { start = width }
-                    width = min(max((start ?? width) + (inverted ? -g.translation.width : g.translation.width), range.lowerBound), range.upperBound)
+                    let w = min(max(((start ?? width) + (inverted ? -g.translation.width : g.translation.width)).rounded(), range.lowerBound), range.upperBound)
+                    if w != width { width = w }   // no rewrite (and re-layout) when nothing changed
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
             .help(L("ドラッグして欄の幅を変える", "Drag to change the width of the column"))
@@ -1281,7 +1282,8 @@ struct HeightHandle: View {
                     NSCursor.resizeUpDown.set()
                     if start == nil { start = shown ?? (height > 0 ? height : Double(auto)) }
                     let d = below ? -g.translation.height : g.translation.height
-                    height = min(max((start ?? height) + d, range.lowerBound), range.upperBound)
+                    let h = min(max(((start ?? height) + d).rounded(), range.lowerBound), range.upperBound)
+                    if h != height { height = h }
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
             .onTapGesture(count: 2) { height = 0 }

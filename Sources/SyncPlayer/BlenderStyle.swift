@@ -225,17 +225,24 @@ struct ColumnGrip: View {
     let set: (CGFloat?) -> Void
     var inverted = false
     @State private var start: CGFloat?
+    @State private var last: CGFloat?
     var body: some View {
         Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: 1, height: 12)
             .frame(width: 9, height: 18).contentShape(Rectangle())
-            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
-            .gesture(DragGesture(minimumDistance: 1)
+            // set, not push / pop: a pop that does not match a push (the grip moves under the pointer while
+            // it is dragged) left the cursor flipping, and the column flickered.
+            .onContinuousHover { if case .active = $0 { NSCursor.resizeLeftRight.set() } }
+            // Measured on the screen, not on the grip itself: the grip moves with the column edge while it
+            // is dragged, and a drag measured on it feeds back (the flicker; Akira 2026-12-04).
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { v in
+                    NSCursor.resizeLeftRight.set()
                     let base = start ?? current()
                     start = base
-                    set(max(36, base + (inverted ? -v.translation.width : v.translation.width)))
+                    let w = max(36, (base + (inverted ? -v.translation.width : v.translation.width)).rounded())
+                    if w != last { last = w; set(w) }   // no rewrite when nothing changed
                 }
-                .onEnded { _ in start = nil })
+                .onEnded { _ in start = nil; last = nil })
             .onTapGesture(count: 2) { set(nil) }
             .help(L("ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す", "Drag to change the column width. Double-click for the automatic width"))
     }
