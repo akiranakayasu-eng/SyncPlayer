@@ -1106,7 +1106,8 @@ fn drop_slot(order: &[usize], rects: &[egui::Rect], from: usize, x: f32) -> usiz
 
 /// A row of tabs; drag a tab title sideways to change the order (kept per PC; Akira 2026-12-04).
 /// `current` and the order use the names' own numbers, so the order can change under a chosen tab.
-fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str]) {
+/// `tips`: a hover text for each tab (missing or empty: none).
+fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str], tips: &[&str]) {
     let order = tab_order(order_saved, key, names.len());
     ui.add_space(2.0);
     let mut rects = vec![egui::Rect::NOTHING; order.len()];
@@ -1119,6 +1120,7 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 // one widget for both: a separate drag area laid over the label took its clicks
                 let d = ui.add(egui::Button::selectable(*current == k as u8, names[k]).sense(egui::Sense::click_and_drag()));
+                let d = match tips.get(k) { Some(tip) if !tip.is_empty() => d.on_hover_text(*tip), _ => d };
                 if d.clicked() { *current = k as u8; }
                 rects[slot] = d.rect;
                 if d.dragged() {
@@ -1256,7 +1258,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
     section(ui, t, e, "details", &c.name, |ui, _| {
         // The Mac's clipDetailTab: 0 Preview, 1 Info (the Cut is in the layer's Properties).
         let mut tab = u8::from(p.clip_tab == 1);
-        tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info"]);
+        tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info"], &[]);
         p.clip_tab = tab;
         match tab {
             1 => {
@@ -1561,7 +1563,10 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 
 fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let broken = v.clips.iter().any(|c| c.broken);
-    tabs(ui, &mut p.tab_order, "left", &mut p.left_tab, &["Layers", if broken { "Footage ⚠" } else { "Footage" }]);
+    // Footage is the show's store of movies (Mac #150): what plays, and editing, is in Layers
+    let footage_tip = if p.japanese { format!("Footage（全素材の置き場）: {} 本。再生の配置と編集は Layers", v.clips.len()) }
+        else { format!("Footage (every movie of the show): {}. What plays, and editing, is in Layers", v.clips.len()) };
+    tabs(ui, &mut p.tab_order, "left", &mut p.left_tab, &["Layers", if broken { "Footage ⚠" } else { "Footage" }], &["", &footage_tip]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
             section(ui, t, e, "layers", "Layers", |ui, e| {
@@ -1718,7 +1723,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             });
             if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
         } else {
-            section(ui, t, e, "footage", "Footage", |ui, e| {
+            section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
+                ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
+                    "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.")).small().color(weak(ui))).wrap());
                 let (mut column, list) = (p.clip_col, ui.available_width());
                 column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.clip_col, list));
                 p.clip_col = column;
@@ -1973,8 +1980,7 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
             if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
         }
         if v.shown().is_some() && ui.button(l(p, "新しいレイヤーに出す", "Add as New Layer")).clicked() { add_layers(p, v, e, out, vec![c.id.clone()]); ui.close(); }
-        if ui.button(l(p, "この映像の音を出す", "Play This Clip's Sound")).clicked() { out.push(Action::SetAudioClip(c.id.clone())); ui.close(); }
-        loop_switch(ui, v, p, out, &c.id);
+        // the sound and the loop are a Layers row's, not Footage's (Mac #150)
         if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(c.id.clone())); ui.close(); }
         ui.separator();
     }
@@ -1986,7 +1992,7 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 /// Under the preview: Screens, the Seat Map and Debug (the status per clip) as tabs of one place,
 /// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
 fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"]);
+    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"], &[]);
     match p.bottom_tab {
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
         1 => if let Some(map) = &v.map {
@@ -2318,7 +2324,7 @@ fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
 }
 
 fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs(ui, &mut p.tab_order, "right", &mut p.right_tab, &["Properties", "Setup", "Guide"]);
+    tabs(ui, &mut p.tab_order, "right", &mut p.right_tab, &["Properties", "Setup", "Guide"], &[]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
         1 => {
             section(ui, t, e, "check", "Pre-show Check", |ui, _| crate::guide::check_list(ui, v, p, out));

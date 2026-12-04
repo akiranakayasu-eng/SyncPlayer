@@ -1700,3 +1700,22 @@ fn the_cut_outline_has_the_menu_and_the_add_point_button() {
     assert_eq!(added.shape.len(), 5);
     assert!((added.shape[1].x - 0.5).abs() < 1e-6 && (added.shape[1].y - 0.2).abs() < 1e-6, "{added:?}");
 }
+
+/// Mac #150: Footage is the show's store of movies: a heading and a line say so, and its rows' menu
+/// has no sound or loop items (those are the Layers rows').
+#[test]
+fn footage_is_the_store_and_its_menu_has_no_sound_or_loop() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    for _ in 0..3 { u.frame(vec![]); }
+    assert!(!u.find_all("Footage (every movie)").is_empty());
+    assert!(!u.find_all("Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.").is_empty());
+    let at = in_list(&u, "alpha.mp4");
+    u.frame(vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Reveal Source in Explorer").is_empty(), "the menu is open");
+    assert!(u.find_all("Play This Clip's Sound").is_empty());
+    assert!(u.find_all("Loop to This Clip's Length").is_empty());
+}

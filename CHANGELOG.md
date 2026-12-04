@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Footage (Windows):** shown as the store of every movie of the show (a heading and one line: import, info, distribution; what plays, and editing, is in Layers). Its rows' menu no longer has the sound and loop items (Layers rows keep them), as on the Mac (#150).
 - **Seat Map:** devices that do not name a Seat are shown separately as "No Seat selected" instead of being counted in Seat A (Mac and Windows). The warning for two devices in one Seat now reads "2 devices in the same Seat (fine for a spare)". Selected rows in the list are drawn as one continuous band.
 - **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Creating, removing or changing a Cut keeps the layer's corner pin and mesh (Mac and Windows), and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
 - **Seats:** adding, duplicating, renaming, deleting and "make this Mac this Seat" now live in the Seat Map (card menus, right-click, double-click to rename, "+" card). On followers these controls are greyed out with an explanation. Per-Seat audio volume and output device (`audioVolume`, `audioDevice`).
@@ -37,6 +38,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Footage を「全素材の置き場」にした**（2026-12-04、Mac の #150 と同じ）: 見出しと説明 1 行（取り込み・情報・配布。再生の配置と編集は Layers）、タブのツールチップに本数。Footage の行の右クリックから「この映像の音を出す」「ループの長さをこの映像に合わせる」を外した（Layers には残る）。CI の自動試験で確認。
 - **Cut の編集ウィンドウの再生・停止を、全体の再生と無関係にした**（Akira さんの依頼 2026-12-04、Mac）: これまでは再生ボタンが全体（マスター）の再生・停止を動かしていた（マスターでないと押せない）。今は、再生・停止はこの窓の中だけで動き、全体の再生やフォロワーの同期には何も送らない。フォロワーでも使える。止めると、その位置で止まる。リンクのボタンを押すと、全体の再生位置に合わせる表示に戻る。スペースキーは今までどおり全体の再生・停止。まだ手元でビルドしていない（CI で確認）。
 - **Cut の編集ウィンドウ: マウスのホイールで拡大縮小、ホイールを押し込んでドラッグで移動**（Akira さんの依頼 2026-12-04、Mac）: マウスのホイールを回すだけで、カーソルの位置を中心に拡大縮小（⌥ や ⌘ は不要）。ホイールを押し込んだまま（中ボタン）ドラッグすると見る所が動く。トラックパッドの 2 本指スクロールは今までどおり移動（⌥ か ⌘ を押すと拡大縮小）、⌘＋ドラッグでも移動できる。トラックパッドとマウスは、スクロールの細かさと開始・終了の合図で見分ける。まだ手元でビルドしていない（CI で確認）。Windows は別スレッドで合わせる。
 - **Seat Map のリスト⇄アイコン切り替えが効かない不具合を直した**（Akira さんの報告 2026-12-04、Mac）: #101 で上の行に入れた「幅に合わせて切り替える」部品が、右上の表示切り替えボタンの反応を奪っていた疑い。幅を測って決める方式に替えた（見た目は同じ）。まだ手元でビルドしていない（CI で確認）。
