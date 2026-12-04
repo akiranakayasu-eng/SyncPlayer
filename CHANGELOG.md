@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Deleting layers (Windows):** when no other layer uses the movie any more, its Cut goes with the layer (key, right-click and button alike), so a layer made from that movie again starts with the whole movie and default properties; Ctrl+Z brings the layer and the Cut back together. The confirmation says so (as on the Mac).
 - **Footage rows (Windows):** no loop mark (repeat icon and cyan length) any more; the plain grey length stays, and the loop mark is shown in the Layers rows only (Mac #161).
 - **Cut closed paths (Windows):** a Cut can hold several paths, read and written as the Mac does (`open`, `paths`; one closed path is written as before). Only closed paths cut, all of them together (swap inside/outside for the whole); open paths are only lines. In the editor the pen starts an open path (yellow), clicking its first point (green ring) closes it, and after that a pen click elsewhere starts another path; other paths are drawn thin, pressing one of their points or inside one edits that path. The menu has "Delete This Path" and "Delete Every Path"; fit-to-shape uses the box around every closed path; the mesh fit follows the first closed path (Mac #158).
 - **Cut editor pointer (Windows):** with several points picked, the pointer already changes when it is only over the box: two-way arrows on its handles (straight on the sides, slanted on the corners), a turning arrow just outside a corner; the hand tool shows an open hand (closed while dragging) (Mac #158).
@@ -46,6 +47,8 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Mac: 「枠を形にぴったり合わせる」を元に戻せるようにした**（2026-12-05）: Cut 編集窓の切り抜きのアイコンの隣に「枠を映像全体に戻す」ボタン（点線の四角）を足した（右クリックにも同じ項目）。枠が映像全体に戻り、パスは映像の中の同じ場所に残る。枠がもともと全体のときは押せない。
+- **Windows: レイヤーを消すと、ほかのレイヤーが使っていない映像の Cut も消える**（Mac と同じ）: キー・右クリック・ボタンのどれで消しても同じ。もう一度 Footage から入れたレイヤーは Cut なし・既定のプロパティで始まる。Ctrl+Z でレイヤーと Cut が一緒に戻る。確認の文にも書いた。
+- **Mac: Cut 編集窓のツールバーを、パネルが狭いと 2 段に折り返すようにした**（Akira さんの依頼。アイコンが切れない。パネル幅そのものは Preview のスレッドの担当）。Cut editor's toolbar now wraps onto a second line when the panel is narrow, so no icon is cut off.
 - **Mac: Preview の上で Cut のパスを編集できるモードを足した**（2026-12-05）: Preview の下のバーのはさみのボタンで、選んだレイヤーの Cut のパス（閉じた形は白、開いた線は黄）が絵の上に重なって出る。位置・回転・四隅・メッシュに合わせた形で出て、点とハンドルをドラッグで動かせる（メッシュで曲げたレイヤーでも、点が指の位置に来る）。Shift で複数選択、Delete で点を消す。新しいパスを描くのは、これまでどおり Cut の編集窓のペン。モードの中では、線・点・ハンドルの上のクリックだけを受け取り、それ以外は Preview のいつもの操作のまま。
 - **Windows: Footage の行からループの青い印を外した**（Mac の #161 と同じ）: ループのアイコンと青い長さは Layers の行だけに出す。Footage の行は普通のグレーの長さ。
 - **Mac: レイヤーを消すと、そのレイヤーの Cut も消えるようにした**（2026-12-05）: レイヤーを消したとき（キー・右クリック・＋－ボタンのどれでも）、その映像をほかのレイヤーが使っていなければ、映像に付いていた Cut も一緒に消える。もう一度 Footage から入れたレイヤーは、Cut なし・既定のプロパティで始まる。ほかのレイヤーが使っている映像の Cut は残る。⌘Z でレイヤーと Cut が一緒に戻る。確認の文にも書いた。
