@@ -355,6 +355,7 @@ struct App {
     next_ping: f64,
     /// The seat the master last gave this PC (so one chosen by hand afterwards stays).
     last_assign: Option<String>,
+    switch: seats::Switch,
     /// What the ping's `sc` says (seats.rs `chosen`).
     seat_chosen: Option<bool>,
     tick_err: f64,
@@ -581,7 +582,7 @@ impl App {
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
             beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
-            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, seat_chosen: None, tick_err: 0.0,
+            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
             status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, pointer: (0.0, 0.0),
@@ -596,15 +597,32 @@ impl App {
         self.seat_chosen = seats::chosen(self.seats.len(), self.args.seat.is_some(), memory::seat_for(&self.path).as_deref(), &self.seat_name);
     }
 
-    /// A seat picked here or given by the master: remembered, then switched to.
+    /// A seat picked here or given by the master: switched to, and remembered once it is there.
     fn go_to_seat(&mut self, name: String) {
-        if !self.args.local { memory::remember(&self.path, &name); }
-        if name == self.seat_name { self.note_seat_chosen(); }
-        else { self.open_in_background(Some(self.path.clone()), Some(name)); }
+        self.switch.ask(name);
+        self.switch_when_free();
+    }
+
+    /// The seat waiting to be switched to, once no dialog or read is under way (seats.rs Switch).
+    fn switch_when_free(&mut self) {
+        match self.switch.next(self.picking.is_some(), &self.seat_name, &self.seats) {
+            seats::Next::Nothing => {}
+            seats::Next::Stay(w) => {
+                if !self.args.local { memory::remember(&self.path, &w); }
+                self.note_seat_chosen();
+            }
+            seats::Next::Load(w) => self.read_seat(w),
+            seats::Next::Gone(w) => {
+                let t = if self.prefs.japanese { format!("Seat「{w}」は今のショーにありません") } else { format!("This show has no seat \"{w}\"") };
+                self.notify(t);
+            }
+        }
     }
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
-    fn take_show(&mut self, l: Loaded) {
+    /// `opened`: a show was opened (by hand, or the master's arrived); false: only another seat of the
+    /// open one, which must not keep the master's show from replacing it.
+    fn take_show(&mut self, l: Loaded, opened: bool) {
         // The same show for another seat has been chosen; another show may need the question.
         self.choose_seat = !self.args.local && l.path != self.path && l.seats.len() > 1 && memory::seat_for(&l.path).is_none();
         if !self.args.local { memory::remember_show(&l.path) }
@@ -617,7 +635,7 @@ impl App {
         self.tick_err = 0.0;
         self.max_abs_err = 0.0;
         self.update_show(l);
-        self.note_own_show();
+        if opened { self.note_own_show(); }
     }
 
     /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
@@ -656,6 +674,7 @@ impl App {
         (self.outputs, self.clip_views) = (outputs, clip_views);
         self.loop_clip = loop_clip;
         self.doc = doc;
+        self.switch.shows += 1;
         self.note_seat_chosen();
         self.sharing.dirty = true;
         self.dirty = true;
@@ -739,6 +758,7 @@ impl App {
     /// Network, following and the log. Called about every 2 ms.
     fn step(&mut self) {
         self.poll_picking();
+        self.switch_when_free();
         self.poll_collect();
         let now = self.host();
         self.autoplay_when_due(now);
