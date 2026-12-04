@@ -104,6 +104,39 @@ enum MeshFit {
     }
 }
 
+extension MeshFit {
+    /// How many inside points fall outside the outline plus how many mesh cells are folded over. 0 = the
+    /// lattice follows the shape cleanly. A deep notch (a U or C shape) can't be covered by one four-sided
+    /// lattice without this (Akira 2026-12-04), so the panel warns.
+    static func trouble(_ cut: Cut, nodes: [Double], cols: Int, rows: Int) -> Int {
+        let W = cols + 1, H = rows + 1
+        guard nodes.count == W * H * 2 else { return 0 }
+        let poly = outline(cut)
+        guard poly.count >= 3 else { return 0 }
+        func P(_ i: Int, _ j: Int) -> SIMD2<Double> { SIMD2(nodes[(j * W + i) * 2], nodes[(j * W + i) * 2 + 1]) }
+        func inside(_ p: SIMD2<Double>) -> Bool {
+            var c = false
+            for i in poly.indices {
+                let a = poly[i], b = poly[(i + 1) % poly.count]
+                if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { c.toggle() }
+            }
+            return c
+        }
+        func cross(_ p: SIMD2<Double>, _ q: SIMD2<Double>, _ r: SIMD2<Double>) -> Double {
+            (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+        }
+        var bad = 0
+        for j in 1..<rows { for i in 1..<cols where !inside(P(i, j)) { bad += 1 } }
+        for j in 0..<rows {
+            for i in 0..<cols {
+                let a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1)
+                if cross(a, b, d) <= 0 || cross(c, d, b) <= 0 { bad += 1 }
+            }
+        }
+        return bad
+    }
+}
+
 extension AppModel {
     /// The Cut with an outline that the selected layer shows (nil: the switch has nothing to follow).
     var selectedLayerShapeCut: Cut? {

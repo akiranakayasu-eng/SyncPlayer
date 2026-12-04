@@ -564,6 +564,9 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        // One Cut per movie, shown by every layer of the movie (re-assigns once, in the same undo step).
+        var rule = show
+        if rule.enforceOneCut() { show = rule }
         refreshMeshFits()
         if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
         // A show opened or another seat brings this Mac's sound setting with it.
@@ -1343,6 +1346,12 @@ final class AppModel: ObservableObject {
               let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
         show.outputs[o2].layers.removeAll { ids.contains($0.id) }
         layerPicks = []
+        // The loop followed this layer's clip and no layer shows it any more: stop following, keep
+        // the length as a typed one (nothing of the setting is left behind in the show).
+        if let lc = show.loopClip, gone.contains(where: { $0.clipID == lc }),
+           !show.seats.contains(where: { $0.outputs.contains { $0.layers.contains { $0.clipID == lc } } }) {
+            var s = show; s.loopClip = nil; show = s
+        }
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
@@ -1350,7 +1359,15 @@ final class AppModel: ObservableObject {
         guard let i = selectedLayerIndex else { return }
         var l = show.outputs[i.o].layers[i.l]
         l.id = UUID().uuidString
-        show.outputs[i.o].layers.insert(l, at: i.l + 1)
+        var s = show
+        // One Cut per movie: a layer with a Cut gets its own copy of the movie's entry with its own copy
+        // of the Cut, so the copy's Cut can be edited on its own (Akira 2026-12-04).
+        if l.cutID != nil, let c = s.cloneClipWithCut(l.clipID) {
+            l.clipID = c
+            l.cutID = s.clip(c)?.cuts.first?.id
+        }
+        s.outputs[i.o].layers.insert(l, at: i.l + 1)
+        show = s
         selectedLayer = l.id
         layerPicks = []
     }
@@ -1419,6 +1436,32 @@ final class AppModel: ObservableObject {
         // Dropped among a folder's layers: it joins that folder; dropped elsewhere it is out of folders.
         let tf = selectedOutputConfig?.layers.first { $0.id == target }?.folder
         moveLayers([id], toFolder: tf)
+    }
+
+    /// A dragged folder: all its layers move together to above (or below) the row dropped on. Dropped
+    /// on a layer of another folder it goes above / below that whole folder (never inside it).
+    func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
+        guard let c = selectedOutputConfig else { return }
+        let shown = Array(c.layers.reversed())
+        guard let t = shown.first(where: { $0.id == target }) else { return }
+        if t.folder == fid { return }
+        var block = shown.filter { $0.folder == fid }
+        guard !block.isEmpty else { return }
+        var rest = shown.filter { $0.folder != fid }
+        var at: Int
+        if let tf = t.folder {
+            let idx = rest.indices.filter { rest[$0].folder == tf }
+            at = below ? (idx.last ?? 0) + 1 : (idx.first ?? 0)
+        } else {
+            let i = rest.firstIndex { $0.id == target } ?? 0
+            at = below ? i + 1 : i
+        }
+        at = min(max(at, 0), rest.count)
+        rest.insert(contentsOf: block, at: at)
+        block = []
+        guard let o = selectedOutputIndex else { return }
+        let layers = Array(rest.reversed())
+        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
@@ -1588,6 +1631,15 @@ final class AppModel: ObservableObject {
         if s != show { show = s }
         notify(id == nil ? L("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip")
                          : L("ループの長さ: 「\(clipName(id!))」に合わせる", "Loop length: follows “\(clipName(id!))”"))
+    }
+
+    /// Turns "the loop follows this clip" on or off from a menu. Off keeps the current length as a
+    /// typed one.
+    func toggleLoopToClip(_ id: String) {
+        if show.loopClip == id {
+            var s = show; s.loopClip = nil; show = s
+            notify(L("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)"))
+        } else { loopToClip(id) }
     }
 
     /// Keeps loopLength equal to the followed clip's length once that is known.

@@ -1,24 +1,19 @@
 import AVFoundation
 import SwiftUI
 
-// Cuts: named parts of one movie ("virtual footage"). A Cut is a rectangle of the movie frame and,
+// Cut: one part of a movie (one Cut per movie since 2026-12-04). A Cut is a rectangle of the movie frame and,
 // inside it, an outline made of corners and Bezier curves. A layer can show a Cut instead of the
 // whole movie; the movie is still decoded once. Added 2026-12-03 (Akira's request).
 
 extension AppModel {
-    /// A new Cut on a movie (a quarter of the frame); it becomes the selected one.
+    /// The movie's Cut (a movie has at most one; Akira 2026-12-04). Every layer of the movie shows it at once.
+    /// It starts as the whole frame, so nothing jumps; the rectangle and the outline are edited from there.
     @discardableResult
     func addCut(clipID: String) -> String? {
         guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return nil }
-        let taken = Set(show.clips.flatMap { $0.cuts.map(\.id) })
-        var n = 1
-        while taken.contains("k\(n)") { n += 1 }
-        // Each new Cut takes the next quarter of the frame (top left, top right, bottom left, bottom
-        // right, then again), so two Cuts never start out as the same picture.
-        let k = show.clips[ci].cuts.count % 4
-        let cut = Cut(id: "k\(n)", name: "Cut \(show.clips[ci].cuts.count + 1)",
-                      x: k % 2 == 0 ? 0 : 0.5, y: k < 2 ? 0 : 0.5, w: 0.5, h: 0.5)
-        show.clips[ci].cuts.append(cut)
+        if let e = show.clips[ci].cuts.first { selectedCut = e.id; return e.id }
+        let cut = Cut(id: show.newCutID(), name: "Cut")
+        show.clips[ci].cuts = [cut]
         selectedCut = cut.id
         return cut.id
     }
@@ -32,102 +27,47 @@ extension AppModel {
         if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut }
     }
 
-    /// Delete a Cut; layers that showed it show the whole movie again.
+    /// Delete the movie's Cut; its layers show the whole movie again.
     func removeCut(clipID: String, cutID: String) {
-        var s = show
-        guard let ci = s.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        s.clips[ci].cuts.removeAll { $0.id == cutID }
-        for k in s.seats.indices {
-            for o in s.seats[k].outputs.indices {
-                for l in s.seats[k].outputs[o].layers.indices where s.seats[k].outputs[o].layers[l].cutID == cutID {
-                    s.seats[k].outputs[o].layers[l].cutID = nil
-                }
-            }
-        }
-        show = s
+        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return }
+        show.clips[ci].cuts.removeAll { $0.id == cutID }   // the layers follow (enforceOneCut)
         if selectedCut == cutID { selectedCut = nil }
-    }
-
-    /// Show a Cut of the layer's movie on a layer (nil = the whole movie).
-    func setLayerCut(_ layerID: String, _ cutID: String?) {
-        for o in show.outputs.indices {
-            if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].cutID != cutID {
-                show.outputs[o].layers[l].cutID = cutID
-                // Corners and mesh were set for the old picture: start again from the new shape's frame.
-                show.outputs[o].layers[l].look.corners = nil
-                show.outputs[o].layers[l].look.resetMesh()
-            }
-        }
-    }
-
-    /// A new layer on the selected Screen that shows a Cut (named like it), in front; it becomes the selected layer.
-    func addLayer(clipID: String, cutID: String) {
-        guard let o = selectedOutputIndex, let cut = show.clip(clipID)?.cuts.first(where: { $0.id == cutID }) else {
-            notify(L("先に Screen を選んでください", "Select a Screen first"))
-            return
-        }
-        var l = Layer(clipID: clipID)
-        l.cutID = cutID
-        l.name = cut.name
-        show.outputs[o].layers.append(l)
-        selectedLayer = l.id
-        notify(L("レイヤーに追加: \(cut.name)", "Added as a layer: \(cut.name)"))
     }
 
     /// Name of the Cut a layer shows ("" for the whole movie).
     func cutName(of l: Layer) -> String { show.cut(of: l)?.name ?? "" }
 }
 
-/// The Cuts of the selected footage: a list, the rectangle's numbers and the outline editor.
+/// The selected footage's Cut: make it, then the rectangle's numbers and the outline editor.
 struct CutsSection: View {
     @ObservedObject var model: AppModel
     let clipID: String
     let path: String
     let frameAspect: Double   // width / height of the movie frame (16/9 when not known)
 
-    private var cuts: [Cut] { model.show.clip(clipID)?.cuts ?? [] }
-    private var selected: Cut? { cuts.first { $0.id == model.selectedCut } }
+    private var cut: Cut? { model.show.clip(clipID)?.cuts.first }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: "scissors").font(.system(size: 10)).foregroundColor(.secondary)
-                Text("Cuts").font(.caption.bold())
-                Spacer(minLength: 0)
-                IconButton("plus", L("この映像から Cut（一部分を 1 つの映像として扱うもの）を足す", "Add a Cut: a part of this movie used like a movie of its own")) {
-                    model.addCut(clipID: clipID)
-                }
-                IconButton("rectangle.stack.badge.plus", L("選んだ Cut を、選んでいる Screen の新しいレイヤーとして出す（Cut の行のダブルクリック、右クリックでも）", "Show the selected Cut as a new layer on the selected Screen (also: double-click a Cut, or right-click it)")) {
-                    if let c = selected { model.addLayer(clipID: clipID, cutID: c.id) }
-                }
-                .disabled(selected == nil)
-                IconButton("minus", L("選んだ Cut を消す（使っているレイヤーは映像全体に戻る）", "Delete the selected Cut (layers using it show the whole movie again)")) {
-                    if let c = selected { model.removeCut(clipID: clipID, cutID: c.id) }
-                }
-                .disabled(selected == nil)
-            }
-            if cuts.isEmpty {
-                Text(L("＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。Cut の行をダブルクリックか右クリックで、レイヤーとして出せる。", "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. Double-click a Cut (or right-click) to show it as a layer."))
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            ForEach(cuts) { c in
-                HStack(spacing: 4) {
-                    Image(systemName: "scissors").font(.system(size: 9)).foregroundColor(.secondary)
-                    Text(c.name).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 0)
+                Text("Cut").font(.caption.bold())
+                if let c = cut {
                     let n = usedBy(c.id)
-                    if n > 0 { Text("×\(n)").font(.caption2).opacity(0.7) }
+                    Text(L("使うレイヤー ×\(n)", "Layers ×\(n)")).font(.caption2).opacity(0.7)
                 }
-                .padding(.leading, 12).padding(.vertical, 1)
-                .selectedRow(model.selectedCut == c.id) { model.selectedCut = c.id }
-                .onTapGesture(count: 2) { model.selectedCut = c.id; model.addLayer(clipID: clipID, cutID: c.id) }
-                .contextMenu {
-                    Button(L("レイヤーに追加", "Add as Layer")) { model.addLayer(clipID: clipID, cutID: c.id) }
-                    Button(L("Cut を消す", "Delete Cut")) { model.removeCut(clipID: clipID, cutID: c.id) }
+                Spacer(minLength: 0)
+                if let c = cut {
+                    IconButton("minus", L("Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
+                        model.removeCut(clipID: clipID, cutID: c.id)
+                    }
+                } else {
+                    IconButton("plus", L("この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
+                        model.addCut(clipID: clipID)
+                    }
                 }
-                .background(RoundedRectangle(cornerRadius: 4).fill(model.selectedCut == c.id ? Color.accentColor.opacity(0.25) : Color.clear))
             }
-            if let c = selected {
+            if let c = cut {
                 TextField("Name", text: Binding(
                     get: { c.name },
                     set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0.name = v } }))
@@ -137,9 +77,14 @@ struct CutsSection: View {
                 rectRow("W", c, \.w, 0.01...1, def: 1)
                 rectRow("H", c, \.h, 0.01...1, def: 1)
                 CutShapeEditor(model: model, clipID: clipID, cutID: c.id, path: path, frameAspect: frameAspect)
+                Text(L("別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。", "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut."))
+                    .font(.caption2).foregroundColor(.secondary)
+            } else {
+                Text(L("＋で Cut を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、この映像を使うレイヤーにすぐ反映される。", "Press + to make a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on layers using this movie."))
+                    .font(.caption).foregroundColor(.secondary)
             }
         }
-        .onAppear { if selected == nil { model.selectedCut = cuts.first?.id } }
+        .onAppear { model.selectedCut = cut?.id }
     }
 
     private func usedBy(_ cutID: String) -> Int {
@@ -172,6 +117,10 @@ struct CutShapeEditor: View {
     @State private var drag: Drag? = nil
     @State private var start: Cut? = nil
     @State private var still: NSImage? = nil
+    /// Under the pointer: a spot on the outline's line (to add a point) or a point (pen: click deletes).
+    @State private var hoverLine: (seg: Int, t: Double, at: CGPoint)? = nil
+    @State private var hoverPoint: Int? = nil
+    @State private var penTap: Int? = nil     // pen tool pressed on this point: a plain click deletes it
 
     private var cut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
 
@@ -183,6 +132,8 @@ struct CutShapeEditor: View {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
                     Spacer(minLength: 0)
+                    IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
+                        .disabled(c.shape.count < 3)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
                         .disabled(picked == nil)
                     IconButton("minus.circle", L("選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（⌘Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (⌘Z brings it back)")) { deletePoint() }
@@ -208,7 +159,19 @@ struct CutShapeEditor: View {
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in change(v, g.size) }
-                            .onEnded { _ in drag = nil; start = nil })
+                            .onEnded { v in
+                                if let k = penTap, hypot(v.translation.width, v.translation.height) < 3 { picked = k; deletePoint() }
+                                penTap = nil; drag = nil; start = nil
+                            })
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let p):
+                                hoverPoint = pointIndex(at: p, g.size)
+                                hoverLine = hoverPoint == nil ? lineHit(at: p, g.size) : nil
+                            case .ended:
+                                hoverPoint = nil; hoverLine = nil
+                            }
+                        }
                         .overlay(CutContextMenu { p in contextItems(at: p, g.size) })
                 }
                 .aspectRatio(aspect, contentMode: .fit)
@@ -217,7 +180,7 @@ struct CutShapeEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text(c.shape.count < 3
                      ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
-                     : L("\(c.shape.count) 点。ハンドルで曲線、点を選んで ⟲ で角と曲線を切り替え", "\(c.shape.count) points. Drag handles for curves"))
+                     : L("\(c.shape.count) 点。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
@@ -242,11 +205,41 @@ struct CutShapeEditor: View {
         return best
     }
 
+    /// The spot of the outline's line nearest p (within 7 px), as segment, t and the spot in the box.
+    private func lineHit(at p: CGPoint, _ size: CGSize) -> (seg: Int, t: Double, at: CGPoint)? {
+        guard let c = cut, c.shape.count >= 3 else { return nil }
+        var best: (seg: Int, t: Double, at: CGPoint)?, bestD = 7.0
+        let steps = 32
+        for seg in c.shape.indices {
+            for k in 1..<steps {
+                let t = Double(k) / Double(steps)
+                guard let q = c.segmentPoint(seg, t) else { continue }
+                let pt = CGPoint(x: q.x * size.width, y: q.y * size.height)
+                let d = hypot(pt.x - p.x, pt.y - p.y)
+                if d < bestD { bestD = d; best = (seg, t, pt) }
+            }
+        }
+        return best
+    }
+
+    private func addPoint(_ seg: Int, _ t: Double) {
+        var k: Int?
+        model.updateCut(clipID: clipID, cutID: cutID) { k = $0.insertPoint(onSegment: seg, at: t) }
+        picked = k
+    }
+
+    private func addPointAfterPicked() {
+        guard let c = cut, c.shape.count >= 3 else { return }
+        addPoint(picked ?? c.shape.count - 1, 0.5)
+    }
+
     /// The right-click menu (title, enabled, action). Its point is the spot that was clicked.
     private func contextItems(at p: CGPoint, _ size: CGSize) -> [(String, Bool, () -> Void)] {
         let k = pointIndex(at: p, size)
         let has = !(cut?.shape.isEmpty ?? true)
+        let line = k == nil ? lineHit(at: p, size) : nil
         return [
+            (L("ここに点を追加", "Add a Point Here"), line != nil, { if let l = line { addPoint(l.seg, l.t) } }),
             (L("この頂点を削除", "Delete This Point"), k != nil, { picked = k; deletePoint() }),
             (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { picked = k; toggleSmooth() }),
             (L("パス（形）を全部削除", "Delete the Whole Outline"), has, {
@@ -326,6 +319,21 @@ struct CutShapeEditor: View {
             ctx.fill(Path(box), with: .color(picked == i ? .cyan : .white))
             ctx.stroke(Path(box), with: .color(.black), lineWidth: 1)
         }
+        // Where a click would add a point (+ on the line) or, with the pen, delete one (− on the point).
+        if let h = hoverLine {
+            let r = CGRect(x: h.at.x - 6, y: h.at.y - 6, width: 12, height: 12)
+            ctx.fill(Path(ellipseIn: r), with: .color(.green))
+            ctx.stroke(Path(ellipseIn: r), with: .color(.black), lineWidth: 1)
+            var plus = Path(); plus.move(to: CGPoint(x: h.at.x - 3.5, y: h.at.y)); plus.addLine(to: CGPoint(x: h.at.x + 3.5, y: h.at.y))
+            plus.move(to: CGPoint(x: h.at.x, y: h.at.y - 3.5)); plus.addLine(to: CGPoint(x: h.at.x, y: h.at.y + 3.5))
+            ctx.stroke(plus, with: .color(.black), lineWidth: 1.5)
+        } else if tool == .pen, c.shape.count >= 3, let k = hoverPoint, k < c.shape.count {
+            let pt = CGPoint(x: c.shape[k].x * size.width, y: c.shape[k].y * size.height)
+            let r = CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)
+            ctx.fill(Path(ellipseIn: r), with: .color(.red.opacity(0.85)))
+            var minus = Path(); minus.move(to: CGPoint(x: pt.x - 4, y: pt.y)); minus.addLine(to: CGPoint(x: pt.x + 4, y: pt.y))
+            ctx.stroke(minus, with: .color(.white), lineWidth: 1.8)
+        }
     }
 
     // MARK: editing
@@ -354,7 +362,14 @@ struct CutShapeEditor: View {
             model.cutEditorClickAt = Date()
             if let h = hit(c, v.startLocation, size) {
                 drag = h
-                if case .point(let i) = h { picked = i }
+                if case .point(let i) = h {
+                    picked = i
+                    if tool == .pen, c.shape.count >= 3 { penTap = i }   // a plain click with the pen deletes it
+                }
+            } else if let l = lineHit(at: v.startLocation, size) {
+                // A click on the line adds a point there (pen or arrow); dragging it right away moves it.
+                addPoint(l.seg, l.t)
+                if let i = picked { drag = .point(i) }
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
                 model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
