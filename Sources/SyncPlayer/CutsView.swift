@@ -144,6 +144,9 @@ struct CutShapeEditor: View {
     @State private var midBase: CGSize = .zero            // the wheel pressed in and dragged (middle button): where the pan started
     @State private var midMouse: CGPoint = .zero
     @State private var midOn = false
+    // The editor's own playback: independent of the show's play / stop and of the followers (nothing is sent anywhere).
+    @State private var localPlaying = false
+    @State private var edT: Double? = nil                 // the editor's own time (nil: follows the show's position)
     @State private var boxSize: CGSize = .zero            // the visible window
     @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
     @State private var monitors = CutViewMonitors()
@@ -157,7 +160,15 @@ struct CutShapeEditor: View {
                 HStack(spacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
-                    CutPlayButton(model: model, status: model.status)
+                    IconButton(localPlaying ? "pause.fill" : "play.fill",
+                               L("この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
+                        if localPlaying { localPlaying = false }
+                        else { if edT == nil { edT = model.status.position }; localPlaying = true }
+                    }
+                    IconButton("link", L("全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
+                        localPlaying = false; edT = nil
+                    }
+                    .disabled(!localPlaying && edT == nil)
                     Spacer(minLength: 0)
                     IconButton("minus.magnifyingglass", L("縮小（マウスのホイールを回す・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoomBy(1 / 1.5) }
                         .disabled(zoom <= 1.001)
@@ -364,8 +375,12 @@ struct CutShapeEditor: View {
         g.requestedTimeToleranceBefore = CMTime(seconds: 0.08, preferredTimescale: 600)
         g.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
         var last = -1.0
+        var tick = Date()
         while !Task.isCancelled {
-            let pos = model.status.position
+            let now = Date()
+            if localPlaying { edT = (edT ?? 0) + now.timeIntervalSince(tick) }
+            tick = now
+            let pos = edT ?? model.status.position
             let t = max(0, pos.truncatingRemainder(dividingBy: dur))
             if pos > 0.01, abs(t - last) > 0.03,
                let cg = try? await g.image(at: CMTime(seconds: min(t, dur - 0.05), preferredTimescale: 600)).image {
@@ -832,18 +847,4 @@ final class CutViewMonitors {
     var tokens: [Any] = []
     func remove() { for t in tokens { NSEvent.removeMonitor(t) }; tokens = [] }
     deinit { remove() }
-}
-
-
-/// Play / stop in the Cut editor (the same as Space; only the master plays).
-struct CutPlayButton: View {
-    let model: AppModel
-    @ObservedObject var status: StatusModel
-    var body: some View {
-        IconButton(status.playing ? "pause.fill" : "play.fill",
-                   L("再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
-            model.master?.togglePlay()
-        }
-        .disabled(model.master == nil)
-    }
 }
