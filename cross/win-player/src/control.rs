@@ -381,6 +381,16 @@ impl App {
                     _ => None,
                 };
                 let before = self.doc.clone();
+                let moved = match &c {
+                    Change::MoveScreen { screen, seat } => {
+                        let seats = || before["seats"].as_array().into_iter().flatten();
+                        let name = seats().flat_map(|s| s["outputs"].as_array().into_iter().flatten()).find(|o| o["id"] == screen.as_str()).and_then(|o| o["name"].as_str()).unwrap_or("Screen");
+                        let to = seats().find(|s| s["id"] == seat.as_str()).and_then(|s| s["name"].as_str()).unwrap_or("?");
+                        Some(if self.prefs.japanese { format!("Screen「{name}」を Seat「{to}」へ移しました（Ctrl+Z で戻せます）") }
+                            else { format!("Moved screen “{name}” to seat “{to}” (Ctrl+Z brings it back)") })
+                    }
+                    _ => None,
+                };
                 // A hidden layer cannot stay chosen (Akira 2026-12-03).
                 let hid = match &c { Change::Visible { layer, on: false } => Some(layer.clone()), _ => None };
                 if let Some(hid) = hid {
@@ -391,6 +401,7 @@ impl App {
                 }
                 self.change(c);
                 if let Some(t) = told { if self.doc != before { self.notify(t); } }
+                if let Some(t) = moved { if self.doc != before { self.notify(t); } }
             }
             Action::AddClips => self.movies_dialog(None),
             Action::ReplaceClip(id) => self.movies_dialog(Some(id)),
