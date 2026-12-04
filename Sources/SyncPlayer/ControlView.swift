@@ -35,8 +35,9 @@ struct ControlView: View {
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
     @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 380
-    /// The narrowest right column that shows everything in Properties (the Cut editor's icon row is the widest).
-    static let inspectorMin: Double = 380
+    /// The narrowest right column. The Cut editor's icon row wraps onto more lines and the sliders shrink,
+    /// so Properties stays whole and usable down to here (Akira 2026-12-05).
+    static let inspectorMin: Double = 260
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
     @AppStorage("ui.bottomTab") private var bottomTab = 2
@@ -1033,7 +1034,9 @@ struct Sidebar: View {
                     }
                 }
                 // The end of the list: drop here to put a layer at the very back, outside any folder.
-                Color.clear.frame(height: 12).listRowSeparator(.hidden)
+                // A click on the empty part clears the selection (Akira 2026-12-05).
+                Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
+                    .onTapGesture { model.deselectLayers() }
                     .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
             }
             .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
@@ -1113,6 +1116,9 @@ struct Sidebar: View {
                         clipRow(c, inFolder: inFolder)
                     }
                     }
+                    // A click on the empty part clears the selection (Akira 2026-12-05).
+                    Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
+                        .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
                 }
                 // Dropped on the empty part of the list: out of any folder.
                 .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
