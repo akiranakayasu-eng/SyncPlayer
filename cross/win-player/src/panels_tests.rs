@@ -1017,6 +1017,31 @@ fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| 
 fn below(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("{name} is not under the preview")) }
 
 #[test]
+fn a_screens_menu_moves_it_to_another_seat() {
+    let mut u = Ui2::new();
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name) = ("o2".into(), "Wall".into());
+    u.view.outputs.push(two);
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    right_click(&mut u, wall);
+    let menu = u.find("Move to Seat");
+    u.click(menu);
+    u.time_passes();
+    let other = u.find("Seat「A」");
+    assert!(u.find_all("Seat「B」").is_empty(), "not the seat it is in");
+    u.take();
+    u.click(other);
+    assert_eq!(edits(&u.take()), vec![Change::MoveScreen { screen: "o2".into(), seat: "s0".into() }]);
+    // a follower has no such item
+    u.view.is_master = false;
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    right_click(&mut u, wall);
+    assert!(u.find_all("Move to Seat").is_empty() && !u.find_all("Delete Screen").is_empty());
+}
+
+#[test]
 fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
     let mut u = Ui2::new();
     // rows: bravo (l1), alpha (l2), charlie (l3)

@@ -1346,6 +1346,18 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
         r.context_menu(|ui| {
             if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
+            // The master shares a show out: a Screen goes to another seat (Mac #133).
+            if v.is_master && v.seat_rows.len() > 1 && v.outputs.len() > 1 {
+                ui.menu_button(l(p, "別の Seat へ移す", "Move to Seat"), |ui| {
+                    for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
+                        if ui.button(format!("Seat「{}」", seat.name)).clicked() {
+                            e.layer = None;
+                            out.push(Action::Edit(Change::MoveScreen { screen: o.id.clone(), seat: seat.id.clone() }));
+                            ui.close();
+                        }
+                    }
+                });
+            }
             if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
         });
     }
