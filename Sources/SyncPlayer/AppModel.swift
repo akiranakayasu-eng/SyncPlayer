@@ -564,6 +564,7 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        refreshMeshFits()
         if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
         // A show opened or another seat brings this Mac's sound setting with it.
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip

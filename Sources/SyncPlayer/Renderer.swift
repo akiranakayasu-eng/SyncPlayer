@@ -296,7 +296,8 @@ final class GPU {
                 let u = Double(i) / Double(N), v = Double(j) / Double(N)
                 // The movie fills the layer; position, scale and rotation move the layer on the Screen.
                 let o = P.map(Warp.output(s, H, m, u, v))
-                verts.append(SIMD4(Float(o.x), Float(o.y), Float(u), Float(v)))
+                let c = Warp.canvas(s, u, v)   // the picture's own (u, v): the same, or following a Cut's shape
+                verts.append(SIMD4(Float(o.x), Float(o.y), Float(c.x), Float(c.y)))
             }
         }
         return device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<SIMD4<Float>>.stride)
