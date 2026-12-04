@@ -71,6 +71,20 @@ impl Ui2 {
         out
     }
 
+    /// The middles of the drawn squares of this side.
+    pub fn squares(&self, side: f32) -> Vec<Pos2> {
+        fn walk(s: &Shape, side: f32, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Rect(r) if (r.rect.width() - side).abs() < 0.1 && (r.rect.height() - side).abs() < 0.1 && r.stroke.color == egui::Color32::BLACK => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, side, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, side, &mut out); }
+        out
+    }
+
     /// The first piece of text reading `word` is inside what is drawn (not cut off).
     pub fn uncut(&self, word: &str) -> bool {
         self.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && c.clip_rect.contains_rect(t.galley.rect.translate(t.pos.to_vec2()).shrink(1.0))))
@@ -1140,4 +1154,84 @@ fn taking_a_layer_out_of_its_folder_is_first_in_its_menu() {
     let row = in_list(&u, "bravo.mp4");
     right_click(&mut u, row);
     assert!(u.find_all("Take Out of Folder").is_empty());
+}
+
+/// The Cut's outline editor: inside drags the shape, a box and Shift pick points, Delete and
+/// Ctrl+A act on them (not on the footage row behind).
+#[test]
+fn the_cut_outline_is_edited_with_several_points() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.prefs.clip_tab = 2;
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // the point markers, top left first
+    let points = |u: &Ui2| {
+        let mut m = u.squares(8.0);
+        m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+        m
+    };
+    let m = points(&u);
+    assert_eq!(m.len(), 4, "{m:?}");
+    let (tl, tr, bl) = (m[0], m[1], m[2]);
+    let middle = tl + (m[3] - tl) * 0.5;
+    let shape = |u: &mut Ui2| u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.shape) } else { None }).last();
+    u.take();
+    // a plain click inside does nothing; a drag moves every point alike
+    u.click(middle);
+    assert!(shape(&mut u).is_none());
+    u.time_passes();
+    u.drag(middle, middle + egui::vec2((tr.x - tl.x) / 6.0, 0.0));
+    let moved = shape(&mut u).expect("the shape moved");
+    assert!(moved.iter().zip(&cut.shape).all(|(a, b)| (a.x - b.x - 0.1).abs() < 0.01 && (a.y - b.y).abs() < 0.01), "{moved:?}");
+    // a box with the arrow (the tool for an outline that is there) picks the two top points
+    u.time_passes();
+    u.drag(tl + egui::vec2(-12.0, -12.0), tr + egui::vec2(12.0, 12.0));
+    assert!(shape(&mut u).is_none());
+    assert_eq!(u.edit.cuts.picks.iter().copied().collect::<Vec<_>>(), [0, 1]);
+    // Shift-click adds one and takes it away again
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    u.click(bl);
+    assert_eq!(u.edit.cuts.picks.len(), 3);
+    u.time_passes();
+    u.click(bl);
+    assert_eq!(u.edit.cuts.picks.len(), 2);
+    u.modifiers = Modifiers::NONE;
+    // one of them dragged takes both
+    u.time_passes();
+    u.take();
+    u.drag(tl, tl + egui::vec2(0.0, (bl.y - tl.y) / 6.0));
+    let moved = shape(&mut u).expect("both moved");
+    assert!(moved[0].y > 0.25 && moved[1].y > 0.25 && moved[2].y == 0.8 && moved[3].y == 0.8, "{moved:?}");
+    // Delete takes the picked points; the footage is not asked about
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(0), "two of four: no outline left");
+    assert!(u.edit.question.is_none());
+    // Ctrl+A picks every point
+    u.time_passes();
+    u.click(tl);
+    u.edit.select_all_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    // a click on the line adds a point there
+    u.time_passes();
+    u.take();
+    u.click(tl + (tr - tl) * 0.5);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(5));
+    // with the pen a click on a point deletes it
+    u.edit.cuts.tool = cuts::Tool::Pen;
+    u.time_passes();
+    u.take();
+    u.click(tr);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(3));
 }

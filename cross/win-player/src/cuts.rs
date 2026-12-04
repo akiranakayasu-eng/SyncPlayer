@@ -5,6 +5,7 @@
 use super::*;
 use crate::show::{Cut, CutPoint};
 use egui::{pos2, vec2, Pos2, Rect, Stroke};
+use std::collections::BTreeSet;
 
 const I_SCISSORS: &str = "\u{eae0}";
 const I_PEN: &str = "\u{e3ac}";
@@ -22,21 +23,43 @@ const CYAN: Color32 = Color32::from_rgb(0, 220, 230);
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub enum Tool { Move, #[default] Pen }
 
-/// What a held press is dragging: a point, one of its handles, or the handles of a new pen point.
+/// What a held press is dragging: a point, one of its handles, the handles of a new pen point, the
+/// whole outline, the picked points together, a box around points, or nothing (a Shift-click).
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize) }
+pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize), Shape, Points, Marquee, Idle }
 
 #[derive(Default)]
 pub struct CutUi {
     /// The Cut (id) of the footage shown last (another one: the editor starts again).
     pub selected: Option<String>,
     pub tool: Tool,
-    /// The chosen point of the outline.
+    /// The point picked last.
     pub picked: Option<usize>,
+    /// Every picked point (Shift-click, a box, Ctrl+A; as Illustrator).
+    pub picks: BTreeSet<usize>,
+    /// The picks before a box drag with Shift, and the box.
+    marquee: (BTreeSet<usize>, Option<Rect>),
+    /// A press without a drag: with the pen it deletes the point; on one of several picked points it picks only that one.
+    pen_tap: Option<usize>,
+    tap_reduce: Option<usize>,
+    /// The outline was pressed just now: Delete and Ctrl+A are its own (taken by `section`).
+    pressed_here: bool,
     /// The press under way: what it holds, the Cut as it was then, and where it began.
     drag: Option<(Grip, Cut, Pos2)>,
     /// The dimmed part drawn over the picture, and what it was made for.
     overlay: Option<(String, egui::TextureHandle)>,
+}
+
+impl CutUi {
+    /// Picks one point (None: none); `add` (Shift) takes it into or out of the picks instead.
+    fn pick(&mut self, i: Option<usize>, add: bool) {
+        match i {
+            None => if !add { self.picks.clear(); self.picked = None; },
+            Some(i) if add => if self.picks.remove(&i) { self.picked = self.picks.iter().next().copied(); } else { self.picks.insert(i); self.picked = Some(i); },
+            Some(i) => { self.picks = [i].into(); self.picked = Some(i); }
+        }
+    }
+    pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
 }
 
 fn set(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
@@ -47,6 +70,9 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     if e.cuts.selected.as_ref() != cut.map(|k| &k.id) {
         e.cuts.selected = cut.map(|k| k.id.clone());
         (e.cuts.picked, e.cuts.drag) = (None, None);
+        e.cuts.picks.clear();
+        // An outline that is there already is for moving its points: start with the arrow.
+        if cut.is_some_and(|k| k.shape.len() >= 3) { e.cuts.tool = Tool::Move; }
     }
     ui.horizontal(|ui| {
         ui.add(egui::Label::new(icon(I_SCISSORS, 12.0).color(weak(ui))).selectable(false));
@@ -62,7 +88,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             } else if tool(ui, I_PLUS, true, l(p, "この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
                 let taken = v.clips.iter().flat_map(|c| c.cuts.iter().map(|k| k.id.as_str()));
                 let id = edit::new_cut_id(taken);
-                e.cuts.picked = None;
+                e.cuts.pick(None, false);
+                e.cuts.tool = Tool::Pen;
                 out.push(Action::Edit(Change::AddCut { clip: c.id.clone(), id }));
             }
         });
@@ -90,6 +117,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
     editor(ui, p, t, &mut e.cuts, out, &c.id, k, video, still);
+    if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
         "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
 }
@@ -99,27 +127,29 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 #[allow(clippy::too_many_arguments)]
 fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
+    s.picks.retain(|&i| i < cut.shape.len());
     ui.horizontal(|ui| {
-        for (tool_, glyph, tip) in [(Tool::Move, I_CURSOR, l(p, "矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles")),
-            (Tool::Pen, I_PEN, l(p, "ペン: クリックで角、ドラッグで曲線の点を足す（Alt でハンドルを片方だけ）", "Pen: click for a corner, drag for a curve point (Alt moves one handle)"))] {
+        for (tool_, glyph, tip) in [(Tool::Move, I_CURSOR, l(p, "矢印: 点とハンドルをドラッグで動かす。空きをドラッグした枠で点を選ぶ", "Arrow: drag points and handles; drag a box on empty space to pick points")),
+            (Tool::Pen, I_PEN, l(p, "ペン: クリックで角、ドラッグで曲線の点を足す。点をクリックすると消える（Alt でハンドルを片方だけ）", "Pen: click for a corner, drag for a curve point, click a point to delete it (Alt moves one handle)"))] {
             if ui.selectable_label(s.tool == tool_, icon(glyph, 13.0)).on_hover_text(tip).clicked() { s.tool = tool_; }
         }
         ui.separator();
-        if tool(ui, I_WAND, s.picked.is_some() && cut.shape.len() >= 3, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) {
-            if let Some(i) = s.picked { set(out, clip, toggle_smooth(cut, i)); }
+        if tool(ui, I_WAND, !s.picks.is_empty() && cut.shape.len() >= 3, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected points between corner and curve")) {
+            set(out, clip, toggle_smooth_all(cut, &s.picks));
         }
-        if tool(ui, I_POINT_OFF, s.picked.is_some(), l(p, "選んだ点を消す", "Delete the selected point")) {
-            if let Some(i) = s.picked.take() { set(out, clip, delete_point(cut, i)); }
+        if tool(ui, I_POINT_OFF, !s.picks.is_empty(), l(p, "選んだ点を消す（Delete キーでも）", "Delete the selected points (also the Delete key)")) {
+            set(out, clip, delete_points(cut, &s.picks));
+            s.pick(None, false);
         }
         if tool(ui, I_SWAP_IN_OUT, cut.shape.len() >= 3, l(p, "内と外を入れ替える", "Swap inside and outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
         if tool(ui, I_FIT, cut.shape.len() >= 3 && !cut.invert, l(p, "枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
-            s.picked = None;
+            s.pick(None, false);
             let mut c = cut.clone();
             c.fit_rect_to_shape();
             set(out, clip, c);
         }
         if tool(ui, I_CLEAR, !cut.shape.is_empty(), l(p, "形を消して長方形に戻す", "Clear the outline (back to the rectangle)")) {
-            s.picked = None;
+            s.pick(None, false);
             set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
         }
     });
@@ -130,34 +160,73 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
     let at = |x: f64, y: f64| pos2(area.min.x + x as f32 * area.width(), area.min.y + y as f32 * area.height());
 
     // the press: begins on the box, goes on wherever the pointer goes
-    let (pressed, down, pointer, alt) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt));
+    let (pressed, down, pointer, alt, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift));
     if let Some(pointer) = pointer {
         if pressed && r.contains_pointer() && s.drag.is_none() {
-            match hit(cut, s.picked, pointer, area) {
-                Some(grip) => {
-                    if let Grip::Point(i) = grip { s.picked = Some(i); }
-                    s.drag = Some((grip, cut.clone(), pointer));
+            s.pressed_here = true;
+            (s.pen_tap, s.tap_reduce) = (None, None);
+            let mut start = cut.clone();
+            let grip = if let Some(grip) = hit(cut, &s.picks, pointer, area) {
+                match grip {
+                    // Shift-click adds or takes away a point
+                    Grip::Point(i) if shift => { s.pick(Some(i), true); Grip::Idle }
+                    // the whole selection is dragged; a plain click keeps only this point
+                    Grip::Point(i) if s.picks.contains(&i) && s.picks.len() > 1 => { s.tap_reduce = Some(i); Grip::Points }
+                    Grip::Point(i) => {
+                        s.pick(Some(i), false);
+                        if s.tool == Tool::Pen && cut.shape.len() >= 3 { s.pen_tap = Some(i); }
+                        grip
+                    }
+                    _ => grip,
                 }
-                None if s.tool == Tool::Pen => {
-                    let mut added = cut.clone();
-                    let (x, y) = unit(pointer, area);
-                    added.shape.push(CutPoint { x, y, out: None, inn: None });
-                    let i = added.shape.len() - 1;
-                    s.picked = Some(i);
-                    s.drag = Some((Grip::Pen(i), added.clone(), pointer));
-                    set(out, clip, added);
+            } else if let Some((seg, at_t)) = line_hit(cut, pointer, area) {
+                // on the line: a point is added there (pen or arrow); a drag right away moves it
+                let i = insert_point(&mut start, seg, at_t);
+                s.pick(Some(i), false);
+                set(out, clip, start.clone());
+                Grip::Point(i)
+            } else if inside(cut, pointer, area) {
+                if !shift { s.pick(None, false); }
+                Grip::Shape
+            } else if s.tool == Tool::Pen {
+                let (x, y) = unit(pointer, area);
+                start.shape.push(CutPoint { x, y, out: None, inn: None });
+                let i = start.shape.len() - 1;
+                s.pick(Some(i), false);
+                set(out, clip, start.clone());
+                Grip::Pen(i)
+            } else {
+                // empty space with the arrow: a box that picks the points inside it (Shift adds)
+                s.marquee = (if shift { s.picks.clone() } else { BTreeSet::new() }, None);
+                if !shift { s.pick(None, false); }
+                Grip::Marquee
+            };
+            s.drag = Some((grip, start, pointer));
+        } else if let Some((grip, start, from)) = &s.drag {
+            let (grip, from) = (*grip, *from);
+            let moved = pointer - from;
+            if down && moved != vec2(0.0, 0.0) {
+                if grip == Grip::Marquee {
+                    let r = Rect::from_two_pos(from, pointer);
+                    s.marquee.1 = Some(r);
+                    s.picks = s.marquee.0.iter().copied().chain(start.shape.iter().enumerate().filter(|(_, q)| r.contains(at(q.x, q.y))).map(|(i, _)| i)).collect();
+                    s.picked = s.picks.iter().next_back().copied();
+                } else if grip != Grip::Idle {
+                    let next = dragged(start, grip, &s.picks, ((moved.x / area.width()) as f64, (moved.y / area.height()) as f64), unit(pointer, area), alt);
+                    if next != *cut { set(out, clip, next); }
                 }
-                None => s.picked = None,
-            }
-        } else if down {
-            if let Some((grip, start, from)) = &s.drag {
-                let moved = pointer - *from;
-                let next = dragged(start, *grip, ((moved.x / area.width()) as f64, (moved.y / area.height()) as f64), unit(pointer, area), alt);
-                if next != *cut && (moved != vec2(0.0, 0.0)) { set(out, clip, next); }
             }
         }
     }
-    if !down { s.drag = None; }
+    if !down {
+        if let Some((_, _, from)) = s.drag.take() {
+            if pointer.map(|q| q.distance(from) < 3.0).unwrap_or(true) {
+                if let Some(i) = s.pen_tap { set(out, clip, delete_points(cut, &[i].into())); s.pick(None, false); }
+                else if let Some(i) = s.tap_reduce { s.pick(Some(i), false); }
+            }
+        }
+        (s.pen_tap, s.tap_reduce, s.marquee.1) = (None, None, None);
+    }
 
     let painter = ui.painter_at(area.expand(5.0));
     painter.rect_filled(area, 4.0, Color32::BLACK);
@@ -182,18 +251,36 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
     }
     for (i, point) in cut.shape.iter().enumerate() {
         let here = at(point.x, point.y);
-        if s.picked == Some(i) {
+        if s.picks.contains(&i) {
             for (x, y) in [point.out, point.inn].into_iter().flatten() {
                 painter.line_segment([here, at(x, y)], Stroke::new(1.0, CYAN));
                 painter.circle_filled(at(x, y), 3.5, CYAN);
             }
         }
         let square = Rect::from_center_size(here, vec2(8.0, 8.0));
-        painter.rect(square, 0.0, if s.picked == Some(i) { CYAN } else { Color32::WHITE }, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
+        painter.rect(square, 0.0, if s.picks.contains(&i) { CYAN } else { Color32::WHITE }, Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
+    }
+    if let Some(m) = s.marquee.1 {
+        painter.rect(m, 0.0, Color32::from_rgba_unmultiplied(0, 220, 230, 30), Stroke::new(1.0, CYAN), egui::StrokeKind::Middle);
+    }
+    // where a click would add a point (+ on the line) or, with the pen, delete one (- on the point)
+    if let Some(q) = r.hover_pos().filter(|_| s.drag.is_none() && cut.shape.len() >= 3) {
+        let point = hit(cut, &s.picks, q, area);
+        if let (None, Some((seg, at_t))) = (point, line_hit(cut, q, area)) {
+            let (x, y) = segment_point(cut, seg, at_t);
+            let c = at(x, y);
+            painter.circle(c, 6.0, Color32::from_rgb(60, 200, 90), Stroke::new(1.0, Color32::BLACK));
+            painter.line_segment([c - vec2(3.5, 0.0), c + vec2(3.5, 0.0)], Stroke::new(1.5, Color32::BLACK));
+            painter.line_segment([c - vec2(0.0, 3.5), c + vec2(0.0, 3.5)], Stroke::new(1.5, Color32::BLACK));
+        } else if let (Tool::Pen, Some(Grip::Point(i))) = (s.tool, point) {
+            let c = at(cut.shape[i].x, cut.shape[i].y);
+            painter.circle_filled(c, 7.0, Color32::from_rgb(220, 60, 50));
+            painter.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], Stroke::new(1.8, Color32::WHITE));
+        }
     }
     let words = if cut.shape.len() < 3 { l(p, "ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)").to_string() }
-        else if p.japanese { format!("{} 点。ハンドルで曲線、点を選んで角と曲線を切り替え", cut.shape.len()) }
-        else { format!("{} points. Drag handles for curves", cut.shape.len()) };
+        else if p.japanese { format!("{} 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・Ctrl+A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", cut.shape.len()) }
+        else { format!("{} points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press Ctrl+A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves", cut.shape.len()) };
     ui.add(egui::Label::new(RichText::new(words).size(t.small).color(weak(ui))).wrap());
 }
 
@@ -202,19 +289,97 @@ fn unit(at: Pos2, area: Rect) -> (f64, f64) {
     ((((at.x - area.min.x) / area.width().max(1.0)) as f64).clamp(0.0, 1.0), (((at.y - area.min.y) / area.height().max(1.0)) as f64).clamp(0.0, 1.0))
 }
 
-/// What is under a press (the handles of the chosen point first, then the points, front first).
-pub fn hit(cut: &Cut, picked: Option<usize>, at: Pos2, area: Rect) -> Option<Grip> {
+/// What is under a press (the handles of the picked points first, then the points, front first).
+pub fn hit(cut: &Cut, picks: &BTreeSet<usize>, at: Pos2, area: Rect) -> Option<Grip> {
     let near = |x: f64, y: f64| pos2(area.min.x + x as f32 * area.width(), area.min.y + y as f32 * area.height()).distance(at) <= NEAR;
-    if let Some((k, p)) = picked.and_then(|k| cut.shape.get(k).map(|p| (k, p))) {
+    for (&k, p) in picks.iter().filter_map(|k| cut.shape.get(*k).map(|p| (k, p))) {
         if p.out.is_some_and(|(x, y)| near(x, y)) { return Some(Grip::Out(k)); }
         if p.inn.is_some_and(|(x, y)| near(x, y)) { return Some(Grip::In(k)); }
     }
     cut.shape.iter().enumerate().rev().find(|(_, p)| near(p.x, p.y)).map(|(i, _)| Grip::Point(i))
 }
 
-/// The Cut after a drag by `by` (fractions of the box) of `grip`, the pointer now at `to`; `alt`
+/// The four Bezier points of the line from point seg to the next.
+fn controls(cut: &Cut, seg: usize) -> [(f64, f64); 4] {
+    let (a, b) = (&cut.shape[seg], &cut.shape[(seg + 1) % cut.shape.len()]);
+    [(a.x, a.y), a.out.unwrap_or((a.x, a.y)), b.inn.unwrap_or((b.x, b.y)), (b.x, b.y)]
+}
+
+fn lerp(p: (f64, f64), q: (f64, f64), t: f64) -> (f64, f64) { (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t) }
+
+fn segment_point(cut: &Cut, seg: usize, t: f64) -> (f64, f64) {
+    let [a, b, c, d] = controls(cut, seg);
+    let (ab, bc, cd) = (lerp(a, b, t), lerp(b, c, t), lerp(c, d, t));
+    lerp(lerp(ab, bc, t), lerp(bc, cd, t), t)
+}
+
+/// The spot of the outline's line nearest the press (within 7 points): (segment, how far along it).
+pub fn line_hit(cut: &Cut, at: Pos2, area: Rect) -> Option<(usize, f64)> {
+    if cut.shape.len() < 3 { return None; }
+    let mut best = None;
+    let mut near = 7.0;
+    for seg in 0..cut.shape.len() {
+        for k in 1..32 {
+            let t = k as f64 / 32.0;
+            let (x, y) = segment_point(cut, seg, t);
+            let d = pos2(area.min.x + x as f32 * area.width(), area.min.y + y as f32 * area.height()).distance(at);
+            if d < near { (near, best) = (d, Some((seg, t))); }
+        }
+    }
+    best
+}
+
+/// A point added on the line, the outline keeping its form (de Casteljau). Returns its number.
+pub fn insert_point(cut: &mut Cut, seg: usize, t: f64) -> usize {
+    let t = t.clamp(0.02, 0.98);
+    let j = (seg + 1) % cut.shape.len();
+    let (has_out, has_in) = (cut.shape[seg].out.is_some(), cut.shape[j].inn.is_some());
+    let [a, b, c, d] = controls(cut, seg);
+    let (ab, bc, cd) = (lerp(a, b, t), lerp(b, c, t), lerp(c, d, t));
+    let (abc, bcd) = (lerp(ab, bc, t), lerp(bc, cd, t));
+    let m = lerp(abc, bcd, t);
+    let curved = has_out || has_in;
+    if has_out { cut.shape[seg].out = Some(ab); }
+    if has_in { cut.shape[j].inn = Some(cd); }
+    cut.shape.insert(seg + 1, CutPoint { x: m.0, y: m.1, out: curved.then_some(bcd), inn: curved.then_some(abc) });
+    seg + 1
+}
+
+/// Whether the press is inside the outline (even-odd).
+pub fn inside(cut: &Cut, at: Pos2, area: Rect) -> bool {
+    if cut.shape.len() < 3 || !area.contains(at) { return false; }
+    let (x, y) = (((at.x - area.min.x) / area.width()) as f64, ((at.y - area.min.y) / area.height()) as f64);
+    let poly = cut.flatten(1.0, 1.0);
+    (0..poly.len()).filter(|&i| {
+        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+        (p.1 <= y) != (q.1 <= y) && p.0 + (y - p.1) / (q.1 - p.1) * (q.0 - p.0) > x
+    }).count() % 2 == 1
+}
+
+/// Moves these points with their handles, as far as all of them stay inside the frame (a handle
+/// already outside does not pull the rest along).
+fn shift_points(cut: &mut Cut, ids: &BTreeSet<usize>, by: (f64, f64)) {
+    let all: Vec<(f64, f64)> = ids.iter().filter_map(|&i| cut.shape.get(i)).flat_map(|p| [Some((p.x, p.y)), p.out, p.inn].into_iter().flatten()).collect();
+    if all.is_empty() { return; }
+    let room = |v: f64, of: fn(&(f64, f64)) -> f64| {
+        let lo = all.iter().map(of).fold(f64::INFINITY, f64::min);
+        let hi = all.iter().map(of).fold(f64::NEG_INFINITY, f64::max);
+        v.clamp((-lo).min(0.0), (1.0 - hi).max(0.0))
+    };
+    let (dx, dy) = (room(by.0, |p| p.0), room(by.1, |p| p.1));
+    let go = |(a, b): (f64, f64)| (a + dx, b + dy);
+    for &i in ids {
+        if let Some(p) = cut.shape.get_mut(i) {
+            (p.x, p.y) = go((p.x, p.y));
+            p.out = p.out.map(go);
+            p.inn = p.inn.map(go);
+        }
+    }
+}
+
+/// The Cut after a drag by y (fractions of the box) of grip, the pointer now at 	o; lt
 /// moves one handle alone.
-pub fn dragged(start: &Cut, grip: Grip, by: (f64, f64), to: (f64, f64), alt: bool) -> Cut {
+pub fn dragged(start: &Cut, grip: Grip, picks: &BTreeSet<usize>, by: (f64, f64), to: (f64, f64), alt: bool) -> Cut {
     let mut cut = start.clone();
     match grip {
         Grip::Point(i) => if let Some(p) = cut.shape.get_mut(i) {
@@ -240,6 +405,9 @@ pub fn dragged(start: &Cut, grip: Grip, by: (f64, f64), to: (f64, f64), alt: boo
                 p.inn = Some((2.0 * p.x - to.0, 2.0 * p.y - to.1));
             }
         },
+        Grip::Shape => { let all = (0..cut.shape.len()).collect(); shift_points(&mut cut, &all, by); }
+        Grip::Points => shift_points(&mut cut, picks, by),
+        Grip::Marquee | Grip::Idle => {}
     }
     cut
 }
@@ -259,9 +427,16 @@ pub fn toggle_smooth(cut: &Cut, i: usize) -> Cut {
     c
 }
 
-pub fn delete_point(cut: &Cut, i: usize) -> Cut {
+/// All picked points go the way the first one needs: curves become corners, or corners curves.
+pub fn toggle_smooth_all(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
+    let curved = |p: &CutPoint| p.out.is_some() || p.inn.is_some();
+    let Some(to_corner) = picks.iter().next().and_then(|&i| cut.shape.get(i)).map(curved) else { return cut.clone() };
+    picks.iter().fold(cut.clone(), |c, &i| if c.shape.get(i).is_some_and(|p| curved(p) == to_corner) { toggle_smooth(&c, i) } else { c })
+}
+
+pub fn delete_points(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
     let mut c = cut.clone();
-    if i < c.shape.len() { c.shape.remove(i); }
+    for &i in picks.iter().rev() { if i < c.shape.len() { c.shape.remove(i); } }
     if c.shape.len() < 3 { c.shape.clear(); }
     c
 }
@@ -279,21 +454,63 @@ mod tests {
     fn points_and_handles_are_taken_and_dragged() {
         let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
         let mut c = square();
-        assert_eq!(hit(&c, None, pos2(21.0, 22.0), area), Some(Grip::Point(0)));
-        assert_eq!(hit(&c, None, pos2(50.0, 50.0), area), None);
+        let none = BTreeSet::new();
+        assert_eq!(hit(&c, &none, pos2(21.0, 22.0), area), Some(Grip::Point(0)));
+        assert_eq!(hit(&c, &none, pos2(50.0, 50.0), area), None);
         c = toggle_smooth(&c, 0);
         let (ox, oy) = c.shape[0].out.unwrap();
-        assert_eq!(hit(&c, Some(0), pos2(ox as f32 * 100.0, oy as f32 * 100.0), area), Some(Grip::Out(0)));
+        assert_eq!(hit(&c, &[0].into(), pos2(ox as f32 * 100.0, oy as f32 * 100.0), area), Some(Grip::Out(0)));
         // a point takes its handles along; a handle mirrors unless alt
-        let moved = dragged(&c, Grip::Point(0), (0.1, 0.0), (0.0, 0.0), false);
+        let moved = dragged(&c, Grip::Point(0), &none, (0.1, 0.0), (0.0, 0.0), false);
         assert!((moved.shape[0].x - 0.3).abs() < 1e-9 && (moved.shape[0].out.unwrap().0 - ox - 0.1).abs() < 1e-9);
-        let h = dragged(&c, Grip::Out(0), (0.0, 0.0), (0.4, 0.3), false);
+        let h = dragged(&c, Grip::Out(0), &none, (0.0, 0.0), (0.4, 0.3), false);
         let m = h.shape[0].inn.unwrap();
         assert!((m.0 - 0.0).abs() < 1e-9 && (m.1 - 0.1).abs() < 1e-9, "{m:?}");
-        assert_eq!(dragged(&c, Grip::Out(0), (0.0, 0.0), (0.4, 0.3), true).shape[0].inn, c.shape[0].inn);
+        assert_eq!(dragged(&c, Grip::Out(0), &none, (0.0, 0.0), (0.4, 0.3), true).shape[0].inn, c.shape[0].inn);
         assert_eq!(toggle_smooth(&c, 0).shape[0].out, None);
         // fewer than 3 points is no outline
-        assert!(delete_point(&delete_point(&c, 0), 0).shape.is_empty());
+        assert!(delete_points(&c, &[0, 1].into()).shape.is_empty());
+        assert_eq!(delete_points(&c, &[0].into()).shape.len(), 3);
+    }
+
+    #[test]
+    fn the_shape_and_picked_points_move_together_and_stay_in_the_frame() {
+        let mut c = toggle_smooth(&square(), 0);
+        let all = dragged(&c, Grip::Shape, &BTreeSet::new(), (0.1, 5.0), (0.0, 0.0), false);
+        // the points and the handles by the same amount; down as far as the lowest allows
+        let (dx, dy) = (all.shape[0].x - c.shape[0].x, all.shape[0].y - c.shape[0].y);
+        assert!((dx - 0.1).abs() < 1e-9 && (dy - 0.2).abs() < 1e-9, "{dx} {dy}");
+        assert!((all.shape[0].out.unwrap().0 - c.shape[0].out.unwrap().0 - dx).abs() < 1e-9);
+        assert!((all.shape[2].y - 1.0).abs() < 1e-9);
+        let two = dragged(&c, Grip::Points, &[1, 2].into(), (0.1, 0.0), (0.0, 0.0), false);
+        assert!((two.shape[1].x - 0.9).abs() < 1e-9 && (two.shape[2].x - 0.9).abs() < 1e-9 && two.shape[0] == c.shape[0] && two.shape[3] == c.shape[3]);
+        // a handle left outside the frame does not drag the shape by itself
+        c.shape[0].out = Some((-0.1, 0.2));
+        assert_eq!(dragged(&c, Grip::Shape, &BTreeSet::new(), (0.0, 0.0), (0.0, 0.0), false), c);
+        // corner / curve for all the picks goes the way of the first
+        let curves = toggle_smooth_all(&square(), &[1, 2].into());
+        assert!(curves.shape[1].out.is_some() && curves.shape[2].out.is_some() && curves.shape[0].out.is_none());
+        let back = toggle_smooth_all(&toggle_smooth(&curves, 2), &[1, 2].into());
+        assert!(back.shape.iter().all(|p| p.out.is_none() && p.inn.is_none()));
+    }
+
+    #[test]
+    fn a_point_is_added_on_the_line_without_changing_the_outline() {
+        let area = Rect::from_min_size(pos2(0.0, 0.0), vec2(100.0, 100.0));
+        let c = toggle_smooth(&square(), 1);
+        assert_eq!(line_hit(&c, pos2(50.0, 80.0), area).map(|h| h.0), Some(2));
+        assert_eq!(line_hit(&c, pos2(50.0, 50.0), area), None);
+        assert!(inside(&c, pos2(50.0, 50.0), area) && !inside(&c, pos2(5.0, 50.0), area));
+        let mut more = c.clone();
+        assert_eq!(insert_point(&mut more, 0, 0.5), 1);
+        assert_eq!(more.shape.len(), 5);
+        // the curve goes where it went: the two halves meet the old line
+        for k in 1..8 {
+            let t = k as f64 / 8.0;
+            let was = segment_point(&c, 0, t * 0.5);
+            let now = segment_point(&more, 0, t);
+            assert!((was.0 - now.0).abs() < 1e-9 && (was.1 - now.1).abs() < 1e-9, "{was:?} {now:?}");
+        }
     }
 
     #[test]

@@ -123,6 +123,13 @@ impl Control {
         self.next_paint = self.last_use;
     }
 
+    /// Ctrl+A: all the points of the Cut's outline, when that was pressed last.
+    pub fn select_all(&mut self) {
+        self.edit.select_all_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
     pub fn ask(&mut self, q: crate::settings::Question) {
         self.edit.question = Some(q);
         self.wake();
