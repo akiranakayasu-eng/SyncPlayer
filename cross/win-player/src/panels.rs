@@ -413,6 +413,8 @@ const I_SCISSORS: &str = "\u{eae0}";
 const I_WRAP: &str = "\u{e484}";
 /// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
+/// The empty strip under the Layers list that takes a drop to the back (Mac #132).
+const END_STRIP: f32 = 12.0;
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
 const I_PLUS: &str = "\u{e3d4}";
@@ -1651,33 +1653,51 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     r.context_menu(|ui| layer_menu(ui, v, p, e, out, layer, chosen.as_deref()));
 
                 }
+                // The end of the list: dropped here (or lower), to the very back, in no folder (Mac #132).
+                let (end, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::hover());
                 if let Some(drag) = e.dragging.clone() {
                     let pointer = ui.input(|i| i.pointer.latest_pos());
                     // only inside the left column: let go elsewhere and nothing moves
                     let pointer = pointer.filter(|at| e.left_rect.map(|r| r.x_range().contains(at.x)).unwrap_or(true));
                     // over a folder's row: (its rectangle, its id)
                     let over = pointer.and_then(|at| folder_rects.iter().find(|(r, _)| r.contains(at)).cloned());
+                    // on the upper part of a folder's row a layer goes just above the folder, outside it
+                    let above = match (&drag, &over, pointer) {
+                        (Dragged::Layer(_), Some((r, f)), Some(at)) if at.y < r.top() + r.height() * 0.3 => Some((f.clone(), r.top() - 1.0)),
+                        _ => None,
+                    };
+                    let back = over.is_none() && pointer.is_some_and(|at| at.y >= end.top());
                     let to = match (&drag, &over) {
                         // a folder on a folder's row goes above that folder
                         (Dragged::Folder(_), Some((r, f))) => o.layers.iter().find(|l| l.folder.as_ref() == Some(f)).map(|l| (l.id.clone(), false, r.top() - 1.0)),
                         // a layer on a folder's row goes into it: no line
                         (Dragged::Layer(_), Some(_)) => None,
-                        (_, None) => pointer.and_then(|at| drop_row(&rows, at)),
+                        (_, None) if !back => pointer.and_then(|at| drop_row(&rows, at)),
+                        _ => None,
                     };
-                    let x = rows.first().map(|r| r.0.x_range()).or_else(|| folder_rects.first().map(|r| r.0.x_range()));
-                    if let (Some((_, _, y)), Some(x)) = (&to, x) { ui.painter().hline(x, *y, egui::Stroke::new(3.0, DROP_LINE)); }
+                    let line = to.as_ref().map(|t| t.2).or(above.as_ref().map(|a| a.1)).or(back.then_some(end.top() + 1.0));
+                    if let Some(y) = line { ui.painter().hline(end.x_range(), y, egui::Stroke::new(3.0, DROP_LINE)); }
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if !ui.input(|i| i.pointer.primary_down()) {
                         e.dragging = None;
                         let shown: Vec<(String, String)> = o.layers.iter().map(|l| (l.id.clone(), l.folder.clone().unwrap_or_default())).collect();
                         match drag {
-                            Dragged::Layer(id) => if let Some((_, folder)) = over {
-                                let items = if e.layer_picks.picks.contains(&id) { e.layer_picks.picks.iter().cloned().collect() } else { vec![id] };
-                                out.push(Action::Edit(Change::FolderMove { screen: Some(o.id.clone()), items, folder: Some(folder) }));
+                            // out of the folders (above one, or to the back), or into one, with the picked ones
+                            Dragged::Layer(id) => if over.is_some() || back {
+                                let items: Vec<String> = if e.layer_picks.picks.contains(&id) { e.layer_picks.picks.iter().cloned().collect() } else { vec![id] };
+                                let screen = o.id.clone();
+                                if let (Some((_, folder)), None) = (&over, &above) {
+                                    out.push(Action::Edit(Change::FolderMove { screen: Some(screen), items, folder: Some(folder.clone()) }));
+                                } else {
+                                    let above = above.map(|a| a.0);
+                                    if crate::folders::drop_out(&shown, &items, above.as_deref()).is_some() { out.push(Action::Edit(Change::DropOut { screen, layers: items, above })); }
+                                }
                             } else if let Some((target, below, _)) = to {
                                 if crate::folders::drop_layer(&shown, &id, &target, below).is_some() { out.push(Action::Edit(Change::DropLayer { layer: id, target, below })); }
                             },
-                            Dragged::Folder(folder) => if let Some((target, below, _)) = to {
+                            Dragged::Folder(folder) => if back {
+                                if crate::folders::folder_to_back(&shown, &folder).is_some() { out.push(Action::Edit(Change::FolderToBack { screen: o.id.clone(), folder })); }
+                            } else if let Some((target, below, _)) = to {
                                 if crate::folders::drop_folder(&shown, &folder, &target, below).is_some() { out.push(Action::Edit(Change::DropFolder { folder, target, below })); }
                             },
                         }

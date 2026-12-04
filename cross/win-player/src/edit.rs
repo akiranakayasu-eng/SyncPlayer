@@ -170,6 +170,26 @@ fn regroup_layers(o: &mut Value) {
     *a = out;
 }
 
+/// A Screen's (layer id, folder id or ""), front first as the list shows them; the file keeps the
+/// back first.
+fn front_first(o: &mut Value) -> Vec<(String, String)> {
+    list_mut(o, "layers").iter().rev().map(|l| (text(l, "id").to_string(), text(l, "folder").to_string())).collect()
+}
+
+/// Puts a Screen's layers in that order and those folders.
+fn restack(o: &mut Value, front: &[(String, String)]) {
+    let a = list_mut(o, "layers");
+    let mut left = std::mem::take(a);
+    for (id, folder) in front.iter().rev() {
+        let Some(k) = left.iter().position(|l| text(l, "id") == id) else { continue };
+        let mut l = left.remove(k);
+        if folder.is_empty() { if let Some(m) = l.as_object_mut() { m.remove("folder"); } }
+        else { l["folder"] = json!(folder); }
+        a.push(l);
+    }
+    regroup_layers(o);
+}
+
 /// The folder changes, on a Screen's layers (`screen` Some) or on the clips of the show (None).
 fn apply_folder(doc: &mut Value, c: &Change) -> Result<(), String> {
     let gone = || "that folder is no longer in the show".to_string();
@@ -281,6 +301,10 @@ pub enum Change {
     DropLayer { layer: String, target: String, below: bool },
     /// A folder dragged, with its layers, onto a layer's row (folders.rs drop_folder).
     DropFolder { folder: String, target: String, below: bool },
+    /// Layers dragged out of the folders: above that folder, or (None) to the back (folders.rs drop_out).
+    DropOut { screen: String, layers: Vec<String>, above: Option<String> },
+    /// A folder dragged to the end of the list (folders.rs folder_to_back).
+    FolderToBack { screen: String, folder: String },
     /// The layer's own name; empty = shown by its movie's name again (ControlView.swift :642).
     RenameLayer { layer: String, name: String },
     /// A Screen's name; it cannot be empty (ControlView.swift :656).
@@ -694,13 +718,20 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::FolderNew { .. } | Change::FolderRename { .. } | Change::FolderToggle { .. } | Change::FolderDelete { .. }
         | Change::FolderMove { .. } | Change::FolderEye { .. } => return apply_folder(doc, c),
+        Change::DropOut { screen, layers, above } => {
+            let o = screen_mut(doc, screen).ok_or_else(gone)?;
+            if let Some(new) = crate::folders::drop_out(&front_first(o), layers, above.as_deref()) { restack(o, &new); }
+        }
+        Change::FolderToBack { screen, folder } => {
+            let o = screen_mut(doc, screen).ok_or_else(gone)?;
+            if let Some(new) = crate::folders::folder_to_back(&front_first(o), folder) { restack(o, &new); }
+        }
         Change::DropLayer { target, .. } | Change::DropFolder { target, .. } => {
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
                     if !a.iter().any(|l| text(l, "id") == target) { continue; }
-                    // front first, as the list shows them; the file keeps the back first
-                    let shown: Vec<(String, String)> = a.iter().rev().map(|l| (text(l, "id").to_string(), text(l, "folder").to_string())).collect();
+                    let shown = front_first(o);
                     let new = match c {
                         Change::DropLayer { layer, below, .. } => {
                             if !shown.iter().any(|x| &x.0 == layer) { return Err(gone()); }
@@ -709,16 +740,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                         Change::DropFolder { folder, below, .. } => crate::folders::drop_folder(&shown, folder, target, *below),
                         _ => None,
                     };
-                    let Some(new) = new else { return Ok(()) };
-                    let mut left = std::mem::take(a);
-                    for (id, folder) in new.iter().rev() {
-                        let Some(k) = left.iter().position(|l| text(l, "id") == id) else { continue };
-                        let mut l = left.remove(k);
-                        if folder.is_empty() { if let Some(m) = l.as_object_mut() { m.remove("folder"); } }
-                        else { l["folder"] = json!(folder); }
-                        a.push(l);
-                    }
-                    regroup_layers(o);
+                    if let Some(new) = new { restack(o, &new); }
                     return Ok(());
                 }
             }
