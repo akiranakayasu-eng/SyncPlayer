@@ -1364,6 +1364,20 @@ final class AppModel: ObservableObject {
         selectedLayer = l.id
     }
 
+    /// One new layer per movie, in the Footage list's order (the last one ends up in front and selected).
+    func addLayers(clips ids: Set<String>) {
+        guard let o = selectedOutputIndex else { return }
+        let order = clipsInListOrder.map(\.id).filter { ids.contains($0) }
+        var last: String?
+        for id in order {
+            let l = Layer(clipID: id)
+            show.outputs[o].layers.append(l)
+            last = l.id
+        }
+        if let last { layerPicks = []; selectedLayer = last }
+        if order.count > 1 { notify(L("\(order.count) 本を新しいレイヤーにしました", "Added \(order.count) layers")) }
+    }
+
     /// Deletes the picked layers (or the selected one), asking first.
     func removeLayer() {
         guard let o = selectedOutputIndex else { return }

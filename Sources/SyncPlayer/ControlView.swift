@@ -950,12 +950,15 @@ struct Sidebar: View {
 
     @ViewBuilder private func clipMenu(_ c: Clip) -> some View {
         let many = model.clipPicks.contains(c.id) && model.clipPicks.count > 1
+        if many {
+            Button(L("選んだ \(model.clipPicks.count) 本を新しいレイヤーに出す", "Add \(model.clipPicks.count) Clips as New Layers")) { model.addLayers(clips: model.clipPicks) }
+        }
         if !many {
             Button(L("差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
             if let lid = model.selectedLayer {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
-            Button(L("新しいレイヤーに出す", "Add as New Layer")) { model.addLayer(clip: c.id) }
+            Button(L("新しいレイヤーに出す", "Add as New Layer")) { clipTarget(c.id); model.addLayers(clips: [c.id]) }
             Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
             Button { model.toggleLoopToClip(c.id) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
