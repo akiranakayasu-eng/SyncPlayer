@@ -117,7 +117,7 @@ struct CutShapeEditor: View {
     let frameAspect: Double
 
     enum Tool { case move, pen }
-    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, pan, idle }
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, pan, scale(Int), rotate, idle }
 
     @State private var tool: Tool = .pen
     @State private var picked: Int? = nil           // the point whose handles show (the last one picked)
@@ -405,6 +405,16 @@ struct CutShapeEditor: View {
             ctx.fill(Path(box), with: .color(picks.contains(i) ? .cyan : .white))
             ctx.stroke(Path(box), with: .color(.black), lineWidth: 1)
         }
+        if picks.count >= 2, marquee == nil, let b = xformBox(c, size) {
+            // The box around the picked points (Illustrator's bounding box): drag a handle to scale (Shift keeps the
+            // proportions, ⌥ scales about the centre), drag just outside a corner to rotate (Shift: 15° steps).
+            ctx.stroke(Path(b), with: .color(.cyan), lineWidth: 1)
+            for h in xformHandles(b) {
+                let r = CGRect(x: h.x - 4, y: h.y - 4, width: 8, height: 8)
+                ctx.fill(Path(r), with: .color(.white))
+                ctx.stroke(Path(r), with: .color(.cyan), lineWidth: 1)
+            }
+        }
         if let m = marquee {
             ctx.fill(Path(m), with: .color(.cyan.opacity(0.12)))
             ctx.stroke(Path(m), with: .color(.cyan), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
@@ -423,6 +433,74 @@ struct CutShapeEditor: View {
             ctx.fill(Path(ellipseIn: r), with: .color(.red.opacity(0.85)))
             var minus = Path(); minus.move(to: CGPoint(x: pt.x - 4, y: pt.y)); minus.addLine(to: CGPoint(x: pt.x + 4, y: pt.y))
             ctx.stroke(minus, with: .color(.white), lineWidth: 1.8)
+        }
+    }
+
+    // MARK: transform box of several picked points
+
+    /// The box (in the editor's pixels) around the picked points' anchors; nil when it is flat.
+    private func xformBox(_ c: Cut, _ size: CGSize) -> CGRect? {
+        let pts = picks.filter { $0 < c.shape.count }.map { CGPoint(x: c.shape[$0].x * size.width, y: c.shape[$0].y * size.height) }
+        guard pts.count >= 2 else { return nil }
+        let x0 = pts.map(\.x).min()!, x1 = pts.map(\.x).max()!, y0 = pts.map(\.y).min()!, y1 = pts.map(\.y).max()!
+        return CGRect(x: x0, y: y0, width: max(1, x1 - x0), height: max(1, y1 - y0))
+    }
+
+    /// The 8 handles: 0 top-left, 1 top, 2 top-right, 3 right, 4 bottom-right, 5 bottom, 6 bottom-left, 7 left.
+    private func xformHandles(_ b: CGRect) -> [CGPoint] {
+        [CGPoint(x: b.minX, y: b.minY), CGPoint(x: b.midX, y: b.minY), CGPoint(x: b.maxX, y: b.minY), CGPoint(x: b.maxX, y: b.midY),
+         CGPoint(x: b.maxX, y: b.maxY), CGPoint(x: b.midX, y: b.maxY), CGPoint(x: b.minX, y: b.maxY), CGPoint(x: b.minX, y: b.midY)]
+    }
+
+    private func xformHit(_ c: Cut, _ at: CGPoint, _ size: CGSize) -> Drag? {
+        guard let b = xformBox(c, size) else { return nil }
+        let hs = xformHandles(b)
+        for (i, h) in hs.enumerated() where hypot(h.x - at.x, h.y - at.y) <= 7 { return .scale(i) }
+        for i in [0, 2, 4, 6] {                    // just outside a corner: rotate
+            let d = hypot(hs[i].x - at.x, hs[i].y - at.y)
+            if d > 7, d <= 22, !b.insetBy(dx: -1, dy: -1).contains(at) { return .rotate }
+        }
+        return nil
+    }
+
+    /// Scales or rotates the picked points (and their handles) from the start state `s`.
+    private func applyXform(_ d: Drag, _ s: Cut, _ cut: inout Cut, _ from: CGPoint, _ to: CGPoint, _ size: CGSize) {
+        guard s.shape.count == cut.shape.count, let b = xformBox(s, size) else { return }
+        let shift = NSEvent.modifierFlags.contains(.shift), alt = NSEvent.modifierFlags.contains(.option)
+        let hs = xformHandles(b)
+        var map: (CGPoint) -> CGPoint
+        switch d {
+        case .scale(let h):
+            let corner = h % 2 == 0
+            let a = alt ? CGPoint(x: b.midX, y: b.midY) : hs[(h + 4) % 8]     // the opposite handle stays (⌥: the centre)
+            let g = hs[h]
+            var sx = 1.0, sy = 1.0
+            if corner || h == 3 || h == 7 { let den = g.x - a.x; sx = abs(den) > 0.5 ? Double((to.x - a.x) / den) : 1 }
+            if corner || h == 1 || h == 5 { let den = g.y - a.y; sy = abs(den) > 0.5 ? Double((to.y - a.y) / den) : 1 }
+            if shift {
+                let u = corner ? (abs(sx) > abs(sy) ? sx : sy) : (h == 1 || h == 5 ? sy : sx)
+                sx = corner ? (sx < 0 ? -abs(u) : abs(u)) : u
+                sy = corner ? (sy < 0 ? -abs(u) : abs(u)) : u
+            }
+            let ax = (h == 1 || h == 5) && !corner ? b.midX : a.x, ay = (h == 3 || h == 7) && !corner ? b.midY : a.y
+            map = { p in CGPoint(x: ax + (p.x - ax) * sx, y: ay + (p.y - ay) * sy) }
+        default:
+            let c0 = CGPoint(x: b.midX, y: b.midY)
+            var ang = atan2(to.y - c0.y, to.x - c0.x) - atan2(from.y - c0.y, from.x - c0.x)
+            if shift { let st = Double.pi / 12; ang = (ang / st).rounded() * st }
+            let co = cos(ang), si = sin(ang)
+            map = { p in CGPoint(x: c0.x + (p.x - c0.x) * co - (p.y - c0.y) * si, y: c0.y + (p.x - c0.x) * si + (p.y - c0.y) * co) }
+        }
+        func conv(_ x: Double, _ y: Double) -> (Double, Double) {
+            let q = map(CGPoint(x: x * size.width, y: y * size.height))
+            return (min(1, max(0, Double(q.x / max(1, size.width)))), min(1, max(0, Double(q.y / max(1, size.height)))))
+        }
+        for i in picks where i < s.shape.count {
+            var p = s.shape[i]
+            (p.x, p.y) = conv(s.shape[i].x, s.shape[i].y)
+            if let a = s.shape[i].ox, let bb = s.shape[i].oy { let r = conv(a, bb); p.ox = r.0; p.oy = r.1 }
+            if let a = s.shape[i].ix, let bb = s.shape[i].iy { let r = conv(a, bb); p.ix = r.0; p.iy = r.1 }
+            cut.shape[i] = p
         }
     }
 
@@ -498,7 +576,7 @@ struct CutShapeEditor: View {
         if drag == nil {
             model.cutEditorClickAt = Date()
             let shift = NSEvent.modifierFlags.contains(.shift)
-            if let h = hit(c, v.startLocation, size) {
+            if let h = (picks.count >= 2 ? xformHit(c, v.startLocation, size) : nil) ?? hit(c, v.startLocation, size) {
                 drag = h
                 if case .point(let i) = h {
                     if shift {
@@ -571,6 +649,8 @@ struct CutShapeEditor: View {
                     let p = cut.shape[i]
                     cut.shape[i].ox = 2 * p.x - u.x; cut.shape[i].oy = 2 * p.y - u.y
                 }
+            case .scale, .rotate:
+                applyXform(d, s, &cut, v.startLocation, v.location, size)
             case .points:
                 guard s.shape.count == cut.shape.count else { return }
                 let ids = picks.filter { $0 < s.shape.count }
