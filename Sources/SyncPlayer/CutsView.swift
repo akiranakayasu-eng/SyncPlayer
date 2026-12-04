@@ -43,7 +43,7 @@ struct CutsSection: View {
     @ObservedObject var model: AppModel
     let clipID: String
     let path: String
-    let frameAspect: Double   // width / height of the movie frame (16/9 when not known)
+    @State private var frameAspect: Double = 16.0 / 9.0   // width / height of the movie frame (read from the file; 16/9 until then)
 
     private var cut: Cut? { model.show.clip(clipID)?.cuts.first }
 
@@ -85,6 +85,13 @@ struct CutsSection: View {
             }
         }
         .onAppear { model.selectedCut = cut?.id }
+        .task(id: path) {
+            let a = AVURLAsset(url: URL(fileURLWithPath: path))
+            if let t = try? await a.loadTracks(withMediaType: .video).first, let sz = try? await t.load(.naturalSize, .preferredTransform) {
+                let r = sz.0.applying(sz.1)
+                if abs(r.width) > 0, abs(r.height) > 0 { frameAspect = Double(abs(r.width) / abs(r.height)) }
+            }
+        }
     }
 
     private func usedBy(_ cutID: String) -> Int {
