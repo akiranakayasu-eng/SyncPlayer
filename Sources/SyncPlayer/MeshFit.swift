@@ -139,7 +139,7 @@ extension MeshFit {
 extension AppModel {
     /// The Cut with an outline that the selected layer shows (nil: the switch has nothing to follow).
     var selectedLayerShapeCut: Cut? {
-        guard let i = selectedLayerIndex, let k = show.cut(of: show.outputs[i.o].layers[i.l]), !k.closedPaths.isEmpty, !k.invert else { return nil }
+        guard let i = selectedLayerIndex, let k = show.cut(of: editOutputs[i.o].layers[i.l]), !k.closedPaths.isEmpty, !k.invert else { return nil }
         return k
     }
 

@@ -111,7 +111,7 @@ final class AppModel: ObservableObject {
     /// layers show around it (Akira 2026-11-26).
     func fitPreviewToLayer() {
         guard let i = selectedLayerIndex, let box = previewBox else { notify(L("レイヤーを選んでください", "Select a layer")); return }
-        guard let r = layerBox(show.outputs[i.o].layers[i.l], viewAspect: box.aspect) else { return }
+        guard let r = layerBox(editOutputs[i.o].layers[i.l], viewAspect: box.aspect) else { return }
         box.focus(r)
     }
 
@@ -933,10 +933,10 @@ final class AppModel: ObservableObject {
         if let n = nudgeOverlay?.handleCount, selectedHandle >= n { selectedHandle = 0 }
     }
 
-    /// The seat whose screens the Screens list and the Preview show; nil = this Mac's own seat. Another seat's
-    /// screens are only looked at (stage 1 of "edit another seat's screens", Akira 2026-12-04): everything that
-    /// changes a screen goes through `selectedOutputIndex`, which is nil for them, so nothing is written.
-    /// This Mac still plays its own seat.
+    /// The seat whose screens the Screens list, the Preview, Layers and the properties show and edit; nil = this
+    /// Mac's own seat. Another seat's screens are edited here while this Mac keeps playing its own seat
+    /// ("edit another seat's screens", Akira 2026-12-04): layer edits go through `editOutputs`; what is tied to this
+    /// Mac's own windows (Display, Full Screen, add / delete a screen) goes through `selectedOutputIndex`, nil for another seat.
     @Published var viewSeatID: String?
     var viewSeatOutputs: [OutputConfig] {
         if let v = viewSeatID, v != show.seatID, let s = show.seats.first(where: { $0.id == v }) { return s.outputs }
@@ -949,7 +949,7 @@ final class AppModel: ObservableObject {
     var previewTitle: String {
         let name: String = selectedOutputConfig?.name ?? L("Screen がありません", "No screens")
         guard isViewingOtherSeat else { return "Preview: " + name }
-        let note: String = L("（見るだけ）", " (view only)")
+        let note: String = L("（編集中）", " (editing)")
         return "Preview: Seat " + viewSeatName + " / " + name + note
     }
 
@@ -960,21 +960,35 @@ final class AppModel: ObservableObject {
         redrawOverlays()
     }
 
+    /// This Mac's own seat's selected screen (nil while another seat is shown): what Display, Full Screen, add and delete use.
     var selectedOutputIndex: Int? { show.outputs.firstIndex { $0.id == selectedOutput } }
-    var selectedOutputConfig: OutputConfig? {
-        if let i = selectedOutputIndex { return show.outputs[i] }
-        return isViewingOtherSeat ? viewSeatOutputs.first { $0.id == selectedOutput } : nil
+    /// The shown seat's selected screen, own or another seat's: what editing layers uses (stage 2, Akira 2026-12-04).
+    var editOutputIndex: Int? { viewSeatOutputs.firstIndex { $0.id == selectedOutput } }
+    /// The shown seat's screens; changing them writes to that seat.
+    var editOutputs: [OutputConfig] {
+        get { viewSeatOutputs }
+        set {
+            if isViewingOtherSeat, let i = show.seats.firstIndex(where: { $0.id == viewSeatID }) {
+                var s = show; s.seats[i].outputs = newValue; show = s
+            } else { show.outputs = newValue }
+        }
     }
+    /// The same for a copy of the show that is changed and put back as one step.
+    func withEdit(_ s: inout Show, _ f: (inout [OutputConfig]) -> Void) {
+        if isViewingOtherSeat, let i = s.seats.firstIndex(where: { $0.id == viewSeatID }) { f(&s.seats[i].outputs) }
+        else { var o = s.outputs; f(&o); s.outputs = o }
+    }
+    var selectedOutputConfig: OutputConfig? { editOutputIndex.map { viewSeatOutputs[$0] } }
     var selectedLayerIndex: (o: Int, l: Int)? {
-        guard let o = selectedOutputIndex, let l = show.outputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
+        guard let o = editOutputIndex, let l = editOutputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
         else { return nil }
         return (o, l)
     }
-    var selectedLook: DisplaySettings? { selectedLayerIndex.map { show.outputs[$0.o].layers[$0.l].look } }
+    var selectedLook: DisplaySettings? { selectedLayerIndex.map { editOutputs[$0.o].layers[$0.l].look } }
 
     func updateLook(_ s: DisplaySettings) {
-        guard let i = selectedLayerIndex, show.outputs[i.o].layers[i.l].look != s else { return }
-        show.outputs[i.o].layers[i.l].look = s
+        guard let i = selectedLayerIndex, editOutputs[i.o].layers[i.l].look != s else { return }
+        editOutputs[i.o].layers[i.l].look = s
         learned("adjusted")
     }
 
@@ -1069,25 +1083,25 @@ final class AppModel: ObservableObject {
     }
 
     func layerBinding<T: Equatable>(_ kp: WritableKeyPath<Layer, T>, _ def: T) -> Binding<T> {
-        Binding(get: { self.selectedLayerIndex.map { self.show.outputs[$0.o].layers[$0.l][keyPath: kp] } ?? def },
+        Binding(get: { self.selectedLayerIndex.map { self.editOutputs[$0.o].layers[$0.l][keyPath: kp] } ?? def },
                 set: { v in
-                    guard let i = self.selectedLayerIndex, self.show.outputs[i.o].layers[i.l][keyPath: kp] != v else { return }
-                    self.show.outputs[i.o].layers[i.l][keyPath: kp] = v })
+                    guard let i = self.selectedLayerIndex, self.editOutputs[i.o].layers[i.l][keyPath: kp] != v else { return }
+                    self.editOutputs[i.o].layers[i.l][keyPath: kp] = v })
     }
 
     func outputBinding<T: Equatable>(_ kp: WritableKeyPath<OutputConfig, T>, _ def: T) -> Binding<T> {
         Binding(get: { self.selectedOutputConfig?[keyPath: kp] ?? def },
                 set: { v in
-                    guard let o = self.selectedOutputIndex, self.show.outputs[o][keyPath: kp] != v else { return }
-                    self.show.outputs[o][keyPath: kp] = v })
+                    guard let o = self.editOutputIndex, self.editOutputs[o][keyPath: kp] != v else { return }
+                    self.editOutputs[o][keyPath: kp] = v })
     }
 
     func visibleBinding(_ layerID: String) -> Binding<Bool> {
         Binding(get: { self.selectedOutputConfig?.layers.first { $0.id == layerID }?.visible ?? false },
                 set: { v in
-                    guard let o = self.selectedOutputIndex,
-                          let l = self.show.outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
-                    self.show.outputs[o].layers[l].visible = v
+                    guard let o = self.editOutputIndex,
+                          let l = self.editOutputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
+                    self.editOutputs[o].layers[l].visible = v
                     // A hidden layer cannot be the selection (Akira 2026-12-03).
                     if !v && self.selectedLayer == layerID { self.deselectLayers() }
                     else if !v { self.layerPicks.remove(layerID) } })
@@ -1266,7 +1280,7 @@ final class AppModel: ObservableObject {
     }
 
     private func addLayerItems(to menu: NSMenu) {
-        guard let l = selectedLayerIndex.map({ show.outputs[$0.o].layers[$0.l] }) else { return }
+        guard let l = selectedLayerIndex.map({ editOutputs[$0.o].layers[$0.l] }) else { return }
         func add(_ jp: String, _ en: String, enabled: Bool = true, _ run: @escaping () -> Void) {
             let i = MenuAction.item(L(jp, en), key: "", run); i.isEnabled = enabled; menu.addItem(i)
         }
@@ -1317,7 +1331,7 @@ final class AppModel: ObservableObject {
         }
         ov.aspects = { [weak self] in
             var video = 16.0 / 9.0
-            if let self, let i = self.selectedLayerIndex { video = self.layerAspect(self.show.outputs[i.o].layers[i.l]) }
+            if let self, let i = self.selectedLayerIndex { video = self.layerAspect(self.editOutputs[i.o].layers[i.l]) }
             return (viewAspect(), video)
         }
         ov.onChange = { [weak self] s in self?.updateLook(s) }
@@ -1329,7 +1343,7 @@ final class AppModel: ObservableObject {
             ov.alwaysTransform = true
         }
         ov.labels = { [weak self] in
-            guard let self, let id = outputID(), let o = self.show.outputs.first(where: { $0.id == id }) else { return [] }
+            guard let self, let id = outputID(), let o = self.show.seats.flatMap(\.outputs).first(where: { $0.id == id }) else { return [] }
             let va = viewAspect()
             return o.layers.compactMap { l in
                 guard l.visible, let r = self.layerBox(l, viewAspect: va) else { return nil }
@@ -1443,21 +1457,21 @@ final class AppModel: ObservableObject {
 
     /// A new layer in front, showing the given movie (default: the selected Footage movie, else the first).
     func addLayer(clip: String? = nil) {
-        guard let o = selectedOutputIndex,
+        guard let o = editOutputIndex,
               let c = show.clip(clip ?? selectedClip ?? "") ?? show.clips.first else { return }
         let l = Layer(clipID: c.id)
-        show.outputs[o].layers.append(l)
+        editOutputs[o].layers.append(l)
         selectedLayer = l.id
     }
 
     /// One new layer per movie, in the Footage list's order (the last one ends up in front and selected).
     func addLayers(clips ids: Set<String>) {
-        guard let o = selectedOutputIndex else { return }
+        guard let o = editOutputIndex else { return }
         let order = clipsInListOrder.map(\.id).filter { ids.contains($0) }
         var last: String?
         for id in order {
             let l = Layer(clipID: id)
-            show.outputs[o].layers.append(l)
+            editOutputs[o].layers.append(l)
             last = l.id
         }
         if let last { layerPicks = []; selectedLayer = last }
@@ -1466,18 +1480,18 @@ final class AppModel: ObservableObject {
 
     /// Deletes the picked layers (or the selected one), asking first.
     func removeLayer() {
-        guard let o = selectedOutputIndex else { return }
-        let oid = show.outputs[o].id
+        guard let o = editOutputIndex else { return }
+        let oid = editOutputs[o].id
         let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
-        let gone = show.outputs[o].layers.filter { ids.contains($0.id) }
+        let gone = editOutputs[o].layers.filter { ids.contains($0.id) }
         guard !gone.isEmpty else { return }
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
             : L("レイヤー \(gone.count) つを消しますか？", "Delete \(gone.count) layers?")
         guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。ほかのレイヤーが使っていない映像の Cut も消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the Cut of a movie no other layer uses (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
-              let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
+              let o2 = editOutputs.firstIndex(where: { $0.id == oid }) else { return }
         var after = show
-        after.outputs[o2].layers.removeAll { ids.contains($0.id) }
+        withEdit(&after) { $0[o2].layers.removeAll { ids.contains($0.id) } }
         // A deleted layer takes its Cut with it when no other layer uses that movie: putting the movie in again
         // starts clean (no Cut, default properties). A movie still used by another layer keeps its Cut
         // (Akira 2026-12-05). One change, so one ⌘Z brings the layers and the Cut back.
@@ -1516,7 +1530,7 @@ final class AppModel: ObservableObject {
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
     func duplicateLayer() {
         guard let i = selectedLayerIndex else { return }
-        var l = show.outputs[i.o].layers[i.l]
+        var l = editOutputs[i.o].layers[i.l]
         l.id = UUID().uuidString
         var s = show
         // One Cut per movie: a layer with a Cut gets its own copy of the movie's entry with its own copy
@@ -1525,7 +1539,7 @@ final class AppModel: ObservableObject {
             l.clipID = c
             l.cutID = s.clip(c)?.cuts.first?.id
         }
-        s.outputs[i.o].layers.insert(l, at: i.l + 1)
+        withEdit(&s) { $0[i.o].layers.insert(l, at: i.l + 1) }
         show = s
         selectedLayer = l.id
         layerPicks = []
@@ -1576,23 +1590,23 @@ final class AppModel: ObservableObject {
     /// Move the selected layer toward the front (+1) or back (-1).
     func moveLayer(_ d: Int) {
         guard let i = selectedLayerIndex else { return }
-        var cfg = show.outputs[i.o]
+        var cfg = editOutputs[i.o]
         if cfg.stepLayer(at: i.l, by: d) == .atFolderEdge {
             // A layer at the edge of its own folder cannot step out of it by the arrows.
             notify(L("フォルダの端です。出すには右クリックの「フォルダから出す」", "At the edge of its folder. Use right-click “Take Out of Folder” to leave it"))
             return
         }
-        if cfg != show.outputs[i.o] { show.outputs[i.o] = cfg }
+        if cfg != editOutputs[i.o] { editOutputs[i.o] = cfg }
     }
 
     /// Drag in the layer list. The list shows the layers front first (reversed), so the offsets
     /// are in that order.
     func moveLayers(fromDisplayed src: IndexSet, toDisplayed dst: Int) {
-        guard let o = selectedOutputConfig.flatMap({ c in show.outputs.firstIndex { $0.id == c.id } }) else { return }
-        var shown = Array(show.outputs[o].layers.reversed())
+        guard let o = selectedOutputConfig.flatMap({ c in editOutputs.firstIndex { $0.id == c.id } }) else { return }
+        var shown = Array(editOutputs[o].layers.reversed())
         shown.move(fromOffsets: src, toOffset: dst)
         let layers = Array(shown.reversed())
-        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
+        if layers.map(\.id) != editOutputs[o].layers.map(\.id) { editOutputs[o].layers = layers }
     }
 
     /// The Layers row being dragged (set when the grip is grabbed, cleared on drop).
@@ -1601,11 +1615,11 @@ final class AppModel: ObservableObject {
     /// Drop of a dragged Layers row: it goes above (below = false) or below the row it was dropped
     /// on, in the shown order (front first).
     func moveLayer(_ id: String, toRowOf target: String, below: Bool) {
-        guard let o = selectedOutputIndex else { return }
-        var cfg = show.outputs[o]
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
         cfg.dropLayer(id, onto: target, below: below)
         DnDLog.w("moveLayer \(id) onto \(target) below=\(below) shown=\(cfg.layers.reversed().map(\.id))")
-        if cfg != show.outputs[o] { show.outputs[o] = cfg }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
     }
 
     /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
@@ -1621,37 +1635,37 @@ final class AppModel: ObservableObject {
 
     /// Layers dragged to just above a folder, outside it.
     func moveLayersAboveFolder(_ ids: Set<String>, _ fid: String) {
-        guard let o = selectedOutputIndex else { return }
-        let shown = Array(show.outputs[o].layers.reversed())
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
         guard let i0 = shown.firstIndex(where: { $0.folder == fid }) else { return }
         let moving = shown.filter { ids.contains($0.id) }
         var rest = shown.filter { !ids.contains($0.id) }
         let at = min(max(i0 - shown[..<i0].filter { ids.contains($0.id) }.count, 0), rest.count)
         rest.insert(contentsOf: moving, at: at)
-        show.outputs[o].layers = Array(rest.reversed())
+        editOutputs[o].layers = Array(rest.reversed())
         moveLayers(ids, toFolder: nil)
     }
     /// Layers dragged below the last row: the very back, outside folders.
     func moveLayersToBack(_ ids: Set<String>) {
-        guard let o = selectedOutputIndex else { return }
-        let shown = Array(show.outputs[o].layers.reversed())
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
         let rest = shown.filter { !ids.contains($0.id) } + shown.filter { ids.contains($0.id) }
-        show.outputs[o].layers = Array(rest.reversed())
+        editOutputs[o].layers = Array(rest.reversed())
         moveLayers(ids, toFolder: nil)
     }
     func moveFolderToBack(_ fid: String) {
-        guard let o = selectedOutputIndex else { return }
-        let shown = Array(show.outputs[o].layers.reversed())
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
         let rest = shown.filter { $0.folder != fid } + shown.filter { $0.folder == fid }
-        show.outputs[o].layers = Array(rest.reversed())
+        editOutputs[o].layers = Array(rest.reversed())
     }
 
     /// A dragged folder: all its layers move together to above (or below) the row dropped on.
     func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
-        guard let o = selectedOutputIndex else { return }
-        var cfg = show.outputs[o]
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
         cfg.dropFolder(fid, onto: target, below: below)
-        if cfg != show.outputs[o] { show.outputs[o] = cfg }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
@@ -1730,11 +1744,11 @@ final class AppModel: ObservableObject {
     }
 
     private func editLayerFolders(_ f: (inout OutputConfig) -> Void) {
-        guard let o = selectedOutputIndex else { return }
-        var cfg = show.outputs[o]
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
         f(&cfg)
         cfg.regroupLayers()
-        if cfg != show.outputs[o] { show.outputs[o] = cfg }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
     }
     /// A new Layers folder; the picked layers (if any) go into it. Returns its id (to type its name).
     @discardableResult func newLayerFolder(with ids: Set<String> = []) -> String {
@@ -1872,12 +1886,16 @@ final class AppModel: ObservableObject {
         let ids = layersInListOrder.map(\.id)
         let k = ids.firstIndex(where: { $0 == selectedLayer }) ?? -1
         selectedLayer = ids[(k + 1) % ids.count]
-        if let c = selectedLayerIndex.flatMap({ show.clip(show.outputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
+        if let c = selectedLayerIndex.flatMap({ show.clip(editOutputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
     }
 
     func arrangeGrid() {
-        guard let o = selectedOutputIndex else { return }
-        show.arrangeGrid(output: o)
+        guard let o = editOutputIndex else { return }
+        var s = show
+        if isViewingOtherSeat, let v = viewSeatID {   // the show's own method works on the seat the copy is "on"
+            let own = s.seatID; s.seatID = v; s.arrangeGrid(output: o); s.seatID = own
+        } else { s.arrangeGrid(output: o) }
+        show = s
         notify(L("レイヤーを格子に並べました", "Layers tiled in a grid"))
     }
 
@@ -1899,7 +1917,7 @@ final class AppModel: ObservableObject {
         for u in urls {
             let c = Clip(id: s.newClipID(), path: u.path)
             s.clips.append(c)
-            if let o = selectedOutputIndex { s.outputs[o].layers.append(Layer(clipID: c.id)) }
+            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: c.id)) } }
         }
         show = s
         learned("added")
@@ -2564,8 +2582,14 @@ final class AppModel: ObservableObject {
 
     /// The selected output's shape (its window), so the preview matches it.
     var selectedOutputAspect: Double {
-        guard let id = selectedOutput, let w = outputs[id] else { return 16.0 / 9.0 }
-        return w.viewAspect
+        guard let id = selectedOutput else { return 16.0 / 9.0 }
+        if let w = outputs[id] { return w.viewAspect }
+        // Another seat's screen has no window here: the shape of the display it is set to.
+        if let o = selectedOutputConfig, NSScreen.screens.indices.contains(o.screen) {
+            let f = NSScreen.screens[o.screen].frame
+            if f.height > 0 { return Double(f.width / f.height) }
+        }
+        return 16.0 / 9.0
     }
 
     func toggleControl() {
@@ -2714,9 +2738,9 @@ final class AppModel: ObservableObject {
             notify(L("画像を読めませんでした: \(u.lastPathComponent)", "Couldn't read the image: \(u.lastPathComponent)")); return
         }
         // The show may have changed while the panel was open: find the layer again.
-        guard let o = show.outputs.firstIndex(where: { $0.id == o0 }),
-              let l = show.outputs[o].layers.firstIndex(where: { $0.id == l0 }) else { return }
-        show.outputs[o].layers[l].mask = u.path
+        guard let o = editOutputs.firstIndex(where: { $0.id == o0 }),
+              let l = editOutputs[o].layers.firstIndex(where: { $0.id == l0 }) else { return }
+        editOutputs[o].layers[l].mask = u.path
     }
 
     /// A button under the preview asks the right column to show where it is set (Akira 2026-11-26):
