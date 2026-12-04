@@ -955,6 +955,7 @@ struct Sidebar: View {
             if let lid = model.selectedLayer {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
+            Button(L("新しいレイヤーに出す", "Add as New Layer")) { model.addLayer(clip: c.id) }
             Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
             Button { model.toggleLoopToClip(c.id) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
@@ -1141,7 +1142,7 @@ struct Sidebar: View {
                 .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { clipDetailsOpen.toggle() } }
                 .help(clipDetailsOpen ? L("見出しを押すと閉じる（プレビューと情報）", "Click the title to close (preview and info)") : L("見出しを押すと開く", "Click the title to open"))
                 if clipDetailsOpen {
-                BlenderTabs(items: [(0, "Preview"), (1, "Info"), (2, "Cuts")], selection: $clipDetailTab, reorderKey: "clipdetail")
+                BlenderTabs(items: [(0, "Preview"), (1, "Info")], selection: $clipDetailTab, reorderKey: "clipdetail")
                 switch clipDetailTab {
                 case 1:
                     if let info {
@@ -1165,9 +1166,6 @@ struct Sidebar: View {
                     }
                     .buttonStyle(.plain)
                     .help(c.path)
-                case 2:
-                    CutsSection(model: model, clipID: id, path: c.path,
-                                frameAspect: (info.map { $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : 16.0 / 9.0 }) ?? 16.0 / 9.0)
                 default:
                     Group {
                         if model.showPlaying { ClipStill(path: c.path) }
@@ -2039,6 +2037,7 @@ struct Inspector: View {
     @State private var openMask = false
     @State private var openBlend = false
     @State private var openWarp = false
+    @State private var openCut = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2304,6 +2303,17 @@ struct Inspector: View {
             ForEach(model.show.clips) { c in Text(c.name).tag(c.id) }
         }
         SliderRow(label: L("不透明度", "Opacity"), value: model.layerBinding(\.opacity, 1), range: 0...1, defaultValue: 1, unit: ValueText.percent)
+
+        // The Cut of the layer's footage (moved here from the Footage panel's tab; Akira 2026-12-04).
+        ThinLine()
+        DisclosureGroup(isExpanded: $openCut) {
+            if let i = model.selectedLayerIndex, let clip = model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) {
+                CutsSection(model: model, clipID: clip.id, path: clip.path)
+                    .padding(.top, 4)
+            } else {
+                Text(L("このレイヤーには映像がありません", "This layer has no footage")).font(.caption).foregroundColor(.secondary)
+            }
+        } label: { FoldLabel(title: "Cut", isOpen: $openCut) }
 
         ThinLine()
         DisclosureGroup(isExpanded: $openPlace) {

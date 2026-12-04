@@ -45,7 +45,7 @@
 | M-4 | Screen（出す窓・全画面・ディスプレイ） | Screens タブ | `OutputConfig`、`OutputWindow`、`AppModel.syncOutputs` | Win 同じ |
 | M-5 | レイヤー（順番・目・不透明度・名前・映像を替える） | Screens タブの Layers | `Layer`、`AppModel` の layer 系 | Win 同じ |
 | M-6 | フォルダ（Footage と Layers は別々、1 段だけ） | 各一覧 | `Folder`、`regroupLayers`、`AppModel` の Folder 系（2 組） | Win 同じ |
-| M-7 | Cut（1 つの映像に 1 つ。矩形と形） | Footage の Cuts タブ | `Cut`、`CutsView.swift`、`enforceOneCut` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
+| M-7 | Cut（1 つの映像に 1 つ。矩形と形） | Layers の Properties の Cut 欄（レイヤーを選ぶ） | `Cut`、`CutsView.swift`、`enforceOneCut` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
 | M-8 | 四隅・メッシュ・ベジェ（E、W、B） | プレビューの下の帯、Properties | `Warp.swift`、`EditOverlay.swift`、`MeshFit.swift` | Win 同じ。メッシュの曲線は Win 0.2 の次の版から |
 | M-9 | 切り取り・ぼかし・マスク | Properties | `DisplaySettings`、`Renderer` | Win 同じ |
 | M-10 | エッジブレンド（Screen ごと） | Properties の Screen | `EdgeBlend` | Win 同じ |
