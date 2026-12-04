@@ -316,6 +316,7 @@ struct SeatMapView: View {
                         dot(d.issue != nil ? .orange : .green)
                         Image(systemName: kindSymbol(d.os)).help(kindName(d.os))
                         Text(d.name + (d.thisMac ? L("（この Mac）", " (this Mac)") : "")).lineLimit(1).truncationMode(.middle)
+                        assignMenu(d)
                     }
                     .font(.caption)
                     HStack(spacing: 10) {
@@ -375,6 +376,21 @@ struct SeatMapView: View {
     // MARK: list
 
     /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
+    /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
+    /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
+    @ViewBuilder private func assignMenu(_ d: Device) -> some View {
+        if model.isMaster, !d.thisMac, d.os != "linux", model.show.seats.count > 1 {
+            Menu {
+                ForEach(model.show.seats) { st in
+                    Button(L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”")) { model.assignSeat(machine: d.name, seat: st.name) }
+                        .disabled(st.name == d.seat)
+                }
+            } label: { Image(systemName: "arrow.left.arrow.right") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+        }
+    }
+
     private func colWidth(_ i: Int) -> CGFloat? {
         let p = colSpec.split(separator: ",", omittingEmptySubsequences: false)
         guard i < p.count, let w = Double(p[i]), w > 0 else { return nil }
@@ -482,7 +498,7 @@ struct SeatMapView: View {
                 ForEach(ds) { d in
                     GridRow {
                         seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
-                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat, col: 1)
+                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }, seat, col: 1)
                         menu(Text(kindName(d.os)), seat, col: 2)
                         menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
@@ -512,6 +528,7 @@ struct SeatMapView: View {
                         dot(.orange)
                         Image(systemName: kindSymbol(d.os))
                         Text(d.name).lineLimit(1)
+                        assignMenu(d)
                         Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
                              ?? L("Seat 未選択（Seat を言っていない。古い版か、別の展示も）", "no seat chosen (names no seat: an old version or another show)"))
                             .foregroundColor(.secondary)
