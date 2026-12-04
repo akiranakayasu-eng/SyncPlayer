@@ -851,10 +851,11 @@ fn layers_show_no_number_column() {
         for n in ["1", "2", "3"] { assert!(!u.find_all(n).into_iter().any(|p| p.x < 60.0 && (p.y - y).abs() < 6.0), "{n} beside {name}"); }
     }
     assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
-    // the whole row chooses, the left end too
+    // the whole row chooses, the place where the number was too (between the eye and the name)
     u.time_passes();
     let row = in_list(&u, "alpha.mp4");
-    u.click(pos2(20.0, row.y));
+    let eye = u.find_all(I_EYE).into_iter().find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the eye");
+    u.click(pos2(eye.x + 14.0, row.y));
     u.time_passes();
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
