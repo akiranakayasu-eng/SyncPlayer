@@ -1343,6 +1343,12 @@ final class AppModel: ObservableObject {
               let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
         show.outputs[o2].layers.removeAll { ids.contains($0.id) }
         layerPicks = []
+        // The loop followed this layer's clip and no layer shows it any more: stop following, keep
+        // the length as a typed one (nothing of the setting is left behind in the show).
+        if let lc = show.loopClip, gone.contains(where: { $0.clipID == lc }),
+           !show.seats.contains(where: { $0.outputs.contains { $0.layers.contains { $0.clipID == lc } } }) {
+            var s = show; s.loopClip = nil; show = s
+        }
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
@@ -1588,6 +1594,15 @@ final class AppModel: ObservableObject {
         if s != show { show = s }
         notify(id == nil ? L("ループの長さ: いちばん長い映像に合わせる", "Loop length: the longest clip")
                          : L("ループの長さ: 「\(clipName(id!))」に合わせる", "Loop length: follows “\(clipName(id!))”"))
+    }
+
+    /// Turns "the loop follows this clip" on or off from a menu. Off keeps the current length as a
+    /// typed one.
+    func toggleLoopToClip(_ id: String) {
+        if show.loopClip == id {
+            var s = show; s.loopClip = nil; show = s
+            notify(L("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)"))
+        } else { loopToClip(id) }
     }
 
     /// Keeps loopLength equal to the followed clip's length once that is known.
