@@ -171,7 +171,7 @@ struct CutShapeEditor: View {
                     .disabled(!localPlaying && edT == nil)
                     Spacer(minLength: 0)
                     IconButton("minus.magnifyingglass", L("縮小（マウスのホイールを回す・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoomBy(1 / 1.5) }
-                        .disabled(zoom <= 1.001)
+                        .disabled(zoom <= 0.501)
                     IconButton("plus.magnifyingglass", L("拡大（マウスのホイールを回す・ピンチでも）。ホイールを押し込んでドラッグ、2 本指スクロール、⌘＋ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Press the wheel in and drag, two-finger scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
                         .disabled(zoom >= 16)
                     IconButton("arrow.counterclockwise", L("表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) { zoom = 1; pan = .zero }
@@ -551,15 +551,17 @@ struct CutShapeEditor: View {
 
     // MARK: view zoom and pan
 
-    /// The pan kept so the picture always covers the window.
+    /// The pan kept so the picture covers the window (or stays inside it when zoomed out).
     private func clampPan(_ p: CGSize, _ box: CGSize) -> CGSize {
-        CGSize(width: min(0, max(box.width - box.width * zoom, p.width)),
-               height: min(0, max(box.height - box.height * zoom, p.height)))
+        // Zoomed in: the picture covers the window. Zoomed out (down to 50%): it stays inside the window.
+        let dw = box.width - box.width * zoom, dh = box.height - box.height * zoom
+        return CGSize(width: min(max(0, dw), max(min(0, dw), p.width)),
+                      height: min(max(0, dh), max(min(0, dh), p.height)))
     }
 
     /// Zoom to `z` keeping the spot under `anchor` (a point of the visible window) where it is.
     private func setZoom(_ z: CGFloat, anchor: CGPoint, box: CGSize) {
-        let nz = min(16, max(1, z))
+        let nz = min(16, max(0.5, z))
         let cx = (anchor.x - pan.width) / zoom, cy = (anchor.y - pan.height) / zoom
         zoom = nz
         pan = clampPan(CGSize(width: anchor.x - cx * nz, height: anchor.y - cy * nz), box)
@@ -580,7 +582,7 @@ struct CutShapeEditor: View {
             if !trackpad || e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
                 let d = trackpad ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 12
                 setZoom(zoom * exp(d), anchor: at, box: boxSize)
-            } else if zoom > 1.001 {
+            } else if abs(zoom - 1) > 0.001 {
                 pan = clampPan(CGSize(width: pan.width + e.scrollingDeltaX, height: pan.height + e.scrollingDeltaY), boxSize)
             } else { return e }
             return nil
