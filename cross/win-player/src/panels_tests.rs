@@ -1281,11 +1281,12 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(!u.edit.cuts.own_playing);
     let stopped = u.edit.cuts.shown_position(9.0);
     assert!(stopped >= 3.0 && stopped < 9.0, "{stopped}");
-    // the link: back to the show's position
+    // back to the start of the window's own playback (no button follows the show any more)
     u.time_passes();
-    let link = right(&u, "\u{e2e2}");
-    u.click(link);
-    assert!(u.edit.cuts.own_at.is_none() && u.edit.cuts.shown_position(9.0) == 9.0);
+    let back = u.find_all(I_SKIP_BACK).into_iter().filter(|q| q.x > 900.0 && q.y > 100.0).next().expect("back to the start");
+    u.click(back);
+    assert!(u.edit.cuts.own_at.is_some_and(|t| t < 0.1) && !u.edit.cuts.own_playing);
+    assert!(u.find_all("\u{e2e2}").is_empty(), "no link button");
     assert!(u.take().is_empty());
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);

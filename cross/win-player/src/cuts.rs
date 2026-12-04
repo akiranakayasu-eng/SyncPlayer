@@ -18,7 +18,6 @@ const I_SWAP_IN_OUT: &str = "\u{e18c}";
 const I_FIT: &str = "\u{e1d4}";
 const I_CLEAR: &str = "\u{e69a}";
 pub(super) const I_HAND: &str = "\u{e57c}";
-const I_LINK: &str = "\u{e2e2}";
 const MAX_ZOOM: f32 = 16.0;
 /// Zoomed out down to half the window (Mac, Akira 2026-12-04); the picture can then be moved inside it.
 const MIN_ZOOM: f32 = 0.5;
@@ -100,6 +99,12 @@ impl CutUi {
     pub fn toggle_own_play(&mut self, show: f64) {
         if !self.own_playing && self.own_at.is_none() { self.own_at = Some(show); }
         self.own_playing = !self.own_playing;
+        self.own_tick = Some(std::time::Instant::now());
+    }
+    /// The window's own playback back to its start (it keeps playing or stays stopped).
+    pub fn rewind_own(&mut self) {
+        // a hair past 0: the very start reads as "nothing played yet" (thumbs::spot)
+        self.own_at = Some(0.02);
         self.own_tick = Some(std::time::Instant::now());
     }
     /// Back to following the show's position.
@@ -240,8 +245,9 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         if tool(ui, if s.own_playing { I_PAUSE } else { I_PLAY }, true, l(p, "この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
             s.toggle_own_play(v.position);
         }
-        if tool(ui, I_LINK, s.own_playing || s.own_at.is_some(), l(p, "全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
-            s.follow_show();
+        // back to the start of this window's own playback (Mac #156); it never follows the show's position by a button
+        if tool(ui, I_SKIP_BACK, true, l(p, "この窓の再生を最初（0 秒）に戻す", "Back to the start (0 s) of this window's playback")) {
+            s.rewind_own();
         }
         if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
