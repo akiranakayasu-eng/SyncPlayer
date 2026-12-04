@@ -65,7 +65,7 @@ final class ShowTests: XCTestCase {
 
     // S-4 Duplicate clip ids must not stop the app (Transport and enforceOneCut take the first).
     func testDuplicateClipIDsDoNotCrash() throws {
-        var s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"},{"id":"c1","path":"/b"}]}"#)
+        var s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"},{"id":"c1","path":"/b"}],"seats":[{"name":"A"}]}"#)
         s.splitLegacyCuts(); _ = s.enforceOneCut()
         XCTAssertEqual(s.clips.count, 2)
     }
@@ -96,10 +96,10 @@ final class ShowTests: XCTestCase {
 
     // S-6 Loop: a fixed length shorter than the minimum is raised; a loop clip that is gone is dropped.
     func testLoopSettingsAreCleaned() throws {
-        let s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"}],"loopLength":0.1,"loopClip":"zzz"}"#)
+        let s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"}],"seats":[{"name":"A"}],"loopLength":0.1,"loopClip":"zzz"}"#)
         XCTAssertEqual(s.loopLength, Show.minLoop)
         XCTAssertNil(s.loopClip)
-        let n = try Fixtures.decode(#"{"clips":[],"loopLength":-5}"#)
+        let n = try Fixtures.decode(#"{"clips":[],"seats":[{"name":"A"}],"loopLength":-5}"#)
         XCTAssertEqual(n.loopLength, 0)
         XCTAssertTrue(n.loopTogether, "loop together is on by default")
     }

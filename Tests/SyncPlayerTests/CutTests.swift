@@ -143,13 +143,18 @@ final class CutTests: XCTestCase {
         var s = Fixtures.richShow()
         XCTAssertFalse(s.replaceLayerClip("l2", with: "nope"))
         XCTAssertFalse(s.replaceLayerClip("nolayer", with: "c1"))
-        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"))
+        // a movie that no other layer uses and that has no Cut takes the layer's Cut along
+        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"))
         let l = s.seats[0].outputs[0].layers[1]
-        XCTAssertEqual(l.clipID, "c1")
+        XCTAssertEqual(l.clipID, "c9")
         XCTAssertNotNil(l.cutID, "the Cut was copied onto the new movie (nothing else uses it)")
         XCTAssertEqual(s.cut(of: l)?.shape, Fixtures.richShow().clips[1].cuts[0].shape)
         XCTAssertEqual(Fixtures.problems(s), [])
-        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"), "same movie is a no-op that succeeds")
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"), "same movie is a no-op that succeeds")
+        // a movie that another layer already uses keeps its own (no) Cut: the layer then shows the whole movie
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"))
+        XCTAssertNil(s.seats[0].outputs[0].layers[1].cutID)
     }
 
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
