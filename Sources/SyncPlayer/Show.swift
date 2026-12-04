@@ -60,6 +60,47 @@ struct CutPoint: Codable, Equatable {
     var hasIn: Bool { ix != nil && iy != nil }
 }
 
+extension Cut {
+    /// A point on the outline's segment `seg` (from point seg to the next) at t in 0...1, as unit x/y.
+    func segmentPoint(_ seg: Int, _ t: Double) -> (x: Double, y: Double)? {
+        guard shape.count >= 2, seg >= 0, seg < shape.count else { return nil }
+        let a = shape[seg], b = shape[(seg + 1) % shape.count]
+        let c1 = a.hasOut ? (a.ox!, a.oy!) : (a.x, a.y), c2 = b.hasIn ? (b.ix!, b.iy!) : (b.x, b.y)
+        let u = 1 - t
+        func f(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double) -> Double {
+            u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
+        }
+        return (f(a.x, c1.0, c2.0, b.x), f(a.y, c1.1, c2.1, b.y))
+    }
+
+    /// Adds a point on segment `seg` at t (0..1) without changing the outline's look (the curve is split
+    /// there, Adobe's Add Anchor Point). Returns the new point's index.
+    @discardableResult
+    mutating func insertPoint(onSegment seg: Int, at t: Double) -> Int? {
+        guard shape.count >= 2, seg >= 0, seg < shape.count else { return nil }
+        let t = min(0.98, max(0.02, t))
+        let j = (seg + 1) % shape.count
+        let a = shape[seg], b = shape[j]
+        let curved = a.hasOut || b.hasIn
+        func lerp(_ p: (Double, Double), _ q: (Double, Double)) -> (Double, Double) {
+            (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t)
+        }
+        let p0 = (a.x, a.y), p3 = (b.x, b.y)
+        let c1 = a.hasOut ? (a.ox!, a.oy!) : p0, c2 = b.hasIn ? (b.ix!, b.iy!) : p3
+        let p01 = lerp(p0, c1), p12 = lerp(c1, c2), p23 = lerp(c2, p3)
+        let p012 = lerp(p01, p12), p123 = lerp(p12, p23)
+        let m = lerp(p012, p123)
+        var q = CutPoint(m.0, m.1)
+        if curved {
+            q.ix = p012.0; q.iy = p012.1; q.ox = p123.0; q.oy = p123.1
+            if a.hasOut { shape[seg].ox = p01.0; shape[seg].oy = p01.1 }
+            if b.hasIn { shape[j].ix = p23.0; shape[j].iy = p23.1 }
+        }
+        shape.insert(q, at: seg + 1)
+        return seg + 1
+    }
+}
+
 /// A named part of a movie: a rectangle of its frame and, optionally, a polygon / Bezier outline
 /// inside it. A layer that uses a Cut shows only that part, as if it were a movie of its own.
 struct Cut: Codable, Equatable, Identifiable {

@@ -172,6 +172,10 @@ struct CutShapeEditor: View {
     @State private var drag: Drag? = nil
     @State private var start: Cut? = nil
     @State private var still: NSImage? = nil
+    /// Under the pointer: a spot on the outline's line (to add a point) or a point (pen: click deletes).
+    @State private var hoverLine: (seg: Int, t: Double, at: CGPoint)? = nil
+    @State private var hoverPoint: Int? = nil
+    @State private var penTap: Int? = nil     // pen tool pressed on this point: a plain click deletes it
 
     private var cut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
 
@@ -183,6 +187,8 @@ struct CutShapeEditor: View {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
                     Spacer(minLength: 0)
+                    IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
+                        .disabled(c.shape.count < 3)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
                         .disabled(picked == nil)
                     IconButton("minus.circle", L("選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（⌘Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (⌘Z brings it back)")) { deletePoint() }
@@ -208,7 +214,19 @@ struct CutShapeEditor: View {
                         .contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in change(v, g.size) }
-                            .onEnded { _ in drag = nil; start = nil })
+                            .onEnded { v in
+                                if let k = penTap, hypot(v.translation.width, v.translation.height) < 3 { picked = k; deletePoint() }
+                                penTap = nil; drag = nil; start = nil
+                            })
+                        .onContinuousHover { phase in
+                            switch phase {
+                            case .active(let p):
+                                hoverPoint = pointIndex(at: p, g.size)
+                                hoverLine = hoverPoint == nil ? lineHit(at: p, g.size) : nil
+                            case .ended:
+                                hoverPoint = nil; hoverLine = nil
+                            }
+                        }
                         .overlay(CutContextMenu { p in contextItems(at: p, g.size) })
                 }
                 .aspectRatio(aspect, contentMode: .fit)
@@ -217,7 +235,7 @@ struct CutShapeEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text(c.shape.count < 3
                      ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
-                     : L("\(c.shape.count) 点。ハンドルで曲線、点を選んで ⟲ で角と曲線を切り替え", "\(c.shape.count) points. Drag handles for curves"))
+                     : L("\(c.shape.count) 点。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
@@ -242,11 +260,41 @@ struct CutShapeEditor: View {
         return best
     }
 
+    /// The spot of the outline's line nearest p (within 7 px), as segment, t and the spot in the box.
+    private func lineHit(at p: CGPoint, _ size: CGSize) -> (seg: Int, t: Double, at: CGPoint)? {
+        guard let c = cut, c.shape.count >= 3 else { return nil }
+        var best: (seg: Int, t: Double, at: CGPoint)?, bestD = 7.0
+        let steps = 32
+        for seg in c.shape.indices {
+            for k in 1..<steps {
+                let t = Double(k) / Double(steps)
+                guard let q = c.segmentPoint(seg, t) else { continue }
+                let pt = CGPoint(x: q.x * size.width, y: q.y * size.height)
+                let d = hypot(pt.x - p.x, pt.y - p.y)
+                if d < bestD { bestD = d; best = (seg, t, pt) }
+            }
+        }
+        return best
+    }
+
+    private func addPoint(_ seg: Int, _ t: Double) {
+        var k: Int?
+        model.updateCut(clipID: clipID, cutID: cutID) { k = $0.insertPoint(onSegment: seg, at: t) }
+        picked = k
+    }
+
+    private func addPointAfterPicked() {
+        guard let c = cut, c.shape.count >= 3 else { return }
+        addPoint(picked ?? c.shape.count - 1, 0.5)
+    }
+
     /// The right-click menu (title, enabled, action). Its point is the spot that was clicked.
     private func contextItems(at p: CGPoint, _ size: CGSize) -> [(String, Bool, () -> Void)] {
         let k = pointIndex(at: p, size)
         let has = !(cut?.shape.isEmpty ?? true)
+        let line = k == nil ? lineHit(at: p, size) : nil
         return [
+            (L("ここに点を追加", "Add a Point Here"), line != nil, { if let l = line { addPoint(l.seg, l.t) } }),
             (L("この頂点を削除", "Delete This Point"), k != nil, { picked = k; deletePoint() }),
             (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { picked = k; toggleSmooth() }),
             (L("パス（形）を全部削除", "Delete the Whole Outline"), has, {
@@ -326,6 +374,21 @@ struct CutShapeEditor: View {
             ctx.fill(Path(box), with: .color(picked == i ? .cyan : .white))
             ctx.stroke(Path(box), with: .color(.black), lineWidth: 1)
         }
+        // Where a click would add a point (+ on the line) or, with the pen, delete one (− on the point).
+        if let h = hoverLine {
+            let r = CGRect(x: h.at.x - 6, y: h.at.y - 6, width: 12, height: 12)
+            ctx.fill(Path(ellipseIn: r), with: .color(.green))
+            ctx.stroke(Path(ellipseIn: r), with: .color(.black), lineWidth: 1)
+            var plus = Path(); plus.move(to: CGPoint(x: h.at.x - 3.5, y: h.at.y)); plus.addLine(to: CGPoint(x: h.at.x + 3.5, y: h.at.y))
+            plus.move(to: CGPoint(x: h.at.x, y: h.at.y - 3.5)); plus.addLine(to: CGPoint(x: h.at.x, y: h.at.y + 3.5))
+            ctx.stroke(plus, with: .color(.black), lineWidth: 1.5)
+        } else if tool == .pen, c.shape.count >= 3, let k = hoverPoint, k < c.shape.count {
+            let pt = CGPoint(x: c.shape[k].x * size.width, y: c.shape[k].y * size.height)
+            let r = CGRect(x: pt.x - 7, y: pt.y - 7, width: 14, height: 14)
+            ctx.fill(Path(ellipseIn: r), with: .color(.red.opacity(0.85)))
+            var minus = Path(); minus.move(to: CGPoint(x: pt.x - 4, y: pt.y)); minus.addLine(to: CGPoint(x: pt.x + 4, y: pt.y))
+            ctx.stroke(minus, with: .color(.white), lineWidth: 1.8)
+        }
     }
 
     // MARK: editing
@@ -354,7 +417,14 @@ struct CutShapeEditor: View {
             model.cutEditorClickAt = Date()
             if let h = hit(c, v.startLocation, size) {
                 drag = h
-                if case .point(let i) = h { picked = i }
+                if case .point(let i) = h {
+                    picked = i
+                    if tool == .pen, c.shape.count >= 3 { penTap = i }   // a plain click with the pen deletes it
+                }
+            } else if let l = lineHit(at: v.startLocation, size) {
+                // A click on the line adds a point there (pen or arrow); dragging it right away moves it.
+                addPoint(l.seg, l.t)
+                if let i = picked { drag = .point(i) }
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
                 model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
