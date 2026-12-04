@@ -63,7 +63,7 @@ final class GPU {
     using namespace metal;
     struct Out { float4 position [[position]]; float2 uv; float2 outPos; };
     struct U { float4 crop; float4 blend; float gamma; float grid; float hasTex; float opacity;
-               float yuv; float mask; float feather; float pad2; float4 region; };
+               float yuv; float mask; float feather; float pad2; float4 region; float cutm; float q1; float q2; float q3; };
 
     vertex Out vmain(uint vid [[vertex_id]], const device float4* v [[buffer(0)]]) {
         Out o;
@@ -88,7 +88,7 @@ final class GPU {
 
     fragment float4 fmain(Out in [[stage_in]], texture2d<float> tex [[texture(0)]],
                           texture2d<float> chroma [[texture(1)]], texture2d<float> maskTex [[texture(2)]],
-                          constant U& u [[buffer(0)]]) {
+                          texture2d<float> cutTex [[texture(3)]], constant U& u [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
         // The preview's background (pad2: 1 = white, 2 = transparency grid; gamma = a square's side in pixels).
         if (u.pad2 > 0.5) {
@@ -136,9 +136,14 @@ final class GPU {
         // Premultiplied: over black this is the same as darkening; over another layer it fades into it.
         // Mask image over the whole movie frame: white shows, black hides (mask 2 = swapped).
         if (u.mask > 0.5) {
-            float4 mk = maskTex.sample(s, st);
+            float4 mk = maskTex.sample(s, vst);   // the mask image lies over the whole movie frame
             float m = dot(mk.rgb, float3(0.2126, 0.7152, 0.0722));   // premultiplied: clear = black
             f *= u.mask > 1.5 ? 1.0 - m : m;
+        }
+        // A Cut's outline (its own picture's coordinates): white inside. It works together with a mask image.
+        if (u.cutm > 0.5) {
+            float4 ck = cutTex.sample(s, st);
+            f *= dot(ck.rgb, float3(0.2126, 0.7152, 0.0722));
         }
         float a = clamp(u.opacity, 0.0, 1.0) * f;
         return float4(c.rgb * a, a);
@@ -483,6 +488,7 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
                 enc.setFragmentTexture(gpu.blank, index: 0)
                 enc.setFragmentTexture(gpu.blank, index: 1)
                 enc.setFragmentTexture(gpu.blank, index: 2)
+                enc.setFragmentTexture(gpu.blank, index: 3)
                 enc.drawIndexedPrimitives(type: .triangle, indexCount: gpu.indexCount, indexType: .uint32,
                                           indexBuffer: gpu.indexBuffer, indexBufferOffset: 0)
             }
@@ -497,25 +503,28 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
             if let t = fs?.texture { keep.append(t) }
             if let t = fs?.chromaTexture { keep.append(t) }
             let s = l.look
-            // A Cut's outline is its mask; a layer's own mask image wins when it has one.
-            let cutTex = (l.mask == nil) ? cut.flatMap { gpu.cutMask($0, video: fs?.aspect ?? 0) } : nil
-            let maskTex = cutTex ?? l.mask.flatMap { gpu.mask($0) }
+            // A Cut's outline and a layer's own mask image both apply (Akira 2026-12-04: the Cut must show
+            // even when the layer has a mask image).
+            let cutTex = cut.flatMap { gpu.cutMask($0, video: fs?.aspect ?? 0) }
+            let maskTex = l.mask.flatMap { gpu.mask($0) }
             let reg: [Float] = cut.map { [Float($0.x), Float($0.y), Float($0.w), Float($0.h)] } ?? [0, 0, 1, 1]
-            let maskMode: Float = maskTex == nil ? 0 : (cutTex != nil ? 1 : (l.maskInvert ? 2 : 1))
+            let maskMode: Float = maskTex == nil ? 0 : (l.maskInvert ? 2 : 1)
             let yuv: Float = chroma == nil ? 0 : (fs?.yuvMatrix ?? 0)
             let hasTex: Float = tex == nil ? 0 : 1
             let grid: Float = s.showGrid ? 1 : 0
-            var u = [Float](repeating: 0, count: 20)
+            var u = [Float](repeating: 0, count: 24)
             u[0] = Float(s.cropL); u[1] = Float(s.cropR); u[2] = Float(s.cropT); u[3] = Float(s.cropB)
             u[4] = Float(eb.l); u[5] = Float(eb.r); u[6] = Float(eb.t); u[7] = Float(eb.b)
             u[8] = Float(eb.gamma); u[9] = grid; u[10] = hasTex; u[11] = Float(l.opacity)
             u[12] = yuv; u[13] = maskMode; u[14] = Float(s.feather); u[15] = 0
             u[16] = reg[0]; u[17] = reg[1]; u[18] = reg[2]; u[19] = reg[3]
+            u[20] = cutTex == nil ? 0 : 1
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
             enc.setFragmentTexture(tex ?? gpu.blank, index: 0)
             enc.setFragmentTexture(chroma ?? gpu.blank, index: 1)
             enc.setFragmentTexture(maskTex ?? gpu.blank, index: 2)
+            enc.setFragmentTexture(cutTex ?? gpu.blank, index: 3)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: gpu.indexCount, indexType: .uint32,
                                       indexBuffer: gpu.indexBuffer, indexBufferOffset: 0)
         }
