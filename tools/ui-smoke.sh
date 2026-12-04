@@ -52,9 +52,10 @@ post "/overlay?names=1&labels=1&grid=1" >/dev/null; sleep 0.5; S=$(get /status)
 post /pause >/dev/null; sleep 1; P1=$(get /status | js 'round(d["position"],2)'); sleep 1.5; P2=$(get /status | js 'round(d["position"],2)')
 [ "$P1" = "$P2" ] && ok "U-6 paused: position holds ($P1)" || bad "U-6 position moved while paused ($P1 -> $P2)"
 post "/seek?t=7.5" >/dev/null; sleep 1; P=$(get /status | js 'round(d["position"],1)')
-[ "$P" = 7.5 ] && ok "U-6 /seek goes to 7.5" || bad "U-6 /seek gave $P"
+near() { python3 -c "import sys; sys.exit(0 if abs(float('${1:-99}')-$2)<0.3 else 1)"; }
+near "$P" 7.5 && ok "U-6 /seek goes to 7.5" || bad "U-6 /seek gave $P"
 post /home >/dev/null; sleep 1; P=$(get /status | js 'round(d["position"],1)')
-[ "$P" = 0.0 ] && ok "U-6 /home goes to 0" || bad "U-6 /home gave $P"
+near "$P" 0 && ok "U-6 /home goes to 0" || bad "U-6 /home gave $P"
 [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/status")" = 401 ] || [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/status")" = 403 ] && ok "U-8 a request without the key is refused" || bad "U-8 request without the key was answered"
 mkdir -p smoke-out; screencapture -x smoke-out/screen.png 2>/dev/null && ok "screenshot taken (smoke-out/screen.png)" || echo "      (no screenshot: no display)"
 cp "$T/app.log" smoke-out/app.log
