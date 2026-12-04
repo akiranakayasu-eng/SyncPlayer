@@ -995,6 +995,25 @@ fn the_cuts_of_a_movie_are_in_its_third_tab() {
     assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (2, "clipdetail:2,0,1"));
 }
 
+/// A layer with a Cut is marked with the scissors only: its row and its header have one name.
+#[test]
+fn a_layer_with_a_cut_is_only_marked() {
+    let mut u = Ui2::new();
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 0.5, h: 1.0, invert: false, shape: vec![] }];
+    u.view.outputs[0].layers[0].cut = Some("k1".into());
+    u.height = 900.0;
+    (u.edit.layer, u.prefs.right_tab) = (Some("l1".into()), 0);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.find_all(I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
+    assert!(u.find_all(&format!("{I_SCISSORS} face")).is_empty() && u.find_all("face").is_empty());
+    assert!(!u.find_all(&format!("·  {I_SCISSORS}")).is_empty(), "the header of the chosen layer");
+    // the pointer on the row's mark says what it is
+    let mark = u.find(I_SCISSORS);
+    u.frame(vec![Event::PointerMoved(mark)]);
+    for _ in 0..3 { u.time_passes(); }
+    assert!(!u.find_all("This layer shows a Cut (a part of the movie)").is_empty(), "no words on hover");
+}
+
 /// The line between Name and Duration (Layers and Footage, each its own width) and the lines of
 /// Setup's table of machines are dragged; a double press makes the column automatic again.
 #[test]
