@@ -720,6 +720,9 @@ struct Sidebar: View {
 
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
+        if l.folder != nil {
+            Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+        }
         if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
             Menu(L("フォルダへ入れる", "Move to Folder")) {
                 ForEach(folders) { f in
@@ -761,19 +764,6 @@ struct Sidebar: View {
     /// One layer's row of the Layers list.
     @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
-                        // The grip: drag from here (or from the number) to change the order, top = front.
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
-                            .frame(width: 14, height: 22)
-                            .contentShape(Rectangle())
-                            .onDrag {
-                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
-                                model.draggingLayer = l.id
-                                return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
-                            }
-                            .help(model.layerViewSort == nil ? L("ここをつかんで上下にドラッグすると重ね順が変わる（上が手前）。青い線の所に入る", "Grab here and drag up or down to change the order (top = front); it goes where the blue line is")
-                                  : L("表示を並べ替えている間は入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                         // The layer's place from the front, kept with it when the view is sorted.
                         Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
                             .frame(minWidth: 16, alignment: .trailing)
@@ -837,7 +827,7 @@ struct Sidebar: View {
                     // shows there as before. The row is grabbed by the grip at its left.
                     .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
                     .overlay(alignment: layerDropBelow ? .bottom : .top) {
-                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3) }
+                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
                     }
                     .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
                                                                           target: $layerDropTarget, below: $layerDropBelow))
@@ -848,8 +838,12 @@ struct Sidebar: View {
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
-                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 14, height: 22)
+            Button { model.toggleLayerFolder(f.id) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                    .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(f.open ? L("閉じる", "Close") : L("開く", "Open"))
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
             Button { model.toggleLayerFolderVisible(f.id) } label: {
                 Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
@@ -869,7 +863,11 @@ struct Sidebar: View {
             Text("\(count)").font(.caption).foregroundColor(.secondary)
         }
         .contentShape(Rectangle())
-        .onTapGesture { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } }
+        .onDrag {   // the whole folder row is grabbed: the folder moves with its layers
+            model.draggingLayer = "folder:" + f.id
+            return NSItemProvider(object: (LayerDrag.prefix + "folder:" + f.id) as NSString)
+        }
+        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } })
         .contextMenu {
             Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
             Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
@@ -884,6 +882,12 @@ struct Sidebar: View {
                 let id = String(text.dropFirst(LayerDrag.prefix.count))
                 DispatchQueue.main.async {
                     model.draggingLayer = nil
+                    if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
+                        if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f.id }) {
+                            model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
+                        }
+                        return
+                    }
                     let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
                     model.moveLayers(ids, toFolder: f.id)
                 }
@@ -977,9 +981,8 @@ struct Sidebar: View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
+            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+                         help: "", sortable: false)
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -1320,7 +1323,9 @@ struct LayerRowDrop: DropDelegate {
                 if text.hasPrefix(ClipDrag.prefix) {
                     model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
                 } else if text.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
-                    model.moveLayer(String(text.dropFirst(LayerDrag.prefix.count)), toRowOf: row, below: isBelow)
+                    let id = String(text.dropFirst(LayerDrag.prefix.count))
+                    if id.hasPrefix("folder:") { model.moveFolder(String(id.dropFirst(7)), toRowOf: row, below: isBelow) }
+                    else { model.moveLayer(id, toRowOf: row, below: isBelow) }
                 }
             }
         }
@@ -2430,9 +2435,13 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
+    /// false: plain column names (Layers: the order is the stack, set by dragging rows).
+    var sortable = true
     var body: some View {
         HStack(spacing: spacing) {
-            if let w = numberWidth {
+            if let w = numberWidth, !sortable {
+                Text("#").frame(width: w, alignment: .trailing).foregroundColor(.secondary)
+            } else if let w = numberWidth {
                 // # ascending (1 on top) is the list's own order (nil), so a press turns it round
                 // from there, and from any other column goes back to it.
                 let up: Bool? = sort == nil ? true : (sort?.key == .number ? false : nil)
@@ -2459,9 +2468,12 @@ struct ColumnHeader: View {
         .padding(.horizontal, 10)
         .padding(.bottom, -2)
     }
-    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> some View {
+    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> AnyView {
+        if !sortable {
+            return AnyView(Text(title).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: alignment))
+        }
         let up: Bool? = sort?.key == key ? sort?.ascending : nil
-        return Button { sort = AppModel.nextSort(sort, key) } label: {
+        return AnyView(Button { sort = AppModel.nextSort(sort, key) } label: {
             HStack(spacing: 2) {
                 Text(title)
                 if let up { Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)) }
@@ -2471,7 +2483,7 @@ struct ColumnHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(help))
     }
 }
 
