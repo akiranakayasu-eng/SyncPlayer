@@ -110,10 +110,14 @@ struct CutShapeEditor: View {
     let frameAspect: Double
 
     enum Tool { case move, pen }
-    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape }
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, idle }
 
     @State private var tool: Tool = .pen
-    @State private var picked: Int? = nil
+    @State private var picked: Int? = nil           // the point whose handles show (the last one picked)
+    @State private var picks: Set<Int> = []         // every picked point (Shift-click, a box, ⌘A; Illustrator)
+    @State private var marquee: CGRect? = nil       // the box being dragged on empty space
+    @State private var marqueeBase: Set<Int> = []
+    @State private var tapReduce: Int? = nil        // a plain click on one of several picked points picks only it
     @State private var drag: Drag? = nil
     @State private var start: Cut? = nil
     @State private var still: NSImage? = nil
@@ -135,20 +139,20 @@ struct CutShapeEditor: View {
                     IconButton("plus.circle", L("線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) { addPointAfterPicked() }
                         .disabled(c.shape.count < 3)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
-                        .disabled(picked == nil)
+                        .disabled(picks.isEmpty)
                     IconButton("minus.circle", L("選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（⌘Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (⌘Z brings it back)")) { deletePoint() }
-                        .disabled(picked == nil)
+                        .disabled(picks.isEmpty)
                     IconButton("circle.lefthalf.filled", L("内と外を入れ替える", "Swap inside and outside")) {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
                     }
                     .disabled(c.shape.isEmpty)
                     IconButton("arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", L("枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
-                        picked = nil
+                        pick(nil)
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
                     }
                     .disabled(c.shape.count < 3 || c.invert)
                     IconButton("square.dashed", L("形（パス）を全部消して長方形に戻す（⌘Z で戻せる）", "Delete the whole outline (back to the rectangle; ⌘Z brings it back)")) {
-                        picked = nil
+                        pick(nil)
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
                     }
                     .disabled(c.shape.isEmpty)
@@ -160,8 +164,10 @@ struct CutShapeEditor: View {
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in change(v, g.size) }
                             .onEnded { v in
-                                if let k = penTap, hypot(v.translation.width, v.translation.height) < 3 { picked = k; deletePoint() }
-                                penTap = nil; drag = nil; start = nil
+                                let still = hypot(v.translation.width, v.translation.height) < 3
+                                if let k = penTap, still { pick(k); deletePoint() }
+                                else if let k = tapReduce, still { pick(k) }
+                                penTap = nil; tapReduce = nil; marquee = nil; drag = nil; start = nil
                             })
                         .onContinuousHover { phase in
                             switch phase {
@@ -180,18 +186,37 @@ struct CutShapeEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text(c.shape.count < 3
                      ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
-                     : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
+                     : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・⌘A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press ⌘A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
-            .onChange(of: picked) { _ in syncDeleteKey() }
+            .onAppear { if (cut?.shape.count ?? 0) >= 3 { tool = .move } }
+            .onChange(of: picks) { _ in syncDeleteKey() }
             .onDisappear { model.cutPointDelete = nil }
         }
     }
 
     /// Delete / Backspace remove the selected point while one is selected.
     private func syncDeleteKey() {
-        model.cutPointDelete = picked == nil ? nil : { deletePoint() }
+        model.cutPointDelete = picks.isEmpty ? nil : { deletePoint() }
+        model.cutSelectAll = { selectAll() }
+    }
+
+    private func selectAll() {
+        guard let c = cut else { return }
+        picks = Set(c.shape.indices)
+        picked = c.shape.indices.last
+        model.cutEditorClickAt = Date()
+    }
+
+    /// Picks one point (nil: none); `add` (Shift) toggles it in the picks instead.
+    private func pick(_ i: Int?, add: Bool = false) {
+        guard let i = i else { if !add { picks = []; picked = nil }; return }
+        if add {
+            if picks.contains(i) { picks.remove(i); picked = picks.first } else { picks.insert(i); picked = i }
+        } else {
+            picks = [i]; picked = i
+        }
     }
 
     /// The point under p (a spot in the editor's box), nil when there is none.
@@ -225,7 +250,7 @@ struct CutShapeEditor: View {
     private func addPoint(_ seg: Int, _ t: Double) {
         var k: Int?
         model.updateCut(clipID: clipID, cutID: cutID) { k = $0.insertPoint(onSegment: seg, at: t) }
-        picked = k
+        if let k = k { pick(k) }
     }
 
     private func addPointAfterPicked() {
@@ -240,10 +265,11 @@ struct CutShapeEditor: View {
         let line = k == nil ? lineHit(at: p, size) : nil
         return [
             (L("ここに点を追加", "Add a Point Here"), line != nil, { if let l = line { addPoint(l.seg, l.t) } }),
-            (L("この頂点を削除", "Delete This Point"), k != nil, { picked = k; deletePoint() }),
-            (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { picked = k; toggleSmooth() }),
+            (L("この頂点を削除", "Delete This Point"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; deletePoint() }),
+            (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { if let k = k, !picks.contains(k) { pick(k) }; toggleSmooth() }),
+            (L("すべての点を選ぶ", "Select All Points"), has, { selectAll() }),
             (L("パス（形）を全部削除", "Delete the Whole Outline"), has, {
-                picked = nil
+                pick(nil)
                 model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
                 model.notify(L("形を消しました（⌘Z で戻せます）", "Outline deleted (⌘Z brings it back)"))
             }),
@@ -306,7 +332,7 @@ struct CutShapeEditor: View {
         }
         for (i, p) in c.shape.enumerated() {
             let pt = CGPoint(x: p.x * size.width, y: p.y * size.height)
-            if picked == i {
+            if picks.contains(i) {
                 for h in [(p.ox, p.oy), (p.ix, p.iy)] {
                     guard let hx = h.0, let hy = h.1 else { continue }
                     let hp = CGPoint(x: hx * size.width, y: hy * size.height)
@@ -316,8 +342,12 @@ struct CutShapeEditor: View {
                 }
             }
             let box = CGRect(x: pt.x - 4, y: pt.y - 4, width: 8, height: 8)
-            ctx.fill(Path(box), with: .color(picked == i ? .cyan : .white))
+            ctx.fill(Path(box), with: .color(picks.contains(i) ? .cyan : .white))
             ctx.stroke(Path(box), with: .color(.black), lineWidth: 1)
+        }
+        if let m = marquee {
+            ctx.fill(Path(m), with: .color(.cyan.opacity(0.12)))
+            ctx.stroke(Path(m), with: .color(.cyan), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
         }
         // Where a click would add a point (+ on the line) or, with the pen, delete one (− on the point).
         if let h = hoverLine {
@@ -347,7 +377,7 @@ struct CutShapeEditor: View {
         func near(_ x: Double, _ y: Double) -> Bool {
             hypot(x * size.width - at.x, y * size.height - at.y) <= 8
         }
-        if let k = picked, k < c.shape.count {
+        for k in picks.sorted() where k < c.shape.count {
             let p = c.shape[k]
             if let x = p.ox, let y = p.oy, near(x, y) { return .out(k) }
             if let x = p.ix, let y = p.iy, near(x, y) { return .inn(k) }
@@ -360,11 +390,20 @@ struct CutShapeEditor: View {
         guard let c = cut else { return }
         if drag == nil {
             model.cutEditorClickAt = Date()
+            let shift = NSEvent.modifierFlags.contains(.shift)
             if let h = hit(c, v.startLocation, size) {
                 drag = h
                 if case .point(let i) = h {
-                    picked = i
-                    if tool == .pen, c.shape.count >= 3 { penTap = i }   // a plain click with the pen deletes it
+                    if shift {
+                        pick(i, add: true)          // Shift-click adds or takes away a point (Illustrator)
+                        drag = .idle
+                    } else if picks.contains(i) && picks.count > 1 {
+                        drag = .points              // drag the whole selection; a plain click keeps only this one
+                        tapReduce = i
+                    } else {
+                        pick(i)
+                        if tool == .pen, c.shape.count >= 3 { penTap = i }   // a plain click with the pen deletes it
+                    }
                 }
             } else if let l = lineHit(at: v.startLocation, size) {
                 // A click on the line adds a point there (pen or arrow); dragging it right away moves it.
@@ -372,23 +411,35 @@ struct CutShapeEditor: View {
                 if let i = picked { drag = .point(i) }
             } else if c.shape.count >= 3, curve(c.shape, size).contains(v.startLocation) {
                 // Dragging inside the outline moves the whole shape (a plain click there does nothing).
-                picked = nil
+                if !shift { pick(nil) }
                 drag = .shape
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
                 model.updateCut(clipID: clipID, cutID: cutID) { $0.shape.append(CutPoint(u.x, u.y)) }
                 let i = (cut?.shape.count ?? 1) - 1
-                picked = i
+                pick(i)
                 drag = .pen(i)
             } else {
-                picked = nil
-                return
+                // Empty space with the arrow: a box that picks the points inside it (Shift adds).
+                marqueeBase = shift ? picks : []
+                if !shift { pick(nil) }
+                drag = .marquee
             }
             start = cut
         }
         guard let d = drag, let s = start else { return }
         let dx = Double(v.translation.width / max(1, size.width)), dy = Double(v.translation.height / max(1, size.height))
         let u = unit(v.location, size)
+        if case .idle = d { return }
+        if case .marquee = d {
+            let r = CGRect(x: min(v.startLocation.x, v.location.x), y: min(v.startLocation.y, v.location.y),
+                           width: abs(v.translation.width), height: abs(v.translation.height))
+            marquee = r
+            var inBox = marqueeBase
+            for (i, q) in s.shape.enumerated() where r.contains(CGPoint(x: q.x * size.width, y: q.y * size.height)) { inBox.insert(i) }
+            if inBox != picks { picks = inBox; picked = inBox.sorted().last }
+            return
+        }
         model.updateCut(clipID: clipID, cutID: cutID) { cut in
             switch d {
             case .point(let i):
@@ -413,6 +464,26 @@ struct CutShapeEditor: View {
                     let p = cut.shape[i]
                     cut.shape[i].ox = 2 * p.x - u.x; cut.shape[i].oy = 2 * p.y - u.y
                 }
+            case .points:
+                guard s.shape.count == cut.shape.count else { return }
+                let ids = picks.filter { $0 < s.shape.count }
+                guard !ids.isEmpty else { return }
+                var xs: [Double] = [], ys: [Double] = []
+                for i in ids {
+                    let p = s.shape[i]
+                    xs.append(p.x); ys.append(p.y)
+                    if let a = p.ox, let b = p.oy { xs.append(a); ys.append(b) }
+                    if let a = p.ix, let b = p.iy { xs.append(a); ys.append(b) }
+                }
+                let mx = max(-(xs.min() ?? 0), min(1 - (xs.max() ?? 1), dx))
+                let my = max(-(ys.min() ?? 0), min(1 - (ys.max() ?? 1), dy))
+                for i in ids {
+                    var p = s.shape[i]
+                    p.x += mx; p.y += my
+                    if let a = p.ox, let b = p.oy { p.ox = a + mx; p.oy = b + my }
+                    if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
+                    cut.shape[i] = p
+                }
             case .shape:
                 guard s.shape.count == cut.shape.count, !s.shape.isEmpty else { return }
                 // Everything (points and handles) moves together, and stays inside the frame.
@@ -431,6 +502,8 @@ struct CutShapeEditor: View {
                     if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
                     cut.shape[i] = p
                 }
+            case .marquee, .idle:
+                return
             case .pen(let i):
                 guard i < cut.shape.count else { return }
                 // Dragging out of a new point pulls its curve handles out (Adobe pen).
@@ -444,28 +517,33 @@ struct CutShapeEditor: View {
     }
 
     private func toggleSmooth() {
-        guard let i = picked else { return }
+        let ids = picks.sorted()
+        guard !ids.isEmpty else { return }
         model.updateCut(clipID: clipID, cutID: cutID) { cut in
-            guard i < cut.shape.count, cut.shape.count >= 3 else { return }
+            guard cut.shape.count >= 3 else { return }
             let n = cut.shape.count
-            let p = cut.shape[i]
-            if p.hasOut || p.hasIn {
-                cut.shape[i].ox = nil; cut.shape[i].oy = nil; cut.shape[i].ix = nil; cut.shape[i].iy = nil
-            } else {
-                let a = cut.shape[(i + n - 1) % n], b = cut.shape[(i + 1) % n]
-                let dx = (b.x - a.x) / 6, dy = (b.y - a.y) / 6
-                cut.shape[i].ox = p.x + dx; cut.shape[i].oy = p.y + dy
-                cut.shape[i].ix = p.x - dx; cut.shape[i].iy = p.y - dy
+            // All picked points go the way the first one needs: curves become corners, or corners become curves.
+            let toCorner = ids.first.map { $0 < n && (cut.shape[$0].hasOut || cut.shape[$0].hasIn) } ?? false
+            for i in ids where i < n {
+                let p = cut.shape[i]
+                if toCorner {
+                    cut.shape[i].ox = nil; cut.shape[i].oy = nil; cut.shape[i].ix = nil; cut.shape[i].iy = nil
+                } else {
+                    let a = cut.shape[(i + n - 1) % n], b = cut.shape[(i + 1) % n]
+                    let dx = (b.x - a.x) / 6, dy = (b.y - a.y) / 6
+                    cut.shape[i].ox = p.x + dx; cut.shape[i].oy = p.y + dy
+                    cut.shape[i].ix = p.x - dx; cut.shape[i].iy = p.y - dy
+                }
             }
         }
     }
 
     private func deletePoint() {
-        guard let i = picked else { return }
-        picked = nil
+        let ids = picks.sorted(by: >)
+        guard !ids.isEmpty else { return }
+        pick(nil)
         model.updateCut(clipID: clipID, cutID: cutID) { cut in
-            guard i < cut.shape.count else { return }
-            cut.shape.remove(at: i)
+            for i in ids where i < cut.shape.count { cut.shape.remove(at: i) }
             if cut.shape.count < 3 { cut.shape = [] }   // fewer than 3 points is no outline
         }
         if (cut?.shape.isEmpty ?? true) { model.notify(L("点が 3 つ未満になったので、形は消えました（⌘Z で戻せます）", "Fewer than 3 points: the outline is gone (⌘Z brings it back)")) }
