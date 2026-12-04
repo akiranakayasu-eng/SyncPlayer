@@ -62,6 +62,73 @@ fn screen_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
     None
 }
 
+/// Keeps the layers of each folder together in the stack: a folder's layers sit where its
+/// frontmost one is, in their own order (Show.swift regroupLayers).
+fn regroup_layers(o: &mut Value) {
+    let a = list_mut(o, "layers");
+    if !a.iter().any(|l| !text(l, "folder").is_empty()) { return; }
+    let front: Vec<Value> = a.iter().rev().cloned().collect();
+    let mut out: Vec<Value> = vec![];
+    let mut done: Vec<String> = vec![];
+    for l in &front {
+        let f = text(l, "folder").to_string();
+        if f.is_empty() { out.push(l.clone()); continue; }
+        if done.contains(&f) { continue; }
+        done.push(f.clone());
+        out.extend(front.iter().filter(|m| text(m, "folder") == f).cloned());
+    }
+    out.reverse();
+    *a = out;
+}
+
+/// The folder changes, on a Screen's layers (`screen` Some) or on the clips of the show (None).
+fn apply_folder(doc: &mut Value, c: &Change) -> Result<(), String> {
+    let gone = || "that folder is no longer in the show".to_string();
+    let screen_of = |c: &Change| -> Option<String> { match c {
+        Change::FolderNew { screen, .. } | Change::FolderRename { screen, .. } | Change::FolderToggle { screen, .. }
+        | Change::FolderDelete { screen, .. } | Change::FolderMove { screen, .. } => screen.clone(),
+        Change::FolderEye { screen, .. } => Some(screen.clone()),
+        _ => None } };
+    let screen = screen_of(c);
+    let (fk, ik) = if screen.is_some() { ("layerFolders", "layers") } else { ("footageFolders", "clips") };
+    let holder: &mut Value = match &screen { Some(sid) => screen_mut(doc, sid).ok_or_else(gone)?, None => &mut *doc };
+    let clear = |v: &mut Value| { if let Some(m) = v.as_object_mut() { m.remove("folder"); } };
+    match c {
+        Change::FolderNew { id, name, members, .. } => {
+            list_mut(holder, fk).push(json!({ "id": id, "name": name, "open": true }));
+            for it in list_mut(holder, ik) { if members.iter().any(|m| m == text(it, "id")) { it["folder"] = json!(id); } }
+        }
+        Change::FolderRename { folder, name, .. } => {
+            let n = name.trim();
+            if n.is_empty() { return Err("a folder needs a name".into()); }
+            list_mut(holder, fk).iter_mut().find(|f| text(f, "id") == folder).ok_or_else(gone)?["name"] = json!(n);
+        }
+        Change::FolderToggle { folder, .. } => {
+            let f = list_mut(holder, fk).iter_mut().find(|f| text(f, "id") == folder).ok_or_else(gone)?;
+            let open = f.get("open").and_then(|v| v.as_bool()).unwrap_or(true);
+            f["open"] = json!(!open);
+        }
+        Change::FolderDelete { folder, .. } => {
+            for it in list_mut(holder, ik) { if text(it, "folder") == folder { clear(it); } }
+            list_mut(holder, fk).retain(|f| text(f, "id") != folder);
+        }
+        Change::FolderMove { items, folder, .. } => {
+            if let Some(f) = folder { if !list_mut(holder, fk).iter().any(|x| text(x, "id") == f) { return Err(gone()); } }
+            for it in list_mut(holder, ik) {
+                if !items.iter().any(|i| i == text(it, "id")) { continue; }
+                match folder { Some(f) => it["folder"] = json!(f), None => clear(it) }
+            }
+        }
+        Change::FolderEye { folder, .. } => {
+            let on = list_mut(holder, ik).iter().filter(|l| text(l, "folder") == folder).all(|l| l.get("visible").and_then(|v| v.as_bool()) == Some(false));
+            for l in list_mut(holder, ik) { if text(l, "folder") == folder { l["visible"] = json!(on); } }
+        }
+        _ => {}
+    }
+    if screen.is_some() { regroup_layers(holder); }
+    Ok(())
+}
+
 /// One full screen to a display (AppModel.swift resolveFullClash): when `id` is full screen, the
 /// other Screens of its seat on that display go back to windows.
 fn one_full_to_a_display(doc: &mut Value, id: &str) {
@@ -155,6 +222,16 @@ pub enum Change {
     /// New movies (paths as they go into the file); each also gets a layer on `screen`.
     AddClips { screen: String, paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
+    /// Folders in the Layers list (`screen` = Some) or the Footage list (None), as the Mac's (Akira 2026-12-04).
+    FolderNew { screen: Option<String>, id: String, name: String, members: Vec<String> },
+    FolderRename { screen: Option<String>, folder: String, name: String },
+    FolderToggle { screen: Option<String>, folder: String },
+    /// Its items go out of it (layers stay where they are; movies stay in the show).
+    FolderDelete { screen: Option<String>, folder: String },
+    /// Items (layer or clip ids) into a folder; None = out of any folder.
+    FolderMove { screen: Option<String>, items: Vec<String>, folder: Option<String> },
+    /// The folder's eye: shows all its layers when all are hidden, else hides them all.
+    FolderEye { screen: String, folder: String },
     /// A movie or mask that was not found, pointed at its file everywhere the show names it.
     Relink { mask: bool, from: String, to: String },
     RemoveClip { clip: String },
@@ -521,6 +598,8 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             }
             return Err(gone());
         }
+        Change::FolderNew { .. } | Change::FolderRename { .. } | Change::FolderToggle { .. } | Change::FolderDelete { .. }
+        | Change::FolderMove { .. } | Change::FolderEye { .. } => return apply_folder(doc, c),
         Change::PlaceLayer { layer, number } => {
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
@@ -530,6 +609,7 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
                     let to = a.len() - (*number).clamp(1, a.len());
                     let l = a.remove(k);
                     a.insert(to, l);
+                    regroup_layers(o);
                     return Ok(());
                 }
             }

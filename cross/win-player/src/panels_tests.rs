@@ -20,14 +20,14 @@ pub struct Ui2 {
 }
 
 pub fn sample_view() -> View {
-    let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+    let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
-    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
+    let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
-        clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
+        outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
+        footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
@@ -39,7 +39,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, debug_wrap: true, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -219,7 +219,7 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.view.outputs.push(two);
     u.view.displays.truncate(2);
     u.time_passes();
-    let wall = in_list(&u, "2  Wall");
+    let wall = below(&u, "2  Wall");
     u.click(wall);
     assert!(u.take().contains(&Action::SelectScreen("o2".into())));
     // + under the Screens: both displays are taken, so the main one
@@ -238,12 +238,12 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert!(edits(&u.take()).is_empty(), "it asks first");
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
-    let full = in_list(&u, "Full Screen (F)");
+    let full = below(&u, "Full Screen (F)");
     u.click(full);
     assert_eq!(u.take(), vec![Action::SetFull(true)]);
     u.view.screen = 1;
     u.time_passes();
-    let chooser = in_list(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    let chooser = below(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
     u.click(chooser);
     u.frame(vec![]);
     let first = u.find("Display 1 (1920×1080)");
@@ -563,7 +563,7 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
 fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
     let mut u = Ui2::new();
     assert!(u.find_all("\u{e3e8}").is_empty(), "only under the pointer");
-    let layers = in_list(&u, "Layers");
+    let layers = u.find_all("Layers").into_iter().filter(|p| p.x < 250.0).nth(1).expect("the Layers heading");
     u.frame(vec![Event::PointerMoved(layers)]);
     u.frame(vec![]);
     let mark = u.find("\u{e3e8}");
@@ -775,11 +775,12 @@ fn removing_a_clip_is_asked_first() {
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);
 }
-/// The list bars: the first is the Screens', the second the Layers'.
-fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 0) }
-fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 1) }
-fn bar(u: &Ui2, glyph: &str, k: usize) -> Pos2 { u.find_all(glyph).into_iter().filter(|p| p.x < 250.0).nth(k).unwrap_or_else(|| panic!("no list bar {k}")) }
+/// The list bars: the Layers' is in the left column, the Screens' in the tab under the preview.
+fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("no Screens bar")) }
+fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("no Layers bar")) }
 fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
+/// In the Screens tab under the preview.
+fn below(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("{name} is not under the preview")) }
 
 #[test]
 fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
@@ -823,7 +824,7 @@ fn a_double_click_renames_a_layer_and_a_screen() {
     u.frame(vec![key(egui::Key::Escape, false)]);
     assert!(edits(&u.take()).is_empty());
     u.time_passes();
-    let screen = in_list(&u, "1  Screen 1");
+    let screen = below(&u, "1  Screen 1");
     double(&mut u, screen);
     u.take();
     u.type_and_enter("Wall");
