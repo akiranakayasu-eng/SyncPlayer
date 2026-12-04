@@ -1447,23 +1447,13 @@ final class AppModel: ObservableObject {
     /// Move the selected layer toward the front (+1) or back (-1).
     func moveLayer(_ d: Int) {
         guard let i = selectedLayerIndex else { return }
-        var layers = show.outputs[i.o].layers
-        let me = layers[i.l]
-        var j = i.l + d
-        guard layers.indices.contains(j) else { return }
-        // A folder's layers stay together in the stack. A layer at the edge of its own folder cannot
-        // step out of it by the arrows (right-click "Take Out of Folder"); a layer next to another
-        // folder's block jumps over the whole block, not into its middle.
-        if let mine = me.folder, layers[j].folder != mine {
+        var cfg = show.outputs[i.o]
+        if cfg.stepLayer(at: i.l, by: d) == .atFolderEdge {
+            // A layer at the edge of its own folder cannot step out of it by the arrows.
             notify(L("フォルダの端です。出すには右クリックの「フォルダから出す」", "At the edge of its folder. Use right-click “Take Out of Folder” to leave it"))
             return
         }
-        if let other = layers[j].folder, other != me.folder {
-            while layers.indices.contains(j + d), layers[j + d].folder == other { j += d }
-        }
-        layers.remove(at: i.l)
-        layers.insert(me, at: j)
-        show.outputs[i.o].layers = layers
+        if cfg != show.outputs[i.o] { show.outputs[i.o] = cfg }
     }
 
     /// Drag in the layer list. The list shows the layers front first (reversed), so the offsets
@@ -1482,39 +1472,19 @@ final class AppModel: ObservableObject {
     /// Drop of a dragged Layers row: it goes above (below = false) or below the row it was dropped
     /// on, in the shown order (front first).
     func moveLayer(_ id: String, toRowOf target: String, below: Bool) {
-        let shown = Array((selectedOutputConfig?.layers ?? []).reversed()).map(\.id)
-        guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target) else { DnDLog.w("moveLayer: id or target not found shown=\(shown) id=\(id) target=\(target)"); return }
-        DnDLog.w("moveLayer from=\(s) to=\(below ? t + 1 : t) shown=\(shown)")
-        moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: below ? t + 1 : t)
-        // Dropped among a folder's layers: it joins that folder; dropped elsewhere it is out of folders.
-        let tf = selectedOutputConfig?.layers.first { $0.id == target }?.folder
-        moveLayers([id], toFolder: tf)
+        guard let o = selectedOutputIndex else { return }
+        var cfg = show.outputs[o]
+        cfg.dropLayer(id, onto: target, below: below)
+        DnDLog.w("moveLayer \(id) onto \(target) below=\(below) shown=\(cfg.layers.reversed().map(\.id))")
+        if cfg != show.outputs[o] { show.outputs[o] = cfg }
     }
 
-    /// A dragged folder: all its layers move together to above (or below) the row dropped on. Dropped
-    /// on a layer of another folder it goes above / below that whole folder (never inside it).
+    /// A dragged folder: all its layers move together to above (or below) the row dropped on.
     func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
-        guard let c = selectedOutputConfig else { return }
-        let shown = Array(c.layers.reversed())
-        guard let t = shown.first(where: { $0.id == target }) else { return }
-        if t.folder == fid { return }
-        var block = shown.filter { $0.folder == fid }
-        guard !block.isEmpty else { return }
-        var rest = shown.filter { $0.folder != fid }
-        var at: Int
-        if let tf = t.folder {
-            let idx = rest.indices.filter { rest[$0].folder == tf }
-            at = below ? (idx.last ?? 0) + 1 : (idx.first ?? 0)
-        } else {
-            let i = rest.firstIndex { $0.id == target } ?? 0
-            at = below ? i + 1 : i
-        }
-        at = min(max(at, 0), rest.count)
-        rest.insert(contentsOf: block, at: at)
-        block = []
         guard let o = selectedOutputIndex else { return }
-        let layers = Array(rest.reversed())
-        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
+        var cfg = show.outputs[o]
+        cfg.dropFolder(fid, onto: target, below: below)
+        if cfg != show.outputs[o] { show.outputs[o] = cfg }
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).

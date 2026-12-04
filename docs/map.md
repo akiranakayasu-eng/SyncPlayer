@@ -81,7 +81,7 @@
 | R-2 | キー W と B が同じ。ボタンの表示も W と書いてある | `AppModel.key` | 変わる（B を空けるなら） | そのまま。変えるなら決定カード |
 | R-3 | Footage のフォルダの操作（新規・名前・開閉・消す・移す）と Layers のフォルダの操作が、形のそっくりな 2 組の関数（約 80 行） | `AppModel.swift` 1575〜1670 行 | 変わらない | `FolderOps`（フォルダの配列と、持ち主の id の欄を渡す共通の関数）にまとめる。S-5 が守る |
 | R-4 | `AppModel.swift` が 3400 行で、Seat・Screen・レイヤー・Footage・Cut・同期・状態の言葉・点検・キーが 1 つのクラス。テストしにくい（クラスを作るのに AppKit の窓が要る） | `AppModel.swift` | 変わらない | 拡張ごとにファイルを分ける（`AppModel+Seats.swift`、`+Layers.swift`、`+Footage.swift`、`+Keys.swift`、`+Status.swift`）。中身は動かさず移すだけ。ほかのスレッドが同じファイルを触っているので、PR を出す順番を決めてから |
-| R-5 | 純粋な処理（レイヤーの並び替え・フォルダ・選択の計算・Seat の割り当て）が AppModel の中にあり、データだけのテストができない | `AppModel.swift` | 変わらない | `Show` の拡張に移し、AppModel は呼ぶだけにする。移すたびにテストを足す |
+| R-5 | （一部済み: レイヤーの並び替え・フォルダのドロップは `LayerOrder.swift` に出して L-1〜L-7 で固定）純粋な処理（レイヤーの並び替え・フォルダ・選択の計算・Seat の割り当て）が AppModel の中にあり、データだけのテストができない | `AppModel.swift` | 変わらない | `Show` の拡張に移し、AppModel は呼ぶだけにする。移すたびにテストを足す |
 | R-6 | `ControlView.swift` が 2570 行。上の段・左・右・設定・列・スライダー・ドラッグが 1 ファイル | `ControlView.swift` | 変わらない | 部品ごとにファイルを分ける（`TopBar`、`Sidebar`、`Inspector`、`Controls`（スライダー・数字・列見出し）） |
 | R-7 | 列幅をドラッグする部品が一覧ごとに作られていないか（今は共通の `ColumnHeader`）。同じ働きの部品が Layers・Footage・Seat Map・Setup にある | `ControlView.swift` ほか | 変わらない | 共通の部品に寄っているか点検（U-9）。残っていれば寄せる |
 | R-8 | Mac の `Show.swift` と Windows の `show.rs`・`edit.rs` に同じ規則が 2 か所 | 2 つの言語 | 変わらない | 言語をまたぐ共通化はしない。同じ試験のデータ（`cross/win-player/test/*.syncshow`）を両方が読む試験で同じ結果になるのを見張る（P-6） |
