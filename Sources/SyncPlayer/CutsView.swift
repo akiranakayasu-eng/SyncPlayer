@@ -141,6 +141,12 @@ struct CutShapeEditor: View {
     @State private var pinchBase: CGFloat? = nil
     @State private var panBase: CGSize = .zero
     @State private var mouseBase: CGPoint = .zero
+    @State private var midBase: CGSize = .zero            // the wheel pressed in and dragged (middle button): where the pan started
+    @State private var midMouse: CGPoint = .zero
+    @State private var midOn = false
+    // The editor's own playback: independent of the show's play / stop and of the followers (nothing is sent anywhere).
+    @State private var localPlaying = false
+    @State private var edT: Double? = nil                 // the editor's own time (nil: follows the show's position)
     @State private var boxSize: CGSize = .zero            // the visible window
     @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
     @State private var monitors = CutViewMonitors()
@@ -154,11 +160,19 @@ struct CutShapeEditor: View {
                 HStack(spacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
-                    CutPlayButton(model: model, status: model.status)
+                    IconButton(localPlaying ? "pause.fill" : "play.fill",
+                               L("この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
+                        if localPlaying { localPlaying = false }
+                        else { if edT == nil { edT = model.status.position }; localPlaying = true }
+                    }
+                    IconButton("link", L("全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
+                        localPlaying = false; edT = nil
+                    }
+                    .disabled(!localPlaying && edT == nil)
                     Spacer(minLength: 0)
-                    IconButton("minus.magnifyingglass", L("縮小（⌥+スクロール・ピンチでも）", "Zoom out (also ⌥+scroll or pinch)")) { zoomBy(1 / 1.5) }
+                    IconButton("minus.magnifyingglass", L("縮小（マウスのホイールを回す・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoomBy(1 / 1.5) }
                         .disabled(zoom <= 1.001)
-                    IconButton("plus.magnifyingglass", L("拡大（⌥+スクロール・ピンチでも）。スクロールかスペース+ドラッグで見る所を動かす", "Zoom in (also ⌥+scroll or pinch). Scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
+                    IconButton("plus.magnifyingglass", L("拡大（マウスのホイールを回す・ピンチでも）。ホイールを押し込んでドラッグ、2 本指スクロール、⌘＋ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Press the wheel in and drag, two-finger scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
                         .disabled(zoom >= 16)
                     IconButton("arrow.counterclockwise", L("表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) { zoom = 1; pan = .zero }
                         .disabled(zoom == 1 && pan == .zero)
@@ -361,8 +375,12 @@ struct CutShapeEditor: View {
         g.requestedTimeToleranceBefore = CMTime(seconds: 0.08, preferredTimescale: 600)
         g.requestedTimeToleranceAfter = CMTime(seconds: 0.08, preferredTimescale: 600)
         var last = -1.0
+        var tick = Date()
         while !Task.isCancelled {
-            let pos = model.status.position
+            let now = Date()
+            if localPlaying { edT = (edT ?? 0) + now.timeIntervalSince(tick) }
+            tick = now
+            let pos = edT ?? model.status.position
             let t = max(0, pos.truncatingRemainder(dividingBy: dur))
             if pos > 0.01, abs(t - last) > 0.03,
                let cg = try? await g.image(at: CMTime(seconds: min(t, dur - 0.05), preferredTimescale: 600)).image {
@@ -552,13 +570,15 @@ struct CutShapeEditor: View {
         setZoom(zoom * f, anchor: hoverBox ?? CGPoint(x: boxSize.width / 2, y: boxSize.height / 2), box: boxSize)
     }
 
-    /// Scroll (two fingers or wheel) moves the view; ⌥ or ⌘ + scroll zooms; ⌘ + drag also moves it.
+    /// The mouse wheel turned zooms (around the pointer); two-finger scroll on a trackpad moves the view (⌥ or ⌘ + it zooms);
+    /// the wheel pressed in (middle button) and dragged moves the view; ⌘ + drag also moves it.
     private func installMonitors() {
         monitors.remove()
         let scroll = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { e in
             guard let at = hoverBox, boxSize.width > 0, NSApp.keyWindow === model.control else { return e }
-            if e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
-                let d = e.hasPreciseScrollingDeltas ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 20
+            let trackpad = e.hasPreciseScrollingDeltas || !e.phase.isEmpty || !e.momentumPhase.isEmpty
+            if !trackpad || e.modifierFlags.contains(.option) || e.modifierFlags.contains(.command) {
+                let d = trackpad ? e.scrollingDeltaY / 100 : e.scrollingDeltaY / 12
                 setZoom(zoom * exp(d), anchor: at, box: boxSize)
             } else if zoom > 1.001 {
                 pan = clampPan(CGSize(width: pan.width + e.scrollingDeltaX, height: pan.height + e.scrollingDeltaY), boxSize)
@@ -566,6 +586,25 @@ struct CutShapeEditor: View {
             return nil
         }
         if let scroll = scroll { monitors.tokens.append(scroll) }
+        let mid = NSEvent.addLocalMonitorForEvents(matching: [.otherMouseDown, .otherMouseDragged, .otherMouseUp]) { e in
+            guard e.buttonNumber == 2 else { return e }
+            switch e.type {
+            case .otherMouseDown:
+                guard hoverBox != nil, boxSize.width > 0, NSApp.keyWindow === model.control else { return e }
+                midBase = pan; midMouse = NSEvent.mouseLocation; midOn = true
+                return nil
+            case .otherMouseDragged:
+                guard midOn else { return e }
+                let m = NSEvent.mouseLocation
+                pan = clampPan(CGSize(width: midBase.width + (m.x - midMouse.x), height: midBase.height - (m.y - midMouse.y)), boxSize)
+                return nil
+            default:
+                guard midOn else { return e }
+                midOn = false
+                return nil
+            }
+        }
+        if let mid = mid { monitors.tokens.append(mid) }
     }
 
     // MARK: editing
@@ -808,18 +847,4 @@ final class CutViewMonitors {
     var tokens: [Any] = []
     func remove() { for t in tokens { NSEvent.removeMonitor(t) }; tokens = [] }
     deinit { remove() }
-}
-
-
-/// Play / stop in the Cut editor (the same as Space; only the master plays).
-struct CutPlayButton: View {
-    let model: AppModel
-    @ObservedObject var status: StatusModel
-    var body: some View {
-        IconButton(status.playing ? "pause.fill" : "play.fill",
-                   L("再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
-            model.master?.togglePlay()
-        }
-        .disabled(model.master == nil)
-    }
 }

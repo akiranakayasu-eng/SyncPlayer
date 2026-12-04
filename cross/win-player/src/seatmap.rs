@@ -735,6 +735,49 @@ mod tests {
         }
     }
 
+    /// Mac #143: from the list, the cards switch brings the cards back (and the other way), narrow to wide.
+    #[test]
+    fn the_list_and_cards_switches_go_both_ways() {
+        for width in (240..=1200).step_by(40) {
+            for from_list in [true, false] {
+                let ctx = egui::Context::default();
+                ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+                crate::theme::apply(&ctx);
+                let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), listed: false, japanese: false, status: vec![] };
+                let (mut e, mut asked, mut as_list) = (crate::panels::Edit::default(), vec![], from_list);
+                let p = crate::panels::tests::Ui2::new().prefs;
+                let target = if from_list { I_CARDS } else { I_LIST };
+                let mut at = None;
+                let mut frame = |events: Vec<egui::Event>, as_list: &mut bool, e: &mut crate::panels::Edit, asked: &mut Vec<Action>| {
+                    let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(width as f32, 600.0))), events, ..Default::default() };
+                    ctx.run_ui(raw, |ui| embedded(ui, &v, &p, e, asked, as_list, &mut [0.0; COLS]))
+                };
+                for _ in 0..4 {
+                    let out = frame(vec![], &mut as_list, &mut e, &mut asked);
+                    fn find(s: &Shape, clip: Rect, want: &str, at: &mut Option<egui::Pos2>) {
+                        match s {
+                            Shape::Text(t) if t.galley.text() == want => {
+                                let r = t.galley.rect.translate(t.pos.to_vec2()).intersect(clip);
+                                if r.is_positive() { *at = Some(r.center()); }
+                            }
+                            Shape::Vec(v) => for s in v { find(s, clip, want, at) },
+                            _ => {}
+                        }
+                    }
+                    at = None;
+                    for c in &out.shapes { find(&c.shape, c.clip_rect, target, &mut at); }
+                }
+                let at = at.unwrap_or_else(|| panic!("width {width}: no {} switch in sight", if from_list { "cards" } else { "list" }));
+                let button = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+                frame(vec![egui::Event::PointerMoved(at)], &mut as_list, &mut e, &mut asked);
+                frame(vec![button(true)], &mut as_list, &mut e, &mut asked);
+                frame(vec![button(false)], &mut as_list, &mut e, &mut asked);
+                frame(vec![], &mut as_list, &mut e, &mut asked);
+                assert_eq!(as_list, !from_list, "width {width}, from list {from_list}");
+            }
+        }
+    }
+
     #[test]
     fn the_seat_map_keeps_one_header_line_and_nothing_overlaps_from_narrow_to_wide() {
         let plus = |s: &str| s.starts_with(I_PLUS) && !s.contains('\n');
