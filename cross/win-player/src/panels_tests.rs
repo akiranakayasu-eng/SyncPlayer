@@ -1304,9 +1304,10 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.time_passes();
     u.take();
     let from = after[0] + egui::vec2(20.0, 20.0);
-    u.drag(from, from + egui::vec2(15.0, 10.0));
+    // (zoomed with no pan the picture's top left sits at the window's: it can only go left and up)
+    u.drag(from, from + egui::vec2(-15.0, -10.0));
     let moved = points(&u);
-    assert!((moved[0].x - after[0].x - 15.0).abs() < 0.5 && (moved[0].y - after[0].y - 10.0).abs() < 0.5, "{moved:?} {after:?}");
+    assert!((moved[0].x - after[0].x + 15.0).abs() < 0.5 && (moved[0].y - after[0].y + 10.0).abs() < 0.5, "{moved:?} {after:?}");
     assert!(edits(&u.take()).is_empty());
     // Mac #144: a mouse wheel zooms about the pointer, with no key held
     let wheel = |unit, y: f32, modifiers| Event::MouseWheel { unit, delta: egui::vec2(0.0, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
