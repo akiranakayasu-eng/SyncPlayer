@@ -727,6 +727,15 @@ struct Sidebar: View {
 
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
+        if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(folders) { f in
+                    Button(f.name) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: f.id) }
+                }
+                Divider()
+                Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+            }
+        }
         if !many {
             Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
             Menu(L("映像を替える", "Replace Clip")) {
@@ -763,6 +772,140 @@ struct Sidebar: View {
         }
         Button(many ? L("レイヤー \(model.layerPicks.count) つを消す…", "Delete \(model.layerPicks.count) Layers…") : L("レイヤーを消す…", "Delete Layer…"), role: .destructive) {
             layerTarget(l.id); model.removeLayer()
+        }
+    }
+
+    /// One layer's row of the Layers list.
+    @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
+                    HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
+                        // The grip: drag from here (or from the number) to change the order, top = front.
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
+                            .frame(width: 14, height: 22)
+                            .contentShape(Rectangle())
+                            .onDrag {
+                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
+                                model.draggingLayer = l.id
+                                return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                            }
+                            .help(model.layerViewSort == nil ? L("ここをつかんで上下にドラッグすると重ね順が変わる（上が手前）。青い線の所に入る", "Grab here and drag up or down to change the order (top = front); it goes where the blue line is")
+                                  : L("表示を並べ替えている間は入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
+                        // The layer's place from the front, kept with it when the view is sorted.
+                        Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
+                            .frame(minWidth: 16, alignment: .trailing)
+                        // An eye, like Adobe's layer panels (Akira 2026-11-25).
+                        let vis = model.visibleBinding(l.id)
+                        Button { vis.wrappedValue.toggle() } label: {
+                            Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
+                                .foregroundColor(vis.wrappedValue ? .primary : .secondary)
+                                .frame(width: 18)
+                        }
+                        .buttonStyle(.borderless)
+                        .help(vis.wrappedValue ? L("見えている（押すと隠す）", "Visible (click to hide)") : L("隠している（押すと見せる）", "Hidden (click to show)"))
+                        // The layer's own name: double-click to type it (empty = the movie's name).
+                        if renamingLayer == l.id {
+                            TextField(model.clipName(l.clipID), text: $renameText)
+                                .focused($renameFocused)
+                                .onSubmit { finishLayerRename(l.id) }
+                                .onExitCommand { renamingLayer = nil }
+                                .onChange(of: renameFocused) { f in if !f && renamingLayer == l.id { if FieldEsc.recent { renamingLayer = nil } else { finishLayerRename(l.id) } } }
+                                .onAppear { renameFocused = true }
+                        } else {
+                            Text(l.name ?? model.clipName(l.clipID))
+                                .lineLimit(1).truncationMode(.middle)
+                                .onTapGesture(count: 2) { renameText = l.name ?? ""; renamingLayer = l.id }
+                                .simultaneousGesture(TapGesture().onEnded { clickLayer(l.id) })
+                                .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
+                        }
+                        Spacer(minLength: 2)
+                        // A layer that shows a Cut says so (the picture is only that part of the movie).
+                        if let k = model.show.cut(of: l) {
+                            // On the selected (orange) row the text takes the row's own light colour: the accent
+                            // colour would be orange on orange.
+                            Text("✂ " + k.name).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        // A named layer also shows its movie (the movie is changed from the right-click menu).
+                        if l.name != nil {
+                            Text(model.clipName(l.clipID)).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
+                    }
+                    .padding(.leading, inFolder ? 16 : 0)
+                    .tag(Optional(l.id))
+                    .background(ListMark(kind: .layers))
+                    .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
+                    .contextMenu { layerMenu(l) }
+                    // An open hand over the row where it can be grabbed (Akira 2026-12-03).
+                    .background(model.layerViewSort == nil && renamingLayer != l.id ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
+                    // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
+                    // worked on the real Mac, per the trace; the number and the name did not start a drag).
+                    .onDrag {
+                        DnDLog.w("onDrag (row body) row=\(l.id) sort=\(String(describing: model.layerViewSort))")
+                        model.draggingLayer = l.id
+                        return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                    }
+                    // Drop on the row: the upper half puts the dragged layer above it, the lower half below
+                    // it, with a blue line where it will go. A movie dragged from Footage onto a row
+                    // shows there as before. The row is grabbed by the grip at its left.
+                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
+                    .overlay(alignment: layerDropBelow ? .bottom : .top) {
+                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3) }
+                    }
+                    .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
+                                                                          target: $layerDropTarget, below: $layerDropBelow))
+                    .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
+                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
+    }
+
+    /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
+    @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 14, height: 22)
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
+            Button { model.toggleLayerFolderVisible(f.id) } label: {
+                Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
+                    .foregroundColor(allHidden && count > 0 ? .secondary : .primary).frame(width: 18)
+            }
+            .buttonStyle(.borderless)
+            .help(L("フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once (each layer's own eye stays)"))
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .onSubmit { model.renameLayerFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 2)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } }
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中のレイヤーは外に出る）", "Delete Folder (layers move out)"), role: .destructive) { model.deleteLayerFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、レイヤーの行をドラッグして入れる。フォルダの中のレイヤーは重ね順でひとかたまり。右クリックで消す（レイヤーは残る）", "Folder: click to open or close, double-click to rename, drag layer rows onto it. Its layers stay together in the stack. Right-click to delete (layers stay)"))
+        .onDrop(of: [.utf8PlainText], isTargeted: nil) { providers in
+            guard let item = providers.first else { return false }
+            _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+                guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+                let id = String(text.dropFirst(LayerDrag.prefix.count))
+                DispatchQueue.main.async {
+                    model.draggingLayer = nil
+                    let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
+                    model.moveLayers(ids, toFolder: f.id)
+                }
+            }
+            return true
         }
     }
 
@@ -855,92 +998,14 @@ struct Sidebar: View {
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
                 // the order, like the tracks in Premiere.
-                ForEach(model.layersInListOrder, id: \.id) { l in
-                    HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
-                        // The grip: drag from here (or from the number) to change the order, top = front.
-                        Image(systemName: "line.3.horizontal")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
-                            .frame(width: 14, height: 22)
-                            .contentShape(Rectangle())
-                            .onDrag {
-                                DnDLog.w("onDrag row=\(l.id) sort=\(String(describing: model.layerViewSort))")
-                                model.draggingLayer = l.id
-                                return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
-                            }
-                            .help(model.layerViewSort == nil ? L("ここをつかんで上下にドラッグすると重ね順が変わる（上が手前）。青い線の所に入る", "Grab here and drag up or down to change the order (top = front); it goes where the blue line is")
-                                  : L("表示を並べ替えている間は入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
-                        // The layer's place from the front, kept with it when the view is sorted.
-                        Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                            .frame(minWidth: 16, alignment: .trailing)
-                        // An eye, like Adobe's layer panels (Akira 2026-11-25).
-                        let vis = model.visibleBinding(l.id)
-                        Button { vis.wrappedValue.toggle() } label: {
-                            Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
-                                .foregroundColor(vis.wrappedValue ? .primary : .secondary)
-                                .frame(width: 18)
-                        }
-                        .buttonStyle(.borderless)
-                        .help(vis.wrappedValue ? L("見えている（押すと隠す）", "Visible (click to hide)") : L("隠している（押すと見せる）", "Hidden (click to show)"))
-                        // The layer's own name: double-click to type it (empty = the movie's name).
-                        if renamingLayer == l.id {
-                            TextField(model.clipName(l.clipID), text: $renameText)
-                                .focused($renameFocused)
-                                .onSubmit { finishLayerRename(l.id) }
-                                .onExitCommand { renamingLayer = nil }
-                                .onChange(of: renameFocused) { f in if !f && renamingLayer == l.id { if FieldEsc.recent { renamingLayer = nil } else { finishLayerRename(l.id) } } }
-                                .onAppear { renameFocused = true }
-                        } else {
-                            Text(l.name ?? model.clipName(l.clipID))
-                                .lineLimit(1).truncationMode(.middle)
-                                .onTapGesture(count: 2) { renameText = l.name ?? ""; renamingLayer = l.id }
-                                .simultaneousGesture(TapGesture().onEnded { clickLayer(l.id) })
-                                .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
-                        }
-                        Spacer(minLength: 2)
-                        // A layer that shows a Cut says so (the picture is only that part of the movie).
-                        if let k = model.show.cut(of: l) {
-                            // On the selected (orange) row the text takes the row's own light colour: the accent
-                            // colour would be orange on orange.
-                            Text("✂ " + k.name).font(.caption)
-                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
-                                .lineLimit(1).truncationMode(.middle)
-                        }
-                        // A named layer also shows its movie (the movie is changed from the right-click menu).
-                        if l.name != nil {
-                            Text(model.clipName(l.clipID)).font(.caption)
-                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                        }
-                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
+                ForEach(model.layerRows) { row in
+                    switch row {
+                    case .folder(let f, let n, let hidden): layerFolderRow(f, count: n, allHidden: hidden)
+                    case .layer(let l, let inFolder): layerRowView(l, inFolder: inFolder)
                     }
-                    .tag(Optional(l.id))
-                    .background(ListMark(kind: .layers))
-                    .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
-                    .contextMenu { layerMenu(l) }
-                    // An open hand over the row where it can be grabbed (Akira 2026-12-03).
-                    .background(model.layerViewSort == nil && renamingLayer != l.id ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
-                    // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
-                    // worked on the real Mac, per the trace; the number and the name did not start a drag).
-                    .onDrag {
-                        DnDLog.w("onDrag (row body) row=\(l.id) sort=\(String(describing: model.layerViewSort))")
-                        model.draggingLayer = l.id
-                        return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
-                    }
-                    // Drop on the row: the upper half puts the dragged layer above it, the lower half below
-                    // it, with a blue line where it will go. A movie dragged from Footage onto a row
-                    // shows there as before. The row is grabbed by the grip at its left.
-                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
-                    .overlay(alignment: layerDropBelow ? .bottom : .top) {
-                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3) }
-                    }
-                    .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
-                                                                          target: $layerDropTarget, below: $layerDropBelow))
-                    .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
-                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
                 }
             }
-            .frame(height: listH(hLayers, model.selectedOutputConfig?.layers.count ?? 0, max: 12))
+            .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
             // Keep the row picked with ↑ ↓ in view.
@@ -949,6 +1014,10 @@ struct Sidebar: View {
             // One row of small icon buttons under the list, like the + − bar under macOS lists.
             ListBar {
                 IconButton("plus", L("レイヤーを足す", "Add a layer")) { model.addLayer() }
+                IconButton("folder.badge.plus", L("フォルダを作る（選んだレイヤーはその中へ）。レイヤーの行をドラッグして入れる。Footage のフォルダとは別", "New folder (picked layers go in). Drag layer rows onto it. Separate from the Footage folders")) {
+                    let picks = model.layerPicks.isEmpty ? Set([model.selectedLayer].compactMap { $0 }) : model.layerPicks
+                    folderRenaming = model.newLayerFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                }
                 IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
@@ -957,7 +1026,7 @@ struct Sidebar: View {
                 IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
             }
 
-            HeightHandle(height: $hLayers, auto: listHeight(model.selectedOutputConfig?.layers.count ?? 0, max: 12))
+            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
             // The selected layer's movie, as under Footage (Akira 2026-11-26).
             if let i = model.selectedLayerIndex, model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) != nil {
                 clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
