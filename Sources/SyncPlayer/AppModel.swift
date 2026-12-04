@@ -53,7 +53,7 @@ final class AppModel: ObservableObject {
     @Published var selectedLayer: String? = nil {
         didSet {
             if selectedLayer != oldValue { selectedHandle = 0; redrawOverlays() }
-            if selectedLayer != nil { layerDeselected = false }
+            if selectedLayer != nil { layerDeselected = false; selectedLayerFolder = nil }
             // Chosen from the preview, L or a menu (not a click in the list): the ⌘/⇧ group and
             // the delete target no longer match what is shown (check 39).
             if !rowClicking && selectedLayer != oldValue { layerPicks = []; deleteTarget = nil; arrowTarget = nil }
@@ -1408,7 +1408,16 @@ final class AppModel: ObservableObject {
     func clickLayerRow(_ id: String, order: [String]) {
         guard let r = Self.click(id, focus: selectedLayer, picks: layerPicks, order: order, last: &lastRowClick) else { return }
         rowClicking = true; defer { rowClicking = false }
+        selectedLayerFolder = nil
         selectedLayer = r.focus; layerPicks = r.picks
+    }
+    /// The Layers folder row picked by a click (nil = none). A layer click or selection drops it.
+    @Published var selectedLayerFolder: String?
+    func clickLayerFolderRow(_ id: String) {
+        deselectLayers()
+        selectedLayerFolder = id
+        deleteTarget = { [weak self] in self?.deleteLayerFolder(id); self?.selectedLayerFolder = nil }   // layers stay
+        arrowTarget = nil
     }
     func clickClipRow(_ id: String) {
         guard let r = Self.click(id, focus: selectedClip, picks: clipPicks, order: clipsInListOrder.map(\.id), last: &lastRowClick) else { return }
