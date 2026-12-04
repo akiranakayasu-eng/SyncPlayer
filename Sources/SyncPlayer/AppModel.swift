@@ -679,6 +679,27 @@ final class AppModel: ObservableObject {
         return peers.filter { $0.seat == n }.count + (show.seat.name == n ? 1 : 0) > 1
     }
 
+    /// The master's seat assignments for other machines (name → seat name), sent in every beacon
+    /// while this Mac is master. A machine named here switches to that seat (Akira 2026-12-04).
+    var seatAssign: [String: String] = [:]
+    /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
+    private var lastSeatAssign: String?
+
+    /// Master only: give another machine a seat. It switches within a second or two.
+    func assignSeat(machine: String, seat: String) {
+        guard isMaster else { notify(L("他の機器の Seat を変えられるのはマスターの Mac だけ", "Only the master can change another machine's seat")); return }
+        seatAssign[machine] = seat
+        notify(L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
+    }
+
+    /// Follower: the master named this machine in a beacon.
+    func applySeatAssign(_ a: [String: String]) {
+        guard !isMaster, let want = a[opts.name], want != lastSeatAssign else { return }
+        guard let st = show.seats.first(where: { $0.name == want }) else { return }   // the show has not come yet: next beacon
+        lastSeatAssign = want
+        if st.id != show.seatID { switchSeat(st.id, ask: false) }
+    }
+
     /// Makes this Mac another seat: its outputs, layers and sound change to that seat's.
     func switchSeat(_ id: String, ask: Bool = true) {
         guard id != show.seatID, let st = show.seats.first(where: { $0.id == id }) else { return }
@@ -1974,6 +1995,7 @@ final class AppModel: ObservableObject {
                                        fileLabel: { [weak self] in self?.show.fileLabel ?? "" },
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
+                    m.assign = { [weak self] in self?.seatAssign ?? [:] }
                     m.name = opts.name
                     m.ver = AppModel.version
                     m.onDemote = { [weak self] in
@@ -2010,6 +2032,7 @@ final class AppModel: ObservableObject {
                     }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
+                    f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
                         return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)

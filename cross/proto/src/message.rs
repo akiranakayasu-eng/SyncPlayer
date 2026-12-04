@@ -61,6 +61,10 @@ pub struct Message {
     /// Beacon: the TCP port that answers `GET /devices` (docs/protocol.md "Device list").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dv: Option<u16>,
+    /// Beacon: seats the master gave to machines (machine name → seat name); a machine named here
+    /// switches to that seat (Seat Map, 2026-12-04).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sa: Option<std::collections::BTreeMap<String, String>>,
 }
 
 impl Message {

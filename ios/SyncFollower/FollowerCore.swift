@@ -22,6 +22,8 @@ struct FollowerCore {
     var masterName: String?
     /// N on the master: every follower shows who it is (beacon `ident`, as on the Mac).
     var masterIdent = false
+    /// Seats the master gave to machines (beacon `sa`: machine name → seat name).
+    var masterAssign: [String: String] = [:]
     var schedule: Schedule?
     private var masterSince = 0.0
     private var lastBeacon = -Double.infinity
@@ -41,7 +43,7 @@ struct FollowerCore {
             adopted = false; masterID = mid; masterSince = since
             clock.reset(); generationStart = pingID
         }
-        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false
+        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false; masterAssign = m.sa ?? [:]
         if !adopted && clock.ready { adopted = true }
         if adopted { schedule = s } else { pending = s }
         return true
