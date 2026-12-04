@@ -314,7 +314,7 @@ struct SelectedLayerHeader: View {
     @ObservedObject var model: AppModel
     var body: some View {
         if let ix = model.selectedLayerIndex {
-            let o = model.show.outputs[ix.o]
+            let o = model.editOutputs[ix.o]
             let l = o.layers[ix.l]
             HStack(spacing: 8) {
                 Text("\(o.layers.count - ix.l)")
@@ -670,10 +670,10 @@ struct Sidebar: View {
     private func finishLayerRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingLayer = nil
-        for o in model.show.outputs.indices {
-            if let i = model.show.outputs[o].layers.firstIndex(where: { $0.id == id }) {
+        for o in model.editOutputs.indices {
+            if let i = model.editOutputs[o].layers.firstIndex(where: { $0.id == id }) {
                 let v: String? = t.isEmpty ? nil : t
-                if model.show.outputs[o].layers[i].name != v { model.show.outputs[o].layers[i].name = v }
+                if model.editOutputs[o].layers[i].name != v { model.editOutputs[o].layers[i].name = v }
             }
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -684,8 +684,8 @@ struct Sidebar: View {
     private func finishRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingOutput = nil
-        if !t.isEmpty, let i = model.show.outputs.firstIndex(where: { $0.id == id }), model.show.outputs[i].name != t {
-            model.show.outputs[i].name = t
+        if !t.isEmpty, let i = model.editOutputs.firstIndex(where: { $0.id == id }), model.editOutputs[i].name != t {
+            model.editOutputs[i].name = t
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
@@ -1060,8 +1060,8 @@ struct Sidebar: View {
 
             HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
             // The selected layer's movie, as under Footage (Akira 2026-11-26).
-            if let i = model.selectedLayerIndex, model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) != nil {
-                clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
+            if let i = model.selectedLayerIndex, model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) != nil {
+                clipDetails(model.editOutputs[i.o].layers[i.l].clipID)
             }
             }
     }
@@ -2202,7 +2202,7 @@ struct Inspector: View {
 
     /// The selected layer's mask is set but missing or unreadable.
     private var maskBroken: Bool {
-        guard let p = model.selectedLayerIndex.flatMap({ model.show.outputs[$0.o].layers[$0.l].mask }) else { return false }
+        guard let p = model.selectedLayerIndex.flatMap({ model.editOutputs[$0.o].layers[$0.l].mask }) else { return false }
         return !FileManager.default.fileExists(atPath: p) || GPU.shared?.maskReady(p) == false
     }
 
@@ -2415,7 +2415,7 @@ struct Inspector: View {
         // The Cut of the layer's footage (moved here from the Footage panel's tab; Akira 2026-12-04).
         ThinLine()
         DisclosureGroup(isExpanded: $openCut) {
-            if let i = model.selectedLayerIndex, let clip = model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) {
+            if let i = model.selectedLayerIndex, let clip = model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) {
                 CutsSection(model: model, clipID: clip.id, path: clip.path)
                     .padding(.top, 4)
             } else {
@@ -2464,9 +2464,9 @@ struct Inspector: View {
                 HStack {
                     Button(L("画像を選ぶ…", "Choose Image…")) { model.pickMask() }
                     Button(L("外す", "Remove")) { model.layerBinding(\.mask, nil as String?).wrappedValue = nil }
-                        .disabled(model.selectedLayerIndex.map { model.show.outputs[$0.o].layers[$0.l].mask == nil } ?? true)
+                        .disabled(model.selectedLayerIndex.map { model.editOutputs[$0.o].layers[$0.l].mask == nil } ?? true)
                 }
-                let maskPath = model.selectedLayerIndex.flatMap { model.show.outputs[$0.o].layers[$0.l].mask }
+                let maskPath = model.selectedLayerIndex.flatMap { model.editOutputs[$0.o].layers[$0.l].mask }
                 let maskOK = maskPath.map { FileManager.default.fileExists(atPath: $0) && GPU.shared?.maskReady($0) != false } ?? true
                 Text(maskPath.map { ($0 as NSString).lastPathComponent + (maskOK ? "" : L("（見つからない・読めない）", " (missing or unreadable)")) } ?? L("なし", "None"))
                     .font(.caption).foregroundColor(maskOK ? .secondary : .red)
