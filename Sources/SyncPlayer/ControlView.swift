@@ -625,7 +625,7 @@ struct TopBar: View {
                                                             if !v { s.loopClip = nil }   // each clip's own length: nothing to follow (check 67 M1)
                                                             model.show = s
                                                         }))
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(CheckLabelToggleStyle())
                     .fixedSize()
                     .help(L("入れると、すべての Mac の映像が同じ長さ（左の / のあとの時刻。押すと打てる）で頭へ戻る。短い映像は最後のコマで待つ。切ると映像ごとに自分の長さでループする（マスターの設定が使われる）", "On: every clip on every Mac goes back to the start at one length (the time after / at the left; click to type). Shorter clips hold their last frame. Off: each clip loops at its own length (the master's setting is used)"))
             }

@@ -524,7 +524,7 @@ final class AppModel: ObservableObject {
             w.title = "Seat Map"
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("SeatMap")
-            w.contentView = NSHostingView(rootView: SeatMapView(model: self))
+            w.contentView = NSHostingView(rootView: SeatMapView(model: self).toggleStyle(CheckLabelToggleStyle()))
             if w.frame.origin == .zero { w.center() }
             seatMapWindow = w
         }
@@ -822,7 +822,7 @@ final class AppModel: ObservableObject {
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             w.title = L("素材をまとめる", "Collect Files")
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: CollectView(model: self))
+            w.contentView = NSHostingView(rootView: CollectView(model: self).toggleStyle(CheckLabelToggleStyle()))
             w.center()
             collectWindow = w
         }
@@ -838,7 +838,7 @@ final class AppModel: ObservableObject {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsView(model: self))
+            w.contentView = NSHostingView(rootView: SettingsView(model: self).toggleStyle(CheckLabelToggleStyle()))
             w.center()
             settingsWindow = w
         }
@@ -2476,7 +2476,7 @@ final class AppModel: ObservableObject {
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false
         win.minSize = NSSize(width: 960, height: 600)
-        win.contentView = NSHostingView(rootView: ControlView(model: self, status: status))
+        win.contentView = NSHostingView(rootView: ControlView(model: self, status: status).toggleStyle(CheckLabelToggleStyle()))
         win.title = L("SyncPlayer \(AppModel.version) — 操作", "SyncPlayer \(AppModel.version) — Control")
         control = win
         updateRepresented()
