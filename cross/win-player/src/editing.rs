@@ -126,7 +126,7 @@ impl App {
 
     /// The names of a Screen's visible layers and where they lie, for a picture of this shape.
     pub fn layer_labels(&self, id: &str, aspect: f64) -> Vec<crate::marks::Label> {
-        let (Some(screen), Some(output)) = (self.screens.iter().find(|s| s.id == id), self.outputs.iter().find(|o| o.id == id)) else { return vec![] };
+        let (Some(screen), Some(output)) = (self.any_screen(id), self.any_output(id)) else { return vec![] };
         screen.looks.iter().filter_map(|(layer, clip, look, cut)| {
             let v = output.layers.iter().find(|l| &l.id == layer).filter(|l| l.visible)?;
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(0.0);
@@ -162,8 +162,8 @@ impl App {
     /// `at` is (fractions of the Screen, y up): its id and name.
     pub fn top_layer_at(&self, at: (f64, f64)) -> Option<(String, String)> {
         let aspect = self.view_aspect();
-        let output = self.outputs.get(self.screen_index())?;
-        let screen = self.screens.get(self.screen_index())?;
+        let output = self.shown_outputs().get(self.screen_index())?;
+        let screen = self.chosen_screen()?;
         // `outputs` lists front first
         output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
             screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look, cut)| {
@@ -188,7 +188,7 @@ impl App {
 
     /// L: the layer behind the chosen one (round to the front).
     pub fn next_layer(&mut self) {
-        let Some(output) = self.outputs.get(self.screen_index()) else { return };
+        let Some(output) = self.shown_outputs().get(self.screen_index()) else { return };
         if output.layers.is_empty() { return; }
         let Some(chosen) = self.chosen_layer().map(|c| c.0) else { return };
         let k = output.layers.iter().position(|l| l.id == chosen).map(|k| k + 1).unwrap_or(0) % output.layers.len();
@@ -205,7 +205,7 @@ impl App {
     pub fn chosen_layer(&self) -> Option<(String, Look, f64)> {
         let wanted = self.control.as_ref().and_then(|c| c.chosen_layer_id());
         if wanted.as_deref() == Some("") { return None; }   // nothing chosen on purpose
-        let looks = &self.screens.get(self.screen_index())?.looks;
+        let looks = &self.chosen_screen()?.looks;
         let (id, clip, look, cut) = wanted.and_then(|w| looks.iter().find(|l| l.0 == w))
             // back first in the file: the front layer is the last
             .or_else(|| looks.last())?;
@@ -464,8 +464,8 @@ impl App {
     /// The chosen layer's Cut: its movie, the Cut, the layer's look, the Screen's and the picture's aspect.
     fn chosen_cut(&self) -> Option<(String, crate::show::Cut, Look, f64, f64)> {
         let (id, look, video) = self.chosen_layer()?;
-        let screen = &self.screens.get(self.screen_index())?.id;
-        let l = self.outputs.iter().find(|o| &o.id == screen)?.layers.iter().find(|l| l.id == id)?;
+        let screen = &self.chosen_screen()?.id;
+        let l = self.shown_outputs().iter().find(|o| &o.id == screen)?.layers.iter().find(|l| l.id == id)?;
         let cut_id = l.cut.as_ref()?;
         let cut = self.clip_views.iter().find(|(k, _)| k == &l.clip_id)?.1.cuts.iter().find(|c| &c.id == cut_id)?.clone();
         Some((l.clip_id.clone(), cut, look, self.view_aspect(), video))

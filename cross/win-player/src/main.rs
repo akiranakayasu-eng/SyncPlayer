@@ -305,6 +305,10 @@ struct App {
     force_full: bool,
     /// Layers waiting for their Screen's window.
     pending_layers: Vec<(String, Vec<gpu::LayerSpec>)>,
+    /// How many of `clips` this seat plays; the rest are the looked-at seat's (preview only).
+    own_clips: usize,
+    /// Another seat whose Screens are shown and edited here (Mac #148/#173); None: this seat's.
+    other: Option<Other>,
     /// Corner or mesh editing (E / W), the chosen point, and where a held point was last.
     edit_mode: handles::Mode,
     handle: usize,
@@ -405,12 +409,22 @@ struct Loaded {
     loop_clip: Option<String>,
     outputs: Vec<panels::OutputView>,
     clip_views: Vec<(String, panels::ClipView)>,
+    /// How many of `clips` this seat plays (the rest are another seat's, for the preview only).
+    own_clips: usize,
+    /// Another seat whose Screens are looked at and edited (Mac #148/#173).
+    other: Option<Other>,
     /// A new number for every show or seat read (the lists forget their sorting and choice).
     serial: u64,
     doc: serde_json::Value,
     audio: Source,
     audio_saved: Option<bool>,
 }
+
+/// Another seat whose Screens the Screens list, the preview and the editing show while this PC
+/// plays its own seat ("edit another seat's screens", Mac #148/#173). Its Screens have no window:
+/// the preview draws them; Display, full screen, adding and removing Screens stay this seat's.
+#[derive(Clone)]
+pub struct Other { pub seat_id: String, pub seat_name: String, pub screens: Vec<screens::Screen>, pub outputs: Vec<panels::OutputView> }
 
 impl Loaded {
     /// `want`: the seat asked for, by name or id (as the Mac's --seat); None = the one chosen last
@@ -426,6 +440,11 @@ impl Loaded {
 
     /// The same from the show's JSON (also after a change to it). `want` None: as `read`.
     fn build(path: std::path::PathBuf, doc: serde_json::Value, want: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
+        Self::build_viewing(path, doc, want, None, w, h)
+    }
+
+    /// As `build`, also with another seat (`view`, by id) whose Screens are looked at and edited.
+    fn build_viewing(path: std::path::PathBuf, doc: serde_json::Value, want: Option<&str>, view: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
         let sh = show::ShowFile::parse(&doc.to_string(), &path)?;
         let seat = match want {
             Some(n) => sh.seats.iter().find(|s| s.name == n || s.id == n).ok_or_else(|| format!(
@@ -446,8 +465,9 @@ impl Loaded {
             .map(|o| (o["screen"].as_u64().unwrap_or(0) as usize, o["fullscreen"].as_bool().unwrap_or(false))).unwrap_or((0, false));
         let mut clips: Vec<ClipPlayer> = vec![];
         let mut missing: Vec<String> = vec![];
+        let lay = |outs: &[show::Output], place: &dyn Fn(&str) -> (usize, bool), clips: &mut Vec<ClipPlayer>, missing: &mut Vec<String>| {
         let (mut screens, mut layers) = (vec![], vec![]);
-        for out in &outs {
+        for out in outs {
             let mut specs = vec![];
             for l in &out.layers {
                 let idx = match clips.iter().position(|c| c.id == l.clip_id) {
@@ -489,10 +509,21 @@ impl Loaded {
             screens.push(screens::Screen { id: out.id.clone(), name: out.name.clone(), display, full, blend: out.blend, layer_info, looks });
             layers.push((out.id.clone(), specs));
         }
+        (screens, layers)
+        };
+        let (screens, mut layers) = lay(&outs, &place, &mut clips, &mut missing);
+        let own_clips = clips.len();
+        // another seat looked at: its Screens' layers too, with the movies they need
+        let viewed = view.and_then(|v| sh.seats.iter().find(|s| s.id == v && s.id != seat.id));
+        let other_screens = viewed.map(|v| {
+            let (sc, ls) = lay(&v.outputs, &|_| (0, false), &mut clips, &mut missing);
+            layers.extend(ls);
+            sc
+        });
         let mut seen = std::collections::HashSet::new();
         missing.retain(|m| seen.insert(m.clone()));
 
-        let outputs = seat.outputs.iter().map(|o| panels::OutputView { folders: vec![], id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
+        let view_of = |outputs: &[show::Output], place: &dyn Fn(&str) -> (usize, bool)| -> Vec<panels::OutputView> { outputs.iter().map(|o| panels::OutputView { folders: vec![], id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
             display: place(&o.id).0, full: place(&o.id).1,
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
@@ -506,7 +537,9 @@ impl Loaded {
                     cut: sh.cut(l).map(|c| c.id.clone()),
                     mesh_fit_on: l.look.mesh_fit_on, mesh_fit_trouble: sh.cut(l).is_some_and(|c| l.look.fit_nodes().is_some_and(|n| crate::meshfit::trouble(c, n, l.look.mesh_cols, l.look.mesh_rows) > 0)),
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
-            }).collect() }).collect();
+            }).collect() }).collect() };
+        let outputs = view_of(&seat.outputs, &place);
+        let other = viewed.zip(other_screens).map(|(v, screens)| Other { seat_id: v.id.clone(), seat_name: v.name.clone(), screens, outputs: view_of(&v.outputs, &|_| (0, false)) });
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
@@ -533,7 +566,7 @@ impl Loaded {
         let audio = Source { path: sh.clip_path(&id), len: length(&id), id };
         let audio_saved = saved.and_then(|s| s["audioOn"].as_bool());
         Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seat_id: seat.id.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, screens, layers, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
-            outputs, clip_views, serial, doc })
+            outputs, clip_views, own_clips, other, serial, doc })
     }
 }
 
@@ -546,7 +579,7 @@ impl App {
         let unsettled = !args.local && args.seat.is_none() && !args.master && !args.follower && loaded.seats.len() > 1 && memory::seat_for(&loaded.path).is_none();
         // The first seat taken as a default is not remembered: only a seat that was chosen is.
         if !args.local { memory::remember_show(&loaded.path); if args.seat.is_some() { memory::remember(&loaded.path, &loaded.seat_id, &loaded.seat_name) } }
-        let Loaded { path, seat_name, seat_id, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
+        let Loaded { path, seat_name, seat_id, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, own_clips, other, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
         let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
@@ -583,7 +616,7 @@ impl App {
             path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
-            next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
+            next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
             beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
@@ -651,7 +684,7 @@ impl App {
     /// Puts a show on the Screen. A movie that was already playing here (same clip, same file) goes
     /// on without a break, so a change to the show does not stop the picture.
     fn update_show(&mut self, l: Loaded) {
-        let Loaded { path, seat_name, seat_id, seats, file_label, mut clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial: _, doc, audio, audio_saved } = l;
+        let Loaded { path, seat_name, seat_id, seats, file_label, mut clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, own_clips, other, serial: _, doc, audio, audio_saved } = l;
         // A show opened, another seat or an undo brings its sound setting with it (AppModel.swift :505).
         if audio_saved != self.audio_saved && self.args.audio.is_none() { if let Some(on) = audio_saved { self.sound.on = on; } }
         (self.audio, self.audio_saved) = (audio, audio_saved);
@@ -668,6 +701,7 @@ impl App {
         } else {
             self.uploaded = vec![0; clips.len()];
         }
+        (self.own_clips, self.other) = (own_clips, other);
         self.pending_layers = layers;
         self.flush_layers();
         // the same seat under a new name: the name kept beside its id follows
@@ -675,8 +709,9 @@ impl App {
         if renamed && !self.args.local && self.seat_chosen == Some(true) { memory::remember(&path, &seat_id, &seat_name); }
         self.seat_id = seat_id;
         self.windows_dirty = true;
-        if !screens.iter().any(|s| s.id == self.selected) { self.selected = screens.first().map(|s| s.id.clone()).unwrap_or_default(); }
         self.screens = screens;
+        let shown = self.shown_screens();
+        if !shown.iter().any(|s| s.id == self.selected) { self.selected = shown.first().map(|s| s.id.clone()).unwrap_or_default(); }
         if let Some(m) = &mut self.master { m.set_file(file_label.clone()); }
         self.clips = clips;
         (self.path, self.seat_name, self.seats, self.file_label) = (path, seat_name, seats, file_label);
@@ -714,6 +749,9 @@ impl App {
     /// Hands the waiting layers to the Screens whose windows are there.
     fn flush_layers(&mut self) {
         let Some(g) = &mut self.gpu else { return };
+        // another seat's Screens: drawn only into the preview, at the shape the preview takes without a window
+        let offscreen: Vec<(String, u32, u32)> = self.other.iter().flat_map(|o| &o.screens).map(|s| (s.id.clone(), 1920, 1080)).collect();
+        g.sync_offscreen(&offscreen);
         for (id, layers) in std::mem::take(&mut self.pending_layers) {
             if g.has_target(&id) { g.set_layers(&id, layers); } else { self.pending_layers.push((id, layers)); }
         }
@@ -725,7 +763,7 @@ impl App {
         self.f.master_file.as_ref().map(|m| composed(m) != self.file_label).unwrap_or(false)
     }
 
-    fn longest(&self) -> f64 { self.clips.iter().map(|c| c.media.len).fold(self.audio.len, f64::max) }
+    fn longest(&self) -> f64 { self.clips.iter().take(self.own_clips).map(|c| c.media.len).fold(self.audio.len, f64::max) }
 
     /// Become the master (M or --master). Continues what is playing (the followed schedule, moved
     /// to this PC's clock), so taking over is seamless, as on the Mac. Newest wins: `since` is the
@@ -859,7 +897,7 @@ impl App {
             Some(s) => {
                 let tl = s.timeline(now, offset);
                 for c in self.clips.iter_mut() { if c.follow(tl, s.playing, s.cycle, now) { self.dirty = true; } }
-                self.tick_err = self.clips.iter().map(|c| c.last_err).fold(0.0, |a, e| if e.abs() > a.abs() { e } else { a });
+                self.tick_err = self.clips.iter().take(self.own_clips).map(|c| c.last_err).fold(0.0, |a, e| if e.abs() > a.abs() { e } else { a });
                 self.max_abs_err = self.max_abs_err.max(self.tick_err.abs());
                 let span = s.cycle.filter(|c| *c > 0.0).unwrap_or(self.longest());
                 if span > 0.0 {
@@ -970,7 +1008,7 @@ impl App {
     }
 
     fn redraw(&mut self, id: &str) {
-        let drawing = if self.edit_mode == handles::Mode::None || self.screens.get(self.screen_index()).map(|s| s.id != id).unwrap_or(true) { None } else { self.edit_drawing() };
+        let drawing = if self.edit_mode == handles::Mode::None || self.chosen_screen().map(|s| s.id != id).unwrap_or(true) { None } else { self.edit_drawing() };
         let Some(window) = self.wins.iter().find(|w| w.id == id).map(|w| w.window.clone()) else { return };
         let Some(blend) = self.screens.iter().find(|s| s.id == id).map(|s| s.blend) else { return };
         let words = self.words_for(id);
@@ -1049,7 +1087,7 @@ impl ApplicationHandler for App {
         if self.settings_window.as_ref().map(|c| c.id()) == Some(id) { return self.settings_event(el, ev); }
         if self.keys_window.as_ref().map(|c| c.id()) == Some(id) { return self.keys_event(el, ev); }
         let Some(screen) = self.screen_of(id) else { return };
-        let chosen = self.screens.get(self.screen_index()).map(|s| s.id == screen).unwrap_or(false);
+        let chosen = self.chosen_screen().map(|s| s.id == screen).unwrap_or(false);
         match ev {
             WindowEvent::CloseRequested => self.request_quit(el),
             WindowEvent::RedrawRequested => self.redraw(&screen),
@@ -1216,7 +1254,7 @@ impl App {
             WindowEvent::CloseRequested => c.set_visible(false, false),
             WindowEvent::RedrawRequested => {
                 let mut view = self.view();
-                let shown = self.screens.get(self.screen_index()).map(|s| (s.id.clone(), s.blend));
+                let shown = self.chosen_screen().map(|s| (s.id.clone(), s.blend));
                 let before = self.prefs.clone();
                 let (Some(c), Some(g)) = (&mut self.control, &mut self.gpu) else { return };
                 // While playing, a window nobody uses rests: no preview, words once a second, so the

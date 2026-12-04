@@ -105,6 +105,9 @@ pub struct View {
     pub peers: Vec<crate::seatmap::PeerRow>,
     /// The seats, and whether the question which one this PC is waits.
     pub seat_rows: Vec<crate::seats::SeatRow>,
+    /// Another seat whose Screens are shown and edited here (id, name); None: this PC's own
+    /// (Mac #148/#173). Playing and the windows stay this PC's seat.
+    pub view_seat: Option<(String, String)>,
     pub choose_seat: bool,
     /// The last pre-show check.
     pub checks: Option<Vec<crate::guide::Item>>,
@@ -143,6 +146,8 @@ pub enum Action {
     /// A row's menu: the loop follows this clip, or stops following it (toggleLoopToClip).
     ToggleLoopToClip(String),
     SwitchSeat(String),
+    /// Show and edit another seat's Screens here (None: back to this PC's own).
+    ViewSeat(Option<String>),
     /// Sound on this PC, and which clip's.
     SetAudio(bool),
     SetAudioClip(String),
@@ -550,6 +555,7 @@ fn removed(e: &mut Edit, out: &[Action]) {
 
 fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
+    let name = match &v.view_seat { Some((_, seat)) => format!("Seat {seat} / {name}"), None => name.to_string() };
     header_bar(ui, t, None, &format!("Preview: {name}"));
     let mut rect = ui.available_rect_before_wrap();
     rect.max.y -= e.bar_height.max(BAR_HEIGHT);
@@ -1444,6 +1450,30 @@ pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String
 /// where the chosen one goes.
 fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let chosen = v.shown().map(|o| o.id.clone());
+    let other = v.view_seat.is_some();
+    // another seat's Screens: shown and edited here, this PC still plays its own (Mac #148/#173)
+    if v.seat_rows.len() > 1 {
+        ui.horizontal(|ui| {
+            let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+            let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own.clone());
+            ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong(), |ui| {
+                for (k, seat) in v.seat_rows.iter().enumerate() {
+                    let mine = k == v.seat_index;
+                    let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
+                    let words = if mine { format!("Seat「{}」{}", seat.name, l(p, "（この PC）", " (this PC)")) } else { format!("Seat「{}」", seat.name) };
+                    if ui.selectable_label(on, words).clicked() {
+                        if !on { e.layer = None; out.push(Action::ViewSeat((!mine).then(|| seat.id.clone()))); }
+                        ui.close();
+                    }
+                }
+            }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
+                "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
+            if other {
+                ui.label(RichText::new(l(p, "別の Seat を編集中", "editing another seat")).small().strong().color(Color32::from_rgb(0xF0, 0x8C, 0x00)));
+                if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
+            }
+        });
+    }
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
@@ -1467,6 +1497,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             e.layer = None;
             out.push(Action::SelectScreen(o.id.clone()));
         }
+        if other { continue; }
         if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
         r.context_menu(|ui| {
             if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
@@ -1485,6 +1516,8 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
         });
     }
+    // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173)
+    if other { return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {

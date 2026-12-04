@@ -218,7 +218,7 @@ impl App {
         let now = self.host();
         let peers = self.peers(now);
         let (headline, tone) = self.headline(now, peers.len());
-        let mut outputs = self.outputs.clone();
+        let mut outputs = self.shown_outputs().to_vec();
         crate::folders::decorate_outputs(&self.doc, &mut outputs);
         let mut clips: Vec<crate::panels::ClipView> = self.clip_views.iter().map(|(_, v)| v.clone()).collect();
         let footage_folders = crate::folders::decorate_clips(&self.doc, &mut clips);
@@ -237,9 +237,10 @@ impl App {
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
+            view_seat: self.other.as_ref().map(|o| (o.seat_id.clone(), o.seat_name.clone())),
             show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
-            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), hand: self.hand,
-            labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
+            screen_px: self.chosen_screen().and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), hand: self.hand,
+            labels: if self.show_labels { self.chosen_screen().map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             screen: self.screen_index(),
@@ -317,6 +318,7 @@ impl App {
             }
 
             Action::SwitchSeat(name) => self.go_to_seat(name),
+            Action::ViewSeat(id) => self.view_seat(id),
             Action::OpenShow => self.open_in_background(None, None),
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),

@@ -212,6 +212,23 @@ mod tests {
         assert_eq!(shown(doc), ["y"]);
     }
 
+    /// Another seat looked at (Mac #148/#173): its Screens and layers come too, windowless, while
+    /// this seat's stay what plays; its own movies are not counted as this seat's.
+    #[test]
+    fn another_seat_s_screens_are_shown_beside_this_seat_s() {
+        let doc = serde_json::json!({ "id": "S", "clips": [ { "id": "c", "path": "not-there.mp4" } ], "seats": [
+            { "id": "1", "name": "A", "outputs": [ { "id": "a1", "name": "a1", "layers": [ { "id": "la", "clipID": "c" } ] } ] },
+            { "id": "2", "name": "B", "outputs": [ { "id": "b1", "name": "b1", "layers": [ { "id": "lb", "clipID": "c" } ] }, { "id": "b2", "name": "b2", "layers": [] } ] } ] });
+        let l = Loaded::build_viewing(PathBuf::from("x.syncshow"), doc.clone(), Some("A"), Some("2"), 640, 360).unwrap();
+        assert_eq!(l.screens.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["a1"]);
+        let o = l.other.as_ref().unwrap();
+        assert_eq!((o.seat_name.as_str(), o.screens.iter().map(|s| s.id.as_str()).collect::<Vec<_>>()), ("B", vec!["b1", "b2"]));
+        assert_eq!(o.outputs[0].layers[0].id, "lb");
+        assert_eq!(l.layers.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), ["a1", "b1", "b2"]);
+        // this PC's own seat asked for: nothing else
+        assert!(Loaded::build_viewing(PathBuf::from("x.syncshow"), doc, Some("A"), Some("1"), 640, 360).unwrap().other.is_none());
+    }
+
     #[test]
     fn the_seat_stays_when_the_same_show_comes_back() {
         let now = serde_json::json!({ "id": "S" });
