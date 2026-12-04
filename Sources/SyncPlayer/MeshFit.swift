@@ -1,0 +1,140 @@
+import Foundation
+import simd
+
+/// A mesh that follows a Cut's outline (Akira 2026-12-04). The mesh's points normally sit on a regular
+/// lattice of the picture. With the switch on, the points on the edge sit on the outline (evenly spaced
+/// along it, with the corners at the outline's own corners) and the points inside are spread smoothly,
+/// so moving a point bends the part of the picture it holds. `nodes` is each point's place in the
+/// layer's picture (u, v; v points up), in the order of DisplaySettings.mesh.
+enum MeshFit {
+    /// The outline as a closed polyline in (u, v), counter-clockwise.
+    static func outline(_ cut: Cut) -> [SIMD2<Double>] {
+        let sh = cut.shape
+        guard sh.count >= 3 else { return [] }
+        var pts: [SIMD2<Double>] = []
+        let steps = 16
+        for i in sh.indices {
+            let a = sh[i], b = sh[(i + 1) % sh.count]
+            let c1x = a.hasOut ? a.ox! : a.x, c1y = a.hasOut ? a.oy! : a.y
+            let c2x = b.hasIn ? b.ix! : b.x, c2y = b.hasIn ? b.iy! : b.y
+            for k in 0..<steps {
+                let t = Double(k) / Double(steps), u = 1 - t
+                let x = u * u * u * a.x + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t * t * t * b.x
+                let y = u * u * u * a.y + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t * t * t * b.y
+                pts.append(SIMD2(x, 1 - y))
+            }
+        }
+        var area = 0.0
+        for i in pts.indices { let p = pts[i], q = pts[(i + 1) % pts.count]; area += p.x * q.y - q.x * p.y }
+        return area < 0 ? Array(pts.reversed()) : pts
+    }
+
+    /// `count + 1` points spread evenly (by length) along a polyline, ends included.
+    private static func resample(_ path: [SIMD2<Double>], _ count: Int) -> [SIMD2<Double>] {
+        var acc: [Double] = [0]
+        for i in 1..<path.count { acc.append(acc[i - 1] + simd_length(path[i] - path[i - 1])) }
+        let total = acc.last ?? 0
+        guard total > 1e-9 else { return Array(repeating: path[0], count: count + 1) }
+        var out: [SIMD2<Double>] = []
+        var seg = 1
+        for k in 0...count {
+            let d = total * Double(k) / Double(count)
+            while seg < path.count - 1 && acc[seg] < d { seg += 1 }
+            let l = acc[seg] - acc[seg - 1]
+            let t = l > 1e-12 ? (d - acc[seg - 1]) / l : 0
+            out.append(path[seg - 1] + (path[seg] - path[seg - 1]) * min(1, max(0, t)))
+        }
+        return out
+    }
+
+    /// The part of a closed polyline from vertex a to vertex b going forward (wrapping).
+    private static func part(_ pts: [SIMD2<Double>], from a: Int, to b: Int) -> [SIMD2<Double>] {
+        var out = [pts[a]]
+        var i = a
+        while i != b { i = (i + 1) % pts.count; out.append(pts[i]) }
+        return out.count >= 2 ? out : [pts[a], pts[a]]
+    }
+
+    /// Each mesh point's place in the picture, or nil when the Cut has no outline to follow.
+    static func nodes(for cut: Cut, cols: Int, rows: Int) -> [Double]? {
+        guard cut.shape.count >= 3, !cut.invert, cols >= 2, rows >= 2 else { return nil }
+        let pts = outline(cut)
+        guard pts.count >= 4 else { return nil }
+        var lo = pts[0], hi = pts[0]
+        for p in pts { lo = simd_min(lo, p); hi = simd_max(hi, p) }
+        // The outline's corners: its points nearest the four corners of its box, if they come in order.
+        func nearest(_ c: SIMD2<Double>) -> Int {
+            var best = 0, bd = Double.infinity
+            for (i, p) in pts.enumerated() { let d = simd_length(p - c); if d < bd { bd = d; best = i } }
+            return best
+        }
+        var idx = [nearest(SIMD2(lo.x, lo.y)), nearest(SIMD2(hi.x, lo.y)), nearest(SIMD2(hi.x, hi.y)), nearest(SIMD2(lo.x, hi.y))]
+        let n = pts.count
+        let d = idx.map { ($0 - idx[0] + n) % n }
+        if !(d[1] > 0 && d[1] < d[2] && d[2] < d[3]) {
+            idx = (0..<4).map { (idx[0] + n * $0 / 4) % n }
+        }
+        let bottom = resample(part(pts, from: idx[0], to: idx[1]), cols)   // left to right
+        let right = resample(part(pts, from: idx[1], to: idx[2]), rows)    // bottom to top
+        let top = resample(part(pts, from: idx[2], to: idx[3]), cols)      // right to left
+        let left = resample(part(pts, from: idx[3], to: idx[0]), rows)     // top to bottom
+        let W = cols + 1, H = rows + 1
+        var g = [SIMD2<Double>](repeating: .zero, count: W * H)
+        func at(_ i: Int, _ j: Int) -> Int { j * W + i }
+        let bl = bottom[0], br = bottom[cols], tr = top[0], tl = top[cols]
+        for j in 0..<H {
+            for i in 0..<W {
+                let s = Double(i) / Double(cols), t = Double(j) / Double(rows)
+                let b = bottom[i], tp = top[cols - i], l = left[rows - j], r = right[j]
+                let corners = bl * ((1 - s) * (1 - t)) + br * (s * (1 - t)) + tr * (s * t) + tl * ((1 - s) * t)
+                g[at(i, j)] = b * (1 - t) + tp * t + l * (1 - s) + r * s - corners
+            }
+        }
+        // The edge is the outline itself; the inside is smoothed (each point the mean of its four neighbours).
+        for i in 0..<W { g[at(i, 0)] = bottom[i]; g[at(i, rows)] = top[cols - i] }
+        for j in 0..<H { g[at(0, j)] = left[rows - j]; g[at(cols, j)] = right[j] }
+        for _ in 0..<80 {
+            for j in 1..<rows {
+                for i in 1..<cols {
+                    g[at(i, j)] = (g[at(i - 1, j)] + g[at(i + 1, j)] + g[at(i, j - 1)] + g[at(i, j + 1)]) / 4
+                }
+            }
+        }
+        return g.flatMap { [min(1, max(0, $0.x)), min(1, max(0, $0.y))] }
+    }
+}
+
+extension AppModel {
+    /// The Cut with an outline that the selected layer shows (nil: the switch has nothing to follow).
+    var selectedLayerShapeCut: Cut? {
+        guard let i = selectedLayerIndex, let k = show.cut(of: show.outputs[i.o].layers[i.l]), k.shape.count >= 3, !k.invert else { return nil }
+        return k
+    }
+
+    /// Recompute the lattice of every layer whose switch is on (its Cut's outline or the mesh size changed).
+    func refreshMeshFits() {
+        var s = show
+        var changed = false
+        for k in s.seats.indices {
+            for o in s.seats[k].outputs.indices {
+                for l in s.seats[k].outputs[o].layers.indices {
+                    let layer = s.seats[k].outputs[o].layers[l]
+                    guard layer.look.meshFitOn else { continue }
+                    let cut = layer.cutID.flatMap { id in s.clip(layer.clipID)?.cuts.first { $0.id == id } }
+                    let nodes = cut.flatMap { MeshFit.nodes(for: $0, cols: layer.look.meshCols, rows: layer.look.meshRows) } ?? []
+                    if nodes != layer.look.meshFit { s.seats[k].outputs[o].layers[l].look.meshFit = nodes; changed = true }
+                }
+            }
+        }
+        if changed { show = s }
+    }
+
+    /// The switch: the points follow the Cut's outline (their moves start again from there) or not.
+    func setMeshFit(_ on: Bool) {
+        guard var s = selectedLook, s.meshFitOn != on else { return }
+        s.meshFitOn = on
+        s.resetMesh()
+        if !on { s.meshFit = [] }
+        updateLook(s)
+    }
+}

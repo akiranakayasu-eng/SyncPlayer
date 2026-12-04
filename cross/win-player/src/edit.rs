@@ -408,7 +408,7 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             let n = (*points).clamp(2, 8);
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
-            look.as_object_mut().map(|o| o.remove("meshTan"));
+            look.as_object_mut().map(|o| { o.remove("meshTan"); o.remove("meshFit"); });
         }
         Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
         Change::AddSeat { id } => {
