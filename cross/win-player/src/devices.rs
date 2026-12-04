@@ -88,7 +88,7 @@ impl App {
     pub fn listed_machines(&self) -> Vec<Machine> {
         let Some(l) = self.list() else { return vec![] };
         others(l, &self.args.name, &self.seat_name).into_iter().map(|d| Machine { name: d.name.clone(), os: d.os.clone(),
-            master: d.master == Some(true), this_pc: false, err: d.err, ver: d.ver.clone(), warn: d.warn.clone(), seat: d.seat.clone(), issue: None }).collect()
+            master: d.master == Some(true), this_pc: false, err: d.err, ver: d.ver.clone(), warn: d.warn.clone(), seat: d.seat.clone(), issue: None, clash: false }).collect()
     }
 
     /// The same for the table of connected machines (the master is a row too).
