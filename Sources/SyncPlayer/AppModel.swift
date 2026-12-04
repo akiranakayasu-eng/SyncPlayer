@@ -35,6 +35,13 @@ enum FootageRow: Identifiable {
     var id: String { switch self { case .folder(let f, _): return "folder:" + f.id; case .clip(let c, _): return c.id } }
 }
 
+/// A row of the Layers list: a folder (movie count, all hidden) or a layer.
+enum LayerRow: Identifiable {
+    case folder(Folder, count: Int, allHidden: Bool)
+    case layer(Layer, inFolder: Bool)
+    var id: String { switch self { case .folder(let f, _, _): return "folder:" + f.id; case .layer(let l, _): return l.id } }
+}
+
 /// The app: the show, the playback (transport + master/follower), the output windows and the control window.
 final class AppModel: ObservableObject {
     var opts: Options
@@ -1387,6 +1394,9 @@ final class AppModel: ObservableObject {
         guard let s = shown.firstIndex(of: id), let t = shown.firstIndex(of: target) else { DnDLog.w("moveLayer: id or target not found shown=\(shown) id=\(id) target=\(target)"); return }
         DnDLog.w("moveLayer from=\(s) to=\(below ? t + 1 : t) shown=\(shown)")
         moveLayers(fromDisplayed: IndexSet(integer: s), toDisplayed: below ? t + 1 : t)
+        // Dropped among a folder's layers: it joins that folder; dropped elsewhere it is out of folders.
+        let tf = selectedOutputConfig?.layers.first { $0.id == target }?.folder
+        moveLayers([id], toFolder: tf)
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
@@ -1424,6 +1434,68 @@ final class AppModel: ObservableObject {
     var layersInListOrder: [Layer] {
         sortedForView(Array((selectedOutputConfig?.layers ?? []).reversed()), layerViewSort,
                       length: { self.clipLength($0.clipID) }, name: { $0.name ?? self.clipName($0.clipID) })
+    }
+
+    /// Layers as shown: a folder row where its frontmost layer is (its layers follow when it is open);
+    /// folders without layers come first.
+    var layerRows: [LayerRow] {
+        guard let cfg = selectedOutputConfig else { return [] }
+        let shown = layersInListOrder
+        var rows: [LayerRow] = []
+        for f in cfg.layerFolders where !shown.contains(where: { $0.folder == f.id }) { rows.append(.folder(f, count: 0, allHidden: false)) }
+        var seen = Set<String>()
+        for l in shown {
+            guard let fid = l.folder, let f = cfg.layerFolders.first(where: { $0.id == fid }) else { rows.append(.layer(l, inFolder: false)); continue }
+            guard seen.insert(fid).inserted else { continue }
+            let members = shown.filter { $0.folder == fid }
+            rows.append(.folder(f, count: members.count, allHidden: members.allSatisfy { !$0.visible }))
+            if f.open { rows += members.map { .layer($0, inFolder: true) } }
+        }
+        return rows
+    }
+
+    private func editLayerFolders(_ f: (inout OutputConfig) -> Void) {
+        guard let o = selectedOutputIndex else { return }
+        var cfg = show.outputs[o]
+        f(&cfg)
+        cfg.regroupLayers()
+        if cfg != show.outputs[o] { show.outputs[o] = cfg }
+    }
+    /// A new Layers folder; the picked layers (if any) go into it. Returns its id (to type its name).
+    @discardableResult func newLayerFolder(with ids: Set<String> = []) -> String {
+        let f = Folder(name: L("新しいフォルダ", "New Folder"))
+        editLayerFolders { c in
+            c.layerFolders.append(f)
+            for i in c.layers.indices where ids.contains(c.layers[i].id) { c.layers[i].folder = f.id }
+        }
+        return f.id
+    }
+    func renameLayerFolder(_ id: String, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        editLayerFolders { c in if let i = c.layerFolders.firstIndex(where: { $0.id == id }) { c.layerFolders[i].name = n } }
+    }
+    func toggleLayerFolder(_ id: String) {
+        editLayerFolders { c in if let i = c.layerFolders.firstIndex(where: { $0.id == id }) { c.layerFolders[i].open.toggle() } }
+    }
+    /// Deletes the folder; its layers stay where they are, out of any folder.
+    func deleteLayerFolder(_ id: String) {
+        editLayerFolders { c in
+            for i in c.layers.indices where c.layers[i].folder == id { c.layers[i].folder = nil }
+            c.layerFolders.removeAll { $0.id == id }
+        }
+    }
+    /// The folder's eye: shows all its layers (when all are hidden) or hides them all.
+    func toggleLayerFolderVisible(_ id: String) {
+        guard let c = selectedOutputConfig else { return }
+        let on = c.layers.filter { $0.folder == id }.allSatisfy { !$0.visible }
+        editLayerFolders { c in for i in c.layers.indices where c.layers[i].folder == id { c.layers[i].visible = on } }
+        if !on, let sel = selectedLayer, selectedOutputConfig?.layers.first(where: { $0.id == sel })?.folder == id { deselectLayers() }
+    }
+    /// Puts layers into a folder (nil = out of any folder).
+    func moveLayers(_ ids: Set<String>, toFolder f: String?) {
+        guard f == nil || (selectedOutputConfig?.layerFolders.contains { $0.id == f } ?? false) else { return }
+        editLayerFolders { c in for i in c.layers.indices where ids.contains(c.layers[i].id) { c.layers[i].folder = f } }
     }
 
     /// Footage as shown: each folder (with its movies when open), then the movies in no folder. Sorting

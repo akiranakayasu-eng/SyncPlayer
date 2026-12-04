@@ -159,6 +159,8 @@ struct Layer: Codable, Equatable, Identifiable {
     var name: String?
     /// Shows only this Cut of the movie (nil = the whole movie).
     var cutID: String?
+    /// The Layers folder (of its Screen) this layer is in (nil = not in a folder).
+    var folder: String?
 
     init(clipID: String, look: DisplaySettings = DisplaySettings()) {
         self.clipID = clipID
@@ -176,6 +178,7 @@ struct Layer: Codable, Equatable, Identifiable {
         maskInvert = try c.decodeIfPresent(Bool.self, forKey: .maskInvert) ?? false
         name = try c.decodeIfPresent(String.self, forKey: .name)
         cutID = try c.decodeIfPresent(String.self, forKey: .cutID)
+        folder = try c.decodeIfPresent(String.self, forKey: .folder)
     }
 }
 
@@ -207,6 +210,9 @@ struct OutputConfig: Codable, Equatable, Identifiable {
     var screen = 0
     var fullscreen = false
     var layers: [Layer] = []
+    /// The Layers folders of this Screen (a layer's `folder` is one of these ids). Separate from the
+    /// Footage folders. The layers of a folder always sit together in the stack.
+    var layerFolders: [Folder] = []
     var blend = EdgeBlend()
 
     init(name: String, screen: Int = 0, fullscreen: Bool = false, layers: [Layer] = []) {
@@ -233,6 +239,10 @@ struct OutputConfig: Codable, Equatable, Identifiable {
         screen = try c.decodeIfPresent(Int.self, forKey: .screen) ?? 0
         fullscreen = try c.decodeIfPresent(Bool.self, forKey: .fullscreen) ?? false
         layers = try c.decodeIfPresent([Layer].self, forKey: .layers) ?? []
+        layerFolders = try c.decodeIfPresent([Folder].self, forKey: .layerFolders) ?? []
+        let fids = Set(layerFolders.map(\.id))
+        for i in layers.indices { if let f = layers[i].folder, !fids.contains(f) { layers[i].folder = nil } }
+        regroupLayers()
         if let b = try c.decodeIfPresent(EdgeBlend.self, forKey: .blend) {
             blend = b
         } else {
@@ -245,6 +255,22 @@ struct OutputConfig: Codable, Equatable, Identifiable {
             if let g = looks.first(where: { $0.blendL + $0.blendR + $0.blendT + $0.blendB > 0 })?.blendGamma { blend.gamma = g }
         }
         blend.gamma = min(4, max(0.5, blend.gamma))
+    }
+}
+
+extension OutputConfig {
+    /// Keeps the layers of each folder together in the stack: a folder's layers sit where its
+    /// frontmost one is, in their own order; the others do not move.
+    mutating func regroupLayers() {
+        guard !layerFolders.isEmpty, layers.contains(where: { $0.folder != nil }) else { return }
+        var out: [Layer] = []
+        var done = Set<String>()
+        for l in layers.reversed() {   // front first
+            guard let f = l.folder else { out.append(l); continue }
+            if done.insert(f).inserted { out += layers.reversed().filter { $0.folder == f } }
+        }
+        let regrouped = Array(out.reversed())
+        if regrouped.map(\.id) != layers.map(\.id) { layers = regrouped }
     }
 }
 
