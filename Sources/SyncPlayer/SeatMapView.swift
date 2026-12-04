@@ -12,6 +12,7 @@ struct SeatMapView: View {
     /// Inside the control window (under the preview, as a tab): no tabs of its own and no minimum size.
     var embedded = false
     @AppStorage("ui.seatMap.list") private var asList = false
+    @State private var panelWidth: CGFloat = 1000
     /// 0 = Seat Map, 1 = Debug (the per-clip Status); kept per Mac.
     @AppStorage("ui.seatMap.tab") private var tab = 0
     /// The seat whose name is being typed (double-click the name), and the text.
@@ -170,6 +171,9 @@ struct SeatMapView: View {
                 }
             }
         }
+        .background(GeometryReader { g in
+            Color.clear.onAppear { panelWidth = g.size.width }.onChange(of: g.size.width) { panelWidth = $0 }
+        })
         .frame(minWidth: embedded ? 0 : 460, minHeight: embedded ? 0 : 300)
         .background(Color(nsColor: UIColors.base))
     }
@@ -183,11 +187,10 @@ struct SeatMapView: View {
         let known = Set(seats.map(\.name))
         // A machine without a seat counts too (its dot is orange, check 2 N3).
         let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
-        return ViewThatFits(in: .horizontal) {
-            headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: false)
-            headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: true)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 8)
+        // Compact by the panel's measured width (not ViewThatFits: with it the cards / list buttons did not
+        // respond, Akira 2026-12-04).
+        return headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: panelWidth < 560)
+            .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
     /// One line, never wrapped: if the full row does not fit, the compact one drops the stat names and
@@ -219,9 +222,7 @@ struct SeatMapView: View {
                                  : L("マスターにすると使える", "Available when this Mac is the master"))
             BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
                 .help(L("札で並べる / 一覧で並べる", "Cards / List"))
-                .fixedSize()
         }
-        .fixedSize(horizontal: true, vertical: false)
     }
 
     private func stat(_ title: String, _ value: String, bad: Bool = false, compact: Bool = false) -> some View {
