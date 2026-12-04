@@ -25,7 +25,7 @@
 | S-1 | 保存して読み直すと同じ。同じものを 2 度書いても同じバイト列 | `testRichShowRoundTrips`、`testEncodingIsStable` |
 | S-2 | 古いショー（Seat なし・版なし）が 1 つの Seat A として開く。古い既定の名前は Screen に、自分で付けた名前はそのまま | `testOldShowWithoutSeats`、`testTypedNameStays` |
 | S-3 | `clips` の無いファイルはショーとして読まない | `testClipsAreRequired` |
-| S-4 | 同じ id が重なっても落ちない。Seat は直す。レイヤー・Screen は**今は直さない**（既知の穴 F-2） | `testDuplicateSeatIDsAreFixed`、`testDuplicateLayerIDsAreFixed`、`testDuplicateClipIDsDoNotCrash` |
+| S-4 | 同じ id が重なっても落ちない。Seat・Screen・レイヤーは新しい id にして直す（F-2 は直した） | `testDuplicateSeatIDsAreFixed`、`testDuplicateLayerIDsAreFixed`、`testDuplicateClipIDsDoNotCrash` |
 | S-5 | フォルダ: 無いフォルダを指す映像・レイヤーはフォルダ無しに。同じフォルダのレイヤーは並びが隣どうし | `testDanglingFoldersAreCleared`、`testRegroupKeepsFolderLayersTogether` |
 | S-6 | ループ: 短すぎる固定長は最小に、消えた映像への追従は外す、負の値は 0 | `testLoopSettingsAreCleaned` |
 | S-7 | 新しい Seat の名前・映像の id は使われていない物 | `testNewSeatNameAndIDs` |

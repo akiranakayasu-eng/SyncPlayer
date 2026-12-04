@@ -67,7 +67,7 @@
 | ID | 食い違い | 状態 |
 |---|---|---|
 | F-1 | ガイドと README に **Cut** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Cut スレッドの版に合わせて |
-| F-2 | 同じ id のレイヤー・Screen が 1 つのファイルにあっても直さない（Seat と映像だけ直す）。手で直したファイルや複製のバグで入ると、選択・ドラッグが別のものに効く | 未対応（S-4 が「既知」で見張る）。直し方は読み込みで新しい id を振る（見た目は変わらない）。おすすめあり |
+| F-2 | 同じ id のレイヤー・Screen が 1 つのファイルにあっても直さなかった（Seat と映像だけ直していた）。手で直したファイルや複製のバグで入ると、選択・ドラッグが別のものに効く | 直した（読み込みで 2 つ目以降に新しい id を振る。見た目は変わらない。S-4 が見張る） |
 | F-3 | ガイドは「⌘S = 保存」と書いていたが、実際は「別名で保存」を開く（直した） | 直した（このスレッド） |
 | F-4 | ガイドの版が v0.3.8、実際の最新リリースは v0.3.9（直した）。「未リリースの変更」を含むとも書いた | 直した（D-1 が毎回見張る） |
 | F-5 | キー一覧の表に T・⇧Z・⌘0・⇧⌘Y が無かった（直した）。表に同じ行（⌘O / ⌘S）が 2 つあった（直した） | 直した（D-2、D-3） |
@@ -134,7 +134,7 @@ See the Japanese table above (M-1 to M-22): each row gives the feature, where it
 | ID | Drift | State |
 |---|---|---|
 | F-1 | ガイドと README に **Cut** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Cut スレッドの版に合わせて |
-| F-2 | Duplicate layer or Screen ids in one file are not repaired (only Seat ids and clips are) | Open. S-4 watches it as a known gap. Proposed fix: assign new ids when reading (no visible change) |
+| F-2 | Duplicate layer or Screen ids in one file were not repaired (only Seat ids and clips were) | Fixed: later duplicates get new ids when reading; S-4 watches it |
 | F-3 | The guide said ⌘S = Save; the app opens Save As | Fixed here |
 | F-4 | The guide targeted v0.3.8; the newest release is v0.3.9 | Fixed here; D-1 checks every run |
 | F-5 | Key table lacked T, ⇧Z, ⌘0, ⇧⌘Y and had a duplicate row | Fixed here; D-2 and D-3 check every run |

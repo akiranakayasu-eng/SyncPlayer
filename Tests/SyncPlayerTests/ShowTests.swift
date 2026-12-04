@@ -50,17 +50,16 @@ final class ShowTests: XCTestCase {
         XCTAssertEqual(Set(s.seats.map(\.id)).count, 2)
     }
 
-    // S-4 Duplicate layer ids / Screen ids in one file. Known gap (docs/map.md, finding F-2):
-    // the app does not make them distinct, and selection / drag use the id.
+    // S-4 Duplicate layer ids / Screen ids in one file become distinct (docs/map.md F-2, fixed 2026-12-04):
+    // selection and drag go by id.
     func testDuplicateLayerIDsAreFixed() throws {
         let s = try Fixtures.decode(#"""
         {"clips":[{"id":"c1","path":"/a"}],"seats":[{"id":"s","name":"A","outputs":[
           {"id":"o","name":"Screen 1","layers":[{"id":"l","clipID":"c1"},{"id":"l","clipID":"c1"}]},
           {"id":"o","name":"Screen 2","layers":[]}]}]}
         """#)
-        XCTExpectFailure("F-2: duplicate layer or Screen ids in a file are kept") {
-            XCTAssertEqual(Fixtures.problems(s).filter { $0.hasPrefix("duplicate") }, [])
-        }
+        XCTAssertEqual(Fixtures.problems(s).filter { $0.hasPrefix("duplicate") }, [])
+        XCTAssertEqual(s.seats[0].outputs[0].layers.count, 2, "both layers stay")
     }
 
     // S-4 Duplicate clip ids must not stop the app (Transport and enforceOneCut take the first).

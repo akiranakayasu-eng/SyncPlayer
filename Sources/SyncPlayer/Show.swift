@@ -458,6 +458,17 @@ struct Show: Codable, Equatable {
         // Two seats with the same id (hand-edited file) would be one seat: give the later one a new id.
         var seen = Set<String>()
         for i in seats.indices { if !seen.insert(seats[i].id).inserted { seats[i].id = UUID().uuidString } }
+        // The same for Screens and layers (a hand-edited file or an old duplicate): selection and drag go by id.
+        var seenOutputs = Set<String>(), seenLayers = Set<String>()
+        for k in seats.indices {
+            for o in seats[k].outputs.indices {
+                if !seenOutputs.insert(seats[k].outputs[o].id).inserted { seats[k].outputs[o].id = UUID().uuidString }
+                for l in seats[k].outputs[o].layers.indices
+                where !seenLayers.insert(seats[k].outputs[o].layers[l].id).inserted {
+                    seats[k].outputs[o].layers[l].id = UUID().uuidString
+                }
+            }
+        }
         seatID = seats[0].id
         loopTogether = try c.decodeIfPresent(Bool.self, forKey: .loopTogether) ?? true
         loopLength = max(0, try c.decodeIfPresent(Double.self, forKey: .loopLength) ?? 0)
