@@ -51,6 +51,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: Layers 右クリック「映像を替える…」で、そのレイヤーを先に選ぶようにした**。前は選び直さないため、右の Properties には前から選んでいた別のレイヤーの値が出たままで、「プロパティが消えた」ように見えた（位置・拡大・回転・四隅・メッシュ・不透明度は替えても保たれる）。Right-click → "Replace Clip…" now selects that layer first; before, Properties kept showing the previously selected layer, which looked like the properties were lost.
 - **Windows: 別の Seat の Screen をここで編集できるようにした**（Mac の #148・#173 と同じ）: Seat が 2 つ以上あると Screens の見出しに「Seat ▾」が出る。別の Seat を選ぶと、その Seat の Screen が一覧とプレビューに出て、レイヤー・プロパティ・Cut・マスクをここで直せる（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま。Display・全画面・Screen の追加・削除・名前変更は自分の Seat のときだけ。「この PC の Seat に戻る」で戻る。
 - **Windows: 一覧の空白のクリックで選択を外す・目玉で隠しても選択は残す・右の列を 260 まで狭くできる**（Mac の #176 と同じ）: Layers と Footage の行のない所をクリックすると何も選ばない。目玉でレイヤーを隠しても、そのレイヤーの選択は残る。Properties の列は 260 まで狭くでき、Cut のツールは折り返し、スライダーは縮む（開いたときの幅は 380 のまま）。
 - **Mac: 「枠を形にぴったり合わせる」を元に戻せるようにした**（2026-12-05）: Cut 編集窓の切り抜きのアイコンの隣に「枠を映像全体に戻す」ボタン（点線の四角）を足した（右クリックにも同じ項目）。枠が映像全体に戻り、パスは映像の中の同じ場所に残る。枠がもともと全体のときは押せない。
