@@ -954,6 +954,19 @@ struct Sidebar: View {
         }
     }
 
+    private var layersHeader: some View {
+            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
+                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
+                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
+    }
+
+    private var clipsHeader: some View {
+                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
+                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
+                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
+                             colKey: "clips")
+    }
+
     var body: some View {
         // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
         // as their rows (they do not scroll themselves), so the wheel moves this column.
@@ -971,9 +984,7 @@ struct Sidebar: View {
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
+            layersHeader
             ScrollViewReader { proxy in
             List {
                 // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
@@ -1017,10 +1028,7 @@ struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 6) {
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
-                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
-                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
-                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
-                             colKey: "clips")
+                clipsHeader
                 ScrollViewReader { proxy in
                 List {
                     ForEach(model.footageRows) { row in
