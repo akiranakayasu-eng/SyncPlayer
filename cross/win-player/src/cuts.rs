@@ -18,6 +18,8 @@ const I_SWAP_IN_OUT: &str = "\u{e18c}";
 const I_FIT: &str = "\u{e1d4}";
 const I_CLEAR: &str = "\u{e69a}";
 pub(super) const I_HAND: &str = "\u{e57c}";
+/// arrow-clockwise: the pointer just outside a corner of the box (a turn).
+const I_TURN: &str = "\u{e036}";
 const MAX_ZOOM: f32 = 16.0;
 /// Zoomed out down to half the window (Mac, Akira 2026-12-04); the picture can then be moved inside it.
 const MIN_ZOOM: f32 = 0.5;
@@ -394,6 +396,26 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         }
         (s.pen_tap, s.tap_reduce, s.tap_toggle, s.marquee.1) = (None, None, None, None);
     }
+    // the pointer shows what a press would do, already when it is only over it (Mac #158)
+    let over = match &s.drag {
+        Some((grip, _, _)) => Some((*grip, true)),
+        None if r.hovered() && !r.dragged_by(egui::PointerButton::Middle) => pointer.and_then(|q| if s.hand || ctrl { Some(Grip::Pan) } else { xform_hit(cut, &s.picks, q, area) }).map(|g| (g, false)),
+        None => None,
+    };
+    if let Some((grip, dragging)) = over {
+        if let Some(icon) = pointer_for(grip, dragging) { ui.ctx().set_cursor_icon(icon); }
+        if grip == Grip::Rotate {
+            // no turning arrow among the system pointers: one is drawn where the pointer is
+            if let Some(q) = pointer {
+                let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("turn-pointer")));
+                let font = egui::FontId::new(18.0, egui::FontFamily::Name(crate::fonts::ICONS.into()));
+                for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
+                    top.text(q + d, egui::Align2::CENTER_CENTER, I_TURN, font.clone(), Color32::BLACK);
+                }
+                top.text(q, egui::Align2::CENTER_CENTER, I_TURN, font, Color32::WHITE);
+            }
+        }
+    }
 
     let picture = ui.painter_at(window);
     let painter = ui.painter_at(window.expand(5.0));
@@ -532,6 +554,21 @@ pub fn xform_hit(cut: &Cut, picks: &BTreeSet<usize>, at: Pos2, area: Rect) -> Op
     if let Some(i) = handles.iter().position(|h| h.distance(at) <= 7.0) { return Some(Grip::Scale(i)); }
     let outside = !b.expand(1.0).contains(at);
     [0, 2, 4, 6].iter().any(|&i| { let d = handles[i].distance(at); d > 7.0 && d <= 22.0 && outside }).then_some(Grip::Rotate)
+}
+
+/// The system pointer for what a press does (Mac #158): the box's sides and corners scale (two-way
+/// arrows), the hand moves the view (open, closed while dragging). A turn hides it: its arrow is drawn.
+pub fn pointer_for(grip: Grip, dragging: bool) -> Option<egui::CursorIcon> {
+    use egui::CursorIcon as C;
+    Some(match grip {
+        Grip::Pan => if dragging { C::Grabbing } else { C::Grab },
+        Grip::Scale(0 | 4) => C::ResizeNwSe,
+        Grip::Scale(2 | 6) => C::ResizeNeSw,
+        Grip::Scale(1 | 5) => C::ResizeVertical,
+        Grip::Scale(_) => C::ResizeHorizontal,
+        Grip::Rotate => C::None,
+        _ => return None,
+    })
 }
 
 /// The picked points and their handles scaled or turned, from the Cut as it was at the press; the
@@ -768,6 +805,16 @@ mod tests {
         assert_eq!(xform_hit(&c, &all, pos2(82.0, 83.0), area), Some(Grip::Scale(4)));
         assert_eq!(xform_hit(&c, &all, pos2(50.0, 18.0), area), Some(Grip::Scale(1)));
         assert_eq!(xform_hit(&c, &all, pos2(90.0, 90.0), area), Some(Grip::Rotate));
+        // the pointer over them (Mac #158)
+        use egui::CursorIcon as C;
+        assert_eq!(pointer_for(Grip::Scale(4), false), Some(C::ResizeNwSe));
+        assert_eq!(pointer_for(Grip::Scale(2), false), Some(C::ResizeNeSw));
+        assert_eq!(pointer_for(Grip::Scale(1), false), Some(C::ResizeVertical));
+        assert_eq!(pointer_for(Grip::Scale(7), false), Some(C::ResizeHorizontal));
+        assert_eq!(pointer_for(Grip::Rotate, false), Some(C::None));
+        assert_eq!(pointer_for(Grip::Pan, false), Some(C::Grab));
+        assert_eq!(pointer_for(Grip::Pan, true), Some(C::Grabbing));
+        assert_eq!(pointer_for(Grip::Point(0), false), None);
         assert_eq!(xform_hit(&c, &all, pos2(70.0, 70.0), area), None);
         assert_eq!(xform_hit(&c, &all, pos2(99.0, 99.0), area), None);
         let near = |c: &Cut, i: usize, x: f64, y: f64| assert!((c.shape[i].x - x).abs() < 1e-4 && (c.shape[i].y - y).abs() < 1e-4, "{i}: {:?} not {x} {y}", c.shape[i]);

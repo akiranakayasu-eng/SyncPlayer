@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Cut editor pointer (Windows):** with several points picked, the pointer already changes when it is only over the box: two-way arrows on its handles (straight on the sides, slanted on the corners), a turning arrow just outside a corner; the hand tool shows an open hand (closed while dragging) (Mac #158).
 - **Right column (Windows):** Properties is never narrower than 380, so its tools are not cut at the left (Mac #154).
 - **Preview (Windows):** right-click a layer to choose it and open its menu: Clear Properties (position/size/rotation, corner pin, mesh, all), Hide/Show, Duplicate, Bring Forward/Send Backward, Delete Layer (the movie stays in Footage); the same items end the mesh editing menu (Mac #152). The Cut editor zooms out to 50 % and the picture can be moved inside the window; like the preview it shows the zoom (as "View 200 %", only how the editor shows the picture; the Scale tooltip says it is a different thing), has a hand tool (double-click to show all, the preview's hand too) and the preview's background switch, and no magnifier buttons. Its "fit the frame to the shape" button now shows a crop mark.
 - **Footage (Windows):** shown as the store of every movie of the show (a heading and one line: import, info, distribution; what plays, and editing, is in Layers). Its rows' menu no longer has the sound and loop items (Layers rows keep them), as on the Mac (#150).
@@ -42,6 +43,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Cut 編集窓のポインタを、乗せただけで変える**（Mac の #158 と同じ）: 複数の点を選んだときの囲みのつまみの上では拡大縮小の矢印（辺は上下か左右、角は斜め）、角の少し外では回転の矢印、手のひらツールでは開いた手（ドラッグ中は握った手）。
 - **Windows: 右の Properties 欄を 380 より狭くしない**（Mac の #154 と同じ）: 道具の列より狭くなって左が切れることが無いようにした。
 - **Windows: Preview でレイヤーを右クリックするとメニュー、Cut の編集ウィンドウは 50% まで縮小**（2026-12-04、Mac の #152 などと同じ）: 右クリックでそのレイヤーを選び、「プロパティをクリア」（位置・大きさ・回転／四隅／メッシュ／変形すべて）、隠す・見せる、複製、手前へ・奥へ、レイヤーを消す（Footage の映像は残る）。メッシュ編集中のメニューの末尾にも同じ項目。Cut の編集ウィンドウは 50% まで縮小でき、縮小中は絵を窓の中で動かせる。Preview と同じく拡大率の表示（「表示 200 %」。編集窓の見え方だけで、Properties の「大きさ」とは別とホバーで説明）・手のひらツール（ダブルクリックで全体を表示。Preview の手のひらも同じ）・背景の切り替え（Preview と同じ設定）を足し、虫眼鏡の＋−は外した。「枠を形にぴったり合わせる」のアイコンを切り抜きの図にした。CI の自動試験で確認。
 - **Mac: Cut 編集窓の独立再生のボタンを、再生/停止と「最初に戻す」だけにした**（2026-12-04）: 「全体の再生位置に合わせる」リンクのボタンを外し、この窓の再生を 0 秒に戻すボタンを足した。
