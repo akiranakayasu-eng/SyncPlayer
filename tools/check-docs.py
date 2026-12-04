@@ -11,6 +11,7 @@ def read(p): return (root / p).read_text(encoding="utf-8")
 
 # Gaps already known and accepted (id -> why). New findings fail the run.
 KNOWN = {
+    "D-10": "the guide has no section about Cut yet (docs/map.md, finding F-1)",
     "D-9": "EditMode.mesh is dead code; removal waits for the Cut / Preview threads (docs/map.md, cleanup R-1)",
 }
 
@@ -112,7 +113,8 @@ if re.search(r"enum EditMode \{[^}]*\bmesh\b", edit_src):
 
 # D-10 The headline features are described in the guide (a new feature needs a line in the guide).
 for term in ("Cut", "Seat Map", "Mesh", "Edge Blend", "素材をまとめる"):
-    if term not in guide: bad("D-10", f"the guide does not mention '{term}'")
+    if not re.search(r"^#+ .*" + re.escape(term), guide, re.M) and guide.count(term) < 3:
+        bad("D-10", f"the guide has no section (heading) about '{term}'")
 
 # (kept for later) Release notes exist for the newest released version.
 if rel and f"v{rel[0]}" not in read("tools/release-notes.md") and rel[0] not in read("tools/release-notes.md"):

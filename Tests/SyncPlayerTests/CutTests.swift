@@ -29,9 +29,14 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(idx, 1)
         XCTAssertEqual(d.shape.count, 4)
         // every old point of the curve is still on the new two pieces
-        let after = (0...20).map { d.segmentPoint($0 <= 10 ? 0 : 1, $0 <= 10 ? Double($0) / 10 : Double($0 - 10) / 10)! }
+        var after: [(x: Double, y: Double)] = []
+        for seg in 0...1 {
+            for i in 0...10 { after.append(d.segmentPoint(seg, Double(i) / 10.0)!) }
+        }
         func dist(_ a: (x: Double, y: Double), _ pts: [(x: Double, y: Double)]) -> Double {
-            pts.map { hypot($0.x - a.x, $0.y - a.y) }.min() ?? 1
+            var best = 1.0
+            for q in pts { best = min(best, hypot(q.x - a.x, q.y - a.y)) }
+            return best
         }
         for p in before { XCTAssertLessThan(dist(p, after), 0.06, "old curve point \(p) is near the new curve") }
         XCTAssertNil(Cut(id: "e", name: "e").segmentPoint(0, 0.5), "no outline, no point")
@@ -185,7 +190,9 @@ final class CutTests: XCTestCase {
 
     // C-13 The warp starts from a fitted picture, never outside the Screen.
     func testFitCorners() {
-        for (view, video) in [(16.0 / 9, 16.0 / 9), (16.0 / 9, 4.0 / 3), (9.0 / 16, 16.0 / 9), (1, 1), (0, 1), (1, 0)] {
+        let wide = 16.0 / 9, tall = 9.0 / 16, four3 = 4.0 / 3
+        let cases: [(Double, Double)] = [(wide, wide), (wide, four3), (tall, wide), (1, 1), (0, 1), (1, 0)]
+        for (view, video) in cases {
             let c = Warp.fitCorners(viewAspect: view, videoAspect: video)
             XCTAssertEqual(c.count, 8)
             XCTAssertTrue(c.allSatisfy { $0 >= -1e-9 && $0 <= 1 + 1e-9 }, "\(view) \(video)")
@@ -202,9 +209,11 @@ final class CutTests: XCTestCase {
 
     // C-14 The corner-pin map and its inverse agree, for a square and for a slanted quad.
     func testHomographyRoundTrip() {
-        for q in [[0.0, 0, 1, 0, 1, 1, 0, 1], [0.1, 0.1, 0.9, 0.2, 0.8, 0.9, 0.2, 0.7]] {
+        let quads: [[Double]] = [[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], [0.1, 0.1, 0.9, 0.2, 0.8, 0.9, 0.2, 0.7]]
+        let probes: [(Double, Double)] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.5), (0.2, 0.9)]
+        for q in quads {
             let h = Warp.Homography(q)
-            for (u, v) in [(0.0, 0.0), (1, 0), (1, 1), (0, 1), (0.5, 0.5), (0.2, 0.9)] {
+            for (u, v) in probes {
                 let p = h.map(u, v)
                 let b = h.unmap(p.x, p.y)
                 XCTAssertNotNil(b)

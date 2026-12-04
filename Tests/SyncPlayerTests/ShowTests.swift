@@ -53,12 +53,12 @@ final class ShowTests: XCTestCase {
     // S-4 Duplicate layer ids / Screen ids in one file. Known gap (docs/map.md, finding F-2):
     // the app does not make them distinct, and selection / drag use the id.
     func testDuplicateLayerIDsAreFixed() throws {
+        let s = try Fixtures.decode(#"""
+        {"clips":[{"id":"c1","path":"/a"}],"seats":[{"id":"s","name":"A","outputs":[
+          {"id":"o","name":"Screen 1","layers":[{"id":"l","clipID":"c1"},{"id":"l","clipID":"c1"}]},
+          {"id":"o","name":"Screen 2","layers":[]}]}]}
+        """#)
         XCTExpectFailure("F-2: duplicate layer or Screen ids in a file are kept") {
-            let s = try Fixtures.decode(#"""
-            {"clips":[{"id":"c1","path":"/a"}],"seats":[{"id":"s","name":"A","outputs":[
-              {"id":"o","name":"Screen 1","layers":[{"id":"l","clipID":"c1"},{"id":"l","clipID":"c1"}]},
-              {"id":"o","name":"Screen 2","layers":[]}]}]}
-            """#)
             XCTAssertEqual(Fixtures.problems(s).filter { $0.hasPrefix("duplicate") }, [])
         }
     }
