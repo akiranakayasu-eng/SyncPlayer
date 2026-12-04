@@ -852,6 +852,83 @@ fn a_press_on_the_number_column_does_not_choose_the_layer() {
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
 
+/// The clips of the layers asked for, and whether the last one is the chosen layer.
+fn added(u: &Ui2, asked: &[Change]) -> (Vec<String>, bool) {
+    match asked {
+        [Change::AddLayers { screen, layers }] => {
+            assert_eq!(screen, "o1");
+            (layers.iter().map(|l| l.0.clone()).collect(), layers.last().is_some_and(|l| u.edit.chosen_id() == Some(l.1.as_str())))
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Mac #122: a clip, or every picked one, as new layers from the Footage menu; + takes the chosen clip.
+#[test]
+fn footage_becomes_new_layers() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    let at = in_list(&u, "bravo.mp4");
+    u.right_click(at);
+    u.take();
+    let item = u.find("Add as New Layer");
+    u.click(item);
+    let asked = u.take();
+    assert_eq!(added(&u, &edits(&asked)), (vec!["c1".into()], true));
+    assert!(!asked.iter().any(|a| matches!(a, Action::Notice(_))), "one layer says nothing");
+    // two picked: made in the list's order, so the last of the list is in front and chosen
+    u.time_passes();
+    let first = in_list(&u, "charlie.mp4");
+    u.click(first);
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    let second = in_list(&u, "alpha.mp4");
+    u.click(second);
+    u.modifiers = Modifiers::NONE;
+    u.time_passes();
+    u.take();
+    u.right_click(second);
+    u.take();
+    assert!(u.find_all("Add as New Layer").is_empty());
+    let item = u.find("Add 2 Clips as New Layers");
+    u.click(item);
+    let asked = u.take();
+    assert_eq!(added(&u, &edits(&asked)), (vec!["c2".into(), "c3".into()], true), "{asked:?}");
+    assert!(asked.contains(&Action::Notice("Added 2 layers".into())), "{asked:?}");
+    // the + of Layers takes the clip chosen in Footage
+    u.time_passes();
+    let row = in_list(&u, "charlie.mp4");
+    u.click(row);
+    u.prefs.left_tab = 0;
+    u.time_passes();
+    u.take();
+    let plus = layers_bar(&u, I_PLUS);
+    u.click(plus);
+    match edits(&u.take()).as_slice() {
+        [Change::AddLayer { clip, .. }] => assert_eq!(clip, "c3"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Mac #128: the # follows the folders, and the followed Duration has the loop mark.
+#[test]
+fn the_number_column_follows_the_folders_and_the_loop_is_marked() {
+    let mut u = with_a_folder();
+    let beside = |u: &Ui2, n: &str, name: &str| u.find_all(n).into_iter().any(|p| p.x < 50.0 + 20.0 && (p.y - in_list(u, name).y).abs() < 6.0);
+    for (n, name) in [("1", "bravo.mp4"), ("2", "Group"), ("2.1", "alpha.mp4"), ("2.2", "charlie.mp4")] { assert!(beside(&u, n, name), "{n} {name}"); }
+    // closed: the folder keeps its number
+    u.view.outputs[0].folders[0].open = false;
+    u.view.outputs[0].folders.push(crate::folders::FolderView { id: "e".into(), name: "Empty".into(), open: true });
+    u.time_passes();
+    for (n, name) in [("1", "Empty"), ("2", "bravo.mp4"), ("3", "Group")] { assert!(beside(&u, n, name), "{n} {name}"); }
+    // the loop mark stands in the row of the clip the loop follows, the chosen row too
+    assert!(u.find_all(I_REPEAT).iter().all(|p| p.x > 250.0));
+    u.view.loop_clip = Some("c1".into());
+    u.time_passes();
+    assert!(u.find_all(I_REPEAT).iter().any(|p| p.x < 250.0 && (p.y - in_list(&u, "bravo.mp4").y).abs() < 6.0));
+}
+
 #[test]
 fn setup_has_the_exhibition_switches() {
     let mut u = Ui2::new();
@@ -894,7 +971,8 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
     let plus = layers_bar(&u, I_PLUS);
     u.click(plus);
     match edits(&u.take()).as_slice() {
-        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c1", false)),
+        // nothing is chosen in Footage: the show's first clip
+        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c2", false)),
         other => panic!("{other:?}"),
     }
 }
