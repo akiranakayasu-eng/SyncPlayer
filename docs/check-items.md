@@ -10,7 +10,7 @@
 
 | 何を | どう回すか | いつ |
 |---|---|---|
-| 自動試験（S・C・N） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
+| 自動試験（S・C・N・H） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
 | ドキュメントのずれ（D） | `python3 tools/check-docs.py`。CI の `docs` ジョブ。ほかに `ios/check-shared.sh`（iOS と Mac の共通ファイルが同じ） | PR のたび（自動） |
 | Windows の共通の通信（proto） | `cargo test --release`（`cross/proto`）。CI の `proto` ジョブ。Windows 本体の試験は Windows スレッドの担当（`cross/win-player/回帰項目.md`） | PR のたび（自動） |
 | 画面を操作する確認（U） | Pro が空いているとき Claude が自分で操作する（手順は下）。起動の前に Akira さんへ「何を・何のため・何秒」を 1 行で知らせ、Cut スレッドと調整する | 版を出す前・大きな変更のあと |
@@ -71,6 +71,16 @@
 | N-7 | 列見出し: 昇順 → 降順 → 元の順 | `testNextSort` |
 | N-8 | ポートは 47800・47801 のまま | `testPorts` |
 
+### H: 配る・まとめる（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| H-1 | マスターが配るショーは、ファイル名だけで（ホームフォルダ名が出ない）、ほかは同じ | `testPayloadHasNoFolders` |
+| H-2 | 改訂番号はショーが変わると変わり、同じなら同じ | `testRevision` |
+| H-3 | 映像の無いショーと 1 MB を超えるショーは配らない | `testPayloadLimits` |
+| H-4 | 素材をまとめる: 映像とマスクを写し、相対パスにし、同名は -2、見つからないものを報告、既にあるフォルダには書かない | `testCollectRun` |
+| H-5 | 同じ映像を 2 回使っても写すのは 1 回 | `testCollectCopiesOnce` |
+
 ### D: ドキュメントと仕様のずれ（自動、`tools/check-docs.py`）
 
 | ID | 守ること |
@@ -88,11 +98,11 @@
 
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
-起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Cut スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
+U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物のアプリを起動して命令ポートから動かす）が自動で確かめる。CI の `ui-smoke` ジョブでも回る（今は参考情報）。そのほかは次のとおり、Pro で。起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Cut スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
 
 | ID | 流れ | 見るもの（操作 → 期待する結果） |
 |---|---|---|
-| U-1 | ショーを作る | 練習用のショーを開く → 窓の題に版が出て、Screen が 1 つ、レイヤーが 4 つ |
+| U-1 | ショーを開く | アプリが起動して /status に答える、Screen とレイヤーの数が合う（`tools/ui-smoke.sh` が自動で確かめる。CI の `ui-smoke`） |
 | U-2 | 素材を入れる | Footage で映像を足す・フォルダに入れる・外す → 一覧と Layers の表示が合う、外す前に使っている所が出る |
 | U-3 | Cut | Footage の Cuts で矩形を作る → Layers に出す → プレビューで形が出る。点の追加・削除・形ごと動かす |
 | U-4 | 画面の調整 | E・W で点を動かす、0 で戻す → プレビューと Screen の窓が同じ形。ラベル・格子・Esc で終える |
@@ -135,7 +145,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### First run
 
