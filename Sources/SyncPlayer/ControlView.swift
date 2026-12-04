@@ -755,6 +755,12 @@ struct Sidebar: View {
                 .disabled(!model.isMaster && model.show.loopClip != l.clipID)   // turning it off always works
             Button(l.visible ? L("隠す", "Hide") : L("見せる", "Show")) { model.visibleBinding(l.id).wrappedValue.toggle() }
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
+            // The mesh follows the Cut's outline (the same switch as Corner Pin & Mesh); greyed with no outline to follow.
+            Button { layerTarget(l.id); model.setMeshFit(!l.look.meshFitOn) } label: {
+                let t = L("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape")
+                if l.look.meshFitOn { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
+            .disabled(!l.look.meshFitOn && !(model.show.cut(of: l).map { $0.shape.count >= 3 && !$0.invert } ?? false))
             Divider()
             Button(L("手前へ", "Bring Forward")) { layerTarget(l.id); model.moveLayer(1) }
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
