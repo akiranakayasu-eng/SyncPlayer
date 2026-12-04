@@ -149,7 +149,13 @@ Windows 版（`cross/win-player`）には回帰項目と `cargo test` がすで�
 
 ### 初回チェックの結果
 
-最初の実行の結果は [map.md](map.md) の「仕様の食い違い」と、このスレッドの報告にある。
+2026-12-04 の最初の実行（main 77b8e56 から）。
+
+- 自動試験 約 60 件・docs 検査・実アプリの起動確認がすべて通る状態にした。CI には Mac 側の試験が 1 つも無く、build だけだった
+- 見つかって直した: 同じ id のレイヤー・Screen が 1 ファイルにあっても直されなかった（F-2）／ガイドの版とキー表のずれ（F-3〜F-5）／CI が赤を見逃す書き方（`swift test | tee` の終了コード）を最初から避けた
+- 見つかって残した: ガイドと README に Cut の節が無い（F-1。D-10 が見張る）
+- 整理した: 使われていない `EditMode.mesh`、AppModel から点検とキーを別ファイルへ（3415 → 2890 行）、レイヤーの並び替えを純粋な関数へ（L-1〜L-7）
+- 続きの候補: Footage と Layers のフォルダ操作の共通化（R-3）、`ControlView.swift` の分割（R-6）、W と B の重複キー（R-2。Akira さんの判断）
 
 ## English
 
@@ -177,4 +183,4 @@ The Japanese table above lists tests worth adding on the Windows side (same ids 
 
 ### First run
 
-Results of the first run are in the "Spec drift" section of [map.md](map.md) and in this thread's report.
+First run on 2026-12-04 (from main 77b8e56): about 60 automatic tests, the docs check and a real-app start now pass in CI (before, CI only built the app and had no Mac tests). Fixed: duplicate layer / Screen ids (F-2), guide version and key-table drift (F-3 to F-5). Left: no Cut section in the guide or README (F-1, watched by D-10). Cleaned up: dead `EditMode.mesh`, `AppModel.swift` split (3,415 → 2,890 lines), layer ordering as pure functions (L-1 to L-7). Candidates next: R-3, R-6, and the duplicate W / B key (R-2, Akira's call).
