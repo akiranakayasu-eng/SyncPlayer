@@ -716,7 +716,7 @@ fn controls(cut: &Cut, seg: usize) -> [(f64, f64); 4] {
 
 fn lerp(p: (f64, f64), q: (f64, f64), t: f64) -> (f64, f64) { (p.0 + (q.0 - p.0) * t, p.1 + (q.1 - p.1) * t) }
 
-fn segment_point(cut: &Cut, seg: usize, t: f64) -> (f64, f64) {
+pub(crate) fn segment_point(cut: &Cut, seg: usize, t: f64) -> (f64, f64) {
     let [a, b, c, d] = controls(cut, seg);
     let (ab, bc, cd) = (lerp(a, b, t), lerp(b, c, t), lerp(c, d, t));
     lerp(lerp(ab, bc, t), lerp(bc, cd, t), t)
