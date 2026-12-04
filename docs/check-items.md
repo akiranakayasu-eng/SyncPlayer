@@ -135,6 +135,18 @@ U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物の�
 | P-5 | 見た目の判断 | Pro・Windows | 色・文字の大きさ・押しやすさ（目でしか決められない） |
 | P-6 | Mac と Windows で同じ結果 | 同じショーを両方で | 共通の試験用ショー（`cross/win-player/test/*.syncshow`）で Cut・四隅・メッシュの形が同じ |
 
+### Windows への提案（実装は Windows のスレッドの判断）
+
+Windows 版（`cross/win-player`）には回帰項目と `cargo test` がすでにある（`回帰項目.md`）。Mac の試験と同じ約束を Windows でも確かめるなら、次を足す候補。
+
+| 元の項目 | Windows で足す試験の案 |
+|---|---|
+| S-4（同じ id の Seat・Screen・レイヤー） | 同じ id を含むショーを読んだあと id が重ならない（Mac は 12/4 に直した） |
+| S-5・L-1〜L-7（フォルダと順番） | 乱数の操作（手前へ・奥へ・ドロップ・フォルダの出し入れ）を 200 通り流して、レイヤーが増減せずフォルダの塊が離れない |
+| C-6・C-7（1 映像 1 Cut、古いショーの分割） | 複数 Cut の古いショーが、Mac と同じ結果に分かれる |
+| P-6（Mac と同じ結果） | `cross/win-player/test/*.syncshow` を Mac の `Show` でも読み、Cut・四隅・メッシュの数値が同じ |
+| N-1・N-3 | `cross/proto` の知らせと時計の試験は既にある。null を書かない・古い知らせが読めることを足す |
+
 ### 初回チェックの結果
 
 最初の実行の結果は [map.md](map.md) の「仕様の食い違い」と、このスレッドの報告にある。
@@ -158,6 +170,10 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 ### Items
 
 The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+
+### Windows suggestions
+
+The Japanese table above lists tests worth adding on the Windows side (same ids / folder order / Cut rules and the shared sample shows read by both); the Windows thread decides.
 
 ### First run
 
