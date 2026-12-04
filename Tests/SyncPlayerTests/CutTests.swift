@@ -1,0 +1,233 @@
+import XCTest
+@testable import SyncPlayer
+
+/// C-: Cut and mesh (docs/check-items.md section C).
+final class CutTests: XCTestCase {
+    // C-1 A Cut's rectangle stays inside the frame and is not smaller than 1 %.
+    func testClamp() throws {
+        let c = try JSONDecoder().decode(Cut.self, from: Data(#"{"id":"k","x":0.9,"y":-1,"w":5,"h":0}"#.utf8))
+        XCTAssertEqual(c.w, 1); XCTAssertEqual(c.h, 0.01)
+        XCTAssertGreaterThanOrEqual(c.x, 0); XCTAssertLessThanOrEqual(c.x + c.w, 1 + 1e-12)
+        XCTAssertGreaterThanOrEqual(c.y, 0); XCTAssertLessThanOrEqual(c.y + c.h, 1 + 1e-12)
+    }
+
+    // C-2 An outline of fewer than 3 points is no outline.
+    func testShortOutlineIsDropped() throws {
+        let c = try JSONDecoder().decode(Cut.self, from: Data(#"{"id":"k","shape":[{"x":0,"y":0},{"x":1,"y":1}]}"#.utf8))
+        XCTAssertTrue(c.shape.isEmpty)
+    }
+
+    // C-3 Adding a point keeps the outline's look (the curve is split, not changed).
+    func testInsertPointKeepsTheCurve() {
+        var c = Fixtures.rect()
+        var p0 = CutPoint(0.1, 0.1); p0.ox = 0.1; p0.oy = 0.9
+        var p1 = CutPoint(0.9, 0.1); p1.ix = 0.9; p1.iy = 0.9
+        c.shape = [p0, p1, CutPoint(0.5, 0.95)]
+        let before = (0...10).map { c.segmentPoint(0, Double($0) / 10)! }
+        var d = c
+        let idx = d.insertPoint(onSegment: 0, at: 0.4)
+        XCTAssertEqual(idx, 1)
+        XCTAssertEqual(d.shape.count, 4)
+        // every old point of the curve is still on the new two pieces
+        var after: [(x: Double, y: Double)] = []
+        for seg in 0...1 {
+            for i in 0...10 { after.append(d.segmentPoint(seg, Double(i) / 10.0)!) }
+        }
+        func dist(_ a: (x: Double, y: Double), _ pts: [(x: Double, y: Double)]) -> Double {
+            var best = 1.0
+            for q in pts { best = min(best, hypot(q.x - a.x, q.y - a.y)) }
+            return best
+        }
+        for p in before { XCTAssertLessThan(dist(p, after), 0.06, "old curve point \(p) is near the new curve") }
+        XCTAssertNil(Cut(id: "e", name: "e").segmentPoint(0, 0.5), "no outline, no point")
+    }
+
+    // C-3 Insert at the ends of the range does not create a double point.
+    func testInsertPointClampsT() {
+        var c = Fixtures.rect(); c.shape = Fixtures.roundShape(6)
+        let n = c.shape.count
+        _ = c.insertPoint(onSegment: 5, at: 5)   // t is limited; the segment wraps to point 0
+        XCTAssertEqual(c.shape.count, n + 1)
+    }
+
+    // C-4 Fit the rectangle to the outline: the outline keeps its place in the movie.
+    func testFitRectToShapeKeepsPlace() {
+        var c = Cut(id: "k", name: "k", x: 0, y: 0, w: 1, h: 1)
+        c.shape = [CutPoint(0.2, 0.3), CutPoint(0.6, 0.3), CutPoint(0.6, 0.8), CutPoint(0.2, 0.8)]
+        let moviePoints = c.shape.map { (c.x + $0.x * c.w, c.y + $0.y * c.h) }
+        c.fitRectToShape()
+        XCTAssertEqual(c.x, 0.2, accuracy: 1e-9); XCTAssertEqual(c.w, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(c.y, 0.3, accuracy: 1e-9); XCTAssertEqual(c.h, 0.5, accuracy: 1e-9)
+        let now = c.shape.map { (c.x + $0.x * c.w, c.y + $0.y * c.h) }
+        for (a, b) in zip(moviePoints, now) { XCTAssertEqual(a.0, b.0, accuracy: 1e-9); XCTAssertEqual(a.1, b.1, accuracy: 1e-9) }
+        // an inverted outline is not shrunk (its picture is the outside)
+        var inv = Cut(id: "i", name: "i"); inv.shape = c.shape; inv.invert = true
+        inv.fitRectToShape()
+        XCTAssertEqual(inv.w, 1)
+    }
+
+    // C-5 shapeKey changes when the outline changes and is empty without one.
+    func testShapeKey() {
+        var c = Fixtures.rect()
+        XCTAssertEqual(c.shapeKey, "")
+        c.shape = Fixtures.roundShape(5)
+        let k1 = c.shapeKey
+        c.shape[0].x += 0.01
+        XCTAssertNotEqual(k1, c.shapeKey)
+        c.invert = true
+        XCTAssertNotEqual(k1, c.shapeKey)
+    }
+
+    // C-6 One Cut per movie: extra Cuts are dropped and every layer shows its movie's Cut.
+    func testEnforceOneCut() {
+        var s = Fixtures.richShow()
+        s.clips[1].cuts.append(Fixtures.rect("k2"))
+        s.seats[0].outputs[0].layers[1].cutID = "k2"
+        XCTAssertTrue(s.enforceOneCut())
+        XCTAssertEqual(s.clips[1].cuts.map(\.id), ["k1"])
+        XCTAssertEqual(s.seats[0].outputs[0].layers[1].cutID, "k1")
+        XCTAssertEqual(Fixtures.problems(s), [])
+        XCTAssertFalse(s.enforceOneCut(), "second time nothing changes")
+        // a layer of a movie without a Cut must not point at one
+        s.seats[0].outputs[1].layers[0].cutID = "k1"
+        XCTAssertTrue(s.enforceOneCut())
+        XCTAssertNil(s.seats[0].outputs[1].layers[0].cutID)
+    }
+
+    // C-6 enforceOneCut keeps the layer's corners and mesh.
+    func testEnforceOneCutKeepsTheLook() {
+        var s = Fixtures.richShow()
+        s.seats[0].outputs[0].layers[1].cutID = nil
+        let look = s.seats[0].outputs[0].layers[1].look
+        XCTAssertTrue(s.enforceOneCut())
+        XCTAssertEqual(s.seats[0].outputs[0].layers[1].look, look)
+    }
+
+    // C-7 A show made when a movie could have several Cuts is split into one movie entry per Cut.
+    func testSplitLegacyCuts() {
+        var s = Show()
+        var clip = Clip(id: "c1", path: "/a.mov")
+        clip.cuts = [Fixtures.rect("k1"), Fixtures.rect("k2")]
+        s.clips = [clip]
+        func layer(_ id: String, _ cut: String?) -> Layer { var l = Layer(clipID: "c1"); l.id = id; l.cutID = cut; return l }
+        s.seats[0].outputs = [OutputConfig(name: "S", layers: [layer("a", "k1"), layer("b", "k2"), layer("c", nil), layer("d", "gone")])]
+        s.splitLegacyCuts()
+        let ls = s.seats[0].outputs[0].layers
+        XCTAssertEqual(ls[0].clipID, "c1")
+        XCTAssertNotEqual(ls[1].clipID, "c1", "a second Cut moves onto a copy of the movie")
+        XCTAssertNotEqual(ls[2].clipID, "c1", "the whole movie goes onto a copy without a Cut")
+        XCTAssertNotEqual(ls[1].clipID, ls[2].clipID)
+        XCTAssertNil(ls[3].cutID, "a Cut that is gone is cleared")
+        XCTAssertEqual(s.clips.count, 3)
+        XCTAssertTrue(s.clips.allSatisfy { $0.cuts.count <= 1 })
+        s.enforceOneCut()
+        XCTAssertEqual(Fixtures.problems(s).filter { !$0.hasPrefix("layer d") }, [])
+    }
+
+    // C-8 Duplicating a layer's movie gives the copy its own Cut with a new id.
+    func testCloneClipWithCut() {
+        var s = Fixtures.richShow()
+        let id = s.cloneClipWithCut("c2")
+        XCTAssertNotNil(id)
+        let copy = s.clip(id!)!
+        XCTAssertEqual(copy.path, "/m/b.mov")
+        XCTAssertEqual(copy.cuts.count, 1)
+        XCTAssertNotEqual(copy.cuts[0].id, "k1")
+        XCTAssertEqual(copy.cuts[0].shape, s.clip("c2")!.cuts[0].shape)
+        XCTAssertNil(s.cloneClipWithCut("nope"))
+        XCTAssertEqual(Set(s.clips.flatMap { $0.cuts.map(\.id) }).count, s.clips.flatMap { $0.cuts.map(\.id) }.count)
+    }
+
+    // C-9 Replacing a layer's movie takes the new movie's Cut; the shape is kept when the new movie has none.
+    func testReplaceLayerClip() {
+        var s = Fixtures.richShow()
+        XCTAssertFalse(s.replaceLayerClip("l2", with: "nope"))
+        XCTAssertFalse(s.replaceLayerClip("nolayer", with: "c1"))
+        // a movie that no other layer uses and that has no Cut takes the layer's Cut along
+        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"))
+        let l = s.seats[0].outputs[0].layers[1]
+        XCTAssertEqual(l.clipID, "c9")
+        XCTAssertNotNil(l.cutID, "the Cut was copied onto the new movie (nothing else uses it)")
+        XCTAssertEqual(s.cut(of: l)?.shape, Fixtures.richShow().clips[1].cuts[0].shape)
+        XCTAssertEqual(Fixtures.problems(s), [])
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"), "same movie is a no-op that succeeds")
+        // a movie that another layer already uses keeps its own (no) Cut: the layer then shows the whole movie
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"))
+        XCTAssertNil(s.seats[0].outputs[0].layers[1].cutID)
+    }
+
+    // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
+    func testMeshFitNodes() throws {
+        var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
+        for n in [2, 4, 8] {
+            let nodes = try XCTUnwrap(MeshFit.nodes(for: c, cols: n, rows: n))
+            XCTAssertEqual(nodes.count, (n + 1) * (n + 1) * 2)
+            XCTAssertTrue(nodes.allSatisfy { $0 >= 0 && $0 <= 1 && $0.isFinite }, "n=\(n)")
+            XCTAssertEqual(MeshFit.trouble(c, nodes: nodes, cols: n, rows: n), 0, "a round shape is covered cleanly (n=\(n))")
+        }
+        XCTAssertNil(MeshFit.nodes(for: Fixtures.rect(), cols: 4, rows: 4), "no outline")
+        var inv = c; inv.invert = true
+        XCTAssertNil(MeshFit.nodes(for: inv, cols: 4, rows: 4), "inverted outline")
+        XCTAssertNil(MeshFit.nodes(for: c, cols: 1, rows: 4))
+        XCTAssertEqual(MeshFit.trouble(c, nodes: [0, 0], cols: 4, rows: 4), 0, "wrong size = nothing to report")
+    }
+
+    // C-11 A deep notch cannot be covered by one lattice: the panel's warning count is above 0.
+    func testMeshFitWarnsOnDeepU() throws {
+        var c = Fixtures.rect(); c.shape = Fixtures.deepU()
+        let nodes = try XCTUnwrap(MeshFit.nodes(for: c, cols: 6, rows: 6))
+        XCTAssertGreaterThan(MeshFit.trouble(c, nodes: nodes, cols: 6, rows: 6), 0)
+    }
+
+    // C-12 The outline polyline is counter-clockwise whichever way the points were given.
+    func testOutlineWinding() {
+        var c = Fixtures.rect(); c.shape = Fixtures.roundShape(8)
+        func area(_ p: [SIMD2<Double>]) -> Double {
+            var a = 0.0; for i in p.indices { let q = p[(i + 1) % p.count]; a += p[i].x * q.y - q.x * p[i].y }; return a / 2
+        }
+        let a1 = area(MeshFit.outline(c))
+        c.shape.reverse()
+        let a2 = area(MeshFit.outline(c))
+        XCTAssertGreaterThan(a1, 0); XCTAssertGreaterThan(a2, 0)
+        XCTAssertEqual(a1, a2, accuracy: 1e-9)
+    }
+
+    // C-13 The warp starts from a fitted picture, never outside the Screen.
+    func testFitCorners() {
+        let wide = 16.0 / 9, tall = 9.0 / 16, four3 = 4.0 / 3
+        let cases: [(Double, Double)] = [(wide, wide), (wide, four3), (tall, wide), (1, 1), (0, 1), (1, 0)]
+        for (view, video) in cases {
+            let c = Warp.fitCorners(viewAspect: view, videoAspect: video)
+            XCTAssertEqual(c.count, 8)
+            XCTAssertTrue(c.allSatisfy { $0 >= -1e-9 && $0 <= 1 + 1e-9 }, "\(view) \(video)")
+            if view > 0 && video > 0 {
+                let w = (c[2] - c[0]) * view, h = (c[5] - c[1])
+                XCTAssertEqual(w / h, video, accuracy: 1e-9, "the picture keeps its shape")
+            }
+        }
+        var s = DisplaySettings()
+        XCTAssertEqual(Warp.corners(s, viewAspect: 1, videoAspect: 1), Warp.fitCorners(viewAspect: 1, videoAspect: 1))
+        s.corners = [0, 0, 1, 0, 1, 1, 0, 1]
+        XCTAssertEqual(Warp.corners(s, viewAspect: 2, videoAspect: 1), s.corners)
+    }
+
+    // C-14 The corner-pin map and its inverse agree, for a square and for a slanted quad.
+    func testHomographyRoundTrip() {
+        let quads: [[Double]] = [[0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0], [0.1, 0.1, 0.9, 0.2, 0.8, 0.9, 0.2, 0.7]]
+        let probes: [(Double, Double)] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.5, 0.5), (0.2, 0.9)]
+        for q in quads {
+            let h = Warp.Homography(q)
+            for (u, v) in probes {
+                let p = h.map(u, v)
+                let b = h.unmap(p.x, p.y)
+                XCTAssertNotNil(b)
+                XCTAssertEqual(b!.x, u, accuracy: 1e-9); XCTAssertEqual(b!.y, v, accuracy: 1e-9)
+            }
+            let c0 = h.map(0, 0)
+            XCTAssertEqual(c0.x, q[0], accuracy: 1e-12); XCTAssertEqual(c0.y, q[1], accuracy: 1e-12)
+            let c2 = h.map(1, 1)
+            XCTAssertEqual(c2.x, q[4], accuracy: 1e-12); XCTAssertEqual(c2.y, q[5], accuracy: 1e-12)
+        }
+    }
+}
