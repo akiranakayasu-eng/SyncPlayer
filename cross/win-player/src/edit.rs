@@ -163,6 +163,27 @@ pub enum Change {
     RemoveClips { clips: Vec<String> },
     /// A movie from a file for one layer (AppModel.swift addClipsForLayer).
     LayerNewClip { layer: String, path: String },
+    /// A new Cut (a part of a movie) with the id `id`; each starts in the next quarter of the frame
+    /// (CutsView.swift addCut).
+    AddCut { clip: String, id: String },
+    /// A Cut's name, rectangle, outline and swap, as a whole (updateCut).
+    SetCut { clip: String, cut: Box<crate::show::Cut> },
+    /// Layers that showed it show the whole movie again (removeCut).
+    RemoveCut { clip: String, cut: String },
+    /// The Cut a layer shows (None = the whole movie). Corners and mesh were set for the old
+    /// picture: they start again (setLayerCut).
+    SetLayerCut { layer: String, cut: Option<String> },
+    /// A new layer in front of `screen` showing a Cut, named like it (addLayer clipID cutID).
+    AddCutLayer { screen: String, clip: String, cut: String, id: String },
+}
+
+/// A Cut id no clip of the show has yet (k1, k2 …).
+pub fn new_cut_id<'a>(taken: impl Iterator<Item = &'a str> + Clone) -> String {
+    (1..).map(|n| format!("k{n}")).find(|id| !taken.clone().any(|t| t == id)).unwrap_or_default()
+}
+
+fn clip_mut<'a>(doc: &'a mut Value, id: &str) -> Option<&'a mut Value> {
+    list_mut(doc, "clips").iter_mut().find(|c| text(c, "id") == id)
 }
 
 fn old_screen_name(name: &str) -> Option<String> {
@@ -344,6 +365,55 @@ pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::LayerClip { layer, clip } => {
             if !has_clip(doc, clip) { return Err(gone()); }
             layer_mut(doc, layer).ok_or_else(gone)?["clipID"] = json!(clip);
+        }
+        Change::AddCut { clip, id } => {
+            let c = clip_mut(doc, clip).ok_or_else(gone)?;
+            let cuts = list_mut(c, "cuts");
+            let k = cuts.len() % 4;
+            cuts.push(json!({ "id": id, "name": format!("Cut {}", cuts.len() + 1), "x": if k % 2 == 0 { 0.0 } else { 0.5 },
+                "y": if k < 2 { 0.0 } else { 0.5 }, "w": 0.5, "h": 0.5, "shape": [], "invert": false }));
+        }
+        Change::SetCut { clip, cut } => {
+            let mut cut = (**cut).clone();
+            let numbers = [cut.x, cut.y, cut.w, cut.h];
+            let points = cut.shape.iter().flat_map(|p| [Some((p.x, p.y)), p.out, p.inn]).flatten();
+            if numbers.iter().any(|v| !v.is_finite()) || points.into_iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) { return Err("not a number".into()); }
+            cut.clamp();
+            let c = clip_mut(doc, clip).ok_or_else(gone)?;
+            let v = list_mut(c, "cuts").iter_mut().find(|v| text(v, "id") == cut.id).ok_or_else(gone)?;
+            cut.write(v);
+        }
+        Change::RemoveCut { clip, cut } => {
+            let c = clip_mut(doc, clip).ok_or_else(gone)?;
+            list_mut(c, "cuts").retain(|v| text(v, "id") != cut);
+            if list_mut(c, "cuts").is_empty() { c.as_object_mut().map(|o| o.remove("cuts")); }
+            for s in list_mut(doc, "seats") {
+                for o in list_mut(s, "outputs") {
+                    for l in list_mut(o, "layers") {
+                        if text(l, "cutID") == cut && text(l, "clipID") == clip { l.as_object_mut().map(|m| m.remove("cutID")); }
+                    }
+                }
+            }
+        }
+        Change::SetLayerCut { layer, cut } => {
+            let l = layer_mut(doc, layer).ok_or_else(gone)?;
+            if l.get("cutID").and_then(|v| v.as_str()) == cut.as_deref() { return Ok(()); }
+            match cut {
+                Some(k) => l["cutID"] = json!(k),
+                None => { l.as_object_mut().map(|o| o.remove("cutID")); }
+            }
+            if let Some(look) = l.get_mut("look").and_then(|v| v.as_object_mut()) {
+                look.remove("corners");
+                look.remove("meshTan");
+                if look.contains_key("mesh") { look.insert("mesh".into(), json!([])); }
+            }
+        }
+        Change::AddCutLayer { screen, clip, cut, id } => {
+            let name = clip_mut(doc, clip).and_then(|c| c["cuts"].as_array()).and_then(|a| a.iter().find(|v| text(v, "id") == cut))
+                .map(|v| text(v, "name").to_string()).ok_or_else(gone)?;
+            let mut layer = new_layer(id, clip);
+            (layer["cutID"], layer["name"]) = (json!(cut), json!(name));
+            list_mut(screen_mut(doc, screen).ok_or_else(gone)?, "layers").push(layer);
         }
         Change::AddScreen { seat, id, name, display } => {
             let first = doc["clips"].as_array().and_then(|a| a.first()).map(|c| text(c, "id").to_string());
@@ -612,6 +682,8 @@ pub fn step_name(c: &Change) -> String {
         Change::Mesh { layer, mesh } if !mesh.is_empty() => format!("mesh {layer}"),
         Change::MeshTan { layer, tan } if !tan.is_empty() => format!("meshtan {layer}"),
         Change::Position { layer, .. } => format!("position {layer}"),
+        // a drag of a Cut's points or sliders is one step
+        Change::SetCut { cut, .. } => format!("cut {}", cut.id),
         Change::Blend { screen, edge, .. } => format!("{edge:?} {screen}"),
         _ => new_id(),
     }
@@ -670,6 +742,42 @@ mod tests {
         assert_eq!(f["audioClip"], "c2");
         assert!(for_file(&d, "A").get("audioClip").is_none());
         assert_eq!(f["clips"][1]["path"], "/Users/someone/b.mp4");
+    }
+    #[test]
+    fn cuts_are_made_shown_changed_and_taken_away() {
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" } ], "seats": [ { "name": "A", "outputs": [ { "id": "o1", "name": "Screen 1",
+            "layers": [ { "id": "l1", "clipID": "c1", "look": { "corners": [0,0,1,0,1,1,0,1], "mesh": [0.1], "meshTan": [0.1], "scale": 2.0 } } ] } ] } ] });
+        let cut_of = |d: &Value| d["clips"][0]["cuts"].clone();
+        apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k1".into() }).unwrap();
+        apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k2".into() }).unwrap();
+        // each starts in the next quarter
+        assert_eq!((cut_of(&d)[0]["x"].as_f64(), cut_of(&d)[1]["x"].as_f64(), cut_of(&d)[1]["name"].as_str()), (Some(0.0), Some(0.5), Some("Cut 2")));
+        assert_eq!(new_cut_id(["k1", "k2"].into_iter()), "k3");
+        // shown on a layer: its corners and mesh start again, the rest of the look stays
+        apply(&mut d, &Change::SetLayerCut { layer: "l1".into(), cut: Some("k2".into()) }).unwrap();
+        let l = d["seats"][0]["outputs"][0]["layers"][0].clone();
+        assert_eq!((l["cutID"].as_str(), l["look"].get("corners"), l["look"].get("meshTan"), l["look"]["mesh"].as_array().map(|a| a.len())), (Some("k2"), None, None, Some(0)));
+        assert_eq!(l["look"]["scale"], json!(2.0));
+        // changed: kept inside the frame, what is not known stays, a half made outline is kept
+        d["clips"][0]["cuts"][1]["future"] = json!("kept");
+        let cut = crate::show::Cut { id: "k2".into(), name: "face".into(), x: 0.9, y: -1.0, w: 0.4, h: 2.0, invert: false,
+            shape: vec![crate::show::CutPoint { x: 0.5, y: 0.5, out: Some((0.6, 0.5)), inn: None }] };
+        apply(&mut d, &Change::SetCut { clip: "c1".into(), cut: Box::new(cut) }).unwrap();
+        let k = cut_of(&d)[1].clone();
+        assert_eq!((k["name"].as_str(), k["x"].as_f64(), k["y"].as_f64(), k["h"].as_f64(), k["future"].as_str()), (Some("face"), Some(0.6), Some(0.0), Some(1.0), Some("kept")));
+        assert_eq!(k["shape"][0]["ox"], json!(0.6));
+        assert!(k["shape"][0].get("ix").is_none());
+        let read = crate::show::ShowFile::parse(&d.to_string(), std::path::Path::new("x.syncshow")).unwrap();
+        assert_eq!(read.clips[0].cuts[1].shape.len(), 1, "the pen goes on from what is there");
+        // a new layer for a Cut is named like it and is in front
+        apply(&mut d, &Change::AddCutLayer { screen: "o1".into(), clip: "c1".into(), cut: "k2".into(), id: "l2".into() }).unwrap();
+        let top = d["seats"][0]["outputs"][0]["layers"][1].clone();
+        assert_eq!((top["id"].as_str(), top["name"].as_str(), top["cutID"].as_str()), (Some("l2"), Some("face"), Some("k2")));
+        // deleted: the layers show the whole movie again; no empty list is left behind
+        apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k2".into() }).unwrap();
+        assert!(d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().all(|l| l.get("cutID").is_none()));
+        apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k1".into() }).unwrap();
+        assert!(d["clips"][0].get("cuts").is_none());
     }
     fn first_screen(d: &Value, seat: usize) -> String { text(&d["seats"][seat]["outputs"][0], "id").to_string() }
     #[test]

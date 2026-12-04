@@ -3,6 +3,9 @@
 //! Status in the middle (ControlView, :38), Properties / Setup / Guide on the right (Inspector).
 //! This file only draws a `View` (a snapshot of the player) and returns what was asked (`Action`).
 //! Colours and spacing come from the look (theme.rs).
+#[path = "cuts.rs"]
+mod cuts;
+
 use crate::edit::{self, Change, Edge, Field};
 use crate::editing::Drawing;
 use crate::handles::Mode;
@@ -23,7 +26,9 @@ pub struct LayerView { pub id: String, pub clip_id: String, pub number: usize, p
     /// Mesh points per side minus one; whether the corners are pinned and the mesh bent.
     pub mesh_points: u64, pub pinned: bool, pub curved: bool,
     /// The mask image is there and reads (true with no mask).
-    pub mask_ok: bool }
+    pub mask_ok: bool,
+    /// The Cut it shows (id).
+    pub cut: Option<String> }
 #[derive(Clone)]
 pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// The display it is on (0 = main) and whether it is full screen there.
@@ -33,7 +38,10 @@ pub struct OutputView { pub id: String, pub name: String, pub layers: Vec<LayerV
 #[derive(Clone)]
 pub struct ClipView { pub id: String, pub name: String, pub path: String, pub length: f64, pub broken: bool,
     /// Width, height, frames a second, and whether the spacing varies.
-    pub info: Option<(u32, u32, f64, bool)> }
+    pub info: Option<(u32, u32, f64, bool)>,
+    /// The movie's Cuts, and how many layers (of all seats) show each.
+    pub cuts: Vec<crate::show::Cut>,
+    pub cut_uses: Vec<usize> }
 
 pub struct View {
     pub seats: Vec<String>,
@@ -282,6 +290,8 @@ pub struct Edit {
     point: Option<usize>,
     /// A left drag on the picture (move, turn, scale) is going on; the editing gestures of the App.
     gesturing: bool,
+    /// The Cuts of the footage whose details are open (cuts.rs).
+    pub(crate) cuts: cuts::CutUi,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -308,7 +318,8 @@ impl Edit {
 
     /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
-        if p.hide_left || self.folded.contains("details") { return None; }
+        // the Cut editor draws on the picture too
+        if p.hide_left || (self.folded.contains("details") && self.folded.contains("cuts")) { return None; }
         let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
         v.clips.iter().find(|c| c.id == id)
     }
@@ -341,6 +352,7 @@ const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
+const I_SCISSORS: &str = "\u{eae0}";
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
 const I_PLUS: &str = "\u{e3d4}";
@@ -1069,7 +1081,7 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, wit
 
 /// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
 /// what the file is (ControlView.swift `clipDetails`).
-fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
     section(ui, t, e, "details", &c.name, |ui, _| {
@@ -1104,6 +1116,8 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
         }
         ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
     });
+    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
+    section(ui, t, e, "cuts", "Cuts", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
@@ -1346,12 +1360,20 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
-                    let r = row(ui, t, e.layer_picks.lit(&layer.id, chosen.as_deref()), |ui| {
+                    let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
+                    // The name of the Cut it shows (the picture is only that part of the movie).
+                    let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id)?.cuts.iter().find(|c| &c.id == k)).map(|c| c.name.clone());
+                    let r = row(ui, t, lit, |ui| {
                         ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
+                            // on the chosen row in the row's own ink (the accent on the accent would vanish)
+                            if let Some(name) = &cut {
+                                let text = RichText::new(format!("{I_SCISSORS} {name}")).small();
+                                ui.add(egui::Label::new(if lit { text } else { text.color(t.select) }).selectable(false).truncate());
+                            }
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                                 if renaming {
                                     typed = name_field(ui, e, &layer.clip);
@@ -1422,7 +1444,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 layer_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, out, &id); }
         } else {
             section(ui, t, e, "footage", "Footage", |ui, e| {
                 column_header(ui, p, t, &mut e.clip_sort, false);
@@ -1454,7 +1476,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 clip_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, out, &id); }
         }
     });
 }
@@ -1464,6 +1486,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     let many = e.layer_picks.picks.contains(&layer.id) && e.layer_picks.picks.len() > 1;
     if !many {
         if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
+        cut_menu(ui, v, p, out, layer);
         ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
             if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             ui.separator();
@@ -1488,6 +1511,22 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
         else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
     if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
+}
+
+/// "Cut" of a layer's menu: the whole movie or one of its Cuts (ControlView.swift :790).
+fn cut_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView) {
+    let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) else { return };
+    ui.menu_button(l(p, "Cut（映像の一部分）", "Cut (part of the clip)"), |ui| cut_choices(ui, p, out, layer, c));
+}
+
+fn cut_choices(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView, c: &ClipView) {
+    let all = std::iter::once((None, l(p, "映像全体", "Whole clip").to_string()));
+    for (id, name) in all.chain(c.cuts.iter().map(|k| (Some(k.id.clone()), k.name.clone()))) {
+        if ui.selectable_label(layer.cut == id, name).clicked() {
+            if layer.cut != id { out.push(Action::Edit(Change::SetLayerCut { layer: layer.id.clone(), cut: id })); }
+            ui.close();
+        }
+    }
 }
 
 /// A footage row's menu (ControlView.swift clipMenu :777).
@@ -1608,6 +1647,13 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                 if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             });
         });
+        if let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) {
+            ui.horizontal(|ui| {
+                ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new("Cut").color(weak(ui))));
+                let now = c.cuts.iter().find(|k| Some(&k.id) == layer.cut.as_ref()).map(|k| k.name.clone()).unwrap_or(l(p, "映像全体", "Whole clip").to_string());
+                ui.menu_button(format!("{now}  {I_CARET_DOWN}"), |ui| cut_choices(ui, p, out, layer, c));
+            });
+        }
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);

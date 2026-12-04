@@ -448,7 +448,7 @@ impl Loaded {
                 let cut = sh.cut(l);
                 let region = cut.map(|c| [c.x as f32, c.y as f32, c.w as f32, c.h as f32]).unwrap_or([0.0, 0.0, 1.0, 1.0]);
                 let mask = match &l.mask {
-                    None if cut.is_some_and(|c| !c.shape.is_empty()) => {
+                    None if cut.is_some_and(|c| c.shape.len() >= 3) => {
                         let c = cut.unwrap();
                         let video = match found(&l.clip_id) { Some(Ok(m)) => m.width as f64 / (m.height.max(1)) as f64, _ => 16.0 / 9.0 };
                         Some(c.mask_picture(video, 1024))
@@ -484,12 +484,15 @@ impl Loaded {
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
                     mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
+                    cut: sh.cut(l).map(|c| c.id.clone()),
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
-            info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None } })).collect();
+            info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None },
+            cut_uses: c.cuts.iter().map(|k| sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter()).filter(|l| l.clip_id == c.id && l.cut_id.as_deref() == Some(k.id.as_str())).count()).collect(),
+            cuts: c.cuts.clone() })).collect();
         static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.

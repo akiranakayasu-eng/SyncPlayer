@@ -21,8 +21,8 @@ pub struct Ui2 {
 
 pub fn sample_view() -> View {
     let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
-    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
+    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,

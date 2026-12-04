@@ -25,16 +25,63 @@ impl Cut {
         let w = n("w", 1.0).clamp(0.01, 1.0);
         let h = n("h", 1.0).clamp(0.01, 1.0);
         let pair = |p: &Value, a: &str, b: &str| Some((p.get(a)?.as_f64()?, p.get(b)?.as_f64()?));
-        let mut shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
+        let shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
             Some(CutPoint { x: p.get("x")?.as_f64()?, y: p.get("y")?.as_f64()?, out: pair(p, "ox", "oy"), inn: pair(p, "ix", "iy") })
         }).collect()).unwrap_or_default();
-        if shape.len() < 3 { shape.clear(); }
+        // 1 or 2 points are kept (the pen is at work on them); they are drawn only from 3 on.
         Some(Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
             x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
             shape, invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false) })
     }
     /// Width over height of the part for a movie of aspect `video`.
     pub fn aspect_factor(&self) -> f64 { self.w / self.h }
+
+    /// The rectangle kept inside the frame and not under 1 %; fewer than 3 points is no outline.
+    pub fn clamp(&mut self) {
+        self.w = self.w.clamp(0.01, 1.0);
+        self.h = self.h.clamp(0.01, 1.0);
+        self.x = self.x.clamp(0.0, 1.0 - self.w);
+        self.y = self.y.clamp(0.0, 1.0 - self.h);
+    }
+
+    /// Writes the Cut into `v` (an object of the file), leaving what this player does not know.
+    pub fn write(&self, v: &mut Value) {
+        if !v.is_object() { *v = serde_json::json!({}); }
+        let shape: Vec<Value> = self.shape.iter().map(|p| {
+            let mut o = serde_json::json!({ "x": p.x, "y": p.y });
+            if let Some((x, y)) = p.out { (o["ox"], o["oy"]) = (x.into(), y.into()); }
+            if let Some((x, y)) = p.inn { (o["ix"], o["iy"]) = (x.into(), y.into()); }
+            o
+        }).collect();
+        v["id"] = self.id.clone().into();
+        v["name"] = self.name.clone().into();
+        (v["x"], v["y"], v["w"], v["h"]) = (self.x.into(), self.y.into(), self.w.into(), self.h.into());
+        v["shape"] = Value::Array(shape);
+        v["invert"] = self.invert.into();
+    }
+
+    /// Shrinks the rectangle to the box around the outline (curves included), the outline keeping
+    /// its place in the movie (Show.swift fitRectToShape). Not for a swapped inside and outside.
+    pub fn fit_rect_to_shape(&mut self) {
+        if self.shape.len() < 3 || self.invert { return; }
+        let poly = self.flatten(1.0, 1.0);
+        let (mut lox, mut hix, mut loy, mut hiy) = (1.0f64, 0.0f64, 1.0f64, 0.0f64);
+        for (x, y) in poly.iter().copied().chain(self.shape.iter().map(|p| (p.x, p.y))) {
+            (lox, hix, loy, hiy) = (lox.min(x), hix.max(x), loy.min(y), hiy.max(y));
+        }
+        let (lox, loy, hix, hiy) = (lox.max(0.0), loy.max(0.0), hix.min(1.0), hiy.min(1.0));
+        let (bw, bh) = (hix - lox, hiy - loy);
+        if bw <= 0.01 || bh <= 0.01 { return; }
+        let mx = |v: f64| (v - lox) / bw;
+        let my = |v: f64| (v - loy) / bh;
+        for p in &mut self.shape {
+            (p.x, p.y) = (mx(p.x), my(p.y));
+            p.out = p.out.map(|(x, y)| (mx(x), my(y)));
+            p.inn = p.inn.map(|(x, y)| (mx(x), my(y)));
+        }
+        (self.x, self.y, self.w, self.h) = (self.x + lox * self.w, self.y + loy * self.h, self.w * bw, self.h * bh);
+        self.clamp();
+    }
 
     /// The outline as a mask picture of the cut's aspect (RGBA, white inside, premultiplied like a
     /// loaded mask), long side `size`. Curves are flattened; filled with 4×4 supersampling.
@@ -77,7 +124,7 @@ impl Cut {
     }
 
     /// The closed outline as a polygon in pixels (y down), curves cut into 24 straight steps.
-    fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
+    pub fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
         let mut out = vec![];
         let n = self.shape.len();
         for i in 0..n {
