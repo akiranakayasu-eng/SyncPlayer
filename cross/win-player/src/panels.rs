@@ -498,7 +498,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // A press outside the left column: Delete and ↑ ↓ are no longer the lists'. (The Cut's outline,
     // in the right column, takes them itself just after.)
     if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
-        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) { e.last_list = None; }
+        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() { e.last_list = None; }
     }
     if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
@@ -507,6 +507,19 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.shape.len())) { e.cuts.select_all(n); }
     }
     crate::settings::question(ui, p, e, out);
+    removed(e, out);
+}
+
+/// Layers or movies really going (by whatever way, after the question): the picks are dropped, and
+/// their list takes Delete and ↑ ↓ (Mac #119). A cancelled question changes nothing.
+fn removed(e: &mut Edit, out: &[Action]) {
+    for a in out {
+        match a {
+            Action::Edit(Change::RemoveLayer { .. } | Change::RemoveLayers { .. }) => (e.layer, e.layer_picks, e.last_list) = (None, Picked::default(), Some(List::Layers)),
+            Action::Edit(Change::RemoveClip { .. } | Change::RemoveClips { .. }) => (e.clip, e.clip_picks, e.last_list) = (None, Picked::default(), Some(List::Footage)),
+            _ => {}
+        }
+    }
 }
 
 fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
@@ -1347,7 +1360,8 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 
 /// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
 fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    match e.last_list.take() {
+    // The lists keep the keys: the row chosen by itself after the delete takes the next one (Mac #119).
+    match e.last_list {
         Some(List::Layers) => if let Some(id) = e.chosen_layer(v).map(|l| l.id.clone()) {
             let ids = e.layer_picks.target(&id, &layer_order(v, e));
             remove_layers(p, v, e, out, ids)
@@ -1359,11 +1373,10 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         // The folder alone goes, its layers stay: not asked (Ctrl+Z brings it back).
         Some(List::Folder) => if let (Some(o), Some(folder)) = (v.shown(), e.folder_chosen().map(String::from)) {
             if o.folders.iter().any(|f| f.id == folder) { out.push(Action::Edit(Change::FolderDelete { screen: Some(o.id.clone()), folder })); }
-            e.chosen_folder = None;
+            (e.chosen_folder, e.last_list) = (None, None);
         },
         // The outline pressed last: its picked points go (not the footage row behind it).
         Some(List::CutPoints) => {
-            e.last_list = Some(List::CutPoints);
             let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
             if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
                 out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(cuts::delete_points(k, &e.cuts.picks)) }));
@@ -1472,7 +1485,6 @@ fn clip_menu(ui: &mut Ui, v: &View, current: &str) -> Option<String> {
 
 fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
     let names = ids.iter().filter_map(|id| v.shown().and_then(|o| o.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone())).collect::<Vec<_>>();
-    (e.layer, e.layer_picks) = (None, Picked::default());
     crate::settings::ask(p, e, out, crate::settings::delete_layers(p, &names, ids));
 }
 
@@ -1488,7 +1500,6 @@ fn remove_clips(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: V
         return;
     }
     let names = ids.iter().filter_map(|id| v.clips.iter().find(|c| &c.id == id).map(|c| c.name.clone())).collect::<Vec<_>>();
-    (e.clip, e.clip_picks) = (None, Picked::default());
     crate::settings::ask(p, e, out, crate::settings::remove_clips(p, &names, ids));
 }
 
@@ -1547,13 +1558,14 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
+                    let mut number = egui::Rangef::NOTHING;
                     let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
                     // It shows a Cut: the picture is only that part of the movie.
                     let cut = shows_cut(v, layer);
                     let r = row(ui, t, lit, |ui| {
                         if inside { ui.add_space(14.0); }
-                        ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false));
+                        number = ui.add(egui::Label::new(RichText::new(layer.number.to_string()).monospace().color(weak(ui))).selectable(false)).rect.x_range();
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), lit, p.japanese);
@@ -1591,8 +1603,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
+                    // a press on the number chooses nothing (Mac #120)
+                    let on_number = r.interact_pointer_pos().is_some_and(|at| at.x >= number.min - 4.0 && at.x <= number.max + 2.0);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
-                    else if r.clicked() {
+                    else if r.clicked() && !on_number {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
                         if next.focus != chosen { out.push(Action::Chosen); }
@@ -1607,7 +1621,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         }
                         e.last_list = Some(List::Layers);
                     }
-                    if r.double_clicked() && !on_eye && !renaming {
+                    if r.double_clicked() && !on_eye && !on_number && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
                     }
                     let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
