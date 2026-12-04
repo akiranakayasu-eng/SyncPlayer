@@ -159,9 +159,9 @@ struct CutShapeEditor: View {
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
                     CutPlayButton(model: model, status: model.status)
                     Spacer(minLength: 0)
-                    IconButton("minus.magnifyingglass", L("縮小（⌥+スクロール・ピンチでも）", "Zoom out (also ⌥+scroll or pinch)")) { zoomBy(1 / 1.5) }
+                    IconButton("minus.magnifyingglass", L("縮小（マウスのホイールを回す・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoomBy(1 / 1.5) }
                         .disabled(zoom <= 1.001)
-                    IconButton("plus.magnifyingglass", L("拡大（⌥+スクロール・ピンチでも）。スクロールかスペース+ドラッグで見る所を動かす", "Zoom in (also ⌥+scroll or pinch). Scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
+                    IconButton("plus.magnifyingglass", L("拡大（マウスのホイールを回す・ピンチでも）。ホイールを押し込んでドラッグ、2 本指スクロール、⌘＋ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Press the wheel in and drag, two-finger scroll or ⌘+drag to move the view")) { zoomBy(1.5) }
                         .disabled(zoom >= 16)
                     IconButton("arrow.counterclockwise", L("表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) { zoom = 1; pan = .zero }
                         .disabled(zoom == 1 && pan == .zero)
