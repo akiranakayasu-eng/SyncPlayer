@@ -355,6 +355,8 @@ struct App {
     next_ping: f64,
     /// The seat the master last gave this PC (so one chosen by hand afterwards stays).
     last_assign: Option<String>,
+    /// What the ping's `sc` says (seats.rs `chosen`).
+    seat_chosen: Option<bool>,
     tick_err: f64,
     // follow stats
     max_abs_err: f64,
@@ -537,7 +539,8 @@ impl App {
         let loaded = Loaded::read(std::path::Path::new(&args.show), args.seat.as_deref(), args.w, args.h).unwrap_or_else(|e| fail(&e));
         // Several seats and none chosen for this show yet: ask (AppModel.swift chooseSeat).
         let unsettled = !args.local && args.seat.is_none() && !args.master && !args.follower && loaded.seats.len() > 1 && memory::seat_for(&loaded.path).is_none();
-        if !args.local { if unsettled { memory::remember_show(&loaded.path) } else { memory::remember(&loaded.path, &loaded.seat_name) } }
+        // The first seat taken as a default is not remembered: only a seat that was chosen is.
+        if !args.local { memory::remember_show(&loaded.path); if args.seat.is_some() { memory::remember(&loaded.path, &loaded.seat_name) } }
         let seat_id = seat_id_of(&loaded.doc, &loaded.seat_name);
         let Loaded { path, seat_name, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
@@ -578,20 +581,33 @@ impl App {
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
             beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
-            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, tick_err: 0.0,
+            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
             status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, pointer: (0.0, 0.0),
         };
+        app.note_seat_chosen();
         app.follow_loop_clip();
         app
+    }
+
+    /// Looks again at whether this PC's seat was chosen (the file is not read at every ping).
+    fn note_seat_chosen(&mut self) {
+        self.seat_chosen = seats::chosen(self.seats.len(), self.args.seat.is_some(), memory::seat_for(&self.path).as_deref(), &self.seat_name);
+    }
+
+    /// A seat picked here or given by the master: remembered, then switched to.
+    fn go_to_seat(&mut self, name: String) {
+        if !self.args.local { memory::remember(&self.path, &name); }
+        if name == self.seat_name { self.note_seat_chosen(); }
+        else { self.open_in_background(Some(self.path.clone()), Some(name)); }
     }
 
     /// Another show or seat takes over: the old movies stop, the role and the schedule go on.
     fn take_show(&mut self, l: Loaded) {
         // The same show for another seat has been chosen; another show may need the question.
         self.choose_seat = !self.args.local && l.path != self.path && l.seats.len() > 1 && memory::seat_for(&l.path).is_none();
-        if !self.args.local { if self.choose_seat { memory::remember_show(&l.path) } else { memory::remember(&l.path, &l.seat_name) } }
+        if !self.args.local { memory::remember_show(&l.path) }
         self.store.restart(l.doc.clone());
         self.serial = l.serial;
         self.edit_mode = Default::default();
@@ -628,7 +644,7 @@ impl App {
         self.flush_layers();
         let renamed = seat_name != self.seat_name && path == self.path;
         self.seat_id = seat_id_of(&doc, &seat_name);
-        if renamed && !self.args.local && !self.choose_seat { memory::remember(&path, &seat_name); }
+        if renamed && !self.args.local && self.seat_chosen == Some(true) { memory::remember(&path, &seat_name); }
         self.windows_dirty = true;
         if !screens.iter().any(|s| s.id == self.selected) { self.selected = screens.first().map(|s| s.id.clone()).unwrap_or_default(); }
         self.screens = screens;
@@ -640,6 +656,7 @@ impl App {
         (self.outputs, self.clip_views) = (outputs, clip_views);
         self.loop_clip = loop_clip;
         self.doc = doc;
+        self.note_seat_chosen();
         self.sharing.dirty = true;
         self.dirty = true;
         self.overlay_dirty = true;
@@ -772,7 +789,7 @@ impl App {
         if self.master.is_none() && self.picking.is_none() && self.f.master_alive(now) {
             if let Some(w) = seats::assigned(&self.f.master_assign, &self.args.name, self.last_assign.as_deref(), &self.seats) {
                 self.last_assign = Some(w.clone());
-                if w != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(w)); }
+                self.go_to_seat(w);
             }
         }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
@@ -782,6 +799,7 @@ impl App {
             let (name, longest) = (self.args.name.clone(), self.longest());
             if let Some(mut p) = self.f.ping_due(now, &name, VERSION, Some(self.tick_err * 1000.0), longest) {
                 p.seat = Some(self.seat_name.chars().take(40).collect());
+                p.sc = self.seat_chosen;
                 p.file = Some(self.file_label.clone());
                 p.warn = self.own_problem().map(|w| w.chars().take(60).collect());
                 if let Some(ip) = self.master_ip { let _ = self.clock.send_to(&p.encode(), (ip, CLOCK_PORT)); }

@@ -306,7 +306,7 @@ impl App {
                 self.notify(t);
             }
 
-            Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
+            Action::SwitchSeat(name) => self.go_to_seat(name),
             Action::OpenShow => self.open_in_background(None, None),
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
@@ -331,10 +331,7 @@ impl App {
             Action::ForgetDone => { self.prefs.learned = 0; save_prefs(&self.prefs); }
             Action::ChoseSeat(name) => {
                 self.choose_seat = false;
-                if let Some(name) = name {
-                    if !self.args.local { crate::memory::remember(&self.path, &name); }
-                    if name != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(name)); }
-                }
+                if let Some(name) = name { self.go_to_seat(name); }
             }
             Action::Reveal(clip) => self.reveal(&clip),
             Action::LayerFromFile(layer) => self.layer_file_dialog(layer),

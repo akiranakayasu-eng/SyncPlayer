@@ -52,6 +52,10 @@ pub struct Message {
     pub warn: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<String>,
+    /// Ping: the seat was chosen (remembered, or given at launch); false = only the first seat taken
+    /// as a default, so the master may move this machine. Absent for a show with one seat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sc: Option<bool>,
     /// Device kind on pings: "mac" / "win" / "ios" / "linux" (Mac master's Seat Map shows it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<String>,

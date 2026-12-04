@@ -138,7 +138,7 @@ impl App {
                 crate::show::set_footage_folders(crate::getfootage::folders(self.sharing.own_folder.as_ref()));
                 // the seat chosen for this copy before, else the one this PC is in now
                 let keep = if crate::memory::seat_for(&path).is_none() { seat_to_keep(&self.doc, &self.seat_name, &b) } else { None };
-                if let (Some(s), false) = (&keep, self.args.local) { crate::memory::remember(&path, s); }
+                if let (Some(s), false, Some(true) | None) = (&keep, self.args.local, self.seat_chosen) { crate::memory::remember(&path, s); }
                 Loaded::read(&path, keep.as_deref(), self.args.w, self.args.h)
             });
         match opened {
