@@ -1135,7 +1135,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
         // Three tabs (Akira 2026-12-04; the Mac's clipDetailTab): 0 Preview, 1 Info, 2 Cuts.
         let tab_id = egui::Id::new("clip_detail_tab");
         let mut tab: u8 = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
-        tabs(ui, &mut tab, &["Preview", "Info", "Cuts"]);
+        tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info", "Cuts"]);
         ui.data_mut(|d| d.insert_temp(tab_id, tab));
         match tab {
             1 => {
