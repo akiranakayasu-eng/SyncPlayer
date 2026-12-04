@@ -2334,6 +2334,11 @@ struct Inspector: View {
                        isOn: Binding(get: { model.selectedLook?.meshFitOn ?? false }, set: { model.setMeshFit($0) }))
                     .disabled(model.selectedLayerShapeCut == nil && !(model.selectedLook?.meshFitOn ?? false))
                     .help(L("形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
+                if let look = model.selectedLook, look.meshFitOn, let cut = model.selectedLayerShapeCut,
+                   MeshFit.trouble(cut, nodes: look.meshFit, cols: look.meshCols, rows: look.meshRows) > 0 {
+                    Text(L("⚠︎ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。", "⚠︎ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers."))
+                        .font(.caption).foregroundColor(.orange)
+                }
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
                 Text(L("レイヤーの 4 つの角と曲面の点を、Screen の上で動かす。点はプレビューか Screen の窓でドラッグ。Tab で次の点、矢印で 1 px（shift で 10 px）。", "Moves the layer's corners and mesh points on the Screen. Drag points in the preview or a screen. Tab: next point, arrows: 1 px (shift: 10 px)."))
                     .font(.caption).foregroundColor(.secondary)
