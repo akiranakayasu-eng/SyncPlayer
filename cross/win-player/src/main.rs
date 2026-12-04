@@ -41,6 +41,7 @@ mod devices;
 mod edit;
 mod editing;
 mod font;
+mod folders;
 mod fonts;
 mod getfootage;
 mod gpu;
@@ -475,7 +476,7 @@ impl Loaded {
         let mut seen = std::collections::HashSet::new();
         missing.retain(|m| seen.insert(m.clone()));
 
-        let outputs = seat.outputs.iter().map(|o| panels::OutputView { id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
+        let outputs = seat.outputs.iter().map(|o| panels::OutputView { folders: vec![], id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
             display: place(&o.id).0, full: place(&o.id).1,
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
@@ -484,11 +485,11 @@ impl Loaded {
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
                     pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation,
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
-                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert,
+                    mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, folder: None,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
-        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { id: c.id.clone(), name: base(&c.path),
+        let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
             info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None } })).collect();
