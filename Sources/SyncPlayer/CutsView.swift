@@ -110,7 +110,11 @@ struct CutShapeEditor: View {
     let frameAspect: Double
 
     enum Tool { case move, pen }
+<<<<<<< HEAD
     enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape, points, marquee, idle }
+=======
+    enum Drag { case point(Int), out(Int), inn(Int), pen(Int), shape }
+>>>>>>> origin/main
 
     @State private var tool: Tool = .pen
     @State private var picked: Int? = nil           // the point whose handles show (the last one picked)
@@ -186,7 +190,11 @@ struct CutShapeEditor: View {
                 .clipShape(RoundedRectangle(cornerRadius: 4))
                 Text(c.shape.count < 3
                      ? L("ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)")
+<<<<<<< HEAD
                      : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・⌘A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press ⌘A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
+=======
+                     : L("\(c.shape.count) 点。形の中をドラッグで形ごと動かす。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", "\(c.shape.count) points. Drag inside the shape to move all of it. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves"))
+>>>>>>> origin/main
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
@@ -411,7 +419,11 @@ struct CutShapeEditor: View {
                 if let i = picked { drag = .point(i) }
             } else if c.shape.count >= 3, curve(c.shape, size).contains(v.startLocation) {
                 // Dragging inside the outline moves the whole shape (a plain click there does nothing).
+<<<<<<< HEAD
                 if !shift { pick(nil) }
+=======
+                picked = nil
+>>>>>>> origin/main
                 drag = .shape
             } else if tool == .pen {
                 let u = unit(v.startLocation, size)
@@ -464,6 +476,7 @@ struct CutShapeEditor: View {
                     let p = cut.shape[i]
                     cut.shape[i].ox = 2 * p.x - u.x; cut.shape[i].oy = 2 * p.y - u.y
                 }
+<<<<<<< HEAD
             case .points:
                 guard s.shape.count == cut.shape.count else { return }
                 let ids = picks.filter { $0 < s.shape.count }
@@ -484,6 +497,8 @@ struct CutShapeEditor: View {
                     if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
                     cut.shape[i] = p
                 }
+=======
+>>>>>>> origin/main
             case .shape:
                 guard s.shape.count == cut.shape.count, !s.shape.isEmpty else { return }
                 // Everything (points and handles) moves together, and stays inside the frame.
@@ -502,8 +517,11 @@ struct CutShapeEditor: View {
                     if let a = p.ix, let b = p.iy { p.ix = a + mx; p.iy = b + my }
                     cut.shape[i] = p
                 }
+<<<<<<< HEAD
             case .marquee, .idle:
                 return
+=======
+>>>>>>> origin/main
             case .pen(let i):
                 guard i < cut.shape.count else { return }
                 // Dragging out of a new point pulls its curve handles out (Adobe pen).
