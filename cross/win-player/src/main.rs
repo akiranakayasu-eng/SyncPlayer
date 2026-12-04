@@ -35,6 +35,7 @@
 mod audio;
 mod clip;
 mod collect;
+mod cols;
 mod control;
 mod decoder;
 mod devices;
