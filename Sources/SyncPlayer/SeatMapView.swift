@@ -412,6 +412,7 @@ struct SeatMapView: View {
         // maxHeight too: a cell shorter than its row (text beside the ⇄ / trash buttons) is stretched to the
         // row's height, so the band has no gaps above or below it.
         v.padding(.horizontal, 7).padding(.vertical, 3)
+            .lineLimit(1)
             .frame(width: col.flatMap { ColumnSpec.width(colSpec, $0) }, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
@@ -428,7 +429,10 @@ struct SeatMapView: View {
             IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
                 .disabled(!model.isMaster || model.show.seats.count < 2)
         }, seat)
+        .frame(width: Self.actionsWidth)
     }
+
+    static let actionsWidth: CGFloat = 70
 
     /// The Seat column: the name (double-click to rename in place) and the crown at its right.
     @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool, clash: Bool = false) -> some View {
@@ -461,9 +465,10 @@ struct SeatMapView: View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
                 ForEach(Array(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"].enumerated()), id: \.offset) { i, t in
-                    ColumnTitle(title: t, index: i, count: 7, spec: $colSpec)
+                    ColumnTitle(title: t, index: i, count: 7, spec: $colSpec, fill: true)
                 }
-                Color.clear.frame(width: 1, height: 1)
+                // The buttons' column: same width as the rows' cells, so nothing shifts.
+                Color.clear.frame(width: Self.actionsWidth, height: 1)
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(model.show.seats) { seat in
@@ -488,7 +493,7 @@ struct SeatMapView: View {
                             .font(.system(size: 11, design: .monospaced)), seat, col: 4)
                         menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat, col: 5)
                         menu(Text("\(seat.outputs.count)"), seat, col: 6)
-                        if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat) }
+                        if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat).frame(width: Self.actionsWidth) }
                     }
                 }
             }

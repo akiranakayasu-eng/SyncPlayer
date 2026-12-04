@@ -248,11 +248,14 @@ struct ColumnTitle: View {
     let count: Int
     @Binding var spec: String
     var padding: CGFloat = 7
+    /// In a Grid: stretch to the whole column, so the grip sits on the column's right edge (as the rows' cells do).
+    var fill = false
     @State private var measured: CGFloat = 80
     var body: some View {
         Text(title).foregroundColor(.secondary).lineLimit(1)
             .padding(.horizontal, padding).padding(.vertical, 3)
             .frame(width: ColumnSpec.width(spec, index), alignment: .leading)
+            .frame(maxWidth: fill ? .infinity : nil, alignment: .leading)
             .background(GeometryReader { g in Color.clear.onAppear { measured = g.size.width }.onChange(of: g.size.width) { measured = $0 } })
             .overlay(alignment: .trailing) {
                 ColumnGrip(current: { ColumnSpec.width(spec, index) ?? measured },

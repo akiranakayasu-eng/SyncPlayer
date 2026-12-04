@@ -1074,6 +1074,8 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
     ui.columns(names.len(), |cols| {
         for (slot, &k) in order.iter().enumerate() {
             cols[slot].vertical_centered_justified(|ui| {
+                // a narrow place cuts the names with …, never a letter a line
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 // one widget for both: a separate drag area laid over the label took its clicks
                 let d = ui.add(egui::Button::selectable(*current == k as u8, names[k]).sense(egui::Sense::click_and_drag()));
                 if d.clicked() { *current = k as u8; }
