@@ -230,4 +230,54 @@ final class CutTests: XCTestCase {
             XCTAssertEqual(c2.x, q[4], accuracy: 1e-12); XCTAssertEqual(c2.y, q[5], accuracy: 1e-12)
         }
     }
+
+    // Closed paths (2026-12-04): only closed paths cut; several paths; old files read as one closed path.
+    func testClosedPathsOnly() throws {
+        var c = Fixtures.rect()
+        c.shape = Fixtures.roundShape(6)
+        XCTAssertTrue(c.isClosed)
+        XCTAssertEqual(c.closedPaths.count, 1)
+        c.shapeOpen = true                              // an open path does not cut
+        XCTAssertTrue(c.closedPaths.isEmpty)
+        XCTAssertEqual(c.shapeKey, "")
+        c.shapeOpen = false
+        c.more = [CutPath(points: Fixtures.roundShape(5), open: false), CutPath(points: Fixtures.roundShape(4), open: true)]
+        XCTAssertEqual(c.closedPaths.count, 2)          // the second further path is open
+        XCTAssertEqual(c.pathCount, 3)
+        let k = c.shapeKey
+        c.more[0].points[0].x += 0.01
+        XCTAssertNotEqual(k, c.shapeKey)
+    }
+
+    func testPathsJSONRoundTripAndLegacy() throws {
+        var c = Fixtures.rect()
+        c.shape = Fixtures.roundShape(6)
+        let plain = String(data: try JSONEncoder().encode(c), encoding: .utf8)!
+        XCTAssertFalse(plain.contains("\"paths\""))     // one closed path: the file looks as before
+        XCTAssertFalse(plain.contains("\"open\""))
+        c.more = [CutPath(points: Fixtures.roundShape(4), open: false)]
+        c.shapeOpen = false
+        let back = try JSONDecoder().decode(Cut.self, from: try JSONEncoder().encode(c))
+        XCTAssertEqual(back, c)
+        var o = Fixtures.rect(); o.shape = Fixtures.roundShape(3); o.shapeOpen = true
+        let ob = try JSONDecoder().decode(Cut.self, from: try JSONEncoder().encode(o))
+        XCTAssertTrue(ob.shapeOpen)
+        XCTAssertTrue(ob.closedPaths.isEmpty)
+        let old = try JSONDecoder().decode(Cut.self, from: Data(#"{"id":"k","shape":[{"x":0,"y":0},{"x":1,"y":0},{"x":1,"y":1}]}"#.utf8))
+        XCTAssertTrue(old.isClosed)                      // a file from before: its one shape is a closed path
+    }
+
+    func testNormalizeAndFit() {
+        var c = Cut(id: "n", name: "n", x: 0, y: 0, w: 1, h: 1)
+        c.shape = []
+        c.more = [CutPath(points: [CutPoint(0.2, 0.2), CutPoint(0.4, 0.2), CutPoint(0.4, 0.4)], open: false),
+                  CutPath(points: [CutPoint(0.6, 0.6), CutPoint(0.8, 0.6), CutPoint(0.8, 0.9)], open: false),
+                  CutPath(points: [], open: true)]
+        c.normalizePaths()
+        XCTAssertEqual(c.shape.count, 3)                 // the first further path moved up
+        XCTAssertEqual(c.more.count, 1)                  // the empty open path is gone
+        c.fitRectToShape()                               // the box of both closed paths
+        XCTAssertEqual(c.x, 0.2, accuracy: 1e-9); XCTAssertEqual(c.w, 0.6, accuracy: 1e-9)
+        XCTAssertEqual(c.y, 0.2, accuracy: 1e-9); XCTAssertEqual(c.h, 0.7, accuracy: 1e-9)
+    }
 }

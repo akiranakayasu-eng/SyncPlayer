@@ -9,8 +9,7 @@ import simd
 enum MeshFit {
     /// The outline as a closed polyline in (u, v), counter-clockwise.
     static func outline(_ cut: Cut) -> [SIMD2<Double>] {
-        let sh = cut.shape
-        guard sh.count >= 3 else { return [] }
+        guard let sh = cut.closedPaths.first else { return [] }   // the first closed path
         var pts: [SIMD2<Double>] = []
         let steps = 16
         for i in sh.indices {
@@ -57,7 +56,7 @@ enum MeshFit {
 
     /// Each mesh point's place in the picture, or nil when the Cut has no outline to follow.
     static func nodes(for cut: Cut, cols: Int, rows: Int) -> [Double]? {
-        guard cut.shape.count >= 3, !cut.invert, cols >= 2, rows >= 2 else { return nil }
+        guard !cut.closedPaths.isEmpty, !cut.invert, cols >= 2, rows >= 2 else { return nil }
         let pts = outline(cut)
         guard pts.count >= 4 else { return nil }
         var lo = pts[0], hi = pts[0]
@@ -140,7 +139,7 @@ extension MeshFit {
 extension AppModel {
     /// The Cut with an outline that the selected layer shows (nil: the switch has nothing to follow).
     var selectedLayerShapeCut: Cut? {
-        guard let i = selectedLayerIndex, let k = show.cut(of: show.outputs[i.o].layers[i.l]), k.shape.count >= 3, !k.invert else { return nil }
+        guard let i = selectedLayerIndex, let k = show.cut(of: show.outputs[i.o].layers[i.l]), !k.closedPaths.isEmpty, !k.invert else { return nil }
         return k
     }
 

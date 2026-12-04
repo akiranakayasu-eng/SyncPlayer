@@ -751,7 +751,7 @@ struct Sidebar: View {
                 let t = L("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape")
                 if l.look.meshFitOn { Label(t, systemImage: "checkmark") } else { Text(t) }
             }
-            .disabled(!l.look.meshFitOn && !(model.show.cut(of: l).map { $0.shape.count >= 3 && !$0.invert } ?? false))
+            .disabled(!l.look.meshFitOn && !(model.show.cut(of: l).map { !$0.closedPaths.isEmpty && !$0.invert } ?? false))
             Divider()
             Button(L("手前へ", "Bring Forward")) { layerTarget(l.id); model.moveLayer(1) }
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
