@@ -608,9 +608,10 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::SetCut { clip, cut } => {
             let mut cut = (**cut).clone();
             let numbers = [cut.x, cut.y, cut.w, cut.h];
-            let points = cut.shape.iter().flat_map(|p| [Some((p.x, p.y)), p.out, p.inn]).flatten();
+            let points = cut.shape.iter().chain(cut.more.iter().flat_map(|q| &q.points)).flat_map(|p| [Some((p.x, p.y)), p.out, p.inn]).flatten();
             if numbers.iter().any(|v| !v.is_finite()) || points.into_iter().any(|(x, y)| !x.is_finite() || !y.is_finite()) { return Err("not a number".into()); }
             cut.clamp();
+            cut.normalize_paths();
             let c = clip_mut(doc, clip).ok_or_else(gone)?;
             let v = list_mut(c, "cuts").iter_mut().find(|v| text(v, "id") == cut.id).ok_or_else(gone)?;
             cut.write(v);
@@ -1035,15 +1036,17 @@ mod tests {
         // a layer that comes to the movie shows its Cut too
         apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c1".into(), id: "l3".into() }).unwrap();
         assert_eq!(layer(&d, 2)["cutID"], "k1");
-        // changed: kept inside the frame, what is not known stays, a half made outline is kept
+        // changed: kept inside the frame, what is not known stays, a half made (open) path is kept
         d["clips"][0]["cuts"][0]["future"] = json!("kept");
-        let cut = crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.9, y: -1.0, w: 0.4, h: 2.0, invert: false,
+        let cut = crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.9, y: -1.0, w: 0.4, h: 2.0, invert: false, open: true, more: vec![],
             shape: vec![crate::show::CutPoint { x: 0.5, y: 0.5, out: Some((0.6, 0.5)), inn: None }] };
         apply(&mut d, &Change::SetCut { clip: "c1".into(), cut: Box::new(cut) }).unwrap();
         let k = d["clips"][0]["cuts"][0].clone();
         assert_eq!((k["name"].as_str(), k["x"].as_f64(), k["y"].as_f64(), k["h"].as_f64(), k["future"].as_str()), (Some("face"), Some(0.6), Some(0.0), Some(1.0), Some("kept")));
         assert_eq!(k["shape"][0]["ox"], json!(0.6));
         assert!(k["shape"][0].get("ix").is_none());
+        assert_eq!(k["open"], json!(true));
+        assert!(k.get("paths").is_none(), "no further paths: nothing written");
         let read = crate::show::ShowFile::parse(&d.to_string(), std::path::Path::new("x.syncshow")).unwrap();
         assert_eq!(read.clips[0].cuts[0].shape.len(), 1, "the pen goes on from what is there");
         // deleted: the layers show the whole movie again; no empty list is left behind

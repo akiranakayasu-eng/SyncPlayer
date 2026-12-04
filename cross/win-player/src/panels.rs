@@ -514,7 +514,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     // Ctrl+A with the outline pressed last: all its points.
     if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
-        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.shape.len())) { e.cuts.select_all(n); }
+        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
     }
     crate::settings::question(ui, p, e, out);
     removed(e, out);
@@ -1461,7 +1461,11 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         Some(List::CutPoints) => {
             let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
             if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
-                out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(cuts::delete_points(k, &e.cuts.picks)) }));
+                // the path edited only (Mac #158): the others stay
+                let ap = e.cuts.ap.min(k.path_count() - 1);
+                let left = cuts::delete_points(&k.viewing(ap), &e.cuts.picks);
+                if left.shape.is_empty() { e.cuts.ap = 0; }
+                out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(k.merged(ap, left)) }));
                 e.cuts.picks.clear();
                 e.cuts.picked = None;
             }
@@ -2157,7 +2161,7 @@ const MESH_FIT: (&str, &str) = ("メッシュを Cut の形に合わせる", "Me
 /// that is on can always be turned off.
 fn can_fit_mesh(v: &View, layer: &LayerView) -> bool {
     layer.mesh_fit_on || layer.cut.as_ref().is_some_and(|k| v.clips.iter().find(|c| c.id == layer.clip_id)
-        .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && x.shape.len() >= 3 && !x.invert)))
+        .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && !x.closed_paths().is_empty() && !x.invert)))
 }
 
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)") }

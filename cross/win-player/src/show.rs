@@ -14,29 +14,76 @@ pub struct Clip { pub id: String, pub path: String, pub cuts: Vec<Cut> }
 #[derive(Debug, Clone, PartialEq)]
 pub struct CutPoint { pub x: f64, pub y: f64, pub out: Option<(f64, f64)>, pub inn: Option<(f64, f64)> }
 
-/// A named part of a movie: a rectangle of its frame (fractions, 0,0 top left) and an optional
-/// closed outline inside it (docs/protocol.md "Cuts"). Show.swift `Cut`.
+/// One further path of a Cut: its points and whether it is still open (a line being drawn). Only a
+/// closed path (at least 3 points) cuts. Show.swift `CutPath`.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct CutPath { pub points: Vec<CutPoint>, pub open: bool }
+
+/// A named part of a movie: a rectangle of its frame (fractions, 0,0 top left) and optional paths
+/// inside it (docs/protocol.md "Cuts", "Closed paths"). The first path is `shape` (`open`: still
+/// being drawn); further ones are `more` (JSON "paths"). Show.swift `Cut`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Cut { pub id: String, pub name: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shape: Vec<CutPoint>, pub invert: bool }
+pub struct Cut { pub id: String, pub name: String, pub x: f64, pub y: f64, pub w: f64, pub h: f64, pub shape: Vec<CutPoint>, pub invert: bool, pub open: bool, pub more: Vec<CutPath> }
+
+fn read_points(a: Option<&Value>) -> Vec<CutPoint> {
+    let pair = |p: &Value, a: &str, b: &str| Some((p.get(a)?.as_f64()?, p.get(b)?.as_f64()?));
+    a.and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
+        Some(CutPoint { x: p.get("x")?.as_f64()?, y: p.get("y")?.as_f64()?, out: pair(p, "ox", "oy"), inn: pair(p, "ix", "iy") })
+    }).collect()).unwrap_or_default()
+}
+
+fn write_points(points: &[CutPoint]) -> Value {
+    Value::Array(points.iter().map(|p| {
+        let mut o = serde_json::json!({ "x": p.x, "y": p.y });
+        if let Some((x, y)) = p.out { (o["ox"], o["oy"]) = (x.into(), y.into()); }
+        if let Some((x, y)) = p.inn { (o["ix"], o["iy"]) = (x.into(), y.into()); }
+        o
+    }).collect())
+}
+
+/// A path as a polygon in pixels (y down), curves cut into 24 straight steps; an open path has no
+/// side from its last point back to the first.
+pub fn flatten_points(points: &[CutPoint], open: bool, w: f64, h: f64) -> Vec<(f64, f64)> {
+    let mut out = vec![];
+    let n = points.len();
+    let sides = if open { n.saturating_sub(1) } else { n };
+    for i in 0..sides {
+        let (a, b) = (&points[i], &points[(i + 1) % n]);
+        let p0 = (a.x, a.y);
+        let p1 = a.out.unwrap_or(p0);
+        let p3 = (b.x, b.y);
+        let p2 = b.inn.unwrap_or(p3);
+        let steps = if a.out.is_some() || b.inn.is_some() { 24 } else { 1 };
+        for s in 0..steps {
+            let t = s as f64 / steps as f64; let u = 1.0 - t;
+            let x = u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
+            let y = u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
+            out.push((x * w, y * h));
+        }
+    }
+    if open { if let Some(last) = points.last() { out.push((last.x * w, last.y * h)); } }
+    out
+}
 
 impl Cut {
     pub(crate) fn read(v: &Value) -> Option<Cut> {
         let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
         let w = n("w", 1.0).clamp(0.01, 1.0);
         let h = n("h", 1.0).clamp(0.01, 1.0);
-        let pair = |p: &Value, a: &str, b: &str| Some((p.get(a)?.as_f64()?, p.get(b)?.as_f64()?));
-        let shape: Vec<CutPoint> = v.get("shape").and_then(|s| s.as_array()).map(|a| a.iter().filter_map(|p| {
-            Some(CutPoint { x: p.get("x")?.as_f64()?, y: p.get("y")?.as_f64()?, out: pair(p, "ox", "oy"), inn: pair(p, "ix", "iy") })
+        let more = v.get("paths").and_then(|a| a.as_array()).map(|a| a.iter().map(|q| CutPath {
+            points: read_points(q.get("points")), open: q.get("open").and_then(|x| x.as_bool()).unwrap_or(false),
         }).collect()).unwrap_or_default();
-        // 1 or 2 points are kept (the pen is at work on them); they are drawn only from 3 on.
-        Some(Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
+        let mut c = Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
             x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
-            shape, invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false) })
+            shape: read_points(v.get("shape")), invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false),
+            open: v.get("open").and_then(|x| x.as_bool()).unwrap_or(false), more };
+        c.normalize_paths();
+        Some(c)
     }
     /// Width over height of the part for a movie of aspect `video`.
     pub fn aspect_factor(&self) -> f64 { self.w / self.h }
 
-    /// The rectangle kept inside the frame and not under 1 %; fewer than 3 points is no outline.
+    /// The rectangle kept inside the frame and not under 1 %.
     pub fn clamp(&mut self) {
         self.w = self.w.clamp(0.01, 1.0);
         self.h = self.h.clamp(0.01, 1.0);
@@ -44,76 +91,141 @@ impl Cut {
         self.y = self.y.clamp(0.0, 1.0 - self.h);
     }
 
-    /// Writes the Cut into `v` (an object of the file), leaving what this player does not know.
+    /// Writes the Cut into `v` (an object of the file), leaving what this player does not know. One
+    /// closed path is written as before; "open" and "paths" only when used.
     pub fn write(&self, v: &mut Value) {
         if !v.is_object() { *v = serde_json::json!({}); }
-        let shape: Vec<Value> = self.shape.iter().map(|p| {
-            let mut o = serde_json::json!({ "x": p.x, "y": p.y });
-            if let Some((x, y)) = p.out { (o["ox"], o["oy"]) = (x.into(), y.into()); }
-            if let Some((x, y)) = p.inn { (o["ix"], o["iy"]) = (x.into(), y.into()); }
-            o
-        }).collect();
         v["id"] = self.id.clone().into();
         v["name"] = self.name.clone().into();
         (v["x"], v["y"], v["w"], v["h"]) = (self.x.into(), self.y.into(), self.w.into(), self.h.into());
-        v["shape"] = Value::Array(shape);
+        v["shape"] = write_points(&self.shape);
         v["invert"] = self.invert.into();
+        let o = v.as_object_mut().expect("an object");
+        if self.open { o.insert("open".into(), true.into()); } else { o.remove("open"); }
+        if self.more.is_empty() { o.remove("paths"); } else {
+            o.insert("paths".into(), Value::Array(self.more.iter().map(|q| {
+                let mut j = serde_json::json!({ "points": write_points(&q.points) });
+                if q.open { j["open"] = true.into(); }
+                j
+            }).collect()));
+        }
     }
 
-    /// Shrinks the rectangle to the box around the outline (curves included), the outline keeping
-    /// its place in the movie (Show.swift fitRectToShape). Not for a swapped inside and outside.
+    /// How many paths there are (the first one always, maybe empty).
+    pub fn path_count(&self) -> usize { 1 + self.more.len() }
+
+    pub fn path(&self, i: usize) -> CutPath {
+        if i == 0 { return CutPath { points: self.shape.clone(), open: self.open }; }
+        self.more.get(i - 1).cloned().unwrap_or_default()
+    }
+
+    pub fn set_path(&mut self, i: usize, q: CutPath) {
+        if i == 0 { (self.shape, self.open) = (q.points, q.open); }
+        else if let Some(m) = self.more.get_mut(i - 1) { *m = q; }
+    }
+
+    /// The closed paths (at least 3 points, not open): the ones that cut.
+    pub fn closed_paths(&self) -> Vec<&[CutPoint]> {
+        std::iter::once((self.shape.as_slice(), self.open)).chain(self.more.iter().map(|q| (q.points.as_slice(), q.open)))
+            .filter(|(p, open)| !open && p.len() >= 3).map(|(p, _)| p).collect()
+    }
+
+    /// The first path (the one the editor works on) is closed.
+    pub fn is_closed(&self) -> bool { !self.open && self.shape.len() >= 3 }
+
+    /// Drops what is no path: a closed one with fewer than 3 points, an open one with no point; the
+    /// first further path moves up when the first is empty (Show.swift normalizePaths).
+    pub fn normalize_paths(&mut self) -> bool {
+        let before = (self.shape.clone(), self.open, self.more.clone());
+        if !self.open && self.shape.len() < 3 { self.shape.clear(); }
+        if self.shape.is_empty() { self.open = false; }
+        self.more.retain(|q| if q.open { !q.points.is_empty() } else { q.points.len() >= 3 });
+        if self.shape.is_empty() && !self.more.is_empty() {
+            let f = self.more.remove(0);
+            (self.shape, self.open) = (f.points, f.open);
+        }
+        before != (self.shape.clone(), self.open, self.more.clone())
+    }
+
+    /// A copy that has path `i` as its first path and no further ones (the editor works on one path).
+    pub fn viewing(&self, i: usize) -> Cut {
+        let q = self.path(i);
+        Cut { shape: q.points, open: q.open, more: vec![], ..self.clone() }
+    }
+
+    /// The editor's copy (`viewing(i)`, changed) put back as path `i`, with its rectangle, name and
+    /// swap; paths left with too few points go.
+    pub fn merged(&self, i: usize, view: Cut) -> Cut {
+        let mut c = Cut { name: view.name, x: view.x, y: view.y, w: view.w, h: view.h, invert: view.invert, ..self.clone() };
+        if i < c.path_count() { c.set_path(i, CutPath { points: view.shape, open: view.open }); }
+        c.normalize_paths();
+        c
+    }
+
+    /// Shrinks the rectangle to the box around the closed paths (curves included), every path
+    /// keeping its place in the movie (Show.swift fitRectToShape). Not for a swapped inside and outside.
     pub fn fit_rect_to_shape(&mut self) {
-        if self.shape.len() < 3 || self.invert { return; }
-        let poly = self.flatten(1.0, 1.0);
+        let closed = self.closed_paths();
+        if closed.is_empty() || self.invert { return; }
         let (mut lox, mut hix, mut loy, mut hiy) = (1.0f64, 0.0f64, 1.0f64, 0.0f64);
-        for (x, y) in poly.iter().copied().chain(self.shape.iter().map(|p| (p.x, p.y))) {
-            (lox, hix, loy, hiy) = (lox.min(x), hix.max(x), loy.min(y), hiy.max(y));
+        for pts in &closed {
+            for (x, y) in flatten_points(pts, false, 1.0, 1.0).into_iter().chain(pts.iter().map(|p| (p.x, p.y))) {
+                (lox, hix, loy, hiy) = (lox.min(x), hix.max(x), loy.min(y), hiy.max(y));
+            }
         }
         let (lox, loy, hix, hiy) = (lox.max(0.0), loy.max(0.0), hix.min(1.0), hiy.min(1.0));
         let (bw, bh) = (hix - lox, hiy - loy);
         if bw <= 0.01 || bh <= 0.01 { return; }
         let mx = |v: f64| (v - lox) / bw;
         let my = |v: f64| (v - loy) / bh;
-        for p in &mut self.shape {
+        let remap = |pts: &mut Vec<CutPoint>| for p in pts {
             (p.x, p.y) = (mx(p.x), my(p.y));
             p.out = p.out.map(|(x, y)| (mx(x), my(y)));
             p.inn = p.inn.map(|(x, y)| (mx(x), my(y)));
-        }
+        };
+        remap(&mut self.shape);
+        for q in &mut self.more { remap(&mut q.points); }
         (self.x, self.y, self.w, self.h) = (self.x + lox * self.w, self.y + loy * self.h, self.w * bw, self.h * bh);
         self.clamp();
     }
 
-    /// The outline as a mask picture of the cut's aspect (RGBA, white inside, premultiplied like a
-    /// loaded mask), long side `size`. Curves are flattened; filled with 4×4 supersampling.
+    /// The closed paths together as a mask picture of the cut's aspect (RGBA, white inside any of
+    /// them, premultiplied like a loaded mask), long side `size`. Curves are flattened; filled with
+    /// 4×4 supersampling. `invert` swaps inside and outside of the whole.
     pub fn mask_picture(&self, video: f64, size: u32) -> (u32, u32, Vec<u8>) {
         let a = (video * self.aspect_factor()).clamp(0.05, 20.0);
         let (w, h) = if a >= 1.0 { (size, ((size as f64 / a) as u32).max(16)) } else { (((size as f64 * a) as u32).max(16), size) };
-        let poly = self.flatten(w as f64, h as f64);
+        let polys: Vec<Vec<(f64, f64)>> = self.closed_paths().iter().map(|p| flatten_points(p, false, w as f64, h as f64)).collect();
         let mut px = vec![0u8; (w * h * 4) as usize];
         const SS: usize = 4;
         for y in 0..h as usize {
-            let mut cover = vec![0u32; w as usize];
-            for sy in 0..SS {
-                let yy = y as f64 + (sy as f64 + 0.5) / SS as f64;
-                let mut xs: Vec<f64> = vec![];
-                for i in 0..poly.len() {
-                    let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
-                    if (p.1 <= yy) != (q.1 <= yy) { xs.push(p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0)); }
-                }
-                xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                for pair in xs.chunks(2) {
-                    if pair.len() < 2 { break; }
-                    let (x0, x1) = (pair[0].max(0.0), pair[1].min(w as f64));
-                    if x1 <= x0 { continue; }
-                    let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w as usize));
-                    for xi in c0..c1 {
-                        let l = (xi as f64).max(x0); let r = ((xi + 1) as f64).min(x1);
-                        if r > l { cover[xi] += ((r - l) * SS as f64).round() as u32; }
+            let mut best = vec![0u32; w as usize];
+            for poly in &polys {
+                let mut cover = vec![0u32; w as usize];
+                for sy in 0..SS {
+                    let yy = y as f64 + (sy as f64 + 0.5) / SS as f64;
+                    let mut xs: Vec<f64> = vec![];
+                    for i in 0..poly.len() {
+                        let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
+                        if (p.1 <= yy) != (q.1 <= yy) { xs.push(p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0)); }
+                    }
+                    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+                    for pair in xs.chunks(2) {
+                        if pair.len() < 2 { break; }
+                        let (x0, x1) = (pair[0].max(0.0), pair[1].min(w as f64));
+                        if x1 <= x0 { continue; }
+                        let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w as usize));
+                        for xi in c0..c1 {
+                            let l = (xi as f64).max(x0); let r = ((xi + 1) as f64).min(x1);
+                            if r > l { cover[xi] += ((r - l) * SS as f64).round() as u32; }
+                        }
                     }
                 }
+                // the union: a pixel is as covered as the path that covers it most
+                for (b, c) in best.iter_mut().zip(cover) { *b = (*b).max(c); }
             }
             for xi in 0..w as usize {
-                let mut v = (cover[xi] as f64 / (SS * SS) as f64).clamp(0.0, 1.0);
+                let mut v = (best[xi] as f64 / (SS * SS) as f64).clamp(0.0, 1.0);
                 if self.invert { v = 1.0 - v; }
                 let g = (v * 255.0).round() as u8;
                 let o = (y * w as usize + xi) * 4;
@@ -123,26 +235,8 @@ impl Cut {
         (w, h, px)
     }
 
-    /// The closed outline as a polygon in pixels (y down), curves cut into 24 straight steps.
-    pub fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> {
-        let mut out = vec![];
-        let n = self.shape.len();
-        for i in 0..n {
-            let (a, b) = (&self.shape[i], &self.shape[(i + 1) % n]);
-            let p0 = (a.x, a.y);
-            let p1 = a.out.unwrap_or(p0);
-            let p3 = (b.x, b.y);
-            let p2 = b.inn.unwrap_or(p3);
-            let steps = if a.out.is_some() || b.inn.is_some() { 24 } else { 1 };
-            for s in 0..steps {
-                let t = s as f64 / steps as f64; let u = 1.0 - t;
-                let x = u * u * u * p0.0 + 3.0 * u * u * t * p1.0 + 3.0 * u * t * t * p2.0 + t * t * t * p3.0;
-                let y = u * u * u * p0.1 + 3.0 * u * u * t * p1.1 + 3.0 * u * t * t * p2.1 + t * t * t * p3.1;
-                out.push((x * w, y * h));
-            }
-        }
-        out
-    }
+    /// The first path as a polygon in pixels (y down), curves cut into 24 straight steps.
+    pub fn flatten(&self, w: f64, h: f64) -> Vec<(f64, f64)> { flatten_points(&self.shape, self.open, w, h) }
 }
 
 /// DisplaySettings of the Mac (only what drawing needs).
@@ -386,12 +480,64 @@ mod tests {
     }
     #[test]
     fn a_triangle_covers_about_half() {
-        let c = Cut { id: "k".into(), name: "t".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false,
+        let c = Cut { id: "k".into(), name: "t".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![],
             shape: vec![CutPoint { x: 0.0, y: 0.0, out: None, inn: None }, CutPoint { x: 1.0, y: 0.0, out: None, inn: None },
                         CutPoint { x: 0.0, y: 1.0, out: None, inn: None }] };
         let (_, _, px) = c.mask_picture(1.0, 100);
         let on: f64 = px.chunks(4).map(|p| p[0] as f64 / 255.0).sum::<f64>() / (px.len() / 4) as f64;
         assert!((on - 0.5).abs() < 0.03, "{on}");
+    }
+    #[test]
+    fn several_closed_paths_cut_together_and_open_ones_do_not() {
+        let pt = |x: f64, y: f64| CutPoint { x, y, out: None, inn: None };
+        let sq = |x: f64, y: f64| vec![pt(x, y), pt(x + 0.3, y), pt(x + 0.3, y + 0.3), pt(x, y + 0.3)];
+        let read = |j: &str| Cut::read(&serde_json::from_str(j).unwrap()).unwrap();
+        // the file of the Mac (#158): the first path in "shape", the others in "paths"
+        let c = read(r#"{"id":"k","x":0,"y":0,"w":1,"h":1,
+            "shape":[{"x":0.1,"y":0.1},{"x":0.4,"y":0.1},{"x":0.4,"y":0.4},{"x":0.1,"y":0.4}],
+            "paths":[{"points":[{"x":0.6,"y":0.6},{"x":0.9,"y":0.6},{"x":0.9,"y":0.9},{"x":0.6,"y":0.9}]},
+                     {"points":[{"x":0.6,"y":0.1},{"x":0.9,"y":0.1},{"x":0.9,"y":0.4}],"open":true},
+                     {"points":[{"x":0.2,"y":0.7}]}]}"#);
+        assert_eq!(c.more.len(), 2, "a closed path of 1 point is no path");
+        assert_eq!(c.closed_paths().len(), 2, "the open one does not cut");
+        let (w, _, px) = c.mask_picture(1.0, 100);
+        let at = |x: usize, y: usize| px[(y * w as usize + x) * 4];
+        assert!(at(25, 25) > 250 && at(75, 75) > 250, "inside either closed path shows");
+        assert!(at(80, 20) < 5 && at(50, 50) < 5, "inside the open path and between the paths: cut away");
+        let inv = Cut { invert: true, ..c.clone() }.mask_picture(1.0, 100).2;
+        assert!(inv[(25 * 100 + 25) * 4] < 5 && inv[(50 * 100 + 50) * 4] > 250, "swapped for the whole union");
+        // written back as read; one closed path is written as before (no "open", no "paths")
+        let mut v = serde_json::json!({"keep": 1, "open": true, "paths": []});
+        c.write(&mut v);
+        assert_eq!(Cut::read(&v).unwrap(), c);
+        assert_eq!(v["keep"], 1);
+        let one = Cut { more: vec![], ..c.clone() };
+        let mut v = serde_json::json!({"open": true, "paths": [1]});
+        one.write(&mut v);
+        assert!(v.get("open").is_none() && v.get("paths").is_none());
+        // an empty first path: the next one moves up; an open first path keeps its flag
+        let up = read(r#"{"id":"k","shape":[],"paths":[{"points":[{"x":0.1,"y":0.1}],"open":true}]}"#);
+        assert_eq!((up.shape.len(), up.open, up.more.len()), (1, true, 0));
+        assert!(up.closed_paths().is_empty());
+        // the editor's copy of one path, put back
+        let mut view = c.viewing(1);
+        assert_eq!((view.shape.len(), view.shape[0].x, view.more.len()), (4, 0.6, 0));
+        view = c.viewing(2);
+        assert!(view.open);
+        view.shape.push(pt(0.6, 0.1));
+        view.open = false;
+        let back = c.merged(2, view);
+        assert_eq!(back.closed_paths().len(), 3, "closing a path makes it cut");
+        assert_eq!(back.shape, c.shape);
+        // a path left with too few points goes, the others stay
+        let mut gone = c.viewing(1);
+        gone.shape.truncate(2);
+        assert_eq!(c.merged(1, gone).path_count(), 2);
+        // the frame fits the box around all closed paths, every path keeping its place
+        let mut f = Cut { more: vec![CutPath { points: sq(0.6, 0.6), open: false }], shape: sq(0.1, 0.1), ..c.clone() };
+        f.fit_rect_to_shape();
+        assert!((f.x - 0.1).abs() < 1e-9 && (f.w - 0.8).abs() < 1e-9, "{f:?}");
+        assert!((f.more[0].points[2].x - 1.0).abs() < 1e-9);
     }
     #[test]
     fn reads_v3_seats() {
