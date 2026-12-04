@@ -192,11 +192,11 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     let tip = l(p, "この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)");
     let rows: [(&str, f64, f64, f64, fn(&mut Cut, f64)); 4] = [("X", k.x, 0.0, 0.0, |c, v| c.x = v), ("Y", k.y, 0.0, 0.0, |c, v| c.y = v),
         ("W", k.w, 1.0, 100.0, |c, v| c.w = v), ("H", k.h, 1.0, 100.0, |c, v| c.h = v)];
-    for (label, now, min, default, put) in rows {
+    for (label, now, min, default, change) in rows {
         let r = ui.scope(|ui| slider_row(ui, t, p, label, now * 100.0, min..=100.0, default, 0.2, 1, " %", 100.0));
         if let Some(value) = r.inner {
             let mut cut = k.clone();
-            put(&mut cut, value);
+            change(&mut cut, value);
             cut.clamp();
             if cut != *k { put(out, &c.id, cut); }
         }
@@ -450,7 +450,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         if grip == Grip::Rotate {
             // no turning arrow among the system pointers: one is drawn where the pointer is
             if let Some(q) = pointer {
-                let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("turn-pointer")));
+                let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("cut-turn-pointer")));
                 let font = egui::FontId::new(18.0, egui::FontFamily::Name(crate::fonts::ICONS.into()));
                 for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
                     top.text(q + d, egui::Align2::CENTER_CENTER, I_TURN, font.clone(), Color32::BLACK);
