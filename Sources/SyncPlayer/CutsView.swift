@@ -168,10 +168,9 @@ struct CutShapeEditor: View {
                         if localPlaying { localPlaying = false }
                         else { if edT == nil { edT = model.status.position }; localPlaying = true }
                     }
-                    IconButton("link", L("全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
-                        localPlaying = false; edT = nil
+                    IconButton("backward.end.fill", L("この窓の再生を最初に戻す（全体の再生や位置は変わらない）", "Back to the start of this window's own playback (the show's playback and position do not change)")) {
+                        edT = 0
                     }
-                    .disabled(!localPlaying && edT == nil)
                     Spacer(minLength: 0)
                     // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
                     Button { zoomOpen.toggle() } label: {
@@ -430,7 +429,7 @@ struct CutShapeEditor: View {
             tick = now
             let pos = edT ?? model.status.position
             let t = max(0, pos.truncatingRemainder(dividingBy: dur))
-            if pos > 0.01, abs(t - last) > 0.03,
+            if pos > 0.01 || edT != nil, abs(t - last) > 0.03,
                let cg = try? await g.image(at: CMTime(seconds: min(t, dur - 0.05), preferredTimescale: 600)).image {
                 still = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
                 last = t
