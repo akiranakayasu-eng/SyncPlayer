@@ -77,7 +77,7 @@
 
 | ID | 内容 | 場所 | 動作が変わるか | 整理の案 |
 |---|---|---|---|---|
-| R-1 | `EditMode.mesh` はどのキー・ボタンからも始まらない（W も B も `.bezier`）。`.mesh` の分岐は使われない | `EditOverlay.swift`、`AppModel.swift`、`ControlView.swift` | 変わらない | `.mesh` を消す（Preview・Cut スレッドの作業が落ち着いてから） |
+| R-1 | （済み）`EditMode.mesh` はどのキー・ボタンからも始まらなかった（W も B も `.bezier`）。`.mesh` を消した | `EditOverlay.swift`、`AppModel.swift`、`ControlView.swift` | 変わらない | `.mesh` を消す（Preview・Cut スレッドの作業が落ち着いてから） |
 | R-2 | キー W と B が同じ。ボタンの表示も W と書いてある | `AppModel.key` | 変わる（B を空けるなら） | そのまま。変えるなら決定カード |
 | R-3 | Footage のフォルダの操作（新規・名前・開閉・消す・移す）と Layers のフォルダの操作が、形のそっくりな 2 組の関数（約 80 行） | `AppModel.swift` 1575〜1670 行 | 変わらない | `FolderOps`（フォルダの配列と、持ち主の id の欄を渡す共通の関数）にまとめる。S-5 が守る |
 | R-4 | `AppModel.swift` が 3400 行で、Seat・Screen・レイヤー・Footage・Cut・同期・状態の言葉・点検・キーが 1 つのクラス。テストしにくい（クラスを作るのに AppKit の窓が要る） | `AppModel.swift` | 変わらない | 拡張ごとにファイルを分ける（`AppModel+Seats.swift`、`+Layers.swift`、`+Footage.swift`、`+Keys.swift`、`+Status.swift`）。中身は動かさず移すだけ。ほかのスレッドが同じファイルを触っているので、PR を出す順番を決めてから |

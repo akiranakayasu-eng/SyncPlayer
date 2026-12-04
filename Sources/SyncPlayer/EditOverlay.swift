@@ -1,7 +1,8 @@
 import AppKit
 import simd
 
-enum EditMode { case none, corners, mesh, bezier }
+/// What the overlay edits. One mesh mode (W and B both start `.bezier`): the older separate `.mesh` mode was never started.
+enum EditMode { case none, corners, bezier }
 
 /// Transparent layer over a picture: shows and drags the corner-pin and mesh handles of the
 /// selected layer. Several overlays (the output window and the preview) share one state.
@@ -160,7 +161,7 @@ final class EditOverlay: NSView {
         switch mode {
         case .none: return []
         case .corners: return (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
-        case .mesh, .bezier:
+        case .bezier:
             let H = Warp.Homography(q), m = s.meshOffsets
             var out: [SIMD2<Double>] = []
             for j in 0...s.meshRows { for i in 0...s.meshCols { out.append(P.map(Warp.meshNode(s, H, m, i, j))) } }
@@ -206,7 +207,7 @@ final class EditOverlay: NSView {
             guard k >= 0, k < Q.count else { return }
             Q[k] += d
             s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
-        case .mesh, .bezier:
+        case .bezier:
             var m = s.meshOffsets
             let n = s.meshPointCount
             if mode == .bezier, k >= n {
@@ -283,7 +284,7 @@ final class EditOverlay: NSView {
     }
 
     override func rightMouseDown(with e: NSEvent) {
-        guard mode == .mesh || mode == .bezier, !handTool(), let make = meshMenu else { super.rightMouseDown(with: e); return }
+        guard mode == .bezier, !handTool(), let make = meshMenu else { super.rightMouseDown(with: e); return }
         let p = convert(e.locationInWindow, from: nil)
         var best = -1, bestD = 18.0
         let n = settings()?.meshPointCount ?? 0

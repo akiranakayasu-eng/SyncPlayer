@@ -2563,7 +2563,6 @@ final class AppModel: ObservableObject {
         // Editing shows its controls on the right: bring the right column back if hidden (check 46 L1).
         if editMode != .none { UserDefaults.standard.set(false, forKey: "ui.hideRight") }
         notify(editMode == .corners ? L("四隅の変形: 点をドラッグ、Tab で次、矢印で 1 px", "Corner pin: drag a point, Tab next, arrows 1 px")
-               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px")
                : editMode == .bezier ? L("Bezier: 点を押すとハンドルが出る。四角いハンドルをドラッグで曲げる", "Bezier: pick a point to show its handles; drag a square handle to bend the curve")
                : L("変形の編集を終了", "Finished editing the warp"))
     }
@@ -2797,7 +2796,6 @@ final class AppModel: ObservableObject {
             default:
                 switch editMode {
                 case .corners: s.resetCorners()
-                case .mesh: s.resetMesh()
                 case .bezier: s.resetMesh(); s.resetMeshTangents()
                 case .none: s.resetTransform()
                 }

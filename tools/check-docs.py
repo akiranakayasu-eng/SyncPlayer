@@ -12,7 +12,6 @@ def read(p): return (root / p).read_text(encoding="utf-8")
 # Gaps already known and accepted (id -> why). New findings fail the run.
 KNOWN = {
     "D-10": "the guide has no section about Cut yet (docs/map.md, finding F-1)",
-    "D-9": "EditMode.mesh is dead code; removal waits for the Cut / Preview threads (docs/map.md, cleanup R-1)",
 }
 
 guide = read("docs/sync-player-guide.md")
