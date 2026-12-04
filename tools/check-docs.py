@@ -12,7 +12,6 @@ def read(p): return (root / p).read_text(encoding="utf-8")
 # Gaps already known and accepted (id -> why). New findings fail the run.
 KNOWN = {
     "D-10": "the guide has no section about Cut yet (docs/map.md, finding F-1)",
-    "D-9": "EditMode.mesh is dead code; removal waits for the Cut / Preview threads (docs/map.md, cleanup R-1)",
 }
 
 guide = read("docs/sync-player-guide.md")
@@ -20,6 +19,7 @@ readme = read("README.md")
 changelog = read("CHANGELOG.md")
 protocol = read("docs/protocol.md")
 model = read("Sources/SyncPlayer/AppModel.swift")
+keys_src = read("Sources/SyncPlayer/AppModel+Keys.swift")
 main = read("Sources/SyncPlayer/main.swift")
 cmds = read("Sources/SyncPlayer/ControlCommands.swift")
 proto_swift = read("Sources/SyncPlayer/Protocol.swift")
@@ -44,8 +44,7 @@ elif gv.group(1) != rel[0]: bad("D-1", f"guide is for v{gv.group(1)} but the new
 # D-2 Every key the code handles is in the guide's key table (section 9).
 keys_sec = section(guide, r"9\. キー")
 table = "\n".join(l for l in keys_sec.splitlines() if l.startswith("|"))
-body = model[model.index("func key(_ e: NSEvent)"):]
-body = body[: body.index("// MARK: status")]
+body = keys_src[keys_src.index("func key(_ e: NSEvent)"):]
 plain = body[body.rindex("guard let c = e.charactersIgnoringModifiers"):]
 code_keys = set()
 for m in re.finditer(r'case ((?:"[^"]+"(?:, )?)+)', plain):
