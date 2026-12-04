@@ -51,6 +51,8 @@ struct BlenderTabs<T: Hashable>: View {
     @State private var frames: [Int: CGRect] = [:]
     @State private var dragging: Int?
     @State private var dragDX: CGFloat = 0
+    /// The closed-hand pointer is on while a tab is dragged.
+    @State private var grabbing = false
     /// The saved order (indices into items), e.g. "2,0,1".
     @State private var orderTick = 0
 
@@ -64,14 +66,29 @@ struct BlenderTabs<T: Hashable>: View {
         return o
     }
 
-    private func finishDrag(_ from: Int, dx: CGFloat) {
-        defer { dragging = nil; dragDX = 0 }
-        guard let k = reorderKey, let f = frames[from] else { return }
+    /// The tabs without the dragged one, and where it would go: before the first tab whose middle is to
+    /// the right of the dragged tab's middle.
+    private func drop(_ from: Int, dx: CGFloat) -> (others: [Int], pos: Int)? {
+        guard let f = frames[from] else { return nil }
         let cx = f.midX + dx
         var o = order
         o.removeAll { $0 == from }
-        // Goes before the first tab whose middle is to the right of the dropped middle.
-        let pos = o.firstIndex { (frames[$0]?.midX ?? 0) > cx } ?? o.count
+        return (o, o.firstIndex { (frames[$0]?.midX ?? 0) > cx } ?? o.count)
+    }
+
+    /// The x of the line that shows where the dragged tab would land (the left edge of the tab it goes before,
+    /// or the right edge of the last one).
+    private var dropLineX: CGFloat? {
+        guard let from = dragging, let d = drop(from, dx: dragDX) else { return nil }
+        if d.pos < d.others.count { return frames[d.others[d.pos]].map { $0.minX - 1 } }
+        return d.others.last.flatMap { frames[$0] }.map { $0.maxX + 1 }
+    }
+
+    private func endGrab() { if grabbing { NSCursor.pop(); grabbing = false } }
+
+    private func finishDrag(_ from: Int, dx: CGFloat) {
+        defer { dragging = nil; dragDX = 0; endGrab() }
+        guard let k = reorderKey, var (o, pos) = drop(from, dx: dx) else { return }
         o.insert(from, at: pos)
         UserDefaults.standard.set(o.map(String.init).joined(separator: ","), forKey: "ui.tabOrder." + k)
         orderTick += 1
@@ -102,12 +119,21 @@ struct BlenderTabs<T: Hashable>: View {
                 .zIndex(dragging == idx ? 1 : 0)
                 .opacity(dragging == idx ? 0.8 : 1)
                 .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
-                    .onChanged { v in dragging = idx; dragDX = v.translation.width }
+                    .onChanged { v in
+                        dragging = idx; dragDX = v.translation.width
+                        if !grabbing { NSCursor.closedHand.push(); grabbing = true }
+                    }
                     .onEnded { v in finishDrag(idx, dx: v.translation.width) },
                     including: reorderKey == nil ? .none : .all)
             }
         }
         .coordinateSpace(name: "tabbar")
+        .overlay(alignment: .topLeading) {
+            if let x = dropLineX {
+                Rectangle().fill(Color(nsColor: UIColors.select)).frame(width: 2, height: 24)
+                    .offset(x: x - 1).allowsHitTesting(false)
+            }
+        }
         .onPreferenceChange(TabFrames.self) { frames = $0 }
         .fixedSize(horizontal: !spread, vertical: false)
     }
