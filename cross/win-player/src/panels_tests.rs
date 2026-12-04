@@ -1267,10 +1267,26 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.edit.folded.remove("cut");
     for _ in 0..3 { u.frame(vec![]); }
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|q| q.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    // Mac #149: the window plays by itself; nothing is sent, the show does not play
     let play = right(&u, I_PLAY);
     u.take();
+    u.view.position = 3.0;
     u.click(play);
-    assert_eq!(u.take(), vec![Action::TogglePlay]);
+    assert!(u.take().is_empty());
+    assert!(u.edit.cuts.own_playing && u.edit.cuts.own_at == Some(3.0));
+    // stopped: it stays where it stopped, while the show goes on
+    u.time_passes();
+    let pause = right(&u, I_PAUSE);
+    u.click(pause);
+    assert!(!u.edit.cuts.own_playing);
+    let stopped = u.edit.cuts.shown_position(9.0);
+    assert!(stopped >= 3.0 && stopped < 9.0, "{stopped}");
+    // the link: back to the show's position
+    u.time_passes();
+    let link = right(&u, "\u{e2e2}");
+    u.click(link);
+    assert!(u.edit.cuts.own_at.is_none() && u.edit.cuts.shown_position(9.0) == 9.0);
+    assert!(u.take().is_empty());
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);
     let wide = before[1].x - before[0].x;
@@ -1290,31 +1306,49 @@ fn the_cut_editor_plays_zooms_and_pans() {
     let moved = points(&u);
     assert!((moved[0].x - after[0].x - 15.0).abs() < 0.5 && (moved[0].y - after[0].y - 10.0).abs() < 0.5, "{moved:?} {after:?}");
     assert!(edits(&u.take()).is_empty());
-    // the wheel with Ctrl zooms about the pointer; without it, it moves the view
+    // Mac #144: a mouse wheel zooms about the pointer, with no key held
+    let wheel = |unit, y: f32, modifiers| Event::MouseWheel { unit, delta: egui::vec2(0.0, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
     u.time_passes();
     let level = u.edit.cuts.zoomed();
     u.frame(vec![Event::PointerMoved(from)]);
-    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, 1.0), modifiers: Modifiers::COMMAND, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
-    for _ in 0..20 { u.frame(vec![]); }
+    u.frame(vec![wheel(egui::MouseWheelUnit::Line, 1.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
+    // a touchpad's two-finger scroll moves the zoomed view, and does not zoom
+    let (level, pan) = (u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, -30.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.pan.y < pan.y && u.edit.cuts.zoomed() == level, "{:?} {pan:?}", u.edit.cuts.pan);
+    // with Ctrl the touchpad zooms
+    u.modifiers = Modifiers::COMMAND;
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, 60.0, Modifiers::COMMAND)]);
+    for _ in 0..5 { u.frame(vec![]); }
     assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
     u.modifiers = Modifiers::NONE;
+    // the wheel pressed in and dragged moves the view; the Cut is not changed
     u.time_passes();
+    u.take();
     let pan = u.edit.cuts.pan;
-    u.frame(vec![Event::MouseWheel { unit: egui::MouseWheelUnit::Line, delta: egui::vec2(0.0, -1.0), modifiers: Modifiers::NONE, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel }]);
-    for _ in 0..20 { u.frame(vec![]); }
-    assert!(u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    let middle = |at, pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Middle, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![middle(from, true)]);
+    for k in 1..=10 { u.frame(vec![Event::PointerMoved(from + egui::vec2(-2.0, -1.0) * k as f32)]); }
+    u.frame(vec![middle(from + egui::vec2(-20.0, -10.0), false)]);
+    u.frame(vec![]);
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
     // reset shows all of it again
     u.time_passes();
     let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");
     u.click(reset);
     assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
-    // a follower cannot play
+    // a follower plays the window too, and sends nothing
     u.view.is_master = false;
     u.time_passes();
     u.take();
     let play = right(&u, I_PLAY);
     u.click(play);
-    assert!(u.take().is_empty());
+    assert!(u.take().is_empty() && u.edit.cuts.own_playing);
 }
 
 /// The layer menu and Corner Pin and Mesh have the same switch for the mesh to follow the Cut's shape.

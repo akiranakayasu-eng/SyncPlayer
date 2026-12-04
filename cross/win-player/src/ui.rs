@@ -199,7 +199,9 @@ impl Control {
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
-        view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), view.position, c.length).map(|id| (c.id.clone(), id)));
+        // the Cut editor's picture: at its own playing position, or the show's (Mac #149)
+        let at = self.edit.cuts.shown_position(view.position);
+        view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|id| (c.id.clone(), id)));
         let view = &*view;
         let mut edit = std::mem::take(&mut self.edit);
         let theme = prefs.theme;
