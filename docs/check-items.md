@@ -10,7 +10,7 @@
 
 | 何を | どう回すか | いつ |
 |---|---|---|
-| 自動試験（S・C・N・H） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
+| 自動試験（S・C・N・L・H） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
 | ドキュメントのずれ（D） | `python3 tools/check-docs.py`。CI の `docs` ジョブ。ほかに `ios/check-shared.sh`（iOS と Mac の共通ファイルが同じ） | PR のたび（自動） |
 | Windows の共通の通信（proto） | `cargo test --release`（`cross/proto`）。CI の `proto` ジョブ。Windows 本体の試験は Windows スレッドの担当（`cross/win-player/回帰項目.md`） | PR のたび（自動） |
 | 画面を操作する確認（U） | Pro が空いているとき Claude が自分で操作する（手順は下）。起動の前に Akira さんへ「何を・何のため・何秒」を 1 行で知らせ、Cut スレッドと調整する | 版を出す前・大きな変更のあと |
@@ -70,6 +70,18 @@
 | N-6 | 版の比べ方は Mac だけ（Windows・iOS・Linux は除く） | `testComparesVersion` |
 | N-7 | 列見出し: 昇順 → 降順 → 元の順 | `testNextSort` |
 | N-8 | ポートは 47800・47801 のまま | `testPorts` |
+
+### L: レイヤーの順番とフォルダ（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| L-1 | ↑↓ で 1 つずつ動く。端・範囲外では何も起きない | `testStepWithoutFolders` |
+| L-2 | フォルダの端のレイヤーは、矢印では外に出ない（#98） | `testStepStopsAtFolderEdge` |
+| L-3 | 隣がほかのフォルダの塊なら、塊ごと飛び越える（#98） | `testStepJumpsOverAFolderBlock` |
+| L-4 | 行へのドロップ: 上・下、フォルダの中に落とすとそのフォルダに入り、外に落とすと出る | `testDropLayer` |
+| L-5 | フォルダのドロップは塊ごと動き、ほかのフォルダの中には入らない | `testDropFolder` |
+| L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
+| L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
 
 ### H: 配る・まとめる（自動）
 
@@ -145,7 +157,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### First run
 
