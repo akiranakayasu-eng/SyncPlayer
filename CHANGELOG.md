@@ -2,6 +2,39 @@
 
 新しい版が上。各版の .app は [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases) から落とせる（v0.1 は配っていない）。同期でつなぐ Mac は全台を同じ版にする。
 
+## English summary of recent versions
+
+Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
+
+### Unreleased
+
+- **Seat Map:** devices that do not name a Seat are shown separately as "No Seat selected" instead of being counted in Seat A (Mac and Windows). The warning for two devices in one Seat now reads "2 devices in the same Seat (fine for a spare)". Selected rows in the list are drawn as one continuous band.
+- **Cut** (use part of one video as if it were a separate video; Mac only, Windows displays them): in Footage, add Cuts with a rectangle (X, Y, W, H) or a drawn polygon / Bezier shape; add a Cut to a layer by double-click, right-click "Add to layer", or the "Add layer" button. New Cuts start from the four quarters of the video. Choosing or removing a Cut resets the layer's corners and mesh to fit the new frame, and a "Fit frame to shape" button shrinks the Cut rectangle to the shape's bounds.
+- **Seats:** adding, duplicating, renaming, deleting and "make this Mac this Seat" now live in the Seat Map (card menus, right-click, double-click to rename, "+" card). On followers these controls are greyed out with an explanation. Per-Seat audio volume and output device (`audioVolume`, `audioDevice`).
+- Readability fixes for selected rows, and a clearer heading to collapse/expand the footage info panel.
+
+### v0.3.9 (2026-12-02)
+
+The master now distributes the show, the list of all devices, and the footage; the control window look changed. Windows version 0.2.0, iOS 0.2.2.
+
+- **Master distributes the show** to followers automatically (Seats, Screens, layers; not the video files) over TCP 47802 (read-only). A Seat added on the master appears on all Macs without copying files.
+- **Master distributes footage** (videos and mask images) on the same port: `GET /footage` lists name, size and SHA-256; `GET /footage/<name>` downloads one file (Range supported). Follower Macs fetch missing files automatically (to `.part`, verified by SHA-256, resumable) and replace files whose content differs.
+- **Followers see all devices:** the master returns the list of names, Seats, states, types (Mac / Windows / iOS) and versions, shown in the follower's Seat Map and Setup.
+- **Control window look closer to Blender:** lighter gray panels, rounded buttons and headers, orange for selection and active switches, click-to-type numbers in rounded boxes.
+- A follower waits 5 s of silence before switching to another master.
+
+### v0.3.8 (2026-11-30)
+
+For exhibitions with many Macs.
+
+- **Seat Map** (View menu, Shift+Cmd+M, or the Setup button): one window showing every Seat, its devices, offsets and versions (view only).
+- **"Do not show the control window at launch"**: a follower-only exhibition Mac opens the previous show in its Seat and fullscreen, following the master, with no control window or menu-bar icon; S toggles the window.
+- Column headers above the Layers and Footage lists, sortable by Name or Duration (display only).
+- Adjustable Footage preview size (Size slider, 30-100 %, remembered per Mac).
+- The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
+
+---
+
 ## 未リリース
 
 - **Seat Map: Seat を言っていない機器は Seat A に入れず「Seat 未選択」として別に出す**（2026-12-03）: 今までは、Seat が 1 つだけのショーで Seat を言わないフォロワー（Pi の箱や古い版）を、その Seat にいるものとして数えていた（Pro と Pi が同じ Seat A に重なって見えた）。Mac・Windows。
