@@ -10,12 +10,13 @@ use winit::window::Window;
 
 const SHADER: &str = r#"
 struct U { crop: vec4f, blend: vec4f, p: vec4f, q: vec4f, r: vec4f };
-// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, grid, 0, 0),
+// p = (gamma, hasTex, opacity, mask: 0 none / 1 / 2 inverted), q = (feather, grid, cut outline: 0 / 1, 0),
 // r = a Cut's part of the movie frame (x, y, w, h from the top left; 0,0,1,1 = all)
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var tex: texture_2d<f32>;
 @group(0) @binding(2) var mtex: texture_2d<f32>;
 @group(0) @binding(3) var s: sampler;
+@group(0) @binding(4) var ktex: texture_2d<f32>;
 
 struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1) op: vec2f };
 
@@ -31,7 +32,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
     let uv = i.uv;
     let st = vec2f(uv.x, 1.0 - uv.y);
     let c0 = textureSample(tex, s, u.r.xy + st * u.r.zw);
-    let mk = textureSample(mtex, s, st);
+    let mk = textureSample(mtex, s, u.r.xy + st * u.r.zw);   // the mask image lies over the whole movie frame
+    let ck = textureSample(ktex, s, st);                     // a Cut's outline: its own picture's coordinates
     // crop: x=L y=R z=T w=B (uv y points up). Cropped parts show what is behind.
     if (uv.x < u.crop.x || uv.x > 1.0 - u.crop.y || uv.y > 1.0 - u.crop.z || uv.y < u.crop.w) { discard; }
     var c = vec4f(0.1, 0.1, 0.1, 1.0);
@@ -65,6 +67,8 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
         let m = dot(mk.rgb, vec3f(0.2126, 0.7152, 0.0722));   // premultiplied: clear = black
         f *= select(m, 1.0 - m, u.p.w > 1.5);
     }
+    // A Cut's outline, white inside. It works together with a mask image.
+    if (u.q.z > 0.5) { f *= dot(ck.rgb, vec3f(0.2126, 0.7152, 0.0722)); }
     let a = clamp(u.p.z, 0.0, 1.0) * f;
     return vec4f(c.rgb * a, a);
 }
@@ -78,6 +82,8 @@ pub struct LayerSpec {
     pub clip: usize, pub look: Look, pub opacity: f64, pub mask: Option<(u32, u32, Vec<u8>)>, pub mask_invert: bool,
     /// The part of the movie frame this layer shows (x, y, w, h from the top left); [0, 0, 1, 1] = all.
     pub region: [f32; 4],
+    /// A Cut's outline as a picture over that part (white inside).
+    pub cut: Option<(u32, u32, Vec<u8>)>,
 }
 
 struct LayerGpu {
@@ -86,6 +92,7 @@ struct LayerGpu {
     vbuf: Option<(wgpu::Buffer, (u32, u32, u32, u32, u32))>, // key: view size, video size, cut shape
     bind: Option<(wgpu::BindGroup, u64)>,               // key: clip texture generation
     mask: Option<Tex>,
+    cut: Option<Tex>,
 }
 
 /// One Screen's window on the GPU: its surface and what is drawn into it. The movies' pictures are
@@ -151,11 +158,11 @@ fn upload(queue: &wgpu::Queue, t: &Tex, rgba: &[u8]) {
     );
 }
 
-fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32, region: [f32; 4]) -> [f32; 20] {
+fn uniforms(look: &Look, blend: &Blend, has_tex: bool, opacity: f64, mask: f32, cut: bool, region: [f32; 4]) -> [f32; 20] {
     [look.crop_l as f32, look.crop_r as f32, look.crop_t as f32, look.crop_b as f32,
      blend.l as f32, blend.r as f32, blend.t as f32, blend.b as f32,
      blend.gamma as f32, if has_tex { 1.0 } else { 0.0 }, opacity as f32, mask,
-     look.feather as f32, if look.show_grid { 1.0 } else { 0.0 }, 0.0, 0.0,
+     look.feather as f32, if look.show_grid { 1.0 } else { 0.0 }, if cut { 1.0 } else { 0.0 }, 0.0,
      region[0], region[1], region[2], region[3]]
 }
 
@@ -211,6 +218,7 @@ impl Gpu {
                 tex_entry(1), tex_entry(2),
                 wgpu::BindGroupLayoutEntry { binding: 3, visibility: wgpu::ShaderStages::FRAGMENT, count: None,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering) },
+                tex_entry(4),
             ],
         });
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -318,10 +326,11 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let (device, queue) = (&self.device, &self.queue);
         let made: Vec<LayerGpu> = layers.into_iter().map(|spec| {
             let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
+            let cut = spec.cut.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "cut"); upload(queue, &t, px); t });
             LayerGpu {
                 ubuf: device.create_buffer(&wgpu::BufferDescriptor { label: Some("u"), size: 80,
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
-                spec, vbuf: None, bind: None, mask,
+                spec, vbuf: None, bind: None, mask, cut,
             }
         }).collect();
         if let Some(t) = self.target(id) { t.layers = made; }
@@ -349,7 +358,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         upload(&self.queue, &self.clips[clip].as_ref().unwrap().0, rgba);
     }
 
-    fn bind_group(&self, tex: &wgpu::TextureView, mask: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
+    fn bind_group(&self, tex: &wgpu::TextureView, mask: &wgpu::TextureView, cut: &wgpu::TextureView, ubuf: &wgpu::Buffer) -> wgpu::BindGroup {
         self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("layer"), layout: &self.bgl,
             entries: &[
@@ -357,6 +366,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(tex) },
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(mask) },
                 wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(cut) },
             ],
         })
     }
@@ -367,9 +377,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
         let t = make_tex(&self.device, w, h, "overlay");
         upload(&self.queue, &t, &px);
         let ubuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("u"),
-            contents: bytemuck::cast_slice(&uniforms(&Look::default(), &Blend::default(), true, 1.0, 0.0, [0.0, 0.0, 1.0, 1.0])),
+            contents: bytemuck::cast_slice(&uniforms(&Look::default(), &Blend::default(), true, 1.0, 0.0, false, [0.0, 0.0, 1.0, 1.0])),
             usage: wgpu::BufferUsages::UNIFORM });
-        let bind = self.bind_group(&t.view, &self.blank.view, &ubuf);
+        let bind = self.bind_group(&t.view, &self.blank.view, &self.blank.view, &ubuf);
         let vbuf = self.device.create_buffer(&wgpu::BufferDescriptor { label: Some("overlay"),
             size: ((warp::N + 1) * (warp::N + 1) * 16) as u64, usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false });
         if let Some(target) = self.target(id) { target.overlay = Some((t, ubuf, vbuf, bind)); }
@@ -428,12 +438,13 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
             }
             let l = &self.targets[n].layers[k];
             let mask_mode = if l.mask.is_some() { if l.spec.mask_invert { 2.0 } else { 1.0 } } else { 0.0 };
-            let u = uniforms(&l.spec.look, blend, tw > 0, l.spec.opacity, mask_mode, l.spec.region);
+            let u = uniforms(&l.spec.look, blend, tw > 0, l.spec.opacity, mask_mode, l.cut.is_some(), l.spec.region);
             self.queue.write_buffer(&l.ubuf, 0, bytemuck::cast_slice(&u));
             if l.bind.as_ref().map(|b| b.1) != Some(tgen) {
                 let tv = self.clips.get(ci).and_then(|c| c.as_ref()).map(|c| &c.0.view).unwrap_or(&self.blank.view);
                 let mv = l.mask.as_ref().map(|m| &m.view).unwrap_or(&self.blank.view);
-                let bg = self.bind_group(tv, mv, &l.ubuf);
+                let kv = l.cut.as_ref().map(|m| &m.view).unwrap_or(&self.blank.view);
+                let bg = self.bind_group(tv, mv, kv, &l.ubuf);
                 self.targets[n].layers[k].bind = Some((bg, tgen));
             }
         }

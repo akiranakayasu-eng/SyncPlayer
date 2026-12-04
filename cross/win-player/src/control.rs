@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 /// What came of a file dialog (None / empty: it was cancelled).
 pub enum Picked {
     Show(Option<Result<Loaded, String>>),
+    /// The open show read again for another seat.
+    Seat(Result<Loaded, String>),
     SaveAs(Option<PathBuf>),
     /// Movies to add, or to put in place of a clip.
     Movies(Vec<PathBuf>, Option<String>),
@@ -412,6 +414,13 @@ impl App {
         }
     }
 
+    /// The open show read again for another seat, on its own thread.
+    pub fn read_seat(&mut self, seat: String) {
+        self.save_now();
+        let (path, w, h) = (self.path.clone(), self.args.w, self.args.h);
+        self.pick(move || Picked::Seat(Loaded::read(&path, Some(&seat), w, h)));
+    }
+
     /// `path` None: ask with the file dialog. The movies are read on the same thread.
     pub fn open_in_background(&mut self, path: Option<PathBuf>, seat: Option<String>) {
         self.save_now(); // what was done to the open show is on disk before it is read again
@@ -502,9 +511,18 @@ impl App {
                 let name = l.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let text = format!("{}: {name}  seat {}", self.tr("開いた", "Opened"), l.seat_name);
                 self.save_now();
-                self.take_show(l);
+                self.take_show(l, true);
                 self.notify(text);
             }
+            // Another seat of the open show: remembered now that it can be shown.
+            Some(Picked::Seat(Ok(l))) => if self.switch.finished() {
+                if !self.args.local { crate::memory::remember(&l.path, &l.seat_name); }
+                let text = format!("seat {}", l.seat_name);
+                self.save_now();
+                self.take_show(l, false);
+                self.notify(text);
+            },
+            Some(Picked::Seat(Err(e))) => { self.switch.finished(); let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             // A show that can't be read leaves the one that is open as it is.
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),
