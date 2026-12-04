@@ -49,6 +49,13 @@ fn switch_question(p: &Prefs, from: &str, to: &str) -> Question {
         ok: if ja { "切り替える".into() } else { "Switch".into() }, then: Action::SwitchSeat(to.to_string()), never_again: false }
 }
 
+/// The seat the master's beacon (`sa`) newly gives this PC, as the Mac's applySeatAssign: only a value
+/// not taken before (one chosen by hand afterwards stays), and only a seat the open show has (until the
+/// show arrives, the next beacon says it again).
+pub fn assigned(sa: &std::collections::BTreeMap<String, String>, name: &str, last: Option<&str>, seats: &[String]) -> Option<String> {
+    sa.get(name).filter(|w| Some(w.as_str()) != last && seats.contains(w)).cloned()
+}
+
 /// Asks, then switches (the seat menu and the list).
 pub fn ask_switch(p: &Prefs, from: &str, e: &mut Edit, out: &mut Vec<Action>, to: &str) {
     settings::ask(p, e, out, switch_question(p, from, to));
@@ -124,5 +131,19 @@ mod tests {
         let r = rows(&doc, &[("air".into(), "Left".into()), ("pc".into(), "Other".into())], false);
         assert_eq!((r[0].summary.as_str(), r[0].who.clone()), ("2 screen(s) · 2 layer(s)\nSky, back.mp4", vec!["air".to_string()]));
         assert_eq!((letter(0), letter(27)), ("A".to_string(), "28".to_string()));
+    }
+
+    #[test]
+    fn the_master_moves_this_pc_once_per_new_seat() {
+        let seats: Vec<String> = vec!["A".into(), "B".into()];
+        let beacon = |json: &str| serde_json::from_str::<syncplayer_proto::Message>(json).unwrap().sa.unwrap_or_default();
+        let sa = beacon(r#"{"k":"b","sa":{"win":"B","air":"A"}}"#);
+        assert_eq!(assigned(&sa, "win", None, &seats), Some("B".into()));
+        // taken before: a seat chosen by hand afterwards stays
+        assert_eq!(assigned(&sa, "win", Some("B"), &seats), None);
+        assert_eq!(assigned(&sa, "pi", None, &seats), None);
+        // the show with that seat has not come yet
+        assert_eq!(assigned(&beacon(r#"{"k":"b","sa":{"win":"C"}}"#), "win", Some("B"), &seats), None);
+        assert!(beacon(r#"{"k":"b"}"#).is_empty());
     }
 }

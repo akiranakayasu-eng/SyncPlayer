@@ -141,7 +141,7 @@ fn err_text(m: &Machine, japanese: bool) -> String {
     m.err.map(|e| format!("{e:.1} ms")).unwrap_or("—".into())
 }
 
-pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, tab: &mut u8) {
+pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, tab: &mut u8, cols: &mut [f32; COLS]) {
     let t = theme::theme(root.visuals().dark_mode);
     root.painter().rect_filled(root.max_rect(), 0.0, t.gap);
     let frame = egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10)).outer_margin(egui::Margin::same(3)).corner_radius(CornerRadius::same(t.radius));
@@ -157,17 +157,17 @@ pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         if *tab == 1 {
             crate::panels::status_list(ui, &v.status, &t, p.debug_wrap);
         } else {
-            body(ui, v, &t, p, e, out, *list);
+            body(ui, v, &t, p, e, out, *list, cols);
         }
     });
 }
 
 /// The map as a tab of the control window, under the preview (no tabs of its own).
-pub fn embedded(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool) {
+pub fn embedded(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, cols: &mut [f32; COLS]) {
     let t = theme::theme(ui.visuals().dark_mode);
     header(ui, v, &t, e, out, list);
     notes(ui, v, &t, out);
-    body(ui, v, &t, p, e, out, *list);
+    body(ui, v, &t, p, e, out, *list, cols);
 }
 
 /// A follower cannot change the show's seats (the master's show replaces its own): said where the
@@ -193,9 +193,12 @@ fn notes(ui: &mut Ui, v: &MapView, t: &Theme, out: &mut Vec<Action>) {
     }
 }
 
-fn body(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: bool) {
-    egui::ScrollArea::vertical().id_salt("map body").auto_shrink(false).show(ui, |ui| {
-        if list { rows(ui, v, t, p, e, out) } else { cards(ui, v, t, p, e, out) }
+#[allow(clippy::too_many_arguments)]
+fn body(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, list: bool, cols: &mut [f32; COLS]) {
+    // the list scrolls sideways too when its columns are wider than the place
+    let area = if list { egui::ScrollArea::both() } else { egui::ScrollArea::vertical() };
+    area.id_salt("map body").auto_shrink(false).show(ui, |ui| {
+        if list { rows(ui, v, t, p, e, out, cols) } else { cards(ui, v, t, p, e, out) }
         loose(ui, v, t);
     });
 }
@@ -392,7 +395,46 @@ fn screen_boxes(ui: &mut Ui, v: &MapView, t: &Theme, seat: &SeatInfo, on: bool) 
     });
 }
 
-fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+/// The list's column widths (0 = as wide as the words) are kept in `Prefs::seat_cols`; drag the line at
+/// the right of a column name to change one, double-click it for the automatic width.
+pub const COLS: usize = 7;
+
+fn seen_id() -> egui::Id { egui::Id::unique("seat list column widths seen") }
+
+/// One cell of the list: as wide as its column is set to (the words cut with …), and its width noted.
+fn sized(ui: &mut Ui, cols: &[f32; COLS], seen: &mut [f32; COLS], i: usize, add: impl FnOnce(&mut Ui)) {
+    ui.scope(|ui| {
+        if cols[i] > 0.0 {
+            ui.set_min_width(cols[i]);
+            ui.set_max_width(cols[i]);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        }
+        add(ui);
+        seen[i] = seen[i].max(ui.min_rect().width());
+    });
+}
+
+fn column_title(ui: &mut Ui, t: &Theme, cols: &mut [f32; COLS], seen: &[f32; COLS], i: usize, title: &str, japanese: bool) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        let set = cols[i];
+        if set > 0.0 { ui.set_max_width(set); }
+        let words = egui::Label::new(RichText::new(title).color(t.weak)).selectable(false);
+        let label = ui.scope(|ui| {
+            if set > 0.0 { ui.set_max_width((set - 8.0).max(1.0)); ui.add(words.truncate()) } else { ui.add(words.extend()) }
+        }).inner;
+        let shown = if set > 0.0 { set } else { seen[i].max(label.rect.width() + 8.0) };
+        ui.add_space((shown - label.rect.width() - 8.0).max(0.0));
+        let (rect, r) = ui.allocate_exact_size(egui::vec2(8.0, 16.0), egui::Sense::click_and_drag());
+        let r = r.on_hover_cursor(egui::CursorIcon::ResizeHorizontal).on_hover_text(if japanese { "ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す" } else { "Drag to change the column width. Double-click for the automatic width" });
+        ui.painter().line_segment([egui::pos2(rect.center().x, rect.top() + 2.0), egui::pos2(rect.center().x, rect.bottom() - 2.0)], egui::Stroke::new(1.0, t.weak));
+        if r.double_clicked() { cols[i] = 0.0; }
+        else if r.dragged() && r.drag_delta().x != 0.0 { cols[i] = (shown + r.drag_delta().x).clamp(36.0, 600.0); }
+    });
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cols: &mut [f32; COLS]) {
     // one grid row for each seat and machine; the chosen seat's rows are one band
     let lines: Vec<(&SeatInfo, Option<&Machine>, bool)> = v.seats.iter().flat_map(|seat| {
         let here: Vec<&Machine> = v.machines.iter().filter(|m| m.seat.as_ref() == Some(&seat.name)).collect();
@@ -401,36 +443,40 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
     let chosen = e.map_selected.clone();
     let lit: Vec<bool> = lines.iter().map(|(s, ..)| chosen.as_ref() == Some(&s.id)).collect();
     let band = t.select.gamma_multiply(0.35);
-    egui::Grid::new("seat list").num_columns(8).spacing([14.0, 4.0])
+    let seen_before: [f32; COLS] = ui.ctx().data(|d| d.get_temp(seen_id())).unwrap_or([0.0; COLS]);
+    let mut seen = [0.0f32; COLS];
+    egui::Grid::new("seat list").num_columns(COLS + 1).spacing([14.0, 4.0])
         .with_row_color(move |row, _| (row > 0 && lit.get(row - 1).copied().unwrap_or(false)).then_some(band))
         .show(ui, |ui| {
-            let titles = ["Seat", if v.japanese { "機器" } else { "Machine" }, if v.japanese { "種類" } else { "Kind" }, "Role", "Error", "Version", "Screens", ""];
-            for title in titles { ui.label(RichText::new(title).color(t.weak)); }
+            let titles = ["Seat", if v.japanese { "機器" } else { "Machine" }, if v.japanese { "種類" } else { "Kind" }, "Role", "Error", "Version", "Screens"];
+            for (i, title) in titles.iter().enumerate() { column_title(ui, t, cols, &seen_before, i, title, v.japanese); }
+            ui.label("");
             ui.end_row();
+            let cw = *cols;
             for (seat, m, first) in &lines {
                 let ink = if m.is_some() { t.text } else { t.weak };
                 let mut cells: Vec<egui::Response> = vec![];
-                ui.horizontal(|ui| {
+                sized(ui, &cw, &mut seen, 0, |ui| { ui.horizontal(|ui| {
                     cells.extend(seat_name(ui, v, e, out, seat, RichText::new(&seat.name).color(ink)));
                     if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
                     if m.map(|m| m.clash).unwrap_or(false) { crate::warnhelp::warning(ui, RichText::new("⚠").color(t.warn), "same seat", t.warn, v.japanese); }
-                });
+                }); });
                 let cell = |ui: &mut Ui, text: RichText| ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
                 match m {
                     Some(m) => {
-                        ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); });
-                        cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1)));
-                        cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" })));
-                        cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace()));
+                        sized(ui, &cw, &mut seen, 1, |ui| { ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); }); });
+                        sized(ui, &cw, &mut seen, 2, |ui| cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1))));
+                        sized(ui, &cw, &mut seen, 3, |ui| cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" }))));
+                        sized(ui, &cw, &mut seen, 4, |ui| cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace())));
                         // a warning opens its explanation (warnhelp.rs), and still picks the row
-                        cells.push(match &m.issue { Some(w) => crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese), None => cell(ui, RichText::new(&m.ver)) });
+                        sized(ui, &cw, &mut seen, 5, |ui| cells.push(match &m.issue { Some(w) => crate::warnhelp::warning(ui, RichText::new(w).color(t.warn), w, t.warn, v.japanese), None => cell(ui, RichText::new(&m.ver)) }));
                     }
                     None => {
-                        ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); });
-                        for _ in 0..4 { cells.push(cell(ui, RichText::new("—").color(t.weak))); }
+                        sized(ui, &cw, &mut seen, 1, |ui| { ui.horizontal(|ui| { dot(ui, t.weak); cells.push(cell(ui, RichText::new("—").color(t.weak))); }); });
+                        for i in 2..6 { sized(ui, &cw, &mut seen, i, |ui| cells.push(cell(ui, RichText::new("—").color(t.weak)))); }
                     }
                 }
-                cells.push(cell(ui, RichText::new(seat.screens.len().to_string()).color(ink)));
+                sized(ui, &cw, &mut seen, 6, |ui| cells.push(cell(ui, RichText::new(seat.screens.len().to_string()).color(ink))));
                 ui.horizontal(|ui| if *first { seat_buttons(ui, v, p, e, out, seat) });
                 for r in cells {
                     if r.clicked() || r.secondary_clicked() { e.map_selected = Some(seat.id.clone()); }
@@ -439,6 +485,7 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                 ui.end_row();
             }
         });
+    ui.ctx().data_mut(|d| d.insert_temp(seen_id(), seen));
 }
 
 
@@ -545,6 +592,7 @@ impl App {
                 let view = self.map_view();
                 let mut list = self.prefs.seat_list;
                 let mut tab = self.prefs.seat_tab;
+                let mut cols = self.prefs.seat_cols;
                 let mut e = std::mem::take(&mut self.map_edit);
                 let p = self.prefs.clone();
                 let mut out = vec![];
@@ -552,14 +600,14 @@ impl App {
                     c.set_pace(false, true); // words once a second, so the Screens keep their time
                     c.paint_ui(g, p.theme, |ui| {
                         out.clear();
-                        draw(ui, &view, &p, &mut e, &mut out, &mut list, &mut tab);
+                        draw(ui, &view, &p, &mut e, &mut out, &mut list, &mut tab, &mut cols);
                         crate::settings::question(ui, &p, &mut e, &mut out);
                     });
                 }
                 self.map_edit = e;
                 for a in out { self.apply(a); }
-                if (list, tab) != (self.prefs.seat_list, self.prefs.seat_tab) {
-                    (self.prefs.seat_list, self.prefs.seat_tab) = (list, tab);
+                if (list, tab, cols) != (self.prefs.seat_list, self.prefs.seat_tab, self.prefs.seat_cols) {
+                    (self.prefs.seat_list, self.prefs.seat_tab, self.prefs.seat_cols) = (list, tab, cols);
                     crate::control::save_prefs(&self.prefs);
                 }
             }
@@ -623,7 +671,7 @@ mod tests {
         let p = crate::panels::tests::Ui2::new().prefs;
         for _ in 0..3 {
             let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), egui::vec2(760.0, 500.0))), ..Default::default() };
-            out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &p, &mut e, &mut asked, &mut as_list, &mut at)));
+            out = Some(ctx.run_ui(raw, |ui| draw(ui, &v, &p, &mut e, &mut asked, &mut as_list, &mut at, &mut [0.0; COLS])));
         }
         assert!(asked.is_empty(), "{asked:?}");
         assert_eq!((as_list, at), (list, tab), "nothing was pressed");

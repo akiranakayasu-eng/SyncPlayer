@@ -62,9 +62,9 @@ pub fn help(kind: Kind, japanese: bool) -> Help {
                 steps: &["On the master, stop and play again", "If it continues, check jumps and dropped in the Debug tab", "Use wired LAN instead of Wi-Fi"] }),
         Kind::Network => (
             Help { title: "ネットワークに届かない", what: "この PC から、ほかの機器へ通信できません。ファイアウォールが止めているか、つながっていません。",
-                steps: &["Wi-Fi か LAN ケーブルが、マスターと同じネットワークか確かめる", "Windows の確認画面で SyncPlayer の通信を「許可」にする（初回に出る）", "SyncPlayer を終了して開き直す"] },
+                steps: &["Wi-Fi か LAN ケーブルが、マスターと同じネットワークか確かめる", "「Windows セキュリティ」を開き、「ファイアウォール & ネットワーク保護」→「ファイアウォールによるアプリケーションの許可」→「設定の変更」", "一覧の SyncPlayer にチェックを入れて「OK」（一覧に無いときは「別のアプリを許可する」で SyncPlayer.exe を選ぶ）", "ノートンなど、ほかのソフトがファイアウォールを受け持つ PC では、そのソフトの画面で SyncPlayer を許可する", "SyncPlayer を終了して開き直す"] },
             Help { title: "Can't reach the network", what: "This PC can't talk to other devices. The firewall is blocking it, or it isn't connected.",
-                steps: &["Check that Wi-Fi or the LAN cable is on the master's network", "In the Windows prompt, allow SyncPlayer on the network (shown the first time)", "Quit and reopen SyncPlayer"] }),
+                steps: &["Check that Wi-Fi or the LAN cable is on the master's network", "Open Windows Security, then Firewall & network protection, Allow an app through firewall, Change settings", "Tick SyncPlayer and press OK (not listed: Allow another app, and choose SyncPlayer.exe)", "Where another program is the firewall (Norton and the like), allow SyncPlayer there", "Quit and reopen SyncPlayer"] }),
         Kind::Version => (
             Help { title: "版がそろっていない", what: "つないだ機器の SyncPlayer の版が違います。版が違うと同期や表示が合わないことがあります。",
                 steps: &["全部の機器で SyncPlayer を同じ版にする（最新版を入れ直す）", "入れ替えたら SyncPlayer を開き直す", "版は Seat Map の Version の列で確かめる"] },

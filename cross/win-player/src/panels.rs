@@ -224,6 +224,8 @@ pub struct Prefs {
     pub seat_list: bool,
     /// The Seat Map window's tab: 0 = Seat Map, 1 = Debug (the status per clip).
     pub seat_tab: u8,
+    /// The Seat Map list's column widths (points; 0 = as wide as the words).
+    pub seat_cols: [f32; 7],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
     pub rest_after: u16,
@@ -1748,8 +1750,9 @@ fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &m
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
         1 => if let Some(map) = &v.map {
             let mut list = p.seat_list;
-            crate::seatmap::embedded(ui, map, p, e, out, &mut list);
-            p.seat_list = list;
+            let mut cols = p.seat_cols;
+            crate::seatmap::embedded(ui, map, p, e, out, &mut list, &mut cols);
+            (p.seat_list, p.seat_cols) = (list, cols);
         },
         _ => status(ui, v, p, t, out),
     }

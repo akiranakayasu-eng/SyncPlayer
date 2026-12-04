@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -74,6 +74,11 @@ impl Ui2 {
     /// The first piece of text reading `word` is inside what is drawn (not cut off).
     pub fn uncut(&self, word: &str) -> bool {
         self.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && c.clip_rect.contains_rect(t.galley.rect.translate(t.pos.to_vec2()).shrink(1.0))))
+    }
+
+    /// The left edge of the first piece of text reading `word`.
+    pub fn left_of(&self, word: &str) -> f32 {
+        self.shapes.iter().find_map(|c| match &c.shape { Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.left()), _ => None }).unwrap_or_else(|| panic!("'{word}' is not shown"))
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
@@ -901,4 +906,26 @@ fn narrow_bars_wrap_and_stay_on_screen() {
     assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
     let (add, err) = (u.find(&format!("{I_PLUS} Seat")), u.find("Max error"));
     assert!((add.y - err.y).abs() > 10.0 || add.x - err.x > 110.0, "{add:?} over {err:?}");
+}
+/// The line at the right of a column name drags the column; a double press makes it automatic again.
+#[test]
+fn the_seat_list_columns_are_dragged_and_reset() {
+    let mut u = open_seats(true);
+    (u.prefs.seat_list, u.prefs.right_tab, u.height) = (true, 0, 900.0);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols, [0.0; 7]);
+    // the handle of "Machine" ends one grid gap before "Kind"
+    let (kind, y) = (u.left_of("Kind"), u.find("Kind").y);
+    let from = Pos2::new(kind - 14.0 - 4.0, y);
+    u.drag(from, from + egui::vec2(60.0, 0.0));
+    for _ in 0..3 { u.frame(vec![]); }
+    let wide = u.prefs.seat_cols[1];
+    assert!(wide > 40.0 && u.left_of("Kind") > kind + 40.0, "not widened: {wide} {} {kind}", u.left_of("Kind"));
+    let at = Pos2::new(u.left_of("Kind") - 18.0, y);
+    u.time_passes();
+    u.click(at);
+    u.click(at);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols[1], 0.0);
+    assert!((u.left_of("Kind") - kind).abs() < 2.0);
 }
