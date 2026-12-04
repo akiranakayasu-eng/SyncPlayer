@@ -34,7 +34,9 @@ struct ControlView: View {
     @AppStorage("ui.hideLeft") private var hideLeft = false
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
-    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 320
+    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 380
+    /// The narrowest right column that shows everything in Properties (the Cut editor's icon row is the widest).
+    static let inspectorMin: Double = 380
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
     @AppStorage("ui.bottomTab") private var bottomTab = 2
@@ -102,10 +104,12 @@ struct ControlView: View {
                 }
                 }
                 // Drag the line to widen or narrow the right column (kept per Mac; Akira 2026-12-03).
-                if !hideRight { WidthHandle(width: $inspectorWidth, range: 260...600, inverted: true) }
+                if !hideRight { WidthHandle(width: $inspectorWidth, range: Self.inspectorMin...700, inverted: true).zIndex(1) }
                 // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
                 Inspector(model: model)
-                    .frame(width: hideRight ? 0 : CGFloat(inspectorWidth))
+                    // Never narrower than the toolbars inside need: a narrower frame centred the content and cut
+                    // its left (the labels) off (Akira 2026-12-05). Anchored at the left edge.
+                    .frame(width: hideRight ? 0 : CGFloat(max(inspectorWidth, Self.inspectorMin)), alignment: .leading)
                     .panelSurface()
                     .opacity(hideRight ? 0 : 1)
                     .allowsHitTesting(!hideRight)
