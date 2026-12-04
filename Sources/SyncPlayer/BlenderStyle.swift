@@ -88,8 +88,9 @@ struct BlenderTabs<T: Hashable>: View {
 
     private func finishDrag(_ from: Int, dx: CGFloat) {
         defer { dragging = nil; dragDX = 0; endGrab() }
-        guard let k = reorderKey, var (o, pos) = drop(from, dx: dx) else { return }
-        o.insert(from, at: pos)
+        guard let k = reorderKey, let d = drop(from, dx: dx) else { return }
+        var o = d.others
+        o.insert(from, at: d.pos)
         UserDefaults.standard.set(o.map(String.init).joined(separator: ","), forKey: "ui.tabOrder." + k)
         orderTick += 1
     }
