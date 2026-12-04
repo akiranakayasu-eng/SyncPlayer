@@ -520,7 +520,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // A press outside the left column: Delete and ↑ ↓ are no longer the lists'. (The Cut's outline,
     // in the right column, takes them itself just after.)
     if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
-        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() { e.last_list = None; }
+        if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) && e.question.is_none() && !e.cut_held { e.last_list = None; }
     }
     if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }

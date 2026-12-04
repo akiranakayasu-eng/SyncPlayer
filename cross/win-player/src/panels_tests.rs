@@ -1238,10 +1238,10 @@ fn the_cut_of_a_layer_is_in_its_properties() {
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|p| p.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
     let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Cut"), right(&u, "Transform"));
     assert!(opacity.y < cut.y && cut.y < transform.y);
-    assert!(u.find_all(I_SCISSORS).is_empty(), "closed at first");
+    assert!(off_the_bar(&u, I_SCISSORS).is_empty(), "closed at first");
     u.click(cut);
     u.frame(vec![]);
-    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut's own row is there");
+    assert!(!off_the_bar(&u, I_SCISSORS).is_empty(), "the Cut's own row is there");
     assert!(u.prefs.folded.iter().any(|f| f == "cut:open"), "{:?}", u.prefs.folded);
     // + makes the Cut of the layer's movie
     u.take();
@@ -1423,6 +1423,13 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     assert_eq!(edits(&u.take()), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
     assert!(u.find_all("notch is too deep").is_empty());
 }
+/// Where `word` is drawn, leaving out the preview's tool bar (its "Cut paths" button is scissors too):
+/// the bar is the row of the grid button.
+fn off_the_bar(u: &Ui2, word: &str) -> Vec<Pos2> {
+    let bar = u.find_all("\u{e296}");
+    u.find_all(word).into_iter().filter(|q| !bar.iter().any(|b| (b.y - q.y).abs() < 4.0)).collect()
+}
+
 /// A layer with a Cut is marked with the scissors only: its row and its header have one name.
 #[test]
 fn a_layer_with_a_cut_is_only_marked() {
@@ -1432,7 +1439,7 @@ fn a_layer_with_a_cut_is_only_marked() {
     u.height = 900.0;
     (u.edit.layer, u.prefs.right_tab) = (Some("l1".into()), 0);
     for _ in 0..3 { u.frame(vec![]); }
-    assert_eq!(u.find_all(I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
+    assert_eq!(off_the_bar(&u, I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
     assert!(u.find_all(&format!("{I_SCISSORS} face")).is_empty() && u.find_all("face").is_empty());
     assert!(!u.find_all(&format!("·  {I_SCISSORS}")).is_empty(), "the header of the chosen layer");
     // the pointer on the row's mark says what it is
