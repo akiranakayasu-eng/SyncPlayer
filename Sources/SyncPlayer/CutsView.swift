@@ -178,7 +178,8 @@ struct CutShapeEditor: View {
         if let c = cut {
             let aspect = max(0.2, min(5, frameAspect * c.w / c.h))
             VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 4) {
+                // Wraps onto more lines when the window is narrow, so no button is hidden (Akira 2026-12-05).
+                BarFlow(spacing: 4, lineSpacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
                     IconButton(localPlaying ? "pause.fill" : "play.fill",
@@ -189,7 +190,7 @@ struct CutShapeEditor: View {
                     IconButton("backward.end.fill", L("この窓の再生を最初に戻す（全体の再生や位置は変わらない）", "Back to the start of this window's own playback (the show's playback and position do not change)")) {
                         edT = 0
                     }
-                    Spacer(minLength: 0)
+                    BarSep()
                     // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
                     Button { zoomOpen.toggle() } label: {
                         HStack(spacing: 3) {
