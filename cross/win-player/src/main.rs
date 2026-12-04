@@ -1115,6 +1115,7 @@ impl App {
             // Ctrl+O open, Ctrl+S save under another name, Ctrl+Z / Ctrl+Shift+Z undo / redo.
             Key::Character(c) if self.ctrl => match c.to_ascii_lowercase().as_str() {
                 "o" if !repeat => self.open_in_background(None, None),
+                "a" if !repeat => if let Some(c) = &mut self.control { c.select_all(); },
                 "m" if !repeat && self.shift => self.want_seat_map = true,
                 "e" if !repeat && self.shift => self.want_collect = true,
                 "," if !repeat => self.want_settings = true,

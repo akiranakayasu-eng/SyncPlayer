@@ -308,6 +308,8 @@ pub struct Edit {
     last_list: Option<List>,
     left_rect: Option<egui::Rect>,
     pub delete_wanted: bool,
+    /// Ctrl+A was typed in the control window.
+    pub select_all_wanted: bool,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     pub(crate) renaming: Option<(String, String, bool)>,
     /// The layer or folder being dragged in the Layers list.
@@ -324,7 +326,7 @@ pub struct Edit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum List { Layers, Footage, Folder }
+enum List { Layers, Footage, Folder, CutPoints }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
@@ -480,6 +482,10 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         if e.left_rect.map(|r| !r.contains(at)).unwrap_or(true) && !egui::Popup::is_any_open(ui.ctx()) { e.last_list = None; }
     }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
+    // Ctrl+A with the outline pressed last: all its points.
+    if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
+        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.shape.len())) { e.cuts.select_all(n); }
+    }
     crate::settings::question(ui, p, e, out);
 }
 
@@ -1337,6 +1343,16 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
             if o.folders.iter().any(|f| f.id == folder) { out.push(Action::Edit(Change::FolderDelete { screen: Some(o.id.clone()), folder })); }
             e.chosen_folder = None;
         },
+        // The outline pressed last: its picked points go (not the footage row behind it).
+        Some(List::CutPoints) => {
+            e.last_list = Some(List::CutPoints);
+            let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
+            if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
+                out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(cuts::delete_points(k, &e.cuts.picks)) }));
+                e.cuts.picks.clear();
+                e.cuts.picked = None;
+            }
+        }
         None => {}
     }
 }
