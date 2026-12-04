@@ -66,7 +66,7 @@
 
 | ID | 食い違い | 状態 |
 |---|---|---|
-| F-1 | ガイドと README に **Cut** の説明が無い（機能として使えるのに、ガイド 0 件）。Seat Map の Seat 操作の移動、Cut の 1 映像 1 つ、フォルダの規則も、ガイドは一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Cut スレッドの出す版の前 |
+| F-1 | ガイドに **Cut** の説明が無かった。#106 の後でキー表に Cut が入り、D-10 は通る。ただし README には Cut が無く、ガイドの Cut の節（作り方・1 映像 1 つ・形・メッシュを形に合わせる）もまだ無い | 一部対応。README とガイドの Cut の節は Cut スレッドの版に合わせて書く（D-10 は「Cut の語がある」までしか見ない） |
 | F-2 | 同じ id のレイヤー・Screen が 1 つのファイルにあっても直さない（Seat と映像だけ直す）。手で直したファイルや複製のバグで入ると、選択・ドラッグが別のものに効く | 未対応（S-4 が「既知」で見張る）。直し方は読み込みで新しい id を振る（見た目は変わらない）。おすすめあり |
 | F-3 | ガイドは「⌘S = 保存」と書いていたが、実際は「別名で保存」を開く（直した） | 直した（このスレッド） |
 | F-4 | ガイドの版が v0.3.8、実際の最新リリースは v0.3.9（直した）。「未リリースの変更」を含むとも書いた | 直した（D-1 が毎回見張る） |
@@ -133,7 +133,7 @@ See the Japanese table above (M-1 to M-22): each row gives the feature, where it
 
 | ID | Drift | State |
 |---|---|---|
-| F-1 | The guide and README do not describe **Cut** at all (0 mentions), and only partly cover the Seat Map controls, one-Cut-per-movie and folder rules | Open. `check-docs.py` D-10 watches it |
+| F-1 | ガイドに **Cut** の説明が無かった。#106 の後でキー表に Cut が入り、D-10 は通る。ただし README には Cut が無く、ガイドの Cut の節（作り方・1 映像 1 つ・形・メッシュを形に合わせる）もまだ無い | 一部対応。README とガイドの Cut の節は Cut スレッドの版に合わせて書く（D-10 は「Cut の語がある」までしか見ない） |
 | F-2 | Duplicate layer or Screen ids in one file are not repaired (only Seat ids and clips are) | Open. S-4 watches it as a known gap. Proposed fix: assign new ids when reading (no visible change) |
 | F-3 | The guide said ⌘S = Save; the app opens Save As | Fixed here |
 | F-4 | The guide targeted v0.3.8; the newest release is v0.3.9 | Fixed here; D-1 checks every run |
