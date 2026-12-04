@@ -1208,6 +1208,18 @@ fn row(ui: &mut Ui, t: &Theme, chosen: bool, body: impl FnOnce(&mut Ui)) -> egui
 /// (ascending, descending, off). Without one (Layers, which shows a # too) they are plain words:
 /// that list is the stack itself, front first (as the Mac's, Akira 2026-12-04).
 fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option<Sort>>, duration: &mut f32, width: f32) {
+    let head = |ui: &mut Ui, sort: &mut Option<&mut Option<Sort>>, name: &str, key: SortKey| {
+        let Some(sort) = sort else {
+            ui.add(egui::Label::new(RichText::new(name).small().strong().color(t.weak)).selectable(false));
+            return;
+        };
+        let now = (**sort).filter(|s| s.key == key);
+        let text = match now { Some(s) => format!("{name} {}", if s.ascending { I_CARET_UP } else { I_CARET_DOWN }), None => name.into() };
+        let ink = if now.is_some() { t.text } else { t.weak };
+        let r = ui.add(egui::Label::new(RichText::new(text).small().strong().color(ink)).selectable(false).sense(egui::Sense::click()))
+            .on_hover_text(l(p, "押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順）", "Sorts what the list shows (up, down, off)"));
+        if r.clicked() { **sort = lists::next(**sort, key); }
+    };
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         // no # column (Mac #140): Layers' own order is kept, only not numbered
