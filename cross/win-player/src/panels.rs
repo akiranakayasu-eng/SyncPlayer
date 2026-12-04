@@ -480,7 +480,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         }
     }
     if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(300.0).size_range(240.0..=600.0)
+        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(RIGHT_LEAST).size_range(RIGHT_LEAST..=640.0)
             .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
     }
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -497,6 +497,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
+    if std::mem::take(&mut e.cuts.next_background) { p.preview_bg = (p.preview_bg + 1) % 3; }
     // which sections are folded is kept (the Mac's ui.fold.*)
     let mut folded: Vec<String> = e.folded.iter().filter(|s| **s != "cut").map(|s| s.to_string()).collect();
     if !e.folded.contains("cut") { folded.push(CUT_OPEN.to_string()); }
@@ -559,7 +560,17 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             let held = e.point.is_some();
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             if let Some(d) = &v.editing { points(ui, d, at, rect, &r, e, out); }
-            if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, d, at, &r, p, e, out); }
+            if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
+            else if !v.hand {
+                // Mac #152: a right click chooses the layer under the pointer and opens its menu
+                if r.secondary_clicked() {
+                    if let Some(pressed) = r.interact_pointer_pos() {
+                        let q = crate::zoom::fraction(at, pressed);
+                        out.push(Action::PickLayer(q.0, q.1));
+                    }
+                }
+                r.context_menu(|ui| preview_layer_menu(ui, v, p, e, out));
+            }
             if let (Some(d), false) = (&v.editing, v.hand) { if e.gesturing { ui.ctx().set_cursor_icon(gesture_cursor(d, at, &r)); } else { cursor_over(ui, d, at, &r); } }
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
             // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
@@ -601,6 +612,9 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
 }
 
 const BAR_HEIGHT: f32 = 26.0;
+/// The right column (Properties) is never narrower than its rows of tools, so nothing is cut at the
+/// left (Mac #154, 380 pt).
+pub(crate) const RIGHT_LEAST: f32 = 380.0;
 
 /// The wheel zooms about the pointer; a touchpad's two-finger scroll moves, a pinch zooms.
 fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
@@ -643,7 +657,12 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         background_button(ui, t, p);
-        if bar_icon(ui, t, "\u{e57c}", v.hand, f.is_some(), l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす", "Hand tool (P). A left drag moves the preview")) { out.push(Action::ToggleHand); }
+        // the hand: a press picks it, a double press shows all (the first press is taken back; Mac, Akira 2026-12-04)
+        let text = if v.hand { icon("\u{e57c}", 14.0).color(t.select) } else { icon("\u{e57c}", 14.0) };
+        let hand = ui.add_enabled(f.is_some(), egui::Button::new(text).frame(v.hand).min_size(egui::vec2(21.0, 20.0)))
+            .on_hover_text(l(p, "手のひらツール（P）。左ドラッグでプレビューを動かす。ダブルクリックで全体を表示", "Hand tool (P). A left drag moves the preview. Double-click to fit"));
+        if hand.double_clicked() { e.zoom = Default::default(); out.push(Action::ToggleHand); }
+        else if hand.clicked() { out.push(Action::ToggleHand); }
         if bar_icon(ui, t, "\u{e478}", v.show_labels, true, l(p, "レイヤー名とファイル名（T）", "Layer and file names (T)")) { out.push(Action::ShowLabels(!v.show_labels)); }
         if bar_icon(ui, t, "\u{e2a2}", v.show_ident, true, l(p, "PC 名とディスプレイの番号（N）", "PC names and display numbers (N)")) { out.push(Action::ShowIdent(!v.show_ident)); p.right_tab = 1; }
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
@@ -706,7 +725,7 @@ fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &
 
 /// Right click on the Mesh: a menu for the point under the pointer (or the open ground), after Adobe's
 /// point menus. Each item says what it does.
-fn mesh_menu(ui: &mut Ui, d: &Drawing, at: egui::Rect, r: &egui::Response, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+fn mesh_menu(ui: &mut Ui, v: &View, d: &Drawing, at: egui::Rect, r: &egui::Response, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
     let meshes = d.knobs_from.unwrap_or(d.points.len());
     if r.secondary_clicked() {
@@ -735,7 +754,44 @@ fn mesh_menu(ui: &mut Ui, d: &Drawing, at: egui::Rect, r: &egui::Response, p: &P
                 if ui.selectable_label(k == size, format!("{k} × {k}")).clicked() && k != size { op(ui, MeshOp::Size(k)); }
             }
         });
+        // the layer's own items too, at the end (Mac #152)
+        ui.separator();
+        preview_layer_menu(ui, v, p, e, out);
     });
+}
+
+/// The right-click menu of a layer in the preview (Mac #152): clear its properties, hide or show,
+/// duplicate, bring forward or send backward, delete (the movie stays in Footage).
+fn preview_layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    let Some(layer) = e.chosen_layer(v).cloned() else {
+        ui.label(RichText::new(l(p, "レイヤーの上で右クリックすると、そのレイヤーのメニューが出る", "Right-click a layer for its menu")).small().color(weak(ui)));
+        return;
+    };
+    let id = layer.id.clone();
+    ui.menu_button(l(p, "プロパティをクリア", "Clear Properties"), |ui| {
+        let mut clear = |ui: &mut Ui, changes: Vec<Change>| { for c in changes { out.push(Action::Edit(c)); } ui.close(); };
+        if ui.button(l(p, "位置・大きさ・回転", "Position, Size, Rotation")).clicked() { clear(ui, vec![Change::ResetTransform { layer: id.clone() }]); }
+        if ui.button(l(p, "四隅", "Corner Pin")).clicked() { clear(ui, vec![Change::Corners { layer: id.clone(), corners: None }]); }
+        if ui.button(l(p, "メッシュ", "Mesh")).clicked() { clear(ui, vec![Change::Mesh { layer: id.clone(), mesh: vec![] }]); }
+        ui.separator();
+        if ui.button(l(p, "変形すべて", "All Transforms")).clicked() {
+            clear(ui, vec![Change::ResetTransform { layer: id.clone() }, Change::Corners { layer: id.clone(), corners: None }, Change::Mesh { layer: id.clone(), mesh: vec![] }]);
+        }
+    });
+    ui.separator();
+    if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: id.clone(), on: !layer.visible })); ui.close(); }
+    if ui.button(l(p, "複製", "Duplicate")).clicked() {
+        let copy = edit::new_id();
+        e.choose(copy.clone());
+        out.push(Action::Edit(Change::DuplicateLayer { layer: id.clone(), id: copy }));
+        ui.close();
+    }
+    ui.separator();
+    let last = v.shown().map(|o| o.layers.len()).unwrap_or(0);
+    if ui.add_enabled(layer.number > 1, egui::Button::new(l(p, "手前へ", "Bring Forward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: id.clone(), by: 1 })); ui.close(); }
+    if ui.add_enabled(layer.number < last, egui::Button::new(l(p, "奥へ", "Send Backward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: id.clone(), by: -1 })); ui.close(); }
+    ui.separator();
+    if ui.button(l(p, "レイヤーを消す…（Footage の映像は残る）", "Delete Layer… (the movie stays in Footage)")).clicked() { remove_layer(p, v, e, out, &id); ui.close(); }
 }
 
 /// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
@@ -2134,7 +2190,9 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
-            number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0);
+            // not the Cut editor's view zoom (Mac #156): say so where it is pointed at
+            ui.scope(|ui| number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0))
+                .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Cut 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Cut editor's \"View %\""));
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
         });

@@ -41,7 +41,7 @@ impl Ui2 {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], layer_col: 0.0, clip_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -1281,20 +1281,22 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(!u.edit.cuts.own_playing);
     let stopped = u.edit.cuts.shown_position(9.0);
     assert!(stopped >= 3.0 && stopped < 9.0, "{stopped}");
-    // the link: back to the show's position
+    // back to the start of the window's own playback (no button follows the show any more)
     u.time_passes();
-    let link = right(&u, "\u{e2e2}");
-    u.click(link);
-    assert!(u.edit.cuts.own_at.is_none() && u.edit.cuts.shown_position(9.0) == 9.0);
+    let back = u.find_all(I_SKIP_BACK).into_iter().filter(|q| q.x > 900.0 && q.y > 100.0).next().expect("back to the start");
+    u.click(back);
+    assert!(u.edit.cuts.own_at.is_some_and(|t| t < 0.1) && !u.edit.cuts.own_playing);
+    assert!(u.find_all("\u{e2e2}").is_empty(), "no link button");
     assert!(u.take().is_empty());
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);
     let wide = before[1].x - before[0].x;
     u.time_passes();
-    let zoom_in = right(&u, cuts::I_ZOOM_IN);
-    u.click(zoom_in);
+    // no magnifier buttons now (Mac): the zoom is shown as in the preview
+    u.edit.cuts.zoom = 1.5;
     u.frame(vec![]);
-    assert!((u.edit.cuts.zoomed() - 1.5).abs() < 1e-3);
+    u.frame(vec![]);
+    assert!(!u.find_all("View 150 %").is_empty(), "the view zoom is shown");
     let after = points(&u);
     assert!((after[1].x - after[0].x - wide * 1.5).abs() < 0.5, "{after:?}");
     // Ctrl and a drag move the view: the points go with it, the Cut is not changed
@@ -1302,9 +1304,10 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.time_passes();
     u.take();
     let from = after[0] + egui::vec2(20.0, 20.0);
-    u.drag(from, from + egui::vec2(15.0, 10.0));
+    // (zoomed with no pan the picture's top left sits at the window's: it can only go left and up)
+    u.drag(from, from + egui::vec2(-15.0, -10.0));
     let moved = points(&u);
-    assert!((moved[0].x - after[0].x - 15.0).abs() < 0.5 && (moved[0].y - after[0].y - 10.0).abs() < 0.5, "{moved:?} {after:?}");
+    assert!((moved[0].x - after[0].x + 15.0).abs() < 0.5 && (moved[0].y - after[0].y + 10.0).abs() < 0.5, "{moved:?} {after:?}");
     assert!(edits(&u.take()).is_empty());
     // Mac #144: a mouse wheel zooms about the pointer, with no key held
     let wheel = |unit, y: f32, modifiers| Event::MouseWheel { unit, delta: egui::vec2(0.0, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
@@ -1339,9 +1342,32 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(edits(&u.take()).is_empty());
     // reset shows all of it again
     u.time_passes();
-    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_ZOOM_IN).y).abs() < 30.0).next().expect("reset the view");
+    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_HAND).y).abs() < 30.0).next().expect("reset the view");
     u.click(reset);
     assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
+    // the hand: a left drag moves the view and changes nothing; a double press shows all again
+    u.edit.cuts.zoom = 2.0;
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    u.click(hand);
+    assert!(u.edit.cuts.hand);
+    u.time_passes();
+    u.take();
+    let pan = u.edit.cuts.pan;
+    let on = points(&u)[0] + egui::vec2(5.0, 5.0);
+    u.drag(on, on + egui::vec2(-12.0, -6.0));
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    double(&mut u, hand);
+    assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO && u.edit.cuts.hand, "{} {:?}", u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.edit.cuts.hand = false;
+    // the background switch is the preview's setting
+    let bg = u.prefs.preview_bg;
+    u.edit.cuts.next_background = true;
+    u.frame(vec![]);
+    assert_eq!(u.prefs.preview_bg, (bg + 1) % 3);
     // a follower plays the window too, and sends nothing
     u.view.is_master = false;
     u.time_passes();
@@ -1752,4 +1778,45 @@ fn footage_is_the_store_and_its_menu_has_no_sound_or_loop() {
     assert!(!u.find_all("Reveal Source in Explorer").is_empty(), "the menu is open");
     assert!(u.find_all("Play This Clip's Sound").is_empty());
     assert!(u.find_all("Loop to This Clip's Length").is_empty());
+}
+
+/// Mac #152: a right click on the preview chooses the layer under it and opens the layer's menu:
+/// clear properties, hide, duplicate, forward / backward, delete (the movie stays in Footage).
+#[test]
+fn a_right_click_on_the_preview_has_the_layers_menu() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    u.take();
+    let middle = pos2(640.0, 300.0);
+    u.frame(vec![Event::PointerMoved(middle)]);
+    for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: middle, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))), "the layer under the pointer is chosen");
+    for words in ["Clear Properties", "Hide", "Duplicate", "Bring Forward", "Send Backward", "Delete Layer… (the movie stays in Footage)"] {
+        assert!(!u.find_all(words).is_empty(), "{words}");
+    }
+    let chosen = u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).expect("a chosen layer");
+    let clear = u.find("Clear Properties");
+    u.frame(vec![Event::PointerMoved(clear)]);
+    for _ in 0..3 { u.frame(vec![]); }
+    let all = u.find("All Transforms");
+    u.click(all);
+    let asked = edits(&u.take());
+    assert_eq!(asked, vec![Change::ResetTransform { layer: chosen.clone() }, Change::Corners { layer: chosen.clone(), corners: None }, Change::Mesh { layer: chosen, mesh: vec![] }]);
+}
+
+/// Mac #154: the right column is at least as wide as its rows of tools, so Properties is not cut at
+/// the left, and the left of its words is inside the column.
+#[test]
+fn the_right_column_is_wide_enough_for_properties() {
+    let mut u = Ui2::new();
+    for _ in 0..3 { u.frame(vec![]); }
+    let start = u.width - RIGHT_LEAST;
+    for word in ["Properties", "Setup", "Guide"] {
+        let at = u.find(word);
+        assert!(at.x > start, "{word} at {at:?}, the column starts at {start}");
+    }
+    assert!(!u.find_all("Scale").is_empty() || !u.find_all("Transform").is_empty(), "Properties shows the layer");
 }

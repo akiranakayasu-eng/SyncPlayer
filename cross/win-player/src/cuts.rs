@@ -14,12 +14,15 @@ const I_WAND: &str = "\u{e6b6}";
 const I_ADD_POINT: &str = "\u{e3d6}";
 const I_POINT_OFF: &str = "\u{e32c}";
 const I_SWAP_IN_OUT: &str = "\u{e18c}";
-const I_FIT: &str = "\u{e09a}";
+/// The crop mark: not the preview's "fit" arrows, which mean something else (Mac, Akira 2026-12-04).
+const I_FIT: &str = "\u{e1d4}";
 const I_CLEAR: &str = "\u{e69a}";
-const I_ZOOM_OUT: &str = "\u{e30e}";
-pub(super) const I_ZOOM_IN: &str = "\u{e310}";
-const I_LINK: &str = "\u{e2e2}";
+pub(super) const I_HAND: &str = "\u{e57c}";
+/// arrow-clockwise: the pointer just outside a corner of the box (a turn).
+const I_TURN: &str = "\u{e036}";
 const MAX_ZOOM: f32 = 16.0;
+/// Zoomed out down to half the window (Mac, Akira 2026-12-04); the picture can then be moved inside it.
+const MIN_ZOOM: f32 = 0.5;
 
 /// How near (points) a press must be to take a point or a handle.
 const NEAR: f32 = 8.0;
@@ -68,6 +71,10 @@ pub struct CutUi {
     pub own_at: Option<f64>,
     pub own_playing: bool,
     own_tick: Option<std::time::Instant>,
+    /// The hand tool: a left drag moves the view instead of editing.
+    pub hand: bool,
+    /// The background switch was pressed: the preview's setting goes to the next one (taken by `draw`).
+    pub next_background: bool,
 }
 
 impl CutUi {
@@ -96,22 +103,32 @@ impl CutUi {
         self.own_playing = !self.own_playing;
         self.own_tick = Some(std::time::Instant::now());
     }
+    /// The window's own playback back to its start (it keeps playing or stays stopped).
+    pub fn rewind_own(&mut self) {
+        // a hair past 0: the very start reads as "nothing played yet" (thumbs::spot)
+        self.own_at = Some(0.02);
+        self.own_tick = Some(std::time::Instant::now());
+    }
     /// Back to following the show's position.
     pub fn follow_show(&mut self) { (self.own_at, self.own_playing, self.own_tick) = (None, false, None); }
     pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
-    pub fn zoomed(&self) -> f32 { self.zoom.max(1.0) }
+    /// How many times the window the picture is drawn (0, as at first, means 1).
+    pub fn zoomed(&self) -> f32 { if self.zoom <= 0.0 { 1.0 } else { self.zoom } }
     /// Zooms to `to` keeping the spot under `anchor` (from the window's top left) where it is.
     fn set_zoom(&mut self, to: f32, anchor: egui::Vec2, window: egui::Vec2) {
-        let (now, to) = (self.zoomed(), to.clamp(1.0, MAX_ZOOM));
+        let (now, to) = (self.zoomed(), to.clamp(MIN_ZOOM, MAX_ZOOM));
         let spot = (anchor - self.pan) / now;
         self.zoom = to;
         self.pan = clamp_pan(anchor - spot * to, to, window);
     }
 }
 
-/// The view moved no further than keeps the window covered.
+/// The view moved no further than keeps the window covered (zoomed in), or the picture inside the
+/// window (zoomed out).
 fn clamp_pan(pan: egui::Vec2, zoom: f32, window: egui::Vec2) -> egui::Vec2 {
-    vec2(pan.x.clamp(window.x * (1.0 - zoom), 0.0), pan.y.clamp(window.y * (1.0 - zoom), 0.0))
+    let range = |w: f32| { let e = w * (1.0 - zoom); (e.min(0.0), e.max(0.0)) };
+    let ((x0, x1), (y0, y1)) = (range(window.x), range(window.y));
+    vec2(pan.x.clamp(x0, x1), pan.y.clamp(y0, y1))
 }
 
 /// How much one wheel event zooms the Cut window, or None when it moves the view instead (Mac #144):
@@ -194,7 +211,6 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
     s.picks.retain(|&i| i < cut.shape.len());
-    let mut zoom_by = None;
     ui.horizontal_wrapped(|ui| {
         for (tool_, glyph, tip) in [(Tool::Move, I_CURSOR, l(p, "矢印: 点とハンドルをドラッグで動かす。空きをドラッグした枠で点を選ぶ", "Arrow: drag points and handles; drag a box on empty space to pick points")),
             (Tool::Pen, I_PEN, l(p, "ペン: クリックで角、ドラッグで曲線の点を足す。点をクリックすると消える（Alt でハンドルを片方だけ）", "Pen: click for a corner, drag for a curve point, click a point to delete it (Alt moves one handle)"))] {
@@ -231,13 +247,31 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         if tool(ui, if s.own_playing { I_PAUSE } else { I_PLAY }, true, l(p, "この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
             s.toggle_own_play(v.position);
         }
-        if tool(ui, I_LINK, s.own_playing || s.own_at.is_some(), l(p, "全体の再生位置に合わせる（この窓だけの再生をやめる）", "Follow the show's position again (stops this window's own playback)")) {
-            s.follow_show();
+        // back to the start of this window's own playback (Mac #156); it never follows the show's position by a button
+        if tool(ui, I_SKIP_BACK, true, l(p, "この窓の再生を最初（0 秒）に戻す", "Back to the start (0 s) of this window's playback")) {
+            s.rewind_own();
         }
         if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
-        if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（マウスのホイール・ピンチでも）", "Zoom out (also the mouse wheel or pinch)")) { zoom_by = Some(1.0 / 1.5); }
-        if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（マウスのホイール・ピンチでも）。ホイールを押してドラッグ、2 本指のスクロール、Ctrl+ドラッグで見る所を動かす", "Zoom in (also the mouse wheel or pinch). Drag with the wheel pressed, scroll with two fingers, or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
-        if tool(ui, I_RESET, s.zoomed() > 1.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) {
+        // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
+        // "View": only how the editor shows the picture, not the Cut nor the layer's Scale (Mac #156)
+        let z = s.zoomed();
+        let words = if (z - 1.0).abs() < 0.001 { l(p, "表示 全体", "View: all").to_string() } else if p.japanese { format!("表示 {:.0} %", z * 100.0) } else { format!("View {:.0} %", z * 100.0) };
+        ui.label(RichText::new(words).small()).on_hover_text(l(p,
+            "編集窓の見え方だけ。Cut の形や Layers の大きさ（Scale）は変わらない。ホイールで拡大・縮小（50%〜1600%）、手のひらツールかホイールのボタンで動かす",
+            "Only how this editor shows the picture. The Cut's shape and the layer's Scale do not change. The wheel zooms (50 %–1600 %); the hand tool or the middle button moves"));
+        let text = if s.hand { icon(I_HAND, 13.0).color(t.select) } else { icon(I_HAND, 13.0) };
+        let hand = ui.add(egui::Button::new(text).frame(s.hand).min_size(vec2(24.0, 20.0)))
+            .on_hover_text(l(p, "手のひらツール。左ドラッグで見る所を動かす。ダブルクリックで全体を表示", "Hand tool. A left drag moves the view. Double-click to show all"));
+        if hand.double_clicked() { s.hand = !s.hand; (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO); }
+        else if hand.clicked() { s.hand = !s.hand; }
+        let (sq, r) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::click());
+        let sq = Rect::from_center_size(sq.center(), vec2(12.0, 12.0));
+        super::paint_background(ui.painter(), sq, sq, p.preview_bg);
+        ui.painter().rect_stroke(sq, 0.0, Stroke::new(1.0, if r.hovered() { t.select } else { t.weak }), egui::StrokeKind::Outside);
+        let now = [l(p, "黒", "black"), l(p, "白", "white"), l(p, "透明グリッド", "transparency grid")][(p.preview_bg as usize).min(2)];
+        let tip = if p.japanese { format!("背景: {now}（押すと切り替え。プレビューと同じ設定）") } else { format!("Background: {now} (click to switch; the same as the preview)") };
+        if r.on_hover_text(tip).clicked() { s.next_background = true; }
+        if tool(ui, I_RESET, (s.zoomed() - 1.0).abs() > 0.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（100%、移動もやめる）", "Reset the view (100 %, no pan)")) {
             (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
         }
     });
@@ -245,7 +279,6 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     let mut size = vec2(ui.available_width(), ui.available_width() / aspect);
     if size.y > 260.0 { size = vec2(260.0 * aspect, 260.0); }
     let (window, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
-    if let Some(by) = zoom_by { s.set_zoom(s.zoomed() * by, window.size() / 2.0, window.size()); }
     // Over the picture (Mac #144): a mouse wheel zooms about the pointer; a touchpad's two-finger
     // scroll moves a zoomed view, and zooms with Ctrl (or Alt); a pinch zooms.
     if let Some(over) = r.hover_pos() {
@@ -257,13 +290,13 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             if let Some(by) = wheel_zoom(unit, delta, modifiers.command || modifiers.alt) {
                 s.set_zoom(s.zoomed() * by, over - window.min, window.size());
                 taken = true;
-            } else if s.zoomed() > 1.001 && delta != egui::Vec2::ZERO {
+            } else if (s.zoomed() - 1.0).abs() > 0.001 && delta != egui::Vec2::ZERO {
                 s.pan = clamp_pan(s.pan + delta, s.zoomed(), window.size());
                 taken = true;
             }
         }
         // taken here: the column does not scroll with it
-        if taken || s.zoomed() > 1.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
+        if taken || (s.zoomed() - 1.0).abs() > 0.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
     }
     // the wheel pressed in (the middle button) and dragged moves the view (Mac #144)
     if r.dragged_by(egui::PointerButton::Middle) {
@@ -287,7 +320,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             s.pressed_here = true;
             (s.pen_tap, s.tap_reduce, s.tap_toggle) = (None, None, None);
             let mut start = cut.clone();
-            let grip = if ctrl {
+            let grip = if ctrl || s.hand {
                 s.pan_from = s.pan;
                 Grip::Pan
             } else if let Some(grip) = xform_hit(cut, &s.picks, pointer, area) {
@@ -362,6 +395,26 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             }
         }
         (s.pen_tap, s.tap_reduce, s.tap_toggle, s.marquee.1) = (None, None, None, None);
+    }
+    // the pointer shows what a press would do, already when it is only over it (Mac #158)
+    let over = match &s.drag {
+        Some((grip, _, _)) => Some((*grip, true)),
+        None if r.hovered() && !r.dragged_by(egui::PointerButton::Middle) => pointer.and_then(|q| if s.hand || ctrl { Some(Grip::Pan) } else { xform_hit(cut, &s.picks, q, area) }).map(|g| (g, false)),
+        None => None,
+    };
+    if let Some((grip, dragging)) = over {
+        if let Some(icon) = pointer_for(grip, dragging) { ui.ctx().set_cursor_icon(icon); }
+        if grip == Grip::Rotate {
+            // no turning arrow among the system pointers: one is drawn where the pointer is
+            if let Some(q) = pointer {
+                let top = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, ui.id().with("turn-pointer")));
+                let font = egui::FontId::new(18.0, egui::FontFamily::Name(crate::fonts::ICONS.into()));
+                for d in [vec2(-1.0, 0.0), vec2(1.0, 0.0), vec2(0.0, -1.0), vec2(0.0, 1.0)] {
+                    top.text(q + d, egui::Align2::CENTER_CENTER, I_TURN, font.clone(), Color32::BLACK);
+                }
+                top.text(q, egui::Align2::CENTER_CENTER, I_TURN, font, Color32::WHITE);
+            }
+        }
     }
 
     let picture = ui.painter_at(window);
@@ -501,6 +554,21 @@ pub fn xform_hit(cut: &Cut, picks: &BTreeSet<usize>, at: Pos2, area: Rect) -> Op
     if let Some(i) = handles.iter().position(|h| h.distance(at) <= 7.0) { return Some(Grip::Scale(i)); }
     let outside = !b.expand(1.0).contains(at);
     [0, 2, 4, 6].iter().any(|&i| { let d = handles[i].distance(at); d > 7.0 && d <= 22.0 && outside }).then_some(Grip::Rotate)
+}
+
+/// The system pointer for what a press does (Mac #158): the box's sides and corners scale (two-way
+/// arrows), the hand moves the view (open, closed while dragging). A turn hides it: its arrow is drawn.
+pub fn pointer_for(grip: Grip, dragging: bool) -> Option<egui::CursorIcon> {
+    use egui::CursorIcon as C;
+    Some(match grip {
+        Grip::Pan => if dragging { C::Grabbing } else { C::Grab },
+        Grip::Scale(0 | 4) => C::ResizeNwSe,
+        Grip::Scale(2 | 6) => C::ResizeNeSw,
+        Grip::Scale(1 | 5) => C::ResizeVertical,
+        Grip::Scale(_) => C::ResizeHorizontal,
+        Grip::Rotate => C::None,
+        _ => return None,
+    })
 }
 
 /// The picked points and their handles scaled or turned, from the Cut as it was at the press; the
@@ -696,6 +764,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_view_zooms_out_to_half_and_moves_inside_the_window() {
+        let window = vec2(400.0, 200.0);
+        let mut s = CutUi::default();
+        assert_eq!(s.zoomed(), 1.0);
+        s.set_zoom(0.1, window / 2.0, window);
+        assert_eq!(s.zoomed(), MIN_ZOOM);
+        // the half-size picture stays inside the window, wherever it is moved
+        assert_eq!(clamp_pan(vec2(-50.0, 500.0), MIN_ZOOM, window), vec2(0.0, 100.0));
+        assert_eq!(clamp_pan(vec2(120.0, 30.0), MIN_ZOOM, window), vec2(120.0, 30.0));
+        // zoomed in it still covers the window
+        assert_eq!(clamp_pan(vec2(10.0, -500.0), 2.0, window), vec2(0.0, -200.0));
+    }
+
+    #[test]
     fn a_mouse_wheel_zooms_and_a_touchpad_moves() {
         use egui::MouseWheelUnit::{Line, Page, Point};
         assert!(wheel_zoom(Line, vec2(0.0, 1.0), false).unwrap() > 1.0);
@@ -723,6 +805,16 @@ mod tests {
         assert_eq!(xform_hit(&c, &all, pos2(82.0, 83.0), area), Some(Grip::Scale(4)));
         assert_eq!(xform_hit(&c, &all, pos2(50.0, 18.0), area), Some(Grip::Scale(1)));
         assert_eq!(xform_hit(&c, &all, pos2(90.0, 90.0), area), Some(Grip::Rotate));
+        // the pointer over them (Mac #158)
+        use egui::CursorIcon as C;
+        assert_eq!(pointer_for(Grip::Scale(4), false), Some(C::ResizeNwSe));
+        assert_eq!(pointer_for(Grip::Scale(2), false), Some(C::ResizeNeSw));
+        assert_eq!(pointer_for(Grip::Scale(1), false), Some(C::ResizeVertical));
+        assert_eq!(pointer_for(Grip::Scale(7), false), Some(C::ResizeHorizontal));
+        assert_eq!(pointer_for(Grip::Rotate, false), Some(C::None));
+        assert_eq!(pointer_for(Grip::Pan, false), Some(C::Grab));
+        assert_eq!(pointer_for(Grip::Pan, true), Some(C::Grabbing));
+        assert_eq!(pointer_for(Grip::Point(0), false), None);
         assert_eq!(xform_hit(&c, &all, pos2(70.0, 70.0), area), None);
         assert_eq!(xform_hit(&c, &all, pos2(99.0, 99.0), area), None);
         let near = |c: &Cut, i: usize, x: f64, y: f64| assert!((c.shape[i].x - x).abs() < 1e-4 && (c.shape[i].y - y).abs() < 1e-4, "{i}: {:?} not {x} {y}", c.shape[i]);
