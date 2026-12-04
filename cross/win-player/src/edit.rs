@@ -280,8 +280,11 @@ pub enum Change {
     RemoveLayer { layer: String },
     /// Toward the front (+1) or the back (-1).
     MoveLayer { layer: String, by: i32 },
-    /// To a place in its Screen, counted from the front (1 = in front), as a drag in the list.
-    PlaceLayer { layer: String, number: usize },
+    /// A layer dragged in the list onto a layer's row, above it or (`below`) under it; it takes that
+    /// row's folder, or none (folders.rs drop_layer).
+    DropLayer { layer: String, target: String, below: bool },
+    /// A folder dragged, with its layers, onto a layer's row (folders.rs drop_folder).
+    DropFolder { folder: String, target: String, below: bool },
     /// The layer's own name; empty = shown by its movie's name again (ControlView.swift :642).
     RenameLayer { layer: String, name: String },
     /// A Screen's name; it cannot be empty (ControlView.swift :656).
@@ -660,9 +663,19 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
                     let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
-                    let j = k as i64 + *by as i64;
+                    let step = *by as i64;
+                    let mut j = k as i64 + step;
                     if j < 0 || j >= a.len() as i64 { return Err("it is already at that end".into()); }
-                    a.swap(k, j as usize);
+                    // A folder's layers stay together (AppModel.swift moveLayer): the arrows do not take
+                    // a layer out of its folder, and they jump a whole folder rather than into it.
+                    let folder = |i: i64| a.get(i as usize).map(|l| text(l, "folder").to_string()).unwrap_or_default();
+                    let (mine, other) = (folder(k as i64), folder(j));
+                    if !mine.is_empty() && other != mine { return Err("フォルダの端です（出すには右クリックの「フォルダから出す」） — at the edge of its folder".into()); }
+                    if !other.is_empty() && other != mine {
+                        while j + step >= 0 && j + step < a.len() as i64 && folder(j + step) == other { j += step; }
+                    }
+                    let l = a.remove(k);
+                    a.insert(j as usize, l);
                     return Ok(());
                 }
             }
@@ -670,22 +683,36 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::FolderNew { .. } | Change::FolderRename { .. } | Change::FolderToggle { .. } | Change::FolderDelete { .. }
         | Change::FolderMove { .. } | Change::FolderEye { .. } => return apply_folder(doc, c),
-        Change::PlaceLayer { layer, number } => {
+        Change::DropLayer { target, .. } | Change::DropFolder { target, .. } => {
             for s in list_mut(doc, "seats") {
                 for o in list_mut(s, "outputs") {
                     let a = list_mut(o, "layers");
-                    let Some(k) = a.iter().position(|l| text(l, "id") == layer) else { continue };
-                    // the file keeps the back first
-                    let to = a.len() - (*number).clamp(1, a.len());
-                    let l = a.remove(k);
-                    a.insert(to, l);
+                    if !a.iter().any(|l| text(l, "id") == target) { continue; }
+                    // front first, as the list shows them; the file keeps the back first
+                    let shown: Vec<(String, String)> = a.iter().rev().map(|l| (text(l, "id").to_string(), text(l, "folder").to_string())).collect();
+                    let new = match c {
+                        Change::DropLayer { layer, below, .. } => {
+                            if !shown.iter().any(|x| &x.0 == layer) { return Err(gone()); }
+                            crate::folders::drop_layer(&shown, layer, target, *below)
+                        }
+                        Change::DropFolder { folder, below, .. } => crate::folders::drop_folder(&shown, folder, target, *below),
+                        _ => None,
+                    };
+                    let Some(new) = new else { return Ok(()) };
+                    let mut left = std::mem::take(a);
+                    for (id, folder) in new.iter().rev() {
+                        let Some(k) = left.iter().position(|l| text(l, "id") == id) else { continue };
+                        let mut l = left.remove(k);
+                        if folder.is_empty() { if let Some(m) = l.as_object_mut() { m.remove("folder"); } }
+                        else { l["folder"] = json!(folder); }
+                        a.push(l);
+                    }
                     regroup_layers(o);
                     return Ok(());
                 }
             }
             return Err(gone());
-        }
-        Change::RenameLayer { layer, name } => {
+        }        Change::RenameLayer { layer, name } => {
             let l = layer_mut(doc, layer).ok_or_else(gone)?;
             match name.trim() {
                 "" => { l.as_object_mut().map(|o| o.remove("name")); }
@@ -1116,22 +1143,54 @@ mod tests {
         assert_eq!(ids(&d, 1), ["c1", "c1", "c1"]);
         assert_eq!(ids(&d, 0), ["c1"], "the other seat is untouched");
     }
+    fn ids_of_layers(d: &Value) -> Vec<String> {
+        d["seats"][1]["outputs"][0]["layers"].as_array().unwrap().iter().map(|l| text(l, "id").to_string()).collect()
+    }
+    #[test]
+    fn the_arrows_keep_a_folders_layers_together() {
+        let mut d = sample();
+        let screen = first_screen(&d, 1);
+        for id in ["x", "y"] { apply(&mut d, &Change::AddLayer { screen: screen.clone(), clip: "c1".into(), id: id.into() }).unwrap(); }
+        // back first: p, q, x, y; q and x in a folder
+        let (p, q) = (id(&d, 1, 0), id(&d, 1, 1));
+        apply(&mut d, &Change::FolderNew { screen: Some(screen), id: "f".into(), name: "F".into(), members: vec![q.clone(), "x".into()] }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), q.clone(), "x".into(), "y".into()]);
+        assert!(apply(&mut d, &Change::MoveLayer { layer: "x".into(), by: 1 }).is_err(), "not out of its folder");
+        assert!(apply(&mut d, &Change::MoveLayer { layer: q.clone(), by: -1 }).is_err());
+        apply(&mut d, &Change::MoveLayer { layer: "x".into(), by: -1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), "x".into(), q.clone(), "y".into()], "inside it moves");
+        apply(&mut d, &Change::MoveLayer { layer: "y".into(), by: -1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p.clone(), "y".into(), "x".into(), q.clone()], "over the whole folder");
+        apply(&mut d, &Change::MoveLayer { layer: "y".into(), by: 1 }).unwrap();
+        assert_eq!(ids_of_layers(&d), [p, "x".into(), q, "y".into()]);
+    }
     #[test]
     fn a_layer_is_dragged_to_a_place_and_names_are_set() {
         let mut d = sample();
         let screen = first_screen(&d, 1);
         apply(&mut d, &Change::AddLayer { screen, clip: "c1".into(), id: "n".into() }).unwrap();
-        // back first in the file: c1, c2, n(c1). n is number 1; send it to the back (3)
-        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 3 }).unwrap();
+        // back first in the file: c1, c2, n(c1). n is in front; drop it under the others
+        let (one, two) = (id(&d, 1, 0), id(&d, 1, 1));
+        apply(&mut d, &Change::DropLayer { layer: "n".into(), target: one.clone(), below: true }).unwrap();
         assert_eq!(id(&d, 1, 0), "n");
-        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 2 }).unwrap();
+        apply(&mut d, &Change::DropLayer { layer: "n".into(), target: two, below: true }).unwrap();
         assert_eq!(id(&d, 1, 1), "n");
-        apply(&mut d, &Change::PlaceLayer { layer: "n".into(), number: 99 }).unwrap();
-        assert_eq!(id(&d, 1, 0), "n");
+        // into a folder by the row it is dropped on, and the folder moves with both
+        let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
+        apply(&mut d, &Change::FolderNew { screen: Some(screen), id: "f".into(), name: "F".into(), members: vec![one.clone()] }).unwrap();
+        apply(&mut d, &Change::DropLayer { layer: "n".into(), target: one.clone(), below: false }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][0]["layers"].as_array().unwrap().iter().filter(|l| text(l, "folder") == "f").count(), 2);
+        let other = ids_of_layers(&d).into_iter().find(|x| x != "n" && x != &one).unwrap();
+        apply(&mut d, &Change::DropFolder { folder: "f".into(), target: other.clone(), below: false }).unwrap();
+        assert_eq!(ids_of_layers(&d), [other.clone(), one.clone(), "n".to_string()], "the file keeps the back first");
+        apply(&mut d, &Change::DropFolder { folder: "f".into(), target: other.clone(), below: true }).unwrap();
+        assert_eq!(ids_of_layers(&d), [one.clone(), "n".to_string(), other]);
+        assert!(apply(&mut d, &Change::DropLayer { layer: "n".into(), target: "gone".into(), below: true }).is_err());
         apply(&mut d, &Change::RenameLayer { layer: "n".into(), name: "  Sky ".into() }).unwrap();
-        assert_eq!(d["seats"][1]["outputs"][0]["layers"][0]["name"], "Sky");
+        let n = |d: &Value| d["seats"][1]["outputs"][0]["layers"].as_array().unwrap().iter().find(|l| text(l, "id") == "n").unwrap().clone();
+        assert_eq!(n(&d)["name"], "Sky");
         apply(&mut d, &Change::RenameLayer { layer: "n".into(), name: "".into() }).unwrap();
-        assert!(d["seats"][1]["outputs"][0]["layers"][0].get("name").is_none());
+        assert!(n(&d).get("name").is_none());
         let screen = text(&d["seats"][1]["outputs"][0], "id").to_string();
         apply(&mut d, &Change::RenameScreen { screen: screen.clone(), name: "Wall".into() }).unwrap();
         assert_eq!(d["seats"][1]["outputs"][0]["name"], "Wall");

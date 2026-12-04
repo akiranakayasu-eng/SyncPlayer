@@ -44,7 +44,7 @@ pub const GROUPS: &[Group] = &[
         ("0", "戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"),
     ] },
     Group { title: "Editing Warps", keys: &[
-        ("E", "変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、Alt + 角の点で拡大縮小、Shift で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, Alt + point to scale, Shift for axis / 15°"),
+        ("E", "変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、Shift か Alt + 角の点で縦横比を保って全体を拡大縮小（中心から）、Shift で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, Shift or Alt + point to scale everything with the aspect kept (about the middle), Shift for axis / 15°"),
         ("W / B", "曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、ハンドルで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles to bend the curve; 0 resets points and handles"),
         ("Tab", "次の点", "Next point"),
         ("↑ ↓ ← →", "点を 1 px 動かす", "Move the point 1 px"),

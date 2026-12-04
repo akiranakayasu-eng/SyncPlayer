@@ -28,7 +28,7 @@ pub struct Drawing {
 }
 
 /// What a left drag on the preview's picture is doing while editing (EditOverlay.swift `Gesture`):
-/// inside the layer it moves, just outside a corner it turns, ⌥ on a point scales.
+/// inside the layer it moves, just outside a corner it turns, ⇧ or ⌥ on a point scales.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Gesture {
     Move { start: (f64, f64), last: (f64, f64) },
@@ -315,8 +315,8 @@ impl App {
 
     /// A left press on the preview's picture at `at` (fractions, y up) while editing: inside the
     /// chosen layer it begins a move; on another layer that layer is chosen and moved; just outside
-    /// a corner (`reach`, a fraction of the picture's height) it begins a turn; `scale` (⌥ on a
-    /// point) begins a scale about the layer's middle. Like Illustrator's selection tool.
+    /// a corner (`reach`, a fraction of the picture's height) it begins a turn; `scale` (⇧ or ⌥ on
+    /// a point) begins a scale about the layer's middle. Like Illustrator's selection tool.
     pub fn press_layer(&mut self, at: (f64, f64), reach: f64, scale: bool) {
         self.gesture = None;
         let aspect = self.view_aspect();
@@ -450,18 +450,38 @@ impl App {
         let s = w.inner_size();
         let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         match g.hit(self.edit_mode, at, (s.width as f64, s.height as f64), 18.0 * w.scale_factor()) {
-            Some(k) => { self.choose_point(k); self.handle_drag = Some(at); true }
+            Some(k) => {
+                self.choose_point(k);
+                // ⇧ or ⌥ on a point (not a handle's end): the whole layer is scaled, as in the preview
+                let handle_end = self.edit_mode == Mode::Bezier && k >= (look.mesh_cols + 1) * (look.mesh_rows + 1);
+                if (self.shift || self.alt) && !handle_end {
+                    self.press_layer(on_screen(at, (s.width, s.height)), 0.0, true);
+                } else {
+                    self.handle_drag = Some(at);
+                }
+                true
+            }
             None => false,
         }
     }
 
     /// The pointer moved on the Screen window while a point is held.
     pub fn drag_point(&mut self, at: (f64, f64)) {
-        let (Some(from), Some(w)) = (self.handle_drag, self.screen_window()) else { return };
+        let Some(w) = self.screen_window() else { return };
         let s = w.inner_size();
+        let Some(from) = self.handle_drag else {
+            // a scale begun on a point of this window
+            if matches!(self.gesture, Some(Gesture::Scale { .. })) { self.drag_layer(on_screen(at, (s.width, s.height)), false); }
+            return;
+        };
         self.handle_drag = Some(at);
         self.move_point(self.handle, ((at.0 - from.0) / s.width.max(1) as f64, -(at.1 - from.1) / s.height.max(1) as f64));
     }
+}
+
+/// A place on a Screen window in pixels (y down) as fractions of it, y up.
+fn on_screen(at: (f64, f64), size: (u32, u32)) -> (f64, f64) {
+    (at.0 / size.0.max(1) as f64, 1.0 - at.1 / size.1.max(1) as f64)
 }
 
 #[cfg(test)]
