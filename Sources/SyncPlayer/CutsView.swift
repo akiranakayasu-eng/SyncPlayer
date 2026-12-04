@@ -109,6 +109,9 @@ struct CutsSection: View {
 
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
 /// corner, click and drag for a curve. Arrow tool: drag points and handles.
+/// A drag in the picture's own pixels (the window's pixels minus the pan).
+struct DV { var startLocation: CGPoint; var location: CGPoint; var translation: CGSize }
+
 struct CutShapeEditor: View {
     @ObservedObject var model: AppModel
     let clipID: String
@@ -181,13 +184,27 @@ struct CutShapeEditor: View {
                     .disabled(c.shape.isEmpty)
                 }
                 GeometryReader { g in
+                    // The picture lives in a box `zoom` times the window; only the window's part is drawn (the canvas is
+                    // window-sized and drawn shifted by the pan), so zooming in does not make the drawing slower.
                     let sz = CGSize(width: g.size.width * zoom, height: g.size.height * zoom)
-                    Canvas { ctx, size in paint(ctx, size, c) }
-                        .frame(width: sz.width, height: sz.height)
+                    let o = clampPan(pan, g.size)
+                    let dv: (DragGesture.Value) -> DV = { v in
+                        DV(startLocation: CGPoint(x: v.startLocation.x - o.width, y: v.startLocation.y - o.height),
+                           location: CGPoint(x: v.location.x - o.width, y: v.location.y - o.height), translation: v.translation)
+                    }
+                    Canvas { ctx, _ in
+                        var c2 = ctx
+                        c2.translateBy(x: o.width, y: o.height)
+                        paint(c2, sz, c)
+                    }
+                        .frame(width: g.size.width, height: g.size.height)
                         .contentShape(Rectangle())
+                        .onAppear { boxSize = g.size }           // the zoom buttons need the window's size before the pointer enters it
+                        .onChange(of: g.size) { boxSize = $0 }
                         .gesture(DragGesture(minimumDistance: 0)
-                            .onChanged { v in change(v, sz) }
-                            .onEnded { v in
+                            .onChanged { v in change(dv(v), sz) }
+                            .onEnded { v0 in
+                                let v = dv(v0)
                                 let still = hypot(v.translation.width, v.translation.height) < 3
                                 var onHandle = false
                                 if case .scale? = drag { onHandle = true }
@@ -208,17 +225,15 @@ struct CutShapeEditor: View {
                             switch phase {
                             case .active(let p):
                                 boxSize = g.size
-                                hoverBox = CGPoint(x: p.x + pan.width, y: p.y + pan.height)
-                                hoverPoint = pointIndex(at: p, sz)
-                                hoverLine = hoverPoint == nil ? lineHit(at: p, sz) : nil
+                                hoverBox = p
+                                let pc = CGPoint(x: p.x - o.width, y: p.y - o.height)
+                                hoverPoint = pointIndex(at: pc, sz)
+                                hoverLine = hoverPoint == nil ? lineHit(at: pc, sz) : nil
                             case .ended:
                                 hoverPoint = nil; hoverLine = nil; hoverBox = nil
                             }
                         }
-                        .overlay(CutContextMenu { p in contextItems(at: p, sz) })
-                        .offset(clampPan(pan, g.size))
-                        .frame(width: g.size.width, height: g.size.height, alignment: .topLeading)
-                        .clipped()
+                        .overlay(CutContextMenu { p in contextItems(at: CGPoint(x: p.x - o.width, y: p.y - o.height), sz) })
                 }
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxHeight: 260)
@@ -566,7 +581,7 @@ struct CutShapeEditor: View {
         return nil
     }
 
-    private func change(_ v: DragGesture.Value, _ size: CGSize) {
+    private func change(_ v: DV, _ size: CGSize) {
         guard let c = cut else { return }
         if drag == nil, NSEvent.modifierFlags.contains(.command) {   // ⌘ + drag moves the view (Space plays here)
             model.cutEditorClickAt = Date()
