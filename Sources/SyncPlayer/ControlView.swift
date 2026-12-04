@@ -748,7 +748,7 @@ struct Sidebar: View {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
                 if model.show.loopClip == l.clipID { Label(t, systemImage: "checkmark") } else { Text(t) }
             }
-                .disabled(!model.isMaster)
+                .disabled(!model.isMaster && model.show.loopClip != l.clipID)   // turning it off always works
             Button(l.visible ? L("隠す", "Hide") : L("見せる", "Show")) { model.visibleBinding(l.id).wrappedValue.toggle() }
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
             Divider()
@@ -953,7 +953,7 @@ struct Sidebar: View {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
                 if model.show.loopClip == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
             }
-                .disabled(!model.isMaster)
+                .disabled(!model.isMaster && model.show.loopClip != c.id)   // turning it off always works
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
         }
