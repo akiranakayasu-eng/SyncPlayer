@@ -1251,7 +1251,44 @@ final class AppModel: ObservableObject {
         let parent = NSMenuItem(title: L("格子の分割数（点が戻る）", "Grid Divisions (resets points)"), action: nil, keyEquivalent: "")
         parent.submenu = sub
         menu.addItem(parent)
+        menu.addItem(.separator())
+        addLayerItems(to: menu)
         return menu
+    }
+
+    /// The right-click menu of the selected layer on the preview (the Layers panel's menu, trimmed to what the
+    /// preview can do): clear its properties, hide, duplicate, order, delete (Akira 2026-12-05).
+    func makeLayerMenu() -> NSMenu? {
+        guard selectedLook != nil else { return nil }
+        let menu = NSMenu()
+        addLayerItems(to: menu)
+        return menu
+    }
+
+    private func addLayerItems(to menu: NSMenu) {
+        guard let l = selectedLayerIndex.map({ show.outputs[$0.o].layers[$0.l] }) else { return }
+        func add(_ jp: String, _ en: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let i = MenuAction.item(L(jp, en), key: "", run); i.isEnabled = enabled; menu.addItem(i)
+        }
+        func edit(_ f: @escaping (inout DisplaySettings) -> Void) { guard var s = self.selectedLook else { return }; f(&s); self.updateLook(s) }
+        let clear = NSMenu()
+        func addClear(_ jp: String, _ en: String, _ f: @escaping (inout DisplaySettings) -> Void) {
+            clear.addItem(MenuAction.item(L(jp, en), key: "") { edit(f) })
+        }
+        addClear("位置・大きさ・回転", "Position, Size, Rotation") { $0.resetTransform() }
+        addClear("四隅", "Corner Pin") { $0.resetCorners() }
+        addClear("メッシュ", "Mesh") { $0.resetMesh() }
+        addClear("変形すべて（位置・大きさ・回転・四隅・メッシュ）", "All Transform (position, size, rotation, corners, mesh)") { $0.resetTransform(); $0.resetCorners(); $0.resetMesh() }
+        let clearItem = NSMenuItem(title: L("プロパティをクリア", "Clear Properties"), action: nil, keyEquivalent: "")
+        clearItem.submenu = clear
+        menu.addItem(clearItem)
+        menu.addItem(.separator())
+        add(l.visible ? "隠す" : "見せる", l.visible ? "Hide" : "Show") { self.visibleBinding(l.id).wrappedValue.toggle() }
+        add("複製", "Duplicate") { self.duplicateLayer() }
+        add("手前へ", "Bring Forward") { self.moveLayer(1) }
+        add("奥へ", "Send Backward") { self.moveLayer(-1) }
+        menu.addItem(.separator())
+        add("レイヤーを消す…（Footage の映像は残る）", "Delete Layer… (the Footage clip stays)") { self.layerPicks = []; self.removeLayer() }
     }
 
     /// The handles with point k back to the automatic curve (the others as they are).
@@ -1273,6 +1310,7 @@ final class AppModel: ObservableObject {
         }
         ov.anchorOf = { [weak self] in self?.bezierAnchor ?? 0 }
         ov.meshMenu = { [weak self] k in self?.makeMeshMenu(point: k) }
+        ov.layerMenu = { [weak self] in self?.makeLayerMenu() }
         ov.settings = { [weak self] in
             guard let self, let id = outputID(), id == self.selectedOutput else { return nil }
             return self.selectedLook

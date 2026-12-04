@@ -15,6 +15,8 @@ final class EditOverlay: NSView {
     var select: (Int) -> Void = { _ in }
     /// Mesh / Bezier mode, right click: the menu for the point under the pointer (nil = open ground).
     var meshMenu: ((Int?) -> NSMenu?)?
+    /// The right-click menu of the layer under the pointer (outside Mesh editing): clear properties, hide, delete…
+    var layerMenu: (() -> NSMenu?)?
     /// The selected layer's look, nil when this overlay's output has no selected layer.
     var settings: () -> DisplaySettings? = { nil }
     var aspects: () -> (view: Double, video: Double) = { (16.0 / 9.0, 16.0 / 9.0) }
@@ -284,8 +286,15 @@ final class EditOverlay: NSView {
     }
 
     override func rightMouseDown(with e: NSEvent) {
-        guard mode == .bezier, !handTool(), let make = meshMenu else { super.rightMouseDown(with: e); return }
         let p = convert(e.locationInWindow, from: nil)
+        guard mode == .bezier, !handTool(), let make = meshMenu else {
+            // Not editing the mesh: a right-click on a layer selects it and offers what can be done with it.
+            if !handTool(), let n = norm(p), let make = layerMenu {
+                pick?(n)
+                if settings() != nil, let menu = make() { NSMenu.popUpContextMenu(menu, with: e, for: self); return }
+            }
+            super.rightMouseDown(with: e); return
+        }
         var best = -1, bestD = 18.0
         let n = settings()?.meshPointCount ?? 0
         for (k, h) in handles().enumerated() where k < n {
