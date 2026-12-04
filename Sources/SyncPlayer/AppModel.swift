@@ -1572,6 +1572,26 @@ final class AppModel: ObservableObject {
         return rows
     }
 
+    /// The # shown for each Layers row, from the front: 1, 2, …; folders count like layers and number
+    /// their layers 1.1, 1.2, … (key: the layer id, or "folder:<id>"). Independent of open / closed.
+    var layerNumbering: [String: String] {
+        guard let cfg = selectedOutputConfig else { return [:] }
+        let shown = Array(cfg.layers.reversed())
+        var map: [String: String] = [:]
+        var n = 0
+        for f in cfg.layerFolders where !shown.contains(where: { $0.folder == f.id }) { n += 1; map["folder:" + f.id] = "\(n)" }
+        var inFolder: [String: (Int, Int)] = [:]
+        for l in shown {
+            if let fid = l.folder, cfg.layerFolders.contains(where: { $0.id == fid }) {
+                if inFolder[fid] == nil { n += 1; inFolder[fid] = (n, 0); map["folder:" + fid] = "\(n)" }
+                let k = inFolder[fid]!
+                inFolder[fid] = (k.0, k.1 + 1)
+                map[l.id] = "\(k.0).\(k.1 + 1)"
+            } else { n += 1; map[l.id] = "\(n)" }
+        }
+        return map
+    }
+
     private func editLayerFolders(_ f: (inout OutputConfig) -> Void) {
         guard let o = selectedOutputIndex else { return }
         var cfg = show.outputs[o]
