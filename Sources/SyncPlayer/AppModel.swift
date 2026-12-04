@@ -1909,11 +1909,14 @@ final class AppModel: ObservableObject {
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
     func setLayerClip(_ layerID: String, _ clipID: String) {
         guard show.clip(clipID) != nil else { return }
-        // The layer keeps its Cut: it is copied onto the new movie (Akira 2026-12-04).
+        // Only the source changes; every property stays. The Cut belongs to the movie (Akira 2026-12-04).
+        let hadCut = show.seats.flatMap(\.outputs).flatMap(\.layers).first(where: { $0.id == layerID })?.cutID != nil
         var s = show
         guard s.replaceLayerClip(layerID, with: clipID), s != show else { return }
         show = s
-        notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
+        let lostCut = hadCut && s.clip(clipID)?.cuts.isEmpty == true
+        notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))")
+               + (lostCut ? L("（この映像には Cut が無いので、Cut なしに戻しました）", " (this clip has no Cut, so the layer is back to no Cut)") : ""))
     }
 
     /// Add movies from files and show the first one on a layer.
