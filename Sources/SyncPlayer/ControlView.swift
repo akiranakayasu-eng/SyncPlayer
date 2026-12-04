@@ -692,6 +692,7 @@ struct Sidebar: View {
 
     // No # column: the numbers are not shown (Akira 2026-12-04). The order is still front-to-back.
     private func clickLayer(_ id: String) {
+        if Date().timeIntervalSince(model.lastEyeAt) < 0.4 { return }   // a press on the eye column does not select the row
         let order = model.layersInListOrder.map(\.id)
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
@@ -772,13 +773,20 @@ struct Sidebar: View {
                         // The layer's place from the front, kept with it when the view is sorted.
                         // An eye, like Adobe's layer panels (Akira 2026-11-25).
                         let vis = model.visibleBinding(l.id)
-                        Button { vis.wrappedValue.toggle() } label: {
-                            Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
-                                .foregroundColor(vis.wrappedValue ? .primary : .secondary)
-                                .frame(width: 18)
-                        }
-                        .buttonStyle(.borderless)
-                        .help(vis.wrappedValue ? L("見えている（押すと隠す）", "Visible (click to hide)") : L("隠している（押すと見せる）", "Hidden (click to show)"))
+                        // Press to toggle; keep pressed and drag over other rows to give them the same state
+                        // (like After Effects' eye column; Akira 2026-12-05).
+                        Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
+                            .foregroundColor(vis.wrappedValue ? .primary : .secondary)
+                            .frame(width: 18, height: 22)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { g in
+                                    model.lastEyeAt = Date()
+                                    if model.eyeDragTarget == nil { model.eyeDragTarget = !vis.wrappedValue }
+                                    model.setLayerVisible(atGlobalY: g.location.y, to: model.eyeDragTarget ?? true, fallback: l.id)
+                                }
+                                .onEnded { _ in model.lastEyeAt = Date(); model.eyeDragTarget = nil })
+                            .help(vis.wrappedValue ? L("見えている（押すと隠す。押したまま縦になぞると、通った行も同じに切り替わる）", "Visible (click to hide; drag down or up to set the rows you pass over the same)") : L("隠している（押すと見せる。押したまま縦になぞると、通った行も同じに切り替わる）", "Hidden (click to show; drag down or up to set the rows you pass over the same)"))
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
                         // The layer's own name: double-click to type it (empty = the movie's name).
@@ -792,6 +800,14 @@ struct Sidebar: View {
                         } else {
                             Text(l.name ?? model.clipName(l.clipID))
                                 .lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                // An open hand over the Name, where the row can be grabbed.
+                                .background(model.layerViewSort == nil ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
+                                .onDrag {
+                                    model.draggingLayer = l.id
+                                    return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                                }
                                 .onTapGesture(count: 2) { renameText = l.name ?? ""; renamingLayer = l.id }
                                 .simultaneousGesture(TapGesture().onEnded { clickLayer(l.id) })
                                 .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
@@ -817,19 +833,11 @@ struct Sidebar: View {
                     .background(ListMark(kind: .layers))
                     .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
                     .contextMenu { layerMenu(l) }
-                    // An open hand over the row where it can be grabbed (Akira 2026-12-03).
-                    .background(model.layerViewSort == nil && renamingLayer != l.id ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
-                    // The whole row can be grabbed, not only the grip (Akira 2026-12-03: the grip alone
-                    // worked on the real Mac, per the trace; the number and the name did not start a drag).
-                    .onDrag {
-                        DnDLog.w("onDrag (row body) row=\(l.id) sort=\(String(describing: model.layerViewSort))")
-                        model.draggingLayer = l.id
-                        return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
-                    }
+                    // Dragging to reorder starts from the Name only (Akira 2026-12-05); the eye column only toggles.
                     // Drop on the row: the upper half puts the dragged layer above it, the lower half below
                     // it, with a blue line where it will go. A movie dragged from Footage onto a row
                     // shows there as before. The row is grabbed by the grip at its left.
-                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 } })
+                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 }.preference(key: LayerRowFramesKey.self, value: [l.id: g.frame(in: .global)]) })
                     .overlay(alignment: layerDropBelow ? .bottom : .top) {
                         if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
                     }
@@ -991,6 +999,7 @@ struct Sidebar: View {
                 Color.clear.frame(height: 12).listRowSeparator(.hidden)
                     .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
             }
+            .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
             .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
@@ -1027,7 +1036,9 @@ struct Sidebar: View {
                                     .warningHelp("can't open")
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 4)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .draggable(ClipDrag.prefix + c.id)   // dragging starts from the Name only (Akira 2026-12-05)
                             LengthText(seconds: model.clipLength(c.id), loop: false,   // the loop mark is shown on Layers only (Akira 2026-12-05)
                                    selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id), colKey: "clips")
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
@@ -1038,7 +1049,6 @@ struct Sidebar: View {
                         .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
                         .contextMenu { clipMenu(c) }
                         .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる。フォルダへドラッグして入れる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several. Drag onto a folder to put it in"))
-                        .draggable(ClipDrag.prefix + c.id)
                         // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
                         .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
     }
@@ -1302,6 +1312,12 @@ struct HeightHandle: View {
 enum ClipDrag { static let prefix = "syncplayer-clip:" }
 /// A Layers row being dragged to change the front-to-back order.
 enum LayerDrag { static let prefix = "syncplayer-layer:" }
+
+/// Each Layers row's frame in the window, so the eye column can tell which rows a drag passes over.
+struct LayerRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
 
 /// A drop on a Layers folder's row: upper third = above the folder (outside it), else into it.
 struct FolderRowDrop: DropDelegate {
