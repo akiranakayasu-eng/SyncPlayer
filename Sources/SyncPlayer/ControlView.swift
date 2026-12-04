@@ -1019,7 +1019,8 @@ struct Sidebar: View {
                 // remove act on the selected movie, like the layer buttons.
                 ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
                              help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
-                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"))
+                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
+                             colKey: "clips")
                 ScrollViewReader { proxy in
                 List {
                     ForEach(model.footageRows) { row in
@@ -1034,7 +1035,7 @@ struct Sidebar: View {
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 4)
-                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id,
+                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id, colKey: "clips",
                                        selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id))
                             // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
                         }
@@ -1986,6 +1987,8 @@ struct Inspector: View {
     /// touched once while setting up.
     @State private var tab = 0
     @AppStorage("learn.reboot") private var rebootChecked = false
+    /// The Connected Macs table's column widths (drag the line at the right of a column name).
+    @AppStorage("ui.cols.macs") private var macsCols = ""
     @State private var openPlace = true
     @State private var openCrop = false
     @State private var openMask = false
@@ -2133,26 +2136,27 @@ struct Inspector: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
                     GridRow {
-                        Text(L("名前", "Name")).foregroundColor(.secondary)
-                        Text(L("Seat", "Seat")).foregroundColor(.secondary)
-                        Text(L("ずれ", "Error")).foregroundColor(.secondary)
-                        Text(L("版・注意", "Version / Notes")).foregroundColor(.secondary)
+                        ForEach(Array([L("名前", "Name"), "Seat", L("ずれ", "Error"), L("版・注意", "Version / Notes")].enumerated()), id: \.offset) { i, t in
+                            ColumnTitle(title: t, index: i, count: 4, spec: $macsCols, padding: 0)
+                        }
                     }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, p in
                         GridRow {
-                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle)
+                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle).columnWidth(macsCols, 0)
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
                                 .modifier(WarnIf(text: clash ? "same seat" : nil))
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
+                                .columnWidth(macsCols, 1)
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced)).columnWidth(macsCols, 2)
                             let other = (p.os == nil || p.os == "mac") && p.ver != AppModel.version   // Windows and iOS have their own version numbers
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)
                                 .modifier(WarnIf(text: other ? (p.ver == "?" ? "old version" : "another version \(p.ver)") : p.warn))
+                                .columnWidth(macsCols, 3)
                         }
                     }
                 }
@@ -2401,11 +2405,17 @@ struct LengthText: View {
     let loop: Bool
     /// On a selected (orange) row: the row's own light text colour, not grey.
     var selected = false
+    /// Which list's Duration column width it follows (the header's line moves it).
+    var colKey = "layers"
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     var body: some View {
+        let w = colKey == "layers" ? layersW : clipsW
         HStack(spacing: 2) {
             if loop { Image(systemName: "repeat").font(.system(size: 9)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
+        .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
         .font(.system(size: 10, design: .monospaced))
         .foregroundColor(selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
@@ -2424,6 +2434,13 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
+    /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
+    var colKey = "layers"
+    static let durationDefault: CGFloat = 64
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
+    private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
+    private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
     var body: some View {
         HStack(spacing: spacing) {
             if let w = numberWidth {
@@ -2446,7 +2463,11 @@ struct ColumnHeader: View {
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).
             head("Name", nameKey, alignment: .leading)
-            head("Duration", .length, alignment: .trailing)
+            // The line between Name and Duration: drag it left to widen Duration (inverted), ↔ pointer.
+            ColumnGrip(current: { durationW }, set: setDuration, inverted: true)
+                .padding(.horizontal, -4)
+            head("Duration", .length, alignment: .leading)
+                .frame(width: durationW)
         }
         .font(.system(size: 10, weight: .semibold))
         // Lined up with the rows' text inside the list's inset.

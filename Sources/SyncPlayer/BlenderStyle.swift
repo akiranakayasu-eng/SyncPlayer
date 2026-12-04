@@ -163,3 +163,73 @@ struct DarkScrollers: NSViewRepresentable {
         for s in view.subviews { apply(s) }
     }
 }
+
+
+// MARK: resizable table columns (Akira 2026-12-04)
+
+/// Column widths of one table, kept per Mac as "w0,w1,…" (0 or missing = as wide as its words).
+enum ColumnSpec {
+    static func width(_ raw: String, _ i: Int) -> CGFloat? {
+        let p = raw.split(separator: ",", omittingEmptySubsequences: false)
+        guard i < p.count, let w = Double(p[i]), w > 0 else { return nil }
+        return CGFloat(w)
+    }
+    static func set(_ raw: inout String, _ i: Int, count: Int, _ w: CGFloat?) {
+        var p = raw.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        while p.count < count { p.append("0") }
+        p[i] = w.map { String(Int($0.rounded())) } ?? "0"
+        raw = p.joined(separator: ",")
+    }
+}
+
+extension View {
+    /// The cell of a table column: as wide as the column was dragged to (nil = automatic).
+    func columnWidth(_ raw: String, _ i: Int) -> some View {
+        frame(width: ColumnSpec.width(raw, i), alignment: .leading)
+    }
+}
+
+/// The line at the right of a column name: the pointer turns to ↔ over it, drag to change the width,
+/// double-click for the automatic width. `inverted`: the column is to the right of the line, so
+/// dragging left widens it. Used by every table with column names.
+struct ColumnGrip: View {
+    /// The width now (the measured one when automatic), the setter (nil = automatic).
+    let current: () -> CGFloat
+    let set: (CGFloat?) -> Void
+    var inverted = false
+    @State private var start: CGFloat?
+    var body: some View {
+        Rectangle().fill(Color.secondary.opacity(0.45)).frame(width: 1, height: 12)
+            .frame(width: 9, height: 18).contentShape(Rectangle())
+            .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+            .gesture(DragGesture(minimumDistance: 1)
+                .onChanged { v in
+                    let base = start ?? current()
+                    start = base
+                    set(max(36, base + (inverted ? -v.translation.width : v.translation.width)))
+                }
+                .onEnded { _ in start = nil })
+            .onTapGesture(count: 2) { set(nil) }
+            .help(L("ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す", "Drag to change the column width. Double-click for the automatic width"))
+    }
+}
+
+/// A column name in a table whose widths are kept in `spec` (see `ColumnSpec`).
+struct ColumnTitle: View {
+    let title: String
+    let index: Int
+    let count: Int
+    @Binding var spec: String
+    var padding: CGFloat = 7
+    @State private var measured: CGFloat = 80
+    var body: some View {
+        Text(title).foregroundColor(.secondary).lineLimit(1)
+            .padding(.horizontal, padding).padding(.vertical, 3)
+            .frame(width: ColumnSpec.width(spec, index), alignment: .leading)
+            .background(GeometryReader { g in Color.clear.onAppear { measured = g.size.width }.onChange(of: g.size.width) { measured = $0 } })
+            .overlay(alignment: .trailing) {
+                ColumnGrip(current: { ColumnSpec.width(spec, index) ?? measured },
+                           set: { ColumnSpec.set(&spec, index, count: count, $0) })
+            }
+    }
+}
