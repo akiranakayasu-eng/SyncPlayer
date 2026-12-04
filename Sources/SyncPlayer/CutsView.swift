@@ -185,7 +185,7 @@ struct CutShapeEditor: View {
                     Spacer(minLength: 0)
                     IconButton("wand.and.rays", L("選んだ点を角と曲線で切り替える", "Switch the selected point between corner and curve")) { toggleSmooth() }
                         .disabled(picked == nil)
-                    IconButton("minus.circle", L("選んだ点を消す", "Delete the selected point")) { deletePoint() }
+                    IconButton("minus.circle", L("選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（⌘Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (⌘Z brings it back)")) { deletePoint() }
                         .disabled(picked == nil)
                     IconButton("circle.lefthalf.filled", L("内と外を入れ替える", "Swap inside and outside")) {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
@@ -196,7 +196,7 @@ struct CutShapeEditor: View {
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.fitRectToShape() }
                     }
                     .disabled(c.shape.count < 3 || c.invert)
-                    IconButton("square.dashed", L("形を消して長方形に戻す", "Clear the outline (back to the rectangle)")) {
+                    IconButton("square.dashed", L("形（パス）を全部消して長方形に戻す（⌘Z で戻せる）", "Delete the whole outline (back to the rectangle; ⌘Z brings it back)")) {
                         picked = nil
                         model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
                     }
@@ -209,6 +209,7 @@ struct CutShapeEditor: View {
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { v in change(v, g.size) }
                             .onEnded { _ in drag = nil; start = nil })
+                        .overlay(CutContextMenu { p in contextItems(at: p, g.size) })
                 }
                 .aspectRatio(aspect, contentMode: .fit)
                 .frame(maxHeight: 260)
@@ -220,7 +221,43 @@ struct CutShapeEditor: View {
                     .font(.caption2).foregroundColor(.secondary)
             }
             .task(id: path) { await loadStill() }
+            .onChange(of: picked) { _ in syncDeleteKey() }
+            .onDisappear { model.cutPointDelete = nil }
         }
+    }
+
+    /// Delete / Backspace remove the selected point while one is selected.
+    private func syncDeleteKey() {
+        model.cutPointDelete = picked == nil ? nil : { deletePoint() }
+    }
+
+    /// The point under p (a spot in the editor's box), nil when there is none.
+    private func pointIndex(at p: CGPoint, _ size: CGSize) -> Int? {
+        guard let c = cut else { return nil }
+        var best: Int?, bestD = 12.0
+        for (i, q) in c.shape.enumerated() {
+            let d = hypot(q.x * size.width - p.x, q.y * size.height - p.y)
+            if d <= bestD { best = i; bestD = d }
+        }
+        return best
+    }
+
+    /// The right-click menu (title, enabled, action). Its point is the spot that was clicked.
+    private func contextItems(at p: CGPoint, _ size: CGSize) -> [(String, Bool, () -> Void)] {
+        let k = pointIndex(at: p, size)
+        let has = !(cut?.shape.isEmpty ?? true)
+        return [
+            (L("この頂点を削除", "Delete This Point"), k != nil, { picked = k; deletePoint() }),
+            (L("この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve"), k != nil, { picked = k; toggleSmooth() }),
+            (L("パス（形）を全部削除", "Delete the Whole Outline"), has, {
+                picked = nil
+                model.updateCut(clipID: clipID, cutID: cutID) { $0.shape = []; $0.invert = false }
+                model.notify(L("形を消しました（⌘Z で戻せます）", "Outline deleted (⌘Z brings it back)"))
+            }),
+            (L("内と外を入れ替える", "Swap Inside and Outside"), has, {
+                model.updateCut(clipID: clipID, cutID: cutID) { $0.invert.toggle() }
+            }),
+        ]
     }
 
     private func toolButton(_ icon: String, _ t: Tool, _ help: String) -> some View {
@@ -314,6 +351,7 @@ struct CutShapeEditor: View {
     private func change(_ v: DragGesture.Value, _ size: CGSize) {
         guard let c = cut else { return }
         if drag == nil {
+            model.cutEditorClickAt = Date()
             if let h = hit(c, v.startLocation, size) {
                 drag = h
                 if case .point(let i) = h { picked = i }
@@ -392,6 +430,45 @@ struct CutShapeEditor: View {
             guard i < cut.shape.count else { return }
             cut.shape.remove(at: i)
             if cut.shape.count < 3 { cut.shape = [] }   // fewer than 3 points is no outline
+        }
+        if (cut?.shape.isEmpty ?? true) { model.notify(L("点が 3 つ未満になったので、形は消えました（⌘Z で戻せます）", "Fewer than 3 points: the outline is gone (⌘Z brings it back)")) }
+    }
+}
+
+
+/// A right-click menu over a view, built when the click happens (so its items can depend on the spot).
+/// It takes only right clicks (and control-clicks); other events pass through to the view below.
+struct CutContextMenu: NSViewRepresentable {
+    let items: (CGPoint) -> [(String, Bool, () -> Void)]
+
+    func makeNSView(context: Context) -> MenuView { let v = MenuView(); v.items = items; return v }
+    func updateNSView(_ v: MenuView, context: Context) { v.items = items }
+
+    final class ActionItem: NSMenuItem {
+        var block: () -> Void = {}
+        @objc func fire() { block() }
+    }
+
+    final class MenuView: NSView {
+        var items: (CGPoint) -> [(String, Bool, () -> Void)] = { _ in [] }
+        override var isFlipped: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let t = NSApp.currentEvent?.type else { return nil }
+            let ctrl = t == .leftMouseDown && NSEvent.modifierFlags.contains(.control)
+            return (t == .rightMouseDown || ctrl) ? super.hitTest(point) : nil
+        }
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let local = convert(event.locationInWindow, from: nil)
+            let m = NSMenu()
+            m.autoenablesItems = false
+            for (title, on, act) in items(local) {
+                let it = ActionItem(title: title, action: #selector(ActionItem.fire), keyEquivalent: "")
+                it.target = it
+                it.block = act
+                it.isEnabled = on
+                m.addItem(it)
+            }
+            return m
         }
     }
 }
