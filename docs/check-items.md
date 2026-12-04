@@ -135,9 +135,27 @@ U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物の�
 | P-5 | 見た目の判断 | Pro・Windows | 色・文字の大きさ・押しやすさ（目でしか決められない） |
 | P-6 | Mac と Windows で同じ結果 | 同じショーを両方で | 共通の試験用ショー（`cross/win-player/test/*.syncshow`）で Cut・四隅・メッシュの形が同じ |
 
+### Windows への提案（実装は Windows のスレッドの判断）
+
+Windows 版（`cross/win-player`）には回帰項目と `cargo test` がすでにある（`回帰項目.md`）。Mac の試験と同じ約束を Windows でも確かめるなら、次を足す候補。
+
+| 元の項目 | Windows で足す試験の案 |
+|---|---|
+| S-4（同じ id の Seat・Screen・レイヤー） | 同じ id を含むショーを読んだあと id が重ならない（Mac は 12/4 に直した） |
+| S-5・L-1〜L-7（フォルダと順番） | 乱数の操作（手前へ・奥へ・ドロップ・フォルダの出し入れ）を 200 通り流して、レイヤーが増減せずフォルダの塊が離れない |
+| C-6・C-7（1 映像 1 Cut、古いショーの分割） | 複数 Cut の古いショーが、Mac と同じ結果に分かれる |
+| P-6（Mac と同じ結果） | `cross/win-player/test/*.syncshow` を Mac の `Show` でも読み、Cut・四隅・メッシュの数値が同じ |
+| N-1・N-3 | `cross/proto` の知らせと時計の試験は既にある。null を書かない・古い知らせが読めることを足す |
+
 ### 初回チェックの結果
 
-最初の実行の結果は [map.md](map.md) の「仕様の食い違い」と、このスレッドの報告にある。
+2026-12-04 の最初の実行（main 77b8e56 から）。
+
+- 自動試験 約 60 件・docs 検査・実アプリの起動確認がすべて通る状態にした。CI には Mac 側の試験が 1 つも無く、build だけだった
+- 見つかって直した: 同じ id のレイヤー・Screen が 1 ファイルにあっても直されなかった（F-2）／ガイドの版とキー表のずれ（F-3〜F-5）／CI が赤を見逃す書き方（`swift test | tee` の終了コード）を最初から避けた
+- 見つかって残した: ガイドと README に Cut の節が無い（F-1。D-10 が見張る）
+- 整理した: 使われていない `EditMode.mesh`、AppModel から点検とキーを別ファイルへ（3415 → 2890 行）、レイヤーの並び替えを純粋な関数へ（L-1〜L-7）
+- 続きの候補: Footage と Layers のフォルダ操作の共通化（R-3）、`ControlView.swift` の分割（R-6）、W と B の重複キー（R-2。Akira さんの判断）
 
 ## English
 
@@ -159,6 +177,10 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Cuts, mesh, warp), N-1 to N-8 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
+### Windows suggestions
+
+The Japanese table above lists tests worth adding on the Windows side (same ids / folder order / Cut rules and the shared sample shows read by both); the Windows thread decides.
+
 ### First run
 
-Results of the first run are in the "Spec drift" section of [map.md](map.md) and in this thread's report.
+First run on 2026-12-04 (from main 77b8e56): about 60 automatic tests, the docs check and a real-app start now pass in CI (before, CI only built the app and had no Mac tests). Fixed: duplicate layer / Screen ids (F-2), guide version and key-table drift (F-3 to F-5). Left: no Cut section in the guide or README (F-1, watched by D-10). Cleaned up: dead `EditMode.mesh`, `AppModel.swift` split (3,415 → 2,890 lines), layer ordering as pure functions (L-1 to L-7). Candidates next: R-3, R-6, and the duplicate W / B key (R-2, Akira's call).
