@@ -37,7 +37,7 @@ struct ControlView: View {
     @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 320
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
-    @AppStorage("ui.bottomTab") private var bottomTab = 0
+    @AppStorage("ui.bottomTab") private var bottomTab = 2
     /// Debug rows: wrap long lines (default) or keep one line with "…" at the end; kept per Mac.
     @AppStorage("ui.debugWrap") private var debugWrap = true
 
@@ -74,7 +74,7 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Debug (the per-clip Status) and Seat Map as tabs in one place (Akira 2026-12-01).
                         HStack(spacing: 6) {
-                            BlenderTabs(items: [(0, "Debug"), (1, "Seat Map")], selection: $bottomTab, spread: false)
+                            BlenderTabs(items: [(2, "Screens"), (1, "Seat Map"), (0, "Debug")], selection: $bottomTab, spread: false, reorderKey: "bottom")
                             if bottomTab == 0 {
                             DebugLegend()
                             }
@@ -92,7 +92,7 @@ struct ControlView: View {
                                 .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
                             }
                         }
-                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else { SeatMapView(model: model, embedded: true) }
+                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else if bottomTab == 1 { SeatMapView(model: model, embedded: true) } else { ScreensPanel(model: model) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     // The preview keeps at least 200 pt (the window is at least 600 tall).
@@ -688,60 +688,6 @@ struct Sidebar: View {
     }
 
 
-    @ViewBuilder private var outputSection: some View {
-        FoldSection("Screens" + (model.show.seats.count > 1 ? " — " + model.show.seat.name : ""), key: "outputs", help: "outputs") {
-        List {
-            ForEach(model.show.outputs) { o in
-                HStack {
-                    // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
-                    if renamingOutput == o.id {
-                        TextField("", text: $renameText)
-                            .focused($renameFocused)
-                            .onSubmit { finishRename(o.id) }
-                            .onExitCommand { renamingOutput = nil }
-                            .onChange(of: renameFocused) { f in if !f && renamingOutput == o.id { if FieldEsc.recent { renamingOutput = nil } else { finishRename(o.id) } } }
-                            .onAppear { renameFocused = true }
-                    } else {
-                        Text(o.name)
-                            .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                            .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
-                            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    }
-                    Spacer()
-                    Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
-                }
-                .tag(Optional(o.id))
-                // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-                .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
-                .contextMenu {
-                    Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                    Divider()
-                    Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
-                        .disabled(model.show.outputs.count < 2)
-                }
-            }
-        }
-        .frame(height: listHeight(model.show.outputs.count, max: 8))
-        .scrollContentBackground(.hidden)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-        ListBar {
-            IconButton("plus", L("Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) { model.addOutput() }
-            IconButton("minus", L("選んだ Screen を消す", "Delete the selected screen")) { model.removeOutput() }
-        }
-        if model.selectedOutputConfig != nil {
-            Picker("", selection: model.outputBinding(\.screen, 0)) {
-                ForEach(screenChoices, id: \.self) { i in
-                    Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)
-                }
-            }
-            .labelsHidden()
-            .help(model.screenNames.joined(separator: "\n"))
-            Toggle(L("全画面にする（F）", "Full Screen (F)"), isOn: model.outputBinding(\.fullscreen, false))
-                .help(L("このディスプレイいっぱいに出す。操作の窓とカーソルはそのディスプレイから消える", "Fill this display. The control window and pointer leave that display"))
-        }
-        }
-    }
-
     // MARK: picking rows and the right-click menus
 
     /// 1 = frontmost (like After Effects).
@@ -843,14 +789,12 @@ struct Sidebar: View {
             // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
             // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
             // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Screens"),
+            BlenderTabs(items: [(0, "Layers"),
                                 (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab)
+                        selection: $leftTab, reorderKey: "left")
             .padding(.bottom, 2)
             .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
             if leftTab == 0 {
-            outputSection
-            ThinLine()
             FoldSection("Layers", key: "layers", help: "layers") {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
@@ -1931,7 +1875,7 @@ struct Inspector: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Properties at the left, Guide at the right; English names (Akira 2026-11-26).
-            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab)
+            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab, reorderKey: "inspector")
                 .padding(10)
                 .onAppear { if model.showFile == nil { tab = 3 } }
             ScrollViewReader { proxy in

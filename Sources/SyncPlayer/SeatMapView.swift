@@ -144,7 +144,7 @@ struct SeatMapView: View {
                 }
                 // Seat Map / Debug as tabs (Akira 2026-12-01): Debug is the control window's Status (per clip).
                 if !embedded {
-                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
+                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false, reorderKey: "seatwin")
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 if tab == 1 && !embedded {

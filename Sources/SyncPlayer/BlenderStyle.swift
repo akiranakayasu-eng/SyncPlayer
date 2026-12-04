@@ -32,7 +32,13 @@ private struct BlenderButtonBody: View {
     }
 }
 
+private struct TabFrames: PreferenceKey {
+    static var defaultValue: [Int: CGRect] = [:]
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
 /// Tabs as one row of words: the chosen one in an orange rounded box, the others plain.
+/// With `reorderKey`, drag a tab title sideways to change the order (kept per Mac; Akira 2026-12-04).
 struct BlenderTabs<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
@@ -40,9 +46,41 @@ struct BlenderTabs<T: Hashable>: View {
     var icons = false
     /// Spread over the whole width (the tabs); false: as wide as the words (a small choice).
     var spread = true
+    /// Set for tab bars whose order the person can change; nil for a small choice (Light / Dark etc.).
+    var reorderKey: String? = nil
+    @State private var frames: [Int: CGRect] = [:]
+    @State private var dragging: Int?
+    @State private var dragDX: CGFloat = 0
+    /// The saved order (indices into items), e.g. "2,0,1".
+    @State private var orderTick = 0
+
+    private var order: [Int] {
+        _ = orderTick
+        let all = Array(items.indices)
+        guard let k = reorderKey, let s = UserDefaults.standard.string(forKey: "ui.tabOrder." + k) else { return all }
+        var o = s.split(separator: ",").compactMap { Int($0) }.filter { all.contains($0) }
+        o = o.reduce(into: [Int]()) { if !$0.contains($1) { $0.append($1) } }
+        for i in all where !o.contains(i) { o.append(i) }
+        return o
+    }
+
+    private func finishDrag(_ from: Int, dx: CGFloat) {
+        defer { dragging = nil; dragDX = 0 }
+        guard let k = reorderKey, let f = frames[from] else { return }
+        let cx = f.midX + dx
+        var o = order
+        o.removeAll { $0 == from }
+        // Goes before the first tab whose middle is to the right of the dropped middle.
+        let pos = o.firstIndex { (frames[$0]?.midX ?? 0) > cx } ?? o.count
+        o.insert(from, at: pos)
+        UserDefaults.standard.set(o.map(String.init).joined(separator: ","), forKey: "ui.tabOrder." + k)
+        orderTick += 1
+    }
+
     var body: some View {
         HStack(spacing: 2) {
-            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+            ForEach(order, id: \.self) { idx in
+                let it = items[idx]
                 let on = selection == it.0
                 Button { selection = it.0 } label: {
                     Group {
@@ -57,8 +95,20 @@ struct BlenderTabs<T: Hashable>: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .background(GeometryReader { g in
+                    Color.clear.preference(key: TabFrames.self, value: [idx: g.frame(in: .named("tabbar"))])
+                })
+                .offset(x: dragging == idx ? dragDX : 0)
+                .zIndex(dragging == idx ? 1 : 0)
+                .opacity(dragging == idx ? 0.8 : 1)
+                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
+                    .onChanged { v in dragging = idx; dragDX = v.translation.width }
+                    .onEnded { v in finishDrag(idx, dx: v.translation.width) },
+                    including: reorderKey == nil ? .none : .all)
             }
         }
+        .coordinateSpace(name: "tabbar")
+        .onPreferenceChange(TabFrames.self) { frames = $0 }
         .fixedSize(horizontal: !spread, vertical: false)
     }
 }
