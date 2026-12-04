@@ -517,7 +517,7 @@ impl App {
             }
             // Another seat of the open show: remembered now that it can be shown.
             Some(Picked::Seat(Ok(l))) => if self.switch.finished() {
-                if !self.args.local { crate::memory::remember(&l.path, &l.seat_name); }
+                if !self.args.local { crate::memory::remember(&l.path, &l.seat_id, &l.seat_name); }
                 let text = format!("seat {}", l.seat_name);
                 self.save_now();
                 self.take_show(l, false);

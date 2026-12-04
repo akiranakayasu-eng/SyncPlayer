@@ -28,10 +28,44 @@ pub fn last_show() -> Option<PathBuf> {
     load().get("lastShow").and_then(|s| s.as_str()).map(PathBuf::from).filter(|p| p.is_file())
 }
 
+/// A seat chosen before: its id (as the Mac keeps it), and its name for memories written by
+/// versions that kept only the name, and for shows whose seats have no id of their own.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Remembered { pub id: Option<String>, pub name: String }
+
+impl Remembered {
+    /// Which of `seats` (id, name) it is. By id: a renamed seat stays this one, and a new seat that
+    /// takes the old name is not. By name only without an id, or with one made from the seat's
+    /// place (edit.rs normalize), which another seat can have after seats are removed.
+    pub fn pick<'a>(&self, seats: impl Iterator<Item = (&'a str, &'a str)>) -> Option<usize> {
+        let seats: Vec<(&str, &str)> = seats.collect();
+        let by_name = || seats.iter().position(|s| s.1 == self.name);
+        match self.id.as_deref() {
+            None => by_name(),
+            Some(id) if id.starts_with("win-seat-") => by_name().or_else(|| seats.iter().position(|s| s.0 == id)),
+            Some(id) => seats.iter().position(|s| s.0 == id),
+        }
+    }
+}
+
+/// `seats` has the name (older versions read that), `seatIds` the id beside the name it was
+/// written with: a name that differs means an older version has chosen since.
+fn remembered(v: &Value, key: &str) -> Option<Remembered> {
+    let name = v.get("seats")?.get(key)?.as_str()?.to_string();
+    let with = v.get("seatIds").and_then(|s| s.get(key));
+    let id = with.filter(|w| w["name"] == name.as_str()).and_then(|w| w["id"].as_str()).filter(|i| !i.is_empty()).map(String::from);
+    Some(Remembered { id, name })
+}
+
+fn note_seat(v: &mut Value, key: &str, id: &str, name: &str) {
+    for k in ["seats", "seatIds"] { if !v.get(k).map(|s| s.is_object()).unwrap_or(false) { v[k] = json!({}); } }
+    v["seats"][key] = json!(name);
+    v["seatIds"][key] = json!({ "id": id, "name": name });
+}
+
 /// The seat chosen last time for this show.
-pub fn seat_for(show: &std::path::Path) -> Option<String> {
-    let key = show.to_string_lossy().to_string();
-    load().get("seats").and_then(|s| s.get(&key)).and_then(|s| s.as_str()).map(String::from)
+pub fn seat_for(show: &std::path::Path) -> Option<Remembered> {
+    remembered(&load(), &show.to_string_lossy())
 }
 
 /// Remember the show to open next time, without settling its seat (the question is still open).
@@ -45,12 +79,11 @@ pub fn remember_show(show: &std::path::Path) {
 }
 
 /// Remember this show (by its full path) and its seat.
-pub fn remember(show: &std::path::Path, seat: &str) {
+pub fn remember(show: &std::path::Path, id: &str, name: &str) {
     let mut v = load();
     let key = show.to_string_lossy().to_string();
     if !crate::sharing::is_received(show) { v["lastShow"] = json!(key); }
-    if !v.get("seats").map(|s| s.is_object()).unwrap_or(false) { v["seats"] = json!({}); }
-    v["seats"][key] = json!(seat);
+    note_seat(&mut v, &key, id, name);
     save(&v);
 }
 
@@ -61,4 +94,37 @@ pub fn save_ui_prefs(ui: Value) {
     let mut v = load();
     v["ui"] = ui;
     save(&v);
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chosen_seat_is_found_by_its_id() {
+        let r = Remembered { id: Some("S2".into()), name: "B".into() };
+        // renamed, and another seat took the old name
+        assert_eq!(r.pick([("S1", "B"), ("S2", "Left")].into_iter()), Some(1));
+        // deleted: a new seat of the same name is another seat
+        assert_eq!(r.pick([("S1", "A"), ("S3", "B")].into_iter()), None);
+        // a memory with only a name
+        let old = Remembered { id: None, name: "B".into() };
+        assert_eq!(old.pick([("S1", "A"), ("S3", "B")].into_iter()), Some(1));
+        // an id made from the seat's place: the name first
+        let placed = Remembered { id: Some("win-seat-1".into()), name: "C".into() };
+        assert_eq!(placed.pick([("win-seat-0", "A"), ("win-seat-1", "D"), ("win-seat-2", "C")].into_iter()), Some(2));
+        assert_eq!(placed.pick([("win-seat-0", "A"), ("win-seat-1", "Left")].into_iter()), Some(1));
+    }
+
+    #[test]
+    fn the_memory_keeps_the_name_for_older_versions() {
+        let mut v = json!({ "seats": { "old.syncshow": "B" } });
+        assert_eq!(remembered(&v, "old.syncshow"), Some(Remembered { id: None, name: "B".into() }));
+        note_seat(&mut v, "s.syncshow", "S2", "Left");
+        assert_eq!(v["seats"]["s.syncshow"], "Left");
+        assert_eq!(remembered(&v, "s.syncshow"), Some(Remembered { id: Some("S2".into()), name: "Left".into() }));
+        // an older version chose another seat since: its id is not that of the kept one
+        v["seats"]["s.syncshow"] = json!("C");
+        assert_eq!(remembered(&v, "s.syncshow"), Some(Remembered { id: None, name: "C".into() }));
+        assert_eq!(remembered(&v, "none"), None);
+    }
 }
