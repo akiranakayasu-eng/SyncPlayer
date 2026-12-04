@@ -60,11 +60,42 @@ pub fn auto_tangents(s: &Look, m: &[f64], i: i64, j: i64) -> ((f64, f64), (f64, 
     (((r.0 - l.0) / 2.0, (r.1 - l.1) / 2.0), ((t.0 - b.0) / 2.0, (t.1 - b.1) / 2.0))
 }
 
+/// The place in the picture that mesh position (u, v) holds: (u, v) itself, or with "mesh follows the
+/// Cut's shape" on, a smooth lattice whose edge is the outline (Warp.swift `canvas`).
+pub fn canvas(s: &Look, u: f64, v: f64) -> (f64, f64) {
+    let Some(f) = s.fit_nodes() else { return (u, v) };
+    let (cols, rows) = (s.mesh_cols as i64, s.mesh_rows as i64);
+    let (fx, fy) = (u * cols as f64, v * rows as f64);
+    let ix = (fx.floor() as i64).clamp(0, cols - 1);
+    let iy = (fy.floor() as i64).clamp(0, rows - 1);
+    let (tx, ty) = (fx - ix as f64, fy - iy as f64);
+    let node = |i: i64, j: i64, k: usize| f[((j.clamp(0, rows) * (cols + 1) + i.clamp(0, cols)) * 2) as usize + k];
+    let mut out = [0.0; 2];
+    for (k, o) in out.iter_mut().enumerate() {
+        let mut col = [0.0; 4];
+        for (r, c) in col.iter_mut().enumerate() {
+            let j = iy - 1 + r as i64;
+            *c = catmull(node(ix - 1, j, k), node(ix, j, k), node(ix + 1, j, k), node(ix + 2, j, k), tx);
+        }
+        *o = catmull(col[0], col[1], col[2], col[3], ty).clamp(0.0, 1.0);
+    }
+    (out[0], out[1])
+}
+
+/// Where mesh point (i, j) sits in the picture before any offset (Warp.swift `nodeBase`).
+pub fn node_base(s: &Look, i: i64, j: i64) -> (f64, f64) {
+    if let Some(f) = s.fit_nodes() {
+        let k = ((j * (s.mesh_cols as i64 + 1) + i) * 2) as usize;
+        return (f[k], f[k + 1]);
+    }
+    (i as f64 / s.mesh_cols as f64, j as f64 / s.mesh_rows as f64)
+}
+
 /// The slope of the corner pin's own grid at point (i, j), per cell (Warp.swift `baseTangents`).
 pub fn base_tangents(s: &Look, h: &Homography, i: i64, j: i64) -> ((f64, f64), (f64, f64)) {
     let (cols, rows) = (s.mesh_cols as i64, s.mesh_rows as i64);
     let (i0, i1, j0, j1) = ((i - 1).max(0), (i + 1).min(cols), (j - 1).max(0), (j + 1).min(rows));
-    let at = |a: i64, b: i64| h.map(a as f64 / cols as f64, b as f64 / rows as f64);
+    let at = |a: i64, b: i64| { let p = node_base(s, a, b); h.map(p.0, p.1) };
     let (r, l, t, b) = (at(i1, j), at(i0, j), at(i, j1), at(i, j0));
     let (nu, nv) = ((i1 - i0) as f64, (j1 - j0) as f64);
     (((r.0 - l.0) / nu, (r.1 - l.1) / nu), ((t.0 - b.0) / nv, (t.1 - b.1) / nv))
@@ -179,10 +210,11 @@ pub fn vertices(s: &Look, view: f64, video: f64) -> Vec<[f32; 4]> {
     for j in 0..=N {
         for i in 0..=N {
             let (u, v) = (i as f64 / N as f64, j as f64 / N as f64);
-            let o = h.map(u, v);
+            let c = canvas(s, u, v);   // the picture's own (u, v): the same, or following a Cut's shape
+            let o = h.map(c.0, c.1);
             let d = mesh_offset(s, &m, u, v);
             let o = p.map((o.0 + d.0, o.1 + d.1));
-            out.push([o.0 as f32, o.1 as f32, u as f32, v as f32]);
+            out.push([o.0 as f32, o.1 as f32, c.0 as f32, c.1 as f32]);
         }
     }
     out
@@ -205,6 +237,26 @@ pub fn indices() -> Vec<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_shape_following_lattice_moves_the_pictures_points() {
+        let mut s = Look::default();
+        assert_eq!(canvas(&s, 0.3, 0.7), (0.3, 0.7));
+        s.mesh_fit_on = true;
+        // the regular lattice squeezed into the left half of the picture
+        let (c, r) = (s.mesh_cols, s.mesh_rows);
+        s.mesh_fit = (0..=r).flat_map(|j| (0..=c).flat_map(move |i| [i as f64 / c as f64 * 0.5, j as f64 / r as f64])).collect();
+        let p = canvas(&s, 1.0, 1.0);
+        assert!((p.0 - 0.5).abs() < 1e-9 && (p.1 - 1.0).abs() < 1e-9);
+        let q = canvas(&s, 0.5, 0.5);
+        assert!((q.0 - 0.25).abs() < 1e-9 && (q.1 - 0.5).abs() < 1e-9);
+        assert_eq!(node_base(&s, c as i64, 0), (0.5, 0.0));
+        // the grid's corner vertex carries the picture point, not (1, 1)
+        let v = vertices(&s, 16.0 / 9.0, 16.0 / 9.0);
+        assert_eq!(v[(N + 1) * (N + 1) - 1][2..], [0.5, 1.0]);
+        // a stored lattice that does not fit the mesh is ignored
+        s.mesh_fit.pop();
+        assert_eq!(canvas(&s, 0.3, 0.7), (0.3, 0.7));
+    }
     #[test]
     fn fit_and_identity() {
         // 16:9 movie on a 16:9 Screen fills it; corners of the grid are the Screen's corners.
