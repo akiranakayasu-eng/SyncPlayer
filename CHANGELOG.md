@@ -37,6 +37,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Layers のフォルダ**（2026-12-04）: 開閉は矢印だけ。行を押すと選べて、Delete でフォルダだけ消える（レイヤーは残る）。行のドラッグで中のレイヤーごと移動。レイヤーを落とした行のフォルダに入る・出る（Mac と同じ）。右クリックのいちばん上に「フォルダから出す」。NAKA-MOUSE の画面で確かめた。
 - **Windows: Layers は並べ替えず、行のどこでもドラッグ**（2026-12-04）: 見出し（# / Name / Duration）での並べ替えと行頭の ≡ をやめた（Mac と同じ）。
 - **Windows: 一覧と表の列幅をドラッグで変える**（2026-12-04）: Layers・Footage の Name と Duration の境目、Setup の Connected Machines の表、Seat Map。ダブルクリックで自動の幅。幅は覚える。NAKA-MOUSE の画面で確かめた。
 - **Windows: 既定で取った Seat は覚えない**（2026-12-04）: ping に sc（Seat を選んだか）を載せる。選んだとき・マスターに動かされたとき・--seat の指定だけ覚える。ループバックの試験用ビーコンで確かめた。Mac のマスターとはまだ確かめていない。

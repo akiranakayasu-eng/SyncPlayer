@@ -806,10 +806,10 @@ fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
     // rows: bravo (l1), alpha (l2), charlie (l3)
     let (from, below) = (in_list(&u, "bravo.mp4"), in_list(&u, "charlie.mp4"));
     u.drag(from, below + egui::vec2(0.0, 12.0));
-    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l1".into(), number: 3 }]);
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l1".into(), target: "l3".into(), below: true }]);
     let (from, top) = (in_list(&u, "charlie.mp4"), in_list(&u, "bravo.mp4"));
     u.drag(from, top - egui::vec2(0.0, 6.0));
-    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l3".into(), number: 1 }]);
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l3".into(), target: "l1".into(), below: false }]);
     // dropped where it was: nothing
     let at = in_list(&u, "alpha.mp4");
     u.drag(at, at + egui::vec2(40.0, 0.0));
@@ -984,4 +984,97 @@ fn the_list_and_table_columns_are_dragged() {
     let from = egui::pos2(u.left_of("Error") - 8.0 - 4.0, u.find("Version / Notes").y);
     u.drag(from, from + egui::vec2(30.0, 0.0));
     assert!(u.prefs.peer_cols[1] > 50.0 && u.prefs.peer_cols[0] == 0.0, "{:?}", u.prefs.peer_cols);
+}
+
+/// alpha (l2) and charlie (l3) sit in the Layers folder "Group"; bravo (l1) is in front of it.
+fn with_a_folder() -> Ui2 {
+    let mut u = Ui2::new();
+    let o = &mut u.view.outputs[0];
+    o.folders = vec![crate::folders::FolderView { id: "f".into(), name: "Group".into(), open: true }];
+    (o.layers[1].folder, o.layers[2].folder) = (Some("f".into()), Some("f".into()));
+    u.frame(vec![]);
+    u.frame(vec![]);
+    u
+}
+fn right_click(u: &mut Ui2, at: Pos2) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(at)]);
+    u.frame(vec![button(true)]);
+    u.frame(vec![button(false)]);
+    u.frame(vec![]);
+}
+
+#[test]
+fn only_the_arrow_opens_a_layers_folder_and_a_press_picks_it() {
+    let mut u = with_a_folder();
+    let arrow = u.find_all(I_CARET_DOWN).into_iter().find(|p| p.x < 60.0 && (p.y - in_list(&u, "Group").y).abs() < 6.0).expect("the folder's arrow");
+    u.click(arrow);
+    assert_eq!(edits(&u.take()), vec![Change::FolderToggle { screen: Some("o1".into()), folder: "f".into() }]);
+    u.time_passes();
+    let name = in_list(&u, "Group");
+    u.click(name);
+    assert!(edits(&u.take()).is_empty(), "a press on the row does not open or close it");
+    assert_eq!(u.edit.folder_chosen(), Some("f"));
+    assert!(u.edit.chosen_layer(&u.view).is_none(), "no layer stays chosen");
+    assert!(!u.edit.list_takes_arrows());
+    // Delete takes the folder alone, without asking
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.edit.question.is_none());
+    assert_eq!(edits(&u.take()), vec![Change::FolderDelete { screen: Some("o1".into()), folder: "f".into() }]);
+    // a layer chosen after the folder takes Delete back
+    u.time_passes();
+    let name = in_list(&u, "Group");
+    u.click(name);
+    u.time_passes();
+    let row = in_list(&u, "bravo.mp4");
+    u.click(row);
+    assert_eq!(u.edit.folder_chosen(), None);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(edits(&u.take()).is_empty() && u.edit.question.is_some(), "the layer is asked about");
+}
+
+#[test]
+fn a_layers_folder_is_dragged_with_its_layers() {
+    let mut u = with_a_folder();
+    let (from, top) = (in_list(&u, "Group"), in_list(&u, "bravo.mp4"));
+    u.drag(from, top - egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::DropFolder { folder: "f".into(), target: "l1".into(), below: false }]);
+    // onto its own layers: nothing
+    u.time_passes();
+    let (from, own) = (in_list(&u, "Group"), in_list(&u, "charlie.mp4"));
+    u.drag(from, own);
+    assert!(edits(&u.take()).is_empty());
+    // a layer dragged onto a layer of the folder goes there; onto the folder's row, into it
+    u.time_passes();
+    let (from, to) = (in_list(&u, "bravo.mp4"), in_list(&u, "alpha.mp4"));
+    u.drag(from, to + egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l1".into(), target: "l2".into(), below: true }]);
+    u.time_passes();
+    let (from, to) = (in_list(&u, "bravo.mp4"), in_list(&u, "Group"));
+    u.drag(from, to);
+    assert_eq!(edits(&u.take()), vec![Change::FolderMove { screen: Some("o1".into()), items: vec!["l1".into()], folder: Some("f".into()) }]);
+    // let go outside the left column: nothing moves
+    u.time_passes();
+    let from = in_list(&u, "bravo.mp4");
+    u.drag(from, from + egui::vec2(500.0, 60.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
+fn taking_a_layer_out_of_its_folder_is_first_in_its_menu() {
+    let mut u = with_a_folder();
+    let row = in_list(&u, "alpha.mp4");
+    right_click(&mut u, row);
+    let out_of = u.find("Take Out of Folder");
+    assert!(out_of.y < u.find("Rename").y);
+    u.click(out_of);
+    assert_eq!(edits(&u.take()), vec![Change::FolderMove { screen: Some("o1".into()), items: vec!["l2".into()], folder: None }]);
+    // a layer in no folder has no such item on top
+    u.time_passes();
+    let row = in_list(&u, "bravo.mp4");
+    right_click(&mut u, row);
+    assert!(u.find_all("Take Out of Folder").is_empty());
 }

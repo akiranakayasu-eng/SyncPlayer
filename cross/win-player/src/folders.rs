@@ -69,6 +69,34 @@ pub fn plan(order: &[usize], folder_of: impl Fn(usize) -> Option<String>, folder
     steps
 }
 
+/// A layer dragged in the Layers list and let go on a layer's row, above it or (`below`) under it:
+/// it goes there and takes that row's folder, or none (AppModel.swift moveLayer(toRowOf:)).
+/// `shown` = (layer id, folder id or ""), front first. None = nothing changes.
+pub fn drop_layer(shown: &[(String, String)], id: &str, target: &str, below: bool) -> Option<Vec<(String, String)>> {
+    if id == target { return None; }
+    let folder = shown.iter().find(|x| x.0 == target)?.1.clone();
+    let mut out = shown.to_vec();
+    let moved = out.remove(out.iter().position(|x| x.0 == id)?);
+    let at = out.iter().position(|x| x.0 == target)? + below as usize;
+    out.insert(at, (moved.0, folder));
+    (out != shown).then_some(out)
+}
+
+/// A folder dragged with all its layers onto a layer's row. A row inside another folder means above
+/// or below that whole folder, never into it; its own rows mean nothing (AppModel.swift moveFolder).
+pub fn drop_folder(shown: &[(String, String)], folder: &str, target: &str, below: bool) -> Option<Vec<(String, String)>> {
+    let of_target = shown.iter().find(|x| x.0 == target)?.1.clone();
+    if of_target == folder { return None; }
+    let block: Vec<(String, String)> = shown.iter().filter(|x| x.1 == folder).cloned().collect();
+    if block.is_empty() { return None; }
+    let mut rest: Vec<(String, String)> = shown.iter().filter(|x| x.1 != folder).cloned().collect();
+    let at = if of_target.is_empty() { rest.iter().position(|x| x.0 == target)? + below as usize }
+        else if below { rest.iter().rposition(|x| x.1 == of_target)? + 1 }
+        else { rest.iter().position(|x| x.1 == of_target)? };
+    rest.splice(at..at, block);
+    (rest != shown).then_some(rest)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,6 +109,31 @@ mod tests {
         assert_eq!(open, vec![Step::Item(0, false), Step::Folder(0, 2), Step::Item(1, true), Step::Item(3, true), Step::Item(2, false)]);
         let shut = plan(&[0, 1, 2, 3], of, &[f("a", false)]);
         assert_eq!(shut, vec![Step::Item(0, false), Step::Folder(0, 2), Step::Item(2, false)]);
+    }
+
+    fn rows(s: &str) -> Vec<(String, String)> {
+        s.split(' ').map(|w| { let (id, f) = w.split_once(':').unwrap_or((w, "")); (id.to_string(), f.to_string()) }).collect()
+    }
+
+    #[test]
+    fn a_dropped_layer_takes_the_folder_of_the_row() {
+        let shown = rows("a b:f c:f d");
+        assert_eq!(drop_layer(&shown, "d", "b", true), Some(rows("a b:f d:f c:f")), "into the folder");
+        assert_eq!(drop_layer(&shown, "c", "a", false), Some(rows("c a b:f d")), "out of it");
+        assert_eq!(drop_layer(&shown, "a", "d", true), Some(rows("b:f c:f d a")));
+        assert_eq!(drop_layer(&shown, "a", "a", true), None);
+        assert_eq!(drop_layer(&shown, "b", "c", false), None, "where it already is");
+    }
+
+    #[test]
+    fn a_dropped_folder_moves_with_its_layers_and_never_into_another() {
+        let shown = rows("a b:f c:f d e:g h:g");
+        assert_eq!(drop_folder(&shown, "f", "a", false), Some(rows("b:f c:f a d e:g h:g")));
+        assert_eq!(drop_folder(&shown, "f", "d", true), Some(rows("a d b:f c:f e:g h:g")));
+        assert_eq!(drop_folder(&shown, "f", "e", true), Some(rows("a d e:g h:g b:f c:f")), "below the whole folder");
+        assert_eq!(drop_folder(&shown, "g", "c", false), Some(rows("a e:g h:g b:f c:f d")), "above the whole folder");
+        assert_eq!(drop_folder(&shown, "f", "c", true), None, "its own rows");
+        assert_eq!(drop_folder(&shown, "empty", "a", false), None);
     }
 
     #[test]
