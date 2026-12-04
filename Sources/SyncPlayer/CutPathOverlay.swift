@@ -37,7 +37,7 @@ final class CutPathOverlay: NSView {
 
     // MARK: the picture's map (a cut-space point (x right, y down) to this view)
 
-    private struct Map {
+    struct Map {
         let s: DisplaySettings, H: Warp.Homography, m: [Double], P: Warp.Place
         init(_ c: Context) {
             s = c.look
