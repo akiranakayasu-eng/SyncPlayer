@@ -1,5 +1,5 @@
-//! The Cuts of the footage whose details are open (CutsView.swift): a list, the rectangle's
-//! numbers and the outline editor. A Cut is a rectangle of the movie frame and, inside it, an
+//! The Cut of the footage whose details are open (CutsView.swift): make it, then the rectangle's
+//! numbers and the outline editor. A movie has at most one Cut. A Cut is a rectangle of the movie frame and, inside it, an
 //! outline of corners and Bezier curves; a layer can show a Cut instead of the whole movie.
 //! A submodule of panels.rs.
 use super::*;
@@ -7,7 +7,6 @@ use crate::show::{Cut, CutPoint};
 use egui::{pos2, vec2, Pos2, Rect, Stroke};
 
 const I_SCISSORS: &str = "\u{eae0}";
-const I_LAYERS: &str = "\u{e466}";
 const I_PEN: &str = "\u{e3ac}";
 const I_CURSOR: &str = "\u{e1dc}";
 const I_WAND: &str = "\u{e6b6}";
@@ -29,7 +28,7 @@ pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize) }
 
 #[derive(Default)]
 pub struct CutUi {
-    /// The chosen Cut (id) of the footage shown.
+    /// The Cut (id) of the footage shown last (another one: the editor starts again).
     pub selected: Option<String>,
     pub tool: Tool,
     /// The chosen point of the outline.
@@ -42,65 +41,37 @@ pub struct CutUi {
 
 fn set(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
 
-fn add_layer(v: &View, e: &mut Edit, out: &mut Vec<Action>, clip: &str, cut: &str) {
-    let Some(o) = v.shown() else { return };
-    let id = edit::new_id();
-    e.choose(id.clone());
-    out.push(Action::Edit(Change::AddCutLayer { screen: o.id.clone(), clip: clip.to_string(), cut: cut.to_string(), id }));
-}
-
 #[allow(clippy::too_many_arguments)]
 pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView, still: Option<egui::TextureId>) {
-    if !e.cuts.selected.as_ref().is_some_and(|s| c.cuts.iter().any(|k| &k.id == s)) {
-        e.cuts.selected = c.cuts.first().map(|k| k.id.clone());
+    let cut = c.cuts.first();
+    if e.cuts.selected.as_ref() != cut.map(|k| &k.id) {
+        e.cuts.selected = cut.map(|k| k.id.clone());
         (e.cuts.picked, e.cuts.drag) = (None, None);
     }
-    let chosen = c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).cloned();
     ui.horizontal(|ui| {
         ui.add(egui::Label::new(icon(I_SCISSORS, 12.0).color(weak(ui))).selectable(false));
-        if tool(ui, I_PLUS, true, l(p, "この映像から Cut（一部分を 1 つの映像として扱うもの）を足す", "Add a Cut: a part of this movie used like a movie of its own")) {
-            let taken = v.clips.iter().flat_map(|c| c.cuts.iter().map(|k| k.id.as_str()));
-            let id = edit::new_cut_id(taken);
-            e.cuts.selected = Some(id.clone());
-            e.cuts.picked = None;
-            out.push(Action::Edit(Change::AddCut { clip: c.id.clone(), id }));
+        if cut.is_some() {
+            let n = c.cut_uses.first().copied().unwrap_or(0);
+            ui.label(RichText::new(if p.japanese { format!("使うレイヤー ×{n}") } else { format!("Layers ×{n}") }).small().color(weak(ui)));
         }
-        if tool(ui, I_LAYERS, chosen.is_some(), l(p, "選んだ Cut を、選んでいる Screen の新しいレイヤーとして出す（Cut の行のダブルクリック、右クリックでも）", "Show the selected Cut as a new layer on the selected Screen (also: double-click or right-click a Cut)")) {
-            if let Some(k) = &chosen { add_layer(v, e, out, &c.id, &k.id); }
-        }
-        if tool(ui, I_MINUS, chosen.is_some(), l(p, "選んだ Cut を消す（使っているレイヤーは映像全体に戻る）", "Delete the selected Cut (layers using it show the whole movie again)")) {
-            if let Some(k) = &chosen { out.push(Action::Edit(Change::RemoveCut { clip: c.id.clone(), cut: k.id.clone() })); }
-        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(k) = cut {
+                if tool(ui, I_MINUS, true, l(p, "Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
+                    out.push(Action::Edit(Change::RemoveCut { clip: c.id.clone(), cut: k.id.clone() }));
+                }
+            } else if tool(ui, I_PLUS, true, l(p, "この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
+                let taken = v.clips.iter().flat_map(|c| c.cuts.iter().map(|k| k.id.as_str()));
+                let id = edit::new_cut_id(taken);
+                e.cuts.picked = None;
+                out.push(Action::Edit(Change::AddCut { clip: c.id.clone(), id }));
+            }
+        });
     });
-    if c.cuts.is_empty() {
-        ui.add(egui::Label::new(RichText::new(l(p, "＋で Cut を足す。長方形で切り出し、多角形やベジェ曲線で形も切れる。Cut の行をダブルクリックか右クリックで、レイヤーとして出せる。",
-            "Press + to add a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. Double-click or right-click a Cut to show it as a layer.")).small().color(weak(ui))).wrap());
+    let Some(k) = cut else {
+        ui.add(egui::Label::new(RichText::new(l(p, "＋で Cut を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、この映像を使うレイヤーにすぐ反映される。",
+            "Press + to make a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on layers using this movie.")).small().color(weak(ui))).wrap());
         return;
-    }
-    for (n, k) in c.cuts.iter().enumerate() {
-        let lit = Some(&k.id) == e.cuts.selected.as_ref();
-        let used = c.cut_uses.get(n).copied().unwrap_or(0);
-        let r = row(ui, t, lit, |ui| {
-            ui.add(egui::Label::new(icon(I_SCISSORS, 11.0)).selectable(false));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if used > 0 { ui.add(egui::Label::new(RichText::new(format!("×{used}")).small()).selectable(false)); }
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(&k.name).truncate().selectable(false));
-                });
-            });
-        });
-        if r.clicked() || r.secondary_clicked() {
-            if !lit { (e.cuts.picked, e.cuts.drag) = (None, None); }
-            e.cuts.selected = Some(k.id.clone());
-        }
-        if r.double_clicked() { add_layer(v, e, out, &c.id, &k.id); }
-        r.context_menu(|ui| {
-            if ui.button(l(p, "レイヤーに追加", "Add as Layer")).clicked() { add_layer(v, e, out, &c.id, &k.id); ui.close(); }
-            if ui.button(l(p, "Cut を消す", "Delete Cut")).clicked() { out.push(Action::Edit(Change::RemoveCut { clip: c.id.clone(), cut: k.id.clone() })); ui.close(); }
-        });
-    }
-    let Some(k) = c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()) else { return };
-    let mut name = k.name.clone();
+    };    let mut name = k.name.clone();
     if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(ui.available_width())).changed() {
         set(out, &c.id, Cut { name, ..k.clone() });
     }
@@ -119,6 +90,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
     editor(ui, p, t, &mut e.cuts, out, &c.id, k, video, still);
+    ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
+        "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
 }
 
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a

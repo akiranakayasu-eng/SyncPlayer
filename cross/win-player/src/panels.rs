@@ -1179,7 +1179,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
         }
     });
     let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
-    section(ui, t, e, "cuts", "Cuts", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
+    section(ui, t, e, "cuts", "Cut", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
@@ -1688,7 +1688,6 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     }
     if !many {
         if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true)); ui.close(); }
-        cut_menu(ui, v, p, out, layer);
         ui.menu_button(l(p, "映像を替える", "Replace Clip"), |ui| {
             if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             ui.separator();
@@ -1713,22 +1712,6 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
     let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
         else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
     if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
-}
-
-/// "Cut" of a layer's menu: the whole movie or one of its Cuts (ControlView.swift :790).
-fn cut_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView) {
-    let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) else { return };
-    ui.menu_button(l(p, "Cut（映像の一部分）", "Cut (part of the clip)"), |ui| cut_choices(ui, p, out, layer, c));
-}
-
-fn cut_choices(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>, layer: &LayerView, c: &ClipView) {
-    let all = std::iter::once((None, l(p, "映像全体", "Whole clip").to_string()));
-    for (id, name) in all.chain(c.cuts.iter().map(|k| (Some(k.id.clone()), k.name.clone()))) {
-        if ui.selectable_label(layer.cut == id, name).clicked() {
-            if layer.cut != id { out.push(Action::Edit(Change::SetLayerCut { layer: layer.id.clone(), cut: id })); }
-            ui.close();
-        }
-    }
 }
 
 /// A footage row's menu (ControlView.swift clipMenu :777).
@@ -1889,13 +1872,6 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
                 if let Some(c) = clip_menu(ui, v, &layer.clip_id) { out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c })); }
             });
         });
-        if let Some(c) = v.clips.iter().find(|c| c.id == layer.clip_id).filter(|c| !c.cuts.is_empty()) {
-            ui.horizontal(|ui| {
-                ui.add_sized([96.0, t.body + 6.0], egui::Label::new(RichText::new("Cut").color(weak(ui))));
-                let now = c.cuts.iter().find(|k| Some(&k.id) == layer.cut.as_ref()).map(|k| k.name.clone()).unwrap_or(l(p, "映像全体", "Whole clip").to_string());
-                ui.menu_button(format!("{now}  {I_CARET_DOWN}"), |ui| cut_choices(ui, p, out, layer, c));
-            });
-        }
         section(ui, t, e, "transform", l(p, "位置・大きさ・回転", "Transform"), |ui, _| {
             number(ui, t, p, out, &layer.id, Field::PosX, l(p, "横の位置", "Position X"), layer.pos[0] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
