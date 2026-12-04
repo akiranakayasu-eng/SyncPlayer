@@ -720,6 +720,9 @@ struct Sidebar: View {
 
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
+        if l.folder != nil {
+            Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+        }
         if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
             Menu(L("フォルダへ入れる", "Move to Folder")) {
                 ForEach(folders) { f in
@@ -848,8 +851,23 @@ struct Sidebar: View {
     /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
     @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
-                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 14, height: 22)
+            // The grip: drag the whole folder (all its layers) up or down.
+            Image(systemName: "line.3.horizontal")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundColor(model.layerViewSort == nil ? .secondary : Color.secondary.opacity(0.3))
+                .frame(width: 14, height: 22)
+                .contentShape(Rectangle())
+                .onDrag {
+                    model.draggingLayer = "folder:" + f.id
+                    return NSItemProvider(object: (LayerDrag.prefix + "folder:" + f.id) as NSString)
+                }
+                .help(L("ここをつかんで上下にドラッグすると、フォルダごと（中のレイヤーいっしょに）動く", "Grab here and drag up or down to move the whole folder with its layers"))
+            Button { model.toggleLayerFolder(f.id) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                    .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(f.open ? L("閉じる", "Close") : L("開く", "Open"))
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
             Button { model.toggleLayerFolderVisible(f.id) } label: {
                 Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
@@ -869,7 +887,7 @@ struct Sidebar: View {
             Text("\(count)").font(.caption).foregroundColor(.secondary)
         }
         .contentShape(Rectangle())
-        .onTapGesture { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } }
+        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.toggleLayerFolder(f.id) } })
         .contextMenu {
             Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
             Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
@@ -884,6 +902,12 @@ struct Sidebar: View {
                 let id = String(text.dropFirst(LayerDrag.prefix.count))
                 DispatchQueue.main.async {
                     model.draggingLayer = nil
+                    if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
+                        if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f.id }) {
+                            model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
+                        }
+                        return
+                    }
                     let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
                     model.moveLayers(ids, toFolder: f.id)
                 }
@@ -1320,7 +1344,9 @@ struct LayerRowDrop: DropDelegate {
                 if text.hasPrefix(ClipDrag.prefix) {
                     model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
                 } else if text.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
-                    model.moveLayer(String(text.dropFirst(LayerDrag.prefix.count)), toRowOf: row, below: isBelow)
+                    let id = String(text.dropFirst(LayerDrag.prefix.count))
+                    if id.hasPrefix("folder:") { model.moveFolder(String(id.dropFirst(7)), toRowOf: row, below: isBelow) }
+                    else { model.moveLayer(id, toRowOf: row, below: isBelow) }
                 }
             }
         }

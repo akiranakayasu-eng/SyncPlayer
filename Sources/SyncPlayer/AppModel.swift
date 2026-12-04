@@ -1438,6 +1438,32 @@ final class AppModel: ObservableObject {
         moveLayers([id], toFolder: tf)
     }
 
+    /// A dragged folder: all its layers move together to above (or below) the row dropped on. Dropped
+    /// on a layer of another folder it goes above / below that whole folder (never inside it).
+    func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
+        guard let c = selectedOutputConfig else { return }
+        let shown = Array(c.layers.reversed())
+        guard let t = shown.first(where: { $0.id == target }) else { return }
+        if t.folder == fid { return }
+        var block = shown.filter { $0.folder == fid }
+        guard !block.isEmpty else { return }
+        var rest = shown.filter { $0.folder != fid }
+        var at: Int
+        if let tf = t.folder {
+            let idx = rest.indices.filter { rest[$0].folder == tf }
+            at = below ? (idx.last ?? 0) + 1 : (idx.first ?? 0)
+        } else {
+            let i = rest.firstIndex { $0.id == target } ?? 0
+            at = below ? i + 1 : i
+        }
+        at = min(max(at, 0), rest.count)
+        rest.insert(contentsOf: block, at: at)
+        block = []
+        guard let o = selectedOutputIndex else { return }
+        let layers = Array(rest.reversed())
+        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
+    }
+
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
     enum SortKey { case number, layerName, fileName, length }
 
