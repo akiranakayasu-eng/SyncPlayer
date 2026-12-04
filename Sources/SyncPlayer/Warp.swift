@@ -68,10 +68,10 @@ enum Warp {
 
     /// The slope of the corner pin's own grid at point (i,j), per cell (a window step per mesh step).
     static func baseTangents(_ s: DisplaySettings, _ H: Homography, _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>) {
-        let cols = Double(s.meshCols), rows = Double(s.meshRows)
         let i0 = max(0, i - 1), i1 = min(s.meshCols, i + 1), j0 = max(0, j - 1), j1 = min(s.meshRows, j + 1)
-        let u = (H.map(Double(i1) / cols, Double(j) / rows) - H.map(Double(i0) / cols, Double(j) / rows)) / Double(i1 - i0)
-        let v = (H.map(Double(i) / cols, Double(j1) / rows) - H.map(Double(i) / cols, Double(j0) / rows)) / Double(j1 - j0)
+        func at(_ a: Int, _ b: Int) -> SIMD2<Double> { let p = nodeBase(s, a, b); return H.map(p.x, p.y) }
+        let u = (at(i1, j) - at(i0, j)) / Double(i1 - i0)
+        let v = (at(i, j1) - at(i, j0)) / Double(j1 - j0)
         return (u, v)
     }
 
@@ -153,15 +153,47 @@ enum Warp {
         return out
     }
 
-    /// Where canvas point (u,v) lands in the window.
+    /// The place in the picture that mesh position (u,v) holds: (u,v) itself, or with "mesh follows the
+    /// Cut's shape" on, a smooth lattice whose edge is the outline (MeshFit).
+    static func canvas(_ s: DisplaySettings, _ u: Double, _ v: Double) -> SIMD2<Double> {
+        guard let F = s.meshFitNodes else { return SIMD2(u, v) }
+        let cols = s.meshCols, rows = s.meshRows
+        let fx = u * Double(cols), fy = v * Double(rows)
+        let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))
+        let tx = fx - Double(ix), ty = fy - Double(iy)
+        func node(_ i: Int, _ j: Int, _ k: Int) -> Double {
+            let ci = min(cols, max(0, i)), cj = min(rows, max(0, j))
+            return F[(cj * (cols + 1) + ci) * 2 + k]
+        }
+        var out = SIMD2<Double>(0, 0)
+        for k in 0..<2 {
+            var col = [Double](repeating: 0, count: 4)
+            for r in 0..<4 {
+                let j = iy - 1 + r
+                col[r] = catmull(node(ix - 1, j, k), node(ix, j, k), node(ix + 1, j, k), node(ix + 2, j, k), tx)
+            }
+            out[k] = min(1, max(0, catmull(col[0], col[1], col[2], col[3], ty)))
+        }
+        return out
+    }
+
+    /// Where mesh point (i,j) sits in the picture before any offset.
+    static func nodeBase(_ s: DisplaySettings, _ i: Int, _ j: Int) -> SIMD2<Double> {
+        if let F = s.meshFitNodes { let k = (j * (s.meshCols + 1) + i) * 2; return SIMD2(F[k], F[k + 1]) }
+        return SIMD2(Double(i) / Double(s.meshCols), Double(j) / Double(s.meshRows))
+    }
+
+    /// Where mesh position (u,v) lands in the window.
     static func output(_ s: DisplaySettings, _ H: Homography, _ m: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
-        H.map(u, v) + meshOffset(s, m, u, v)
+        let c = canvas(s, u, v)
+        return H.map(c.x, c.y) + meshOffset(s, m, u, v)
     }
 
     /// Mesh node (i,j) position in the window (for the editor handles).
     static func meshNode(_ s: DisplaySettings, _ H: Homography, _ m: [Double], _ i: Int, _ j: Int) -> SIMD2<Double> {
         let k = (j * (s.meshCols + 1) + i) * 2
-        return H.map(Double(i) / Double(s.meshCols), Double(j) / Double(s.meshRows)) + SIMD2(m[k], m[k + 1])
+        let b = nodeBase(s, i, j)
+        return H.map(b.x, b.y) + SIMD2(m[k], m[k + 1])
     }
 
     /// Position, scale and rotation move the whole layer on the Screen, corners and mesh included,

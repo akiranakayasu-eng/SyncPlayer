@@ -2338,6 +2338,10 @@ struct Inspector: View {
                     Button(L("ハンドルを戻す", "Reset Handles")) { guard var s = model.selectedLook else { return }; s.resetMeshTangents(); model.updateLook(s) }
                     Button(L("メッシュを戻す", "Reset Mesh")) { guard var s = model.selectedLook else { return }; s.resetMesh(); model.updateLook(s) }
                 }
+                Toggle(L("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape"),
+                       isOn: Binding(get: { model.selectedLook?.meshFitOn ?? false }, set: { model.setMeshFit($0) }))
+                    .disabled(model.selectedLayerShapeCut == nil && !(model.selectedLook?.meshFitOn ?? false))
+                    .help(L("形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
                 Text(L("レイヤーの 4 つの角と曲面の点を、Screen の上で動かす。点はプレビューか Screen の窓でドラッグ。Tab で次の点、矢印で 1 px（shift で 10 px）。", "Moves the layer's corners and mesh points on the Screen. Drag points in the preview or a screen. Tab: next point, arrows: 1 px (shift: 10 px)."))
                     .font(.caption).foregroundColor(.secondary)
