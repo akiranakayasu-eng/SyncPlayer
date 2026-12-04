@@ -1355,8 +1355,10 @@ final class AppModel: ObservableObject {
 
     // MARK: layers
 
-    func addLayer() {
-        guard let o = selectedOutputIndex, let c = show.clips.first else { return }
+    /// A new layer in front, showing the given movie (default: the selected Footage movie, else the first).
+    func addLayer(clip: String? = nil) {
+        guard let o = selectedOutputIndex,
+              let c = show.clip(clip ?? selectedClip ?? "") ?? show.clips.first else { return }
         let l = Layer(clipID: c.id)
         show.outputs[o].layers.append(l)
         selectedLayer = l.id
