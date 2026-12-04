@@ -939,12 +939,6 @@ struct Sidebar: View {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
             Button(L("新しいレイヤーに出す", "Add as New Layer")) { clipTarget(c.id); model.addLayers(clips: [c.id]) }
-            Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
-            Button { model.toggleLoopToClip(c.id) } label: {
-                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
-                if model.show.loopClip == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
-            }
-                .disabled(!model.isMaster && model.show.loopClip != c.id)   // turning it off always works
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
         }
@@ -1048,6 +1042,13 @@ struct Sidebar: View {
     @ViewBuilder private var footageSection: some View {
                 // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
                 VStack(alignment: .leading, spacing: 6) {
+                // What Footage is: the show's store of all movies (the same for every Seat and Screen).
+                // What is played, and every edit, is in Layers (Akira 2026-12-04).
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L("Footage（全素材の置き場）", "Footage (all the show's movies)")).font(.caption.bold())
+                    Text(L("ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。", "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers."))
+                        .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
                 clipsHeader
@@ -1094,7 +1095,7 @@ struct Sidebar: View {
                                 (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
                         selection: $leftTab, reorderKey: "left")
             .padding(.bottom, 2)
-            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
+            .help(L("Footage（全素材の置き場）: \(model.show.clips.count) 本。再生の配置と編集は Layers", "Footage (all movies): \(model.show.clips.count) clips. What plays, and editing, is in Layers"))
             if leftTab == 0 {
             layersSection
             } else {
