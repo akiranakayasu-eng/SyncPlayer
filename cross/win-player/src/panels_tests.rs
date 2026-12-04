@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1280.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -928,4 +928,22 @@ fn the_seat_list_columns_are_dragged_and_reset() {
     for _ in 0..3 { u.frame(vec![]); }
     assert_eq!(u.prefs.seat_cols[1], 0.0);
     assert!((u.left_of("Kind") - kind).abs() < 2.0);
+}
+
+/// The three tabs of a movie's details: the Cuts are inside the third one (no section of their own),
+/// the chosen tab is kept, and a drag changes the order without opening another.
+#[test]
+fn the_cuts_of_a_movie_are_in_its_third_tab() {
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.find_all(I_SCISSORS).is_empty() && u.find_all("Cuts").len() == 1, "no Cuts section under the details");
+    let at = u.find("Cuts"); u.click(at);
+    assert_eq!(u.prefs.clip_tab, 2);
+    assert!(!u.find_all(I_SCISSORS).is_empty(), "the Cut list's own row is there");
+    let (cuts, preview) = (u.find("Cuts"), u.find("Preview"));
+    u.drag(cuts, preview - egui::vec2(20.0, 0.0));
+    assert!(u.find("Cuts").x < u.find("Preview").x, "{}", u.prefs.tab_order);
+    assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (2, "clipdetail:2,0,1"));
 }

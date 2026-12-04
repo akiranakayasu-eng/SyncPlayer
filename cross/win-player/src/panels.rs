@@ -216,6 +216,8 @@ pub struct Prefs {
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
     pub tab_order: String,
+    /// The tab of a movie's details: 0 = Preview, 1 = Info, 2 = Cuts (the Mac's clipDetailTab).
+    pub clip_tab: u8,
     /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
     pub preview_size: f32,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
@@ -337,7 +339,7 @@ impl Edit {
     /// The movie whose details are open: Footage shows the chosen movie, Screens the chosen layer's.
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
         // the Cut editor draws on the picture too
-        if p.hide_left || (self.folded.contains("details") && self.folded.contains("cuts")) { return None; }
+        if p.hide_left || self.folded.contains("details") { return None; }
         let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
         v.clips.iter().find(|c| c.id == id)
     }
@@ -373,7 +375,7 @@ const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
 const I_GRIP: &str = "\u{e2f0}";
 const I_WRAP: &str = "\u{e484}";
-/// The line where a dragged layer will go (blue, as the Mac's).
+/// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 const I_CARET_UP: &str = "\u{e13c}";
 const I_RESET: &str = "\u{e038}";
@@ -1067,7 +1069,7 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
         let others: Vec<&egui::Rect> = order.iter().enumerate().filter(|(_, o)| **o != k).map(|(s, _)| &rects[s]).collect();
         let line_x = if slot < others.len() { others[slot].left() - 1.0 } else { others.last().map(|r| r.right() + 1.0).unwrap_or(0.0) };
         let r = rects.iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
-        ui.painter().line_segment([egui::pos2(line_x, r.top()), egui::pos2(line_x, r.bottom())], egui::Stroke::new(2.0, ui.visuals().selection.bg_fill));
+        ui.painter().line_segment([egui::pos2(line_x, r.top()), egui::pos2(line_x, r.bottom())], egui::Stroke::new(3.0, DROP_LINE));
     }
     if let Some((k, x)) = moved {
         let slot = drop_slot(&order, &rects, k, x);
@@ -1129,12 +1131,12 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, sort: &mut Option<Sort>, wit
 fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
-    section(ui, t, e, "details", &c.name, |ui, _| {
+    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
+    section(ui, t, e, "details", &c.name, |ui, e| {
         // Three tabs (Akira 2026-12-04; the Mac's clipDetailTab): 0 Preview, 1 Info, 2 Cuts.
-        let tab_id = egui::Id::new("clip_detail_tab");
-        let mut tab: u8 = ui.data_mut(|d| d.get_temp::<u8>(tab_id)).unwrap_or(0);
+        let mut tab = p.clip_tab.min(2);
         tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info", "Cuts"]);
-        ui.data_mut(|d| d.insert_temp(tab_id, tab));
+        p.clip_tab = tab;
         match tab {
             1 => {
                 if let Some((w, h, fps, vfr)) = c.info {
@@ -1146,10 +1148,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
                 }
                 ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
             }
-            2 => {
-                ui.label(RichText::new(l(p, "Cut（映像の一部分を 1 つの映像として扱うもの）は、Mac で作る・形を描く。Windows は、入っている Cut をレイヤーに出して再生する。", "Cuts (a part of a movie used like a movie of its own) are made and shaped on the Mac. Windows plays the Cuts a show has."))
-                    .small().color(weak(ui)));
-            }
+            2 => cuts::section(ui, v, p, t, e, out, c, still),
             _ => {
                 let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
@@ -1178,8 +1177,6 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, o
             }
         }
     });
-    let still = v.still.as_ref().filter(|(of, _, _)| of == id).map(|(_, tex, _)| *tex);
-    section(ui, t, e, "cuts", "Cuts", |ui, e| cuts::section(ui, v, p, t, e, out, c, still));
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does

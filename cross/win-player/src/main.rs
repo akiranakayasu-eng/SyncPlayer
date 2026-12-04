@@ -45,6 +45,7 @@ mod folders;
 mod fonts;
 mod getfootage;
 mod gpu;
+mod grab;
 mod guide;
 mod handles;
 mod keys;

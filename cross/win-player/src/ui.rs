@@ -37,6 +37,8 @@ pub struct Control {
     preview: Option<(u64, egui::TextureId)>,
     /// When the window was last used (the Mac rests it while playing after 10 s without use).
     last_use: Instant,
+    /// The pointer while something is dragged (grab.rs).
+    hand: Option<winit::window::CustomCursor>,
 }
 
 
@@ -76,7 +78,8 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now })
+        let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -206,7 +209,10 @@ impl Control {
             self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
         }
 
+        let grabbing = full.platform_output.cursor_icon == egui::CursorIcon::Grabbing;
         self.input.handle_platform_output(&self.window, full.platform_output);
+        // egui-winit has just set Windows' four-way arrow for this; put the closed hand over it.
+        if let (true, Some(hand)) = (grabbing, &self.hand) { self.window.set_cursor(hand.clone()); }
         let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(self.pace);
         self.next_paint = self.last_paint + delay.min(self.pace).max(FASTEST);
 

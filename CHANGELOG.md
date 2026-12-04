@@ -37,6 +37,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: タブの並べ替えと Cuts タブ**（2026-12-04）: ドラッグ中はつかむ手のカーソルと青い縦線。映像の詳細の Cuts は、下の別の節ではなく Cuts タブの中に出る（Windows でも Cut を作れる）。選んだタブは覚える。NAKA-MOUSE の画面で確かめた。
 - **選んだ映像の詳細を Preview / Info / Cuts の 3 つのタブに分けた**（Akira さんの依頼 2026-12-04: 縦に長いため）: Footage でも Layers の下でも、映像の詳細は、Preview（プレビューと再生・Size・音・Finder で開く）、Info（大きさ・コマ数・長さなど、ファイルの場所）、Cuts（Cut の一覧と X/Y/W/H・黒い窓・形の編集）のタブになった。Mac は、ほかのタブと同じ部品で、タブ名を横ドラッグして並べ替えできる（Mac ごとに記憶）。Windows は 3 つのタブに分けた（Cuts は Cut の作り方の案内。Windows に Cut の編集は無い）。Windows のタブの並べ替えは、別の変更（Screens をタブへ）が入ったあとに足す。Mac・Windows ともまだ手元でビルドしていない（実機で確認が要る）。
 - **Windows: Seat Map の一覧の列幅を変えられる**（2026-12-04）: 見出しの右の線をドラッグする。ダブルクリックで自動の幅に戻る。幅は覚える。
 - **Windows: マスターの指定で Seat が切り替わる**（2026-12-04）: Mac のマスターの Seat Map から、この PC の Seat を変えられる（ビーコンの sa）。NAKA-MOUSE で試験用のビーコンを送って確かめた。Mac のマスターとはまだ確かめていない。
