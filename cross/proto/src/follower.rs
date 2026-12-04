@@ -30,8 +30,6 @@ pub struct Follower {
     pub master_name: Option<String>,
     pub master_ver: Option<String>,
     pub master_ident: bool,
-    /// Seats the master gave to machines (beacon `sa`).
-    pub master_assign: std::collections::BTreeMap<String, String>,
     tick: u64,
 }
 
@@ -41,7 +39,7 @@ impl Follower {
     pub fn new() -> Self {
         Follower { clock: ClockSync::new(), master_id: None, master_since: 0.0, last_beacon: f64::NEG_INFINITY,
             adopted: false, schedule: None, pending: None, provisional: None, ping_id: 0, generation_start: 0, highest_since: 0.0,
-            master_file: None, master_name: None, master_ver: None, master_ident: false, master_assign: Default::default(), tick: 0 }
+            master_file: None, master_name: None, master_ver: None, master_ident: false, tick: 0 }
     }
 
     /// `now` = local host clock seconds, `from` = sender address string.
@@ -67,7 +65,6 @@ impl Follower {
         self.last_beacon = now;
         self.master_file = m.file.clone();
         self.master_ident = m.ident.unwrap_or(false);
-        self.master_assign = m.sa.clone().unwrap_or_default();
         self.master_name = m.name.clone();
         self.master_ver = m.ver.clone();
         if !self.adopted && self.clock.ready() { self.adopted = true; self.provisional = None; }
