@@ -1483,9 +1483,22 @@ final class AppModel: ObservableObject {
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
             : L("レイヤー \(gone.count) つを消しますか？", "Delete \(gone.count) layers?")
-        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
+        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。ほかのレイヤーが使っていない映像の Cut も消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the Cut of a movie no other layer uses (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
               let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
-        show.outputs[o2].layers.removeAll { ids.contains($0.id) }
+        var after = show
+        after.outputs[o2].layers.removeAll { ids.contains($0.id) }
+        // A deleted layer takes its Cut with it when no other layer uses that movie: putting the movie in again
+        // starts clean (no Cut, default properties). A movie still used by another layer keeps its Cut
+        // (Akira 2026-12-05). One change, so one ⌘Z brings the layers and the Cut back.
+        for cid in Set(gone.map(\.clipID)) {
+            let stillUsed = after.seats.contains(where: { $0.outputs.contains(where: { $0.layers.contains(where: { $0.clipID == cid }) }) })
+            if stillUsed { continue }
+            if let ci = after.clips.firstIndex(where: { $0.id == cid }), !after.clips[ci].cuts.isEmpty {
+                if let k = after.clips[ci].cuts.first?.id, selectedCut == k { selectedCut = nil }
+                after.clips[ci].cuts = []
+            }
+        }
+        show = after
         layerPicks = []
         rearmLayerKeys()
         // The loop followed this layer's clip and no layer shows it any more: stop following, keep
@@ -1602,6 +1615,17 @@ final class AppModel: ObservableObject {
         cfg.dropLayer(id, onto: target, below: below)
         DnDLog.w("moveLayer \(id) onto \(target) below=\(below) shown=\(cfg.layers.reversed().map(\.id))")
         if cfg != show.outputs[o] { show.outputs[o] = cfg }
+    }
+
+    /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
+    var layerRowFrames: [String: CGRect] = [:]
+    var eyeDragTarget: Bool?
+    var lastEyeAt = Date.distantPast
+    /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
+    func setLayerVisible(atGlobalY y: CGFloat, to visible: Bool, fallback: String) {
+        let id = layerRowFrames.first { $0.value.minY <= y && y < $0.value.maxY }?.key ?? fallback
+        let b = visibleBinding(id)
+        if b.wrappedValue != visible { b.wrappedValue = visible }
     }
 
     /// Layers dragged to just above a folder, outside it.
