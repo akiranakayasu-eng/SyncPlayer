@@ -17,6 +17,8 @@ const I_SWAP_IN_OUT: &str = "\u{e18c}";
 /// The crop mark: not the preview's "fit" arrows, which mean something else (Mac, Akira 2026-12-04).
 const I_FIT: &str = "\u{e1d4}";
 const I_CLEAR: &str = "\u{e69a}";
+/// Phosphor rectangle-dashed: the frame back to the whole movie (Mac #169).
+const I_WHOLE_FRAME: &str = "\u{e3f2}";
 pub(super) const I_HAND: &str = "\u{e57c}";
 /// arrow-clockwise: the pointer just outside a corner of the box (a turn).
 const I_TURN: &str = "\u{e036}";
@@ -249,6 +251,9 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             let mut c = full.clone();
             c.fit_rect_to_shape();
             put(out, clip, c);
+        }
+        if tool(ui, I_WHOLE_FRAME, !full.is_whole_frame(), l(p, "枠を映像全体に戻す（「枠を形にぴったり合わせる」を取り消す。形は映像の中の同じ場所に残る）", "Put the frame back to the whole movie (undoes \"Fit the frame to the shape\"; the paths stay where they are in the movie)")) {
+            reset_frame(s, out, clip, full);
         }
         if tool(ui, I_CLEAR, !cut.shape.is_empty() || !full.more.is_empty(), l(p, "パス（形）を全部消して長方形に戻す（Ctrl+Z で戻せる）", "Delete every path (back to the rectangle; Ctrl+Z brings it back)")) {
             delete_all_paths(p, s, out, clip, full);
@@ -578,6 +583,7 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
         set(out, clip, toggle_smooth_all(cut, &s.picks));
     }
     if item(ui, has, l(p, "すべての点を選ぶ", "Select All Points")) { s.select_all(cut.shape.len()); }
+    if item(ui, !full.is_whole_frame(), l(p, "枠を映像全体に戻す", "Reset the Frame to the Whole Movie")) { reset_frame(s, out, clip, full); }
     if item(ui, has, l(p, "このパスを削除", "Delete This Path")) {
         s.pick(None, false);
         s.ap = 0;
@@ -589,6 +595,14 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
     }
     if item(ui, has || !full.more.is_empty(), l(p, "パス（形）を全部削除", "Delete Every Path")) { delete_all_paths(p, s, out, clip, full); }
     if item(ui, !full.closed_paths().is_empty(), l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+}
+
+/// The frame back to the whole movie, the paths staying in place (Mac #169 resetRectToFrame).
+fn reset_frame(s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut) {
+    s.pick(None, false);
+    let mut c = full.clone();
+    c.reset_rect_to_frame();
+    put(out, clip, c);
 }
 
 /// Every path goes (back to the rectangle), as the Mac's deleteAllPaths.
