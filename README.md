@@ -52,7 +52,7 @@ Mac 版のマスターに合わせて映像を出す Windows 版（`cross/win-pl
 
 1. [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) から `SyncPlayer-<版>-Windows.zip` をダウンロードし、右クリック →「すべて展開」。中の `SyncPlayer.exe` `ffmpeg.exe` `ffprobe.exe` は同じフォルダに置いたままにする。
 2. `SyncPlayer.exe` をダブルクリック。初めてのときだけ「Windows によって PC が保護されました」と出る（署名をしていないため）。**「詳細情報」→「実行」**を押す。zip が開けないときは zip の「プロパティ」で「許可する」にチェックしてから展開し直す。
-3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーの配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
+3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーと素材の配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
 4. 開く `.syncshow` を選ぶ。次からは前のショーを自動で開く。
 5. ノートン（Avast 系）などが、同梱の `ffmpeg.exe` `ffprobe.exe` や `SyncPlayer.exe` を「脅威」「詳しく調査が必要」と止めることがある（署名のない exe は評判がまだ無く、ふるまい検査の誤検知になりやすい。zip は GitHub Actions で公開ソースから組み立てている）。止められたら次のとおり。
    - zip の SHA256 を Releases の `.sha256` と照らし合わせて、本物か確かめる: PowerShell で `Get-FileHash .\SyncPlayer-0.2.0-Windows.zip`（版は読み替える）。
@@ -202,7 +202,7 @@ A Windows player (`cross/win-player`) follows a Mac master. It is distributed un
 
 1. Download `SyncPlayer-<version>-Windows.zip` from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest), right-click -> Extract All. Keep `SyncPlayer.exe`, `ffmpeg.exe` and `ffprobe.exe` in the same folder.
 2. Double-click `SyncPlayer.exe`. The first time, Windows shows "Windows protected your PC" (because the app is unsigned): choose **More info -> Run anyway**. If the zip will not open, tick "Unblock" in the zip's Properties and extract again.
-3. Allow the firewall prompt for "Private networks". UDP 47800/47801 (time sync) and, for a master, TCP 47802 (show distribution / device list) are used. Without this, followers cannot find the master.
+3. Allow the firewall prompt for "Private networks". UDP 47800/47801 (time sync) and, for a master, TCP 47802 (show and footage distribution / device list) are used. Without this, followers cannot find the master.
 4. Choose a `.syncshow`; later launches reopen the previous show.
 5. Some antivirus products (e.g. Norton/Avast family) may block the bundled `ffmpeg.exe`, `ffprobe.exe` or `SyncPlayer.exe` as a threat or "needs investigation" (unsigned executables have no reputation yet; false positives are common). The zip is built by GitHub Actions from public source. If blocked: verify the zip's SHA256 against the `.sha256` file in Releases (`Get-FileHash .\SyncPlayer-0.2.0-Windows.zip` in PowerShell), restore the file from the antivirus history and add the extracted `SyncPlayer` folder to its exclusions. Code signing needs a certificate, which has not been purchased yet.
 

@@ -46,6 +46,9 @@ jobs:
       - name: Build win-player
         working-directory: cross/win-player
         run: cargo build --release --locked
+      - name: Test win-player
+        working-directory: cross/win-player
+        run: cargo test --release --locked
       - name: Get ffmpeg (LGPL build; ffmpeg.exe and ffprobe.exe only)
         env:
           GH_TOKEN: ${{ github.token }}

@@ -4,6 +4,7 @@ pub mod message;
 pub mod follower;
 pub mod share;
 pub mod footage;
+mod serve_footage;
 
 pub use clock::ClockSync;
 pub use message::{Message, Schedule, BEACON_PORT, CLOCK_PORT};

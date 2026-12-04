@@ -61,11 +61,14 @@ mod seats;
 mod settings;
 mod sharing;
 mod show;
+#[cfg(windows)]
+mod single;
 mod store;
 mod theme;
 mod thumbs;
 mod timefmt;
 mod ui;
+mod meshfit;
 mod warnhelp;
 mod warp;
 mod zoom;
@@ -251,6 +254,8 @@ struct App {
     control: Option<ui::Control>,
     /// The Seat Map's window, and a wish for it (opening a window needs the event loop).
     seat_map: Option<ui::Control>,
+    /// What is being typed, chosen or asked in the Seat Map's own window.
+    map_edit: panels::Edit,
     want_seat_map: bool,
     /// Collect Files: its window, a wish for it, and what it is set to.
     collect_window: Option<ui::Control>,
@@ -346,6 +351,8 @@ struct App {
     master_ip: Option<IpAddr>,
     start: Instant,
     next_ping: f64,
+    /// The seat the master last gave this PC (so one chosen by hand afterwards stays).
+    last_assign: Option<String>,
     tick_err: f64,
     // follow stats
     max_abs_err: f64,
@@ -452,7 +459,7 @@ impl Loaded {
                 let cut = sh.cut(l);
                 let region = cut.map(|c| [c.x as f32, c.y as f32, c.w as f32, c.h as f32]).unwrap_or([0.0, 0.0, 1.0, 1.0]);
                 let mask = match &l.mask {
-                    None if cut.is_some_and(|c| !c.shape.is_empty()) => {
+                    None if cut.is_some_and(|c| c.shape.len() >= 3) => {
                         let c = cut.unwrap();
                         let video = match found(&l.clip_id) { Some(Ok(m)) => m.width as f64 / (m.height.max(1)) as f64, _ => 16.0 / 9.0 };
                         Some(c.mask_picture(video, 1024))
@@ -488,12 +495,15 @@ impl Loaded {
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
                     mask: l.mask.as_ref().map(|m| base(m)), mask_invert: l.mask_invert, folder: None,
                     mask_ok: l.mask.as_ref().map(|m| sh.find(m).map(|f| gpu::load_mask_cached(&f).is_ok()).unwrap_or(false)).unwrap_or(true), mesh_points: l.look.mesh_cols as u64,
+                    cut: sh.cut(l).map(|c| c.id.clone()),
                     pinned: l.look.corners.is_some(), curved: l.look.mesh_offsets().iter().any(|v| *v != 0.0) || l.look.tangents().is_some() }
             }).collect() }).collect();
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
-            info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None } })).collect();
+            info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None },
+            cut_uses: c.cuts.iter().map(|k| sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter()).filter(|l| l.clip_id == c.id && l.cut_id.as_deref() == Some(k.id.as_str())).count()).collect(),
+            cuts: c.cuts.clone() })).collect();
         static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
@@ -561,12 +571,12 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers,
             beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
-            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, tick_err: 0.0,
+            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
             status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, pointer: (0.0, 0.0),
@@ -685,7 +695,7 @@ impl App {
             _ => net::Broadcast::Adapters,
         };
         let position = self.position(now);
-        let m = master::Master::new(self.start, initial, since, position, &self.args.to, broadcast, [0, 0, 0, 0], self.args.name.clone(),
+        let m = master::Master::new(self.start, initial, since, position, &self.args.to, broadcast, [0, 0, 0, 0], self.args.beacon_port, self.args.name.clone(),
             VERSION.into(), self.file_label.clone())?;
         self.master = Some(m);
         self.hold = None;
@@ -755,6 +765,14 @@ impl App {
         self.share_poll(now);
         self.devices_tick(now);
         if let Some(ms) = &mut self.master { ms.ident = self.show_ident; ms.tick(now, self.loop_together, self.loop_fixed, longest); }
+        // The master moved this PC to a seat (its Seat Map): switch once per new value.
+        // Not while a file dialog or another read is under way (it would be dropped): the next beacon says it again.
+        if self.master.is_none() && self.picking.is_none() && self.f.master_alive(now) {
+            if let Some(w) = seats::assigned(&self.f.master_assign, &self.args.name, self.last_assign.as_deref(), &self.seats) {
+                self.last_assign = Some(w.clone());
+                if w != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(w)); }
+            }
+        }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
         if asked != self.ident_seen { self.ident_seen = asked; self.dirty = true; }
         if self.master.is_none() && now >= self.next_ping {
@@ -1183,21 +1201,20 @@ impl App {
     }
 }
 
-/// Holds a file nobody else may open until this process ends (a crash frees it too). A second
-/// SyncPlayer cannot take it and says so (Akira 2026-12-03).
+/// A second SyncPlayer brings the first one's windows to the front and ends (single.rs).
 #[cfg(windows)]
 fn single_instance() -> Option<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt;
-    let path = std::env::temp_dir().join("SyncPlayer-win-player.lock");
-    match std::fs::OpenOptions::new().write(true).create(true).share_mode(0).open(&path) {
-        Ok(f) => Some(f),
-        Err(e) if e.raw_os_error() == Some(32) || e.raw_os_error() == Some(33) => fail("SyncPlayer is already running on this PC. Use that window (a test copy: start it with --multi)."),
-        Err(_) => None,
+    match single::claim(&std::env::temp_dir().join("SyncPlayer-win-player.lock")) {
+        Ok(held) => held,
+        Err(Some(pid)) if single::bring_to_front(pid) => {
+            eprintln!("SyncPlayer is already running (pid {pid}); brought it to the front. Use --multi for a test copy.");
+            std::process::exit(0)
+        }
+        Err(_) => fail("SyncPlayer is already running on this PC. Use that window (a test copy: start it with --multi)."),
     }
 }
 #[cfg(not(windows))]
 fn single_instance() -> Option<std::fs::File> { None }
-
 fn main() {
     let args = parse_args().unwrap_or_else(|e| fail(&e));
     // One SyncPlayer per PC: the second one tells and quits (--multi, --local and a test beacon port are exempt).

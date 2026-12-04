@@ -64,14 +64,16 @@ fn new_id() -> String {
 
 impl Master {
     /// `initial`: a schedule to continue (already in this PC's clock), so taking over is seamless.
-    /// `to`: extra addresses to send the beacon to (unicast, as the Mac's --to).
+    /// `to`: extra addresses to send the beacon to (unicast, as the Mac's --to). `here`: the port of
+    /// the followers on this PC: the beacon port this player listens on, so that a test copy
+    /// (--beacon-port) is not heard by the player in use.
     pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: crate::net::Broadcast,
-               bind: [u8; 4],
+               bind: [u8; 4], here: u16,
                name: String, ver: String, file: String) -> Result<Master, String> {
         let host = move || start.elapsed().as_secs_f64();
         let sock = UdpSocket::bind((std::net::Ipv4Addr::from(bind), CLOCK_PORT)).map_err(|e| format!("cannot open UDP {CLOCK_PORT} for the clock ({e})"))?;
         sock.set_broadcast(true).map_err(|e| format!("broadcast: {e}"))?;
-        let mut targets: Vec<SocketAddr> = vec![SocketAddr::from(([127, 0, 0, 1], BEACON_PORT))]; // followers on this PC
+        let mut targets: Vec<SocketAddr> = vec![SocketAddr::from(([127, 0, 0, 1], here))]; // followers on this PC
         for t in to {
             match format!("{t}:{BEACON_PORT}").parse::<SocketAddr>() {
                 Ok(a) => targets.push(a),
@@ -239,7 +241,7 @@ mod tests {
     use super::*;
 
     fn master(start: Instant) -> Master {
-        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], "t".into(), "0".into(), "".into()).unwrap()
+        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], 9, "t".into(), "0".into(), "".into()).unwrap()
     }
 
     #[test]
