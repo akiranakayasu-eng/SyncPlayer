@@ -19,6 +19,7 @@ readme = read("README.md")
 changelog = read("CHANGELOG.md")
 protocol = read("docs/protocol.md")
 model = read("Sources/SyncPlayer/AppModel.swift")
+keys_src = read("Sources/SyncPlayer/AppModel+Keys.swift")
 main = read("Sources/SyncPlayer/main.swift")
 cmds = read("Sources/SyncPlayer/ControlCommands.swift")
 proto_swift = read("Sources/SyncPlayer/Protocol.swift")
@@ -43,8 +44,7 @@ elif gv.group(1) != rel[0]: bad("D-1", f"guide is for v{gv.group(1)} but the new
 # D-2 Every key the code handles is in the guide's key table (section 9).
 keys_sec = section(guide, r"9\. キー")
 table = "\n".join(l for l in keys_sec.splitlines() if l.startswith("|"))
-body = model[model.index("func key(_ e: NSEvent)"):]
-body = body[: body.index("// MARK: status")]
+body = keys_src[keys_src.index("func key(_ e: NSEvent)"):]
 plain = body[body.rindex("guard let c = e.charactersIgnoringModifiers"):]
 code_keys = set()
 for m in re.finditer(r'case ((?:"[^"]+"(?:, )?)+)', plain):
