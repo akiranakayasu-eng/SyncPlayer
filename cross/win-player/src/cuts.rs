@@ -1,4 +1,4 @@
-//! The Cut of the footage whose details are open (CutsView.swift): make it, then the rectangle's
+//! The Cut of the chosen layer's footage, in Properties (CutsView.swift): make it, then the rectangle's
 //! numbers and the outline editor. A movie has at most one Cut. A Cut is a rectangle of the movie frame and, inside it, an
 //! outline of corners and Bezier curves; a layer can show a Cut instead of the whole movie.
 //! A submodule of panels.rs.
@@ -16,6 +16,9 @@ const I_POINT_OFF: &str = "\u{e32c}";
 const I_SWAP_IN_OUT: &str = "\u{e18c}";
 const I_FIT: &str = "\u{e09a}";
 const I_CLEAR: &str = "\u{e69a}";
+const I_ZOOM_OUT: &str = "\u{e30e}";
+pub(super) const I_ZOOM_IN: &str = "\u{e310}";
+const MAX_ZOOM: f32 = 16.0;
 
 /// How near (points) a press must be to take a point or a handle.
 const NEAR: f32 = 8.0;
@@ -25,9 +28,10 @@ const CYAN: Color32 = Color32::from_rgb(0, 220, 230);
 pub enum Tool { Move, #[default] Pen }
 
 /// What a held press is dragging: a point, one of its handles, the handles of a new pen point, the
-/// whole outline, the picked points together, a box around points, or nothing (a Shift-click).
+/// whole outline, the picked points together, a box around points, the view (Ctrl), or nothing (a
+/// Shift-click).
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize), Shape, Points, Marquee, Idle }
+pub enum Grip { Point(usize), Out(usize), In(usize), Pen(usize), Shape, Points, Marquee, Pan, Idle }
 
 #[derive(Default)]
 pub struct CutUi {
@@ -45,10 +49,15 @@ pub struct CutUi {
     tap_reduce: Option<usize>,
     /// Where the right-click menu was opened (the spot its items work on).
     menu_at: Option<Pos2>,
-    /// The outline was pressed just now: Delete and Ctrl+A are its own (taken by `section`).
-    pressed_here: bool,
+    /// The outline was pressed just now: Delete and Ctrl+A are its own (taken by `draw`).
+    pub(super) pressed_here: bool,
+    /// The view of the picture: how far it is zoomed in (0 or 1: all of it) and moved.
+    pub zoom: f32,
+    pub pan: egui::Vec2,
     /// The press under way: what it holds, the Cut as it was then, and where it began.
     drag: Option<(Grip, Cut, Pos2)>,
+    /// Where the view was when a drag of it began.
+    pan_from: egui::Vec2,
     /// The dimmed part drawn over the picture, and what it was made for.
     overlay: Option<(String, egui::TextureHandle)>,
 }
@@ -63,6 +72,19 @@ impl CutUi {
         }
     }
     pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
+    pub fn zoomed(&self) -> f32 { self.zoom.max(1.0) }
+    /// Zooms to `to` keeping the spot under `anchor` (from the window's top left) where it is.
+    fn set_zoom(&mut self, to: f32, anchor: egui::Vec2, window: egui::Vec2) {
+        let (now, to) = (self.zoomed(), to.clamp(1.0, MAX_ZOOM));
+        let spot = (anchor - self.pan) / now;
+        self.zoom = to;
+        self.pan = clamp_pan(anchor - spot * to, to, window);
+    }
+}
+
+/// The view moved no further than keeps the window covered.
+fn clamp_pan(pan: egui::Vec2, zoom: f32, window: egui::Vec2) -> egui::Vec2 {
+    vec2(pan.x.clamp(window.x * (1.0 - zoom), 0.0), pan.y.clamp(window.y * (1.0 - zoom), 0.0))
 }
 
 fn set(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
@@ -74,6 +96,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         e.cuts.selected = cut.map(|k| k.id.clone());
         (e.cuts.picked, e.cuts.drag) = (None, None);
         e.cuts.picks.clear();
+        (e.cuts.zoom, e.cuts.pan) = (1.0, egui::Vec2::ZERO);
         // An outline that is there already is for moving its points: start with the arrow.
         if cut.is_some_and(|k| k.shape.len() >= 3) { e.cuts.tool = Tool::Move; }
     }
@@ -119,8 +142,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         r.response.on_hover_text(tip);
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
-    editor(ui, p, t, &mut e.cuts, out, &c.id, k, video, still);
-    if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
+    editor(ui, v, p, t, &mut e.cuts, out, &c.id, k, video, still);
     ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
         "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
 }
@@ -128,10 +150,11 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
 /// corner, click and drag for a curve. Arrow tool: drag points and handles.
 #[allow(clippy::too_many_arguments)]
-fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
+fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
     s.picks.retain(|&i| i < cut.shape.len());
-    ui.horizontal(|ui| {
+    let mut zoom_by = None;
+    ui.horizontal_wrapped(|ui| {
         for (tool_, glyph, tip) in [(Tool::Move, I_CURSOR, l(p, "矢印: 点とハンドルをドラッグで動かす。空きをドラッグした枠で点を選ぶ", "Arrow: drag points and handles; drag a box on empty space to pick points")),
             (Tool::Pen, I_PEN, l(p, "ペン: クリックで角、ドラッグで曲線の点を足す。点をクリックすると消える（Alt でハンドルを片方だけ）", "Pen: click for a corner, drag for a curve point, click a point to delete it (Alt moves one handle)"))] {
             if ui.selectable_label(s.tool == tool_, icon(glyph, 13.0)).on_hover_text(tip).clicked() { s.tool = tool_; }
@@ -162,11 +185,37 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
             s.pick(None, false);
             set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
         }
+        ui.separator();
+        // the picture follows the playing position, so the shape is seen on moving video (Mac #121)
+        if tool(ui, if v.playing { I_PAUSE } else { I_PLAY }, v.is_master, l(p, "再生・停止（スペースキーでも）。編集中の形のまま映りを見られる。再生できるのは Master だけ", "Play / stop (also Space). Watch the picture through the shape while you edit. Only the Master plays")) {
+            out.push(Action::TogglePlay);
+        }
+        if tool(ui, I_ZOOM_OUT, s.zoomed() > 1.001, l(p, "縮小（Ctrl+スクロール・ピンチでも）", "Zoom out (also Ctrl+scroll or pinch)")) { zoom_by = Some(1.0 / 1.5); }
+        if tool(ui, I_ZOOM_IN, s.zoomed() < MAX_ZOOM, l(p, "拡大（Ctrl+スクロール・ピンチでも）。スクロールか Ctrl+ドラッグで見る所を動かす", "Zoom in (also Ctrl+scroll or pinch). Scroll or Ctrl+drag to move the view")) { zoom_by = Some(1.5); }
+        if tool(ui, I_RESET, s.zoomed() > 1.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（拡大・移動をやめる）", "Reset the view (no zoom, no pan)")) {
+            (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
+        }
     });
     let aspect = (video * cut.w / cut.h).clamp(0.2, 5.0) as f32;
     let mut size = vec2(ui.available_width(), ui.available_width() / aspect);
     if size.y > 260.0 { size = vec2(260.0 * aspect, 260.0); }
-    let (area, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    let (window, r) = ui.allocate_exact_size(size, egui::Sense::click_and_drag());
+    if let Some(by) = zoom_by { s.set_zoom(s.zoomed() * by, window.size() / 2.0, window.size()); }
+    // the wheel over the picture: Ctrl (or Alt) and a pinch zoom, else it moves a zoomed view
+    if let Some(over) = r.hover_pos() {
+        let (pinch, scroll, ctrl_alt) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta, i.modifiers.alt || i.modifiers.command));
+        let by = if pinch != 1.0 { pinch } else if ctrl_alt { ((scroll.x + scroll.y) / 200.0).exp() } else { 1.0 };
+        if by != 1.0 {
+            s.set_zoom(s.zoomed() * by, over - window.min, window.size());
+        } else if s.zoomed() > 1.001 && scroll != egui::Vec2::ZERO {
+            s.pan = clamp_pan(s.pan + scroll, s.zoomed(), window.size());
+        }
+        // taken here: the column does not scroll with it
+        if by != 1.0 || s.zoomed() > 1.001 { ui.input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO); }
+    }
+    s.pan = clamp_pan(s.pan, s.zoomed(), window.size());
+    // the whole picture, `zoom` times the window: points are measured on it
+    let area = Rect::from_min_size(window.min + s.pan, window.size() * s.zoomed());
     let at = |x: f64, y: f64| pos2(area.min.x + x as f32 * area.width(), area.min.y + y as f32 * area.height());
 
     // the right-click menu, as the Mac's: its point and line are the spot that was clicked
@@ -174,13 +223,16 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
     r.context_menu(|ui| menu(ui, p, s, out, clip, cut, area));
 
     // the press: begins on the box, goes on wherever the pointer goes
-    let (pressed, down, pointer, alt, shift) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift));
+    let (pressed, down, pointer, alt, shift, ctrl) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift, i.modifiers.command));
     if let Some(pointer) = pointer {
         if pressed && r.contains_pointer() && s.drag.is_none() {
             s.pressed_here = true;
             (s.pen_tap, s.tap_reduce) = (None, None);
             let mut start = cut.clone();
-            let grip = if let Some(grip) = hit(cut, &s.picks, pointer, area) {
+            let grip = if ctrl {
+                s.pan_from = s.pan;
+                Grip::Pan
+            } else if let Some(grip) = hit(cut, &s.picks, pointer, area) {
                 match grip {
                     // Shift-click adds or takes away a point
                     Grip::Point(i) if shift => { s.pick(Some(i), true); Grip::Idle }
@@ -220,7 +272,9 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
             let (grip, from) = (*grip, *from);
             let moved = pointer - from;
             if down && moved != vec2(0.0, 0.0) {
-                if grip == Grip::Marquee {
+                if grip == Grip::Pan {
+                    s.pan = clamp_pan(s.pan_from + moved, s.zoomed(), window.size());
+                } else if grip == Grip::Marquee {
                     let r = Rect::from_two_pos(from, pointer);
                     s.marquee.1 = Some(r);
                     s.picks = s.marquee.0.iter().copied().chain(start.shape.iter().enumerate().filter(|(_, q)| r.contains(at(q.x, q.y))).map(|(i, _)| i)).collect();
@@ -242,11 +296,12 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
         (s.pen_tap, s.tap_reduce, s.marquee.1) = (None, None, None);
     }
 
-    let painter = ui.painter_at(area.expand(5.0));
-    painter.rect_filled(area, 4.0, Color32::BLACK);
+    let picture = ui.painter_at(window);
+    let painter = ui.painter_at(window.expand(5.0));
+    picture.rect_filled(window, 4.0, Color32::BLACK);
     if let Some(tex) = still {
         let uv = Rect::from_min_size(pos2(cut.x as f32, cut.y as f32), vec2(cut.w as f32, cut.h as f32));
-        painter.image(tex, area, uv, Color32::WHITE);
+        picture.image(tex, area, uv, Color32::WHITE);
     }
     if cut.shape.len() >= 3 {
         // outside dimmed (inside when swapped)
@@ -257,7 +312,7 @@ fn editor(ui: &mut Ui, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &dim);
             s.overlay = Some((key, ui.ctx().load_texture("cut-outline", image, egui::TextureOptions::LINEAR)));
         }
-        if let Some((_, tex)) = &s.overlay { painter.image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
+        if let Some((_, tex)) = &s.overlay { picture.image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
         let outline: Vec<Pos2> = cut.flatten(1.0, 1.0).into_iter().map(|(x, y)| at(x, y)).collect();
         painter.add(egui::Shape::closed_line(outline, Stroke::new(1.5, Color32::WHITE)));
     } else if cut.shape.len() == 2 {
@@ -460,7 +515,7 @@ pub fn dragged(start: &Cut, grip: Grip, picks: &BTreeSet<usize>, by: (f64, f64),
         },
         Grip::Shape => { let all = (0..cut.shape.len()).collect(); shift_points(&mut cut, &all, by); }
         Grip::Points => shift_points(&mut cut, picks, by),
-        Grip::Marquee | Grip::Idle => {}
+        Grip::Marquee | Grip::Pan | Grip::Idle => {}
     }
     cut
 }
