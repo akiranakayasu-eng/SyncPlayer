@@ -1,6 +1,8 @@
 //! Show sharing (docs/protocol.md, "Show sharing"): the master serves its open show on TCP 47802
 //! (`GET /show`), and announces `sh` {id, rev, size, port} in its beacon; a follower whose copy has
-//! another `rev` fetches it. Only std is used (no HTTP or hash crates), so every OS port can copy it.
+//! another `rev` fetches it. The same server answers `GET /devices` and, for the footage of the show,
+//! `GET /footage…` (serve_footage.rs). Only std is used (no HTTP or hash crates), so every OS port can copy it.
+use crate::serve_footage::{self, Catalog};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -85,6 +87,7 @@ pub fn shareable(show_json: &str) -> Option<Vec<u8>> {
 pub struct ShowServer {
     current: Arc<Mutex<Option<(String, Vec<u8>)>>>, // (show id, bytes)
     devices: Arc<Mutex<Option<Vec<u8>>>>,           // the device list's JSON
+    footage: Arc<Catalog>,
     stop: Arc<AtomicBool>,
     pub port: u16,
 }
@@ -98,16 +101,17 @@ impl ShowServer {
         let devices: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let busy = Arc::new(AtomicUsize::new(0));
-        let (cur, dev, st) = (current.clone(), devices.clone(), stop.clone());
+        let footage: Arc<Catalog> = Arc::default();
+        let (cur, dev, foot, st) = (current.clone(), devices.clone(), footage.clone(), stop.clone());
         std::thread::spawn(move || {
             while !st.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((sock, _)) => {
-                        if busy.load(Ordering::SeqCst) >= 4 { continue; } // drop: at most 4 at once
+                        if busy.load(Ordering::SeqCst) >= MAX_CONNECTIONS { continue; } // drop
                         busy.fetch_add(1, Ordering::SeqCst);
-                        let (cur, dev, busy) = (cur.clone(), dev.clone(), busy.clone());
+                        let (cur, dev, foot, busy) = (cur.clone(), dev.clone(), foot.clone(), busy.clone());
                         std::thread::spawn(move || {
-                            let _ = answer(sock, &cur, &dev);
+                            let _ = answer(sock, &cur, &dev, &foot);
                             busy.fetch_sub(1, Ordering::SeqCst);
                         });
                     }
@@ -115,7 +119,7 @@ impl ShowServer {
                 }
             }
         });
-        Ok(ShowServer { current, devices, stop, port })
+        Ok(ShowServer { current, devices, footage, stop, port })
     }
 
     /// Sets the show to serve (the saved .syncshow text) and returns what the beacon should say,
@@ -129,6 +133,9 @@ impl ShowServer {
 
     pub fn clear(&self) { *self.current.lock().unwrap() = None; }
 
+    /// The footage on offer: (file name, file on this machine) of every movie and mask of the open show.
+    pub fn set_footage(&self, files: Vec<(String, std::path::PathBuf)>) { self.footage.set(files); }
+
     /// Sets the device list `GET /devices` answers (cut to 200 rows).
     pub fn set_devices(&self, list: &DeviceList) {
         let mut l = list.clone();
@@ -138,7 +145,10 @@ impl ShowServer {
 }
 
 impl Drop for ShowServer {
-    fn drop(&mut self) { self.stop.store(true, Ordering::SeqCst); }
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.footage.stop.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Time left until `end`, or a TimedOut error once it has passed (a socket timeout of 0 is refused).
@@ -170,16 +180,25 @@ fn write_by(sock: &mut TcpStream, end: Instant, mut data: &[u8]) -> std::io::Res
     Ok(())
 }
 
-/// The whole connection must be over within CONN_SECS (docs/protocol.md: the master closes after 3 s).
+/// A `/show` or `/devices` connection must be over within CONN_SECS (docs/protocol.md: the master
+/// closes after 3 s); footage takes as long as it takes (serve_footage.rs).
 const CONN_SECS: u64 = 3;
+/// Connections at once: 4 may be footage downloads, and the rest still answers.
+const MAX_CONNECTIONS: usize = 8;
 
-fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>) -> std::io::Result<()> {
+fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>, footage: &Catalog) -> std::io::Result<()> {
     let end = Instant::now() + Duration::from_secs(CONN_SECS);
     sock.set_nonblocking(false)?;
     let mut req = Vec::new();
     let ended = |r: &[u8]| r.windows(4).any(|w| w == b"\r\n\r\n") || r.windows(2).any(|w| w == b"\n\n");
     read_until(&mut sock, end, &mut req, 4096, ended)?;
     let line = String::from_utf8_lossy(&req);
+    let mut first = line.lines().next().unwrap_or("").split_whitespace();
+    if let (Some(m @ ("GET" | "HEAD")), Some(target)) = (first.next(), first.next()) {
+        if target == "/footage" || target.starts_with("/footage/") || target.starts_with("/footage?") {
+            return serve_footage::answer(&mut sock, m, target, &line, footage);
+        }
+    }
     let is = |path: &str| line.starts_with(&format!("GET {path} ")) || line.starts_with(&format!("GET {path}\r")) || line.starts_with(&format!("GET {path}\n"));
     let body = if is("/show") { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) }
         else if is("/devices") { dev.lock().unwrap().clone() } else { None };
