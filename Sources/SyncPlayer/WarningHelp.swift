@@ -8,8 +8,8 @@ enum WarningKind {
 
     static func of(_ t: String) -> WarningKind {
         func has(_ ws: String...) -> Bool { ws.contains { t.localizedCaseInsensitiveContains($0) } }
-        if has("マスクが読め", "can't read mask") { return .mask }
-        if has("素材がない", "clip missing") { return .clipMissing }
+        if has("マスクが読め", "can't read mask", "missing mask") { return .mask }
+        if has("素材がない", "clip missing", "missing movie", "missing clip") { return .clipMissing }
         if has("映像が開けない", "開けない", "can't open") { return .clipCantOpen }
         if has("読み込み中", "loading") { return .loading }
         if has("コマが届かない", "frames not arriving") { return .frames }

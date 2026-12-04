@@ -19,6 +19,11 @@ struct SeatMapView: View {
     @State private var renameText = ""
     /// The row selected in the list (highlighted); the right-click menu works on the row clicked.
     @State private var selectedSeat: String?
+    /// The list's column widths ("w0,w1,…"; 0 or empty = as wide as its words), set by dragging the
+    /// line between the column names; double-click the line to put one back (Akira 2026-12-04).
+    @AppStorage("ui.seatMap.cols") private var colSpec = ""
+    @State private var colMeasured: [Int: CGFloat] = [:]
+    @State private var colStart: [Int: CGFloat] = [:]
     @FocusState private var renameFocused: Bool
 
     /// One machine as the map shows it.
@@ -35,6 +40,8 @@ struct SeatMapView: View {
         var seat: String?
         /// Something to look at: another version, more than 1 ms off, a problem, two in one seat.
         var issue: String?
+        /// Another machine is in the same seat (shown by its own mark even when `issue` is something else).
+        var clash = false
     }
 
     private static let errLimit = 1.0   // ms, above this the card turns orange
@@ -83,7 +90,7 @@ struct SeatMapView: View {
                            ver: i.ver, warn: i.warn, seat: seat, issue: nil)
             let isMac = i.os == nil || i.os == "mac"
             if i.ver == "?" { d.issue = L("古い版", "old version") }
-            else if isMac && i.ver != AppModel.version { d.issue = L("版 \(i.ver)", "version \(i.ver)") }
+            else if isMac && i.ver != AppModel.version { d.issue = L("版 \(i.ver)", "another version \(i.ver)") }
             else if let w = i.warn { d.issue = w }
             else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
             return d
@@ -103,8 +110,9 @@ struct SeatMapView: View {
         // Two machines in one seat.
         let named = out.compactMap(\.seat)
         for i in out.indices {
-            if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1, out[i].issue == nil {
-                out[i].issue = L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")
+            if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1 {
+                out[i].clash = true
+                if out[i].issue == nil { out[i].issue = L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)") }
             }
         }
         for i in out.indices { out[i].id = i }
@@ -316,6 +324,10 @@ struct SeatMapView: View {
                         Text("Layers \(layers)")
                     }
                     .font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                    if d.clash, d.issue != nil, d.issue != L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)") {
+                        Text("⚠︎ " + L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                            .warningHelp("same seat")
+                    }
                     if let s = d.issue {
                         Text("⚠︎ " + s).font(.caption2).foregroundColor(.orange).lineLimit(2)
                             .warningHelp(s).help(L("押すと、何が起きたかと直し方が出る", "Click to see what happened and how to fix it"))
@@ -363,12 +375,47 @@ struct SeatMapView: View {
     // MARK: list
 
     /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
-    private func menu<V: View>(_ v: V, _ seat: Seat) -> some View {
+    private func colWidth(_ i: Int) -> CGFloat? {
+        let p = colSpec.split(separator: ",", omittingEmptySubsequences: false)
+        guard i < p.count, let w = Double(p[i]), w > 0 else { return nil }
+        return CGFloat(w)
+    }
+    private func setColWidth(_ i: Int, _ w: CGFloat?) {
+        var p = colSpec.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+        while p.count < 7 { p.append("0") }
+        p[i] = w.map { String(Int($0.rounded())) } ?? "0"
+        colSpec = p.joined(separator: ",")
+    }
+
+    /// A column name with the line at its right: drag to change the width, double-click for the auto width.
+    private func columnTitle(_ i: Int, _ title: String) -> some View {
+        Text(title).foregroundColor(.secondary).lineLimit(1)
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .frame(width: colWidth(i), alignment: .leading)
+            .background(GeometryReader { g in Color.clear.onAppear { colMeasured[i] = g.size.width }.onChange(of: g.size.width) { colMeasured[i] = $0 } })
+            .overlay(alignment: .trailing) {
+                Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 1, height: 12)
+                    .frame(width: 9).contentShape(Rectangle())
+                    .onHover { if $0 { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() } }
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { v in
+                            let base = colStart[i] ?? colWidth(i) ?? colMeasured[i] ?? 80
+                            colStart[i] = base
+                            setColWidth(i, max(36, base + v.translation.width))
+                        }
+                        .onEnded { _ in colStart[i] = nil })
+                    .onTapGesture(count: 2) { setColWidth(i, nil) }
+                    .help(L("ドラッグで列の幅を変える。ダブルクリックで自動の幅に戻す", "Drag to change the column width. Double-click for the automatic width"))
+            }
+    }
+
+    private func menu<V: View>(_ v: V, _ seat: Seat, col: Int? = nil) -> some View {
         // No gaps between the cells (the grid spacing is 0, the cells carry the padding), so the selected row is
         // one continuous band (Akira 2026-12-03).
         // maxHeight too: a cell shorter than its row (text beside the ⇄ / trash buttons) is stretched to the
         // row's height, so the band has no gaps above or below it.
         v.padding(.horizontal, 7).padding(.vertical, 3)
+            .frame(width: col.flatMap { colWidth($0) }, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
@@ -387,7 +434,7 @@ struct SeatMapView: View {
     }
 
     /// The Seat column: the name (double-click to rename in place) and the crown at its right.
-    @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool) -> some View {
+    @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool, clash: Bool = false) -> some View {
         if renamingSeat == seat.id {
             TextField("", text: $renameText)
                 .focused($renameFocused)
@@ -400,7 +447,12 @@ struct SeatMapView: View {
             menu(HStack(spacing: 4) {
                 Text(seat.name).foregroundColor(dim ? .secondary : .primary)
                 if crown { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
-            }, seat)
+                if clash {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.system(size: 10))
+                        .warningHelp("same seat")
+                        .help(L("同じ Seat に 2 台。押すと説明", "Two in one seat. Click for details"))
+                }
+            }, seat, col: 0)
             .onTapGesture(count: 2) { selectedSeat = seat.id; masterDo { renameText = seat.name; renamingSeat = seat.id } }
             .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
         }
@@ -409,8 +461,8 @@ struct SeatMapView: View {
     private func list(_ devs: [Device]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
-                ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
-                    Text($0).foregroundColor(.secondary).padding(.horizontal, 7).padding(.vertical, 3)
+                ForEach(Array(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"].enumerated()), id: \.offset) { i, t in
+                    columnTitle(i, t)
                 }
                 Color.clear.frame(width: 1, height: 1)
             }
@@ -420,23 +472,23 @@ struct SeatMapView: View {
                 if ds.isEmpty {
                     GridRow {
                         seatNameCell(seat, crown: false, dim: true)
-                        menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat)
-                        menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat); menu(Text("—"), seat)
-                        menu(Text("\(seat.outputs.count)"), seat)
+                        menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat, col: 1)
+                        menu(Text("—"), seat, col: 2); menu(Text("—"), seat, col: 3); menu(Text("—"), seat, col: 4); menu(Text("—"), seat, col: 5)
+                        menu(Text("\(seat.outputs.count)"), seat, col: 6)
                         rowActions(seat)
                     }
                     .foregroundColor(.secondary)
                 }
                 ForEach(ds) { d in
                     GridRow {
-                        seatNameCell(seat, crown: d.master, dim: false)
-                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat)
-                        menu(Text(kindName(d.os)), seat)
-                        menu(Text(d.master ? "Master" : "Follower"), seat)
+                        seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
+                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }, seat, col: 1)
+                        menu(Text(kindName(d.os)), seat, col: 2)
+                        menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
-                            .font(.system(size: 11, design: .monospaced)), seat)
-                        menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat)
-                        menu(Text("\(seat.outputs.count)"), seat)
+                            .font(.system(size: 11, design: .monospaced)), seat, col: 4)
+                        menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat, col: 5)
+                        menu(Text("\(seat.outputs.count)"), seat, col: 6)
                         if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat) }
                     }
                 }
