@@ -462,7 +462,7 @@ impl Loaded {
                 // A Cut: the part of the frame it takes, and its outline. A layer's own mask image works with it.
                 let cut = sh.cut(l);
                 let region = cut.map(|c| [c.x as f32, c.y as f32, c.w as f32, c.h as f32]).unwrap_or([0.0, 0.0, 1.0, 1.0]);
-                let outline = cut.filter(|c| c.shape.len() >= 3).map(|c| {
+                let outline = cut.filter(|c| !c.closed_paths().is_empty()).map(|c| {
                     let video = match found(&l.clip_id) { Some(Ok(m)) => m.width as f64 / (m.height.max(1)) as f64, _ => 16.0 / 9.0 };
                     c.mask_picture(video, 1024)
                 });

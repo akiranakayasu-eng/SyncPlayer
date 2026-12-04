@@ -6,10 +6,9 @@ use serde_json::{json, Value};
 
 type P = (f64, f64);
 
-/// The outline as a closed polyline in (u, v) (v points up), counter-clockwise.
+/// The outline (the first closed path, Mac #158) as a closed polyline in (u, v) (v points up), counter-clockwise.
 fn outline(cut: &Cut) -> Vec<P> {
-    let sh = &cut.shape;
-    if sh.len() < 3 { return vec![]; }
+    let Some(sh) = cut.closed_paths().first().copied() else { return vec![] };
     let steps = 16;
     let mut pts = vec![];
     for i in 0..sh.len() {
@@ -59,7 +58,7 @@ fn part(pts: &[P], a: usize, b: usize) -> Vec<P> {
 /// Each mesh point's place in the picture (u, v per point, in the order of `mesh`), or None when
 /// the Cut has no outline to follow.
 pub fn nodes(cut: &Cut, cols: usize, rows: usize) -> Option<Vec<f64>> {
-    if cut.shape.len() < 3 || cut.invert || cols < 2 || rows < 2 { return None; }
+    if cut.closed_paths().is_empty() || cut.invert || cols < 2 || rows < 2 { return None; }
     let pts = outline(cut);
     if pts.len() < 4 { return None; }
     let lo = pts.iter().fold(pts[0], |m, p| (m.0.min(p.0), m.1.min(p.1)));
@@ -161,7 +160,7 @@ mod tests {
     use crate::show::CutPoint;
 
     fn cut(points: &[P]) -> Cut {
-        Cut { id: "k".into(), name: "k".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false,
+        Cut { id: "k".into(), name: "k".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![],
             shape: points.iter().map(|&(x, y)| CutPoint { x, y, out: None, inn: None }).collect() }
     }
 

@@ -1262,7 +1262,7 @@ fn the_cut_editor_plays_zooms_and_pans() {
     let mut u = Ui2::new();
     let p = |x, y| CutPoint { x, y, out: None, inn: None };
     u.height = 1400.0;
-    u.view.clips[0].cuts = vec![Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.3, 0.3), p(0.7, 0.3), p(0.7, 0.7), p(0.3, 0.7)] }];
+    u.view.clips[0].cuts = vec![Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.3, 0.3), p(0.7, 0.3), p(0.7, 0.7), p(0.3, 0.7)] }];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
     u.edit.folded.remove("cut");
     for _ in 0..3 { u.frame(vec![]); }
@@ -1398,7 +1398,7 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     };
     let on = vec![Change::MeshFit { layer: "l1".into(), on: true }];
     let p = |x, y| CutPoint { x, y, out: None, inn: None };
-    let mut cut = Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![] };
+    let mut cut = Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![] };
     // no Cut, no outline, swapped inside out: nothing to follow
     assert!(ask(&mut u).is_empty());
     u.view.outputs[0].layers[0].cut = Some("k1".into());
@@ -1426,7 +1426,7 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
 #[test]
 fn a_layer_with_a_cut_is_only_marked() {
     let mut u = Ui2::new();
-    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 0.5, h: 1.0, invert: false, shape: vec![] }];
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 0.5, h: 1.0, invert: false, open: false, more: vec![], shape: vec![] }];
     u.view.outputs[0].layers[0].cut = Some("k1".into());
     u.height = 900.0;
     (u.edit.layer, u.prefs.right_tab) = (Some("l1".into()), 0);
@@ -1592,7 +1592,7 @@ fn the_cut_outline_is_edited_with_several_points() {
     use crate::show::{Cut, CutPoint};
     let mut u = Ui2::new();
     let p = |x, y| CutPoint { x, y, out: None, inn: None };
-    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
     u.height = 1400.0;
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
@@ -1671,7 +1671,7 @@ fn the_picked_points_of_a_cut_are_scaled_and_turned_by_their_box() {
     use crate::show::{Cut, CutPoint};
     let mut u = Ui2::new();
     let p = |x, y| CutPoint { x, y, out: None, inn: None };
-    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
     u.height = 1400.0;
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
@@ -1712,7 +1712,7 @@ fn the_cut_outline_has_the_menu_and_the_add_point_button() {
     use crate::show::{Cut, CutPoint};
     let mut u = Ui2::new();
     let p = |x, y| CutPoint { x, y, out: None, inn: None };
-    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
     u.height = 1400.0;
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
@@ -1746,7 +1746,7 @@ fn the_cut_outline_has_the_menu_and_the_add_point_button() {
     pick(&mut u, middle_of_top, "Select All Points");
     assert_eq!(u.edit.cuts.picks.len(), 4);
     assert_eq!(shape(&pick(&mut u, middle_of_top, "Swap Inside and Outside")).map(|c| c.invert), Some(true));
-    let asked = pick(&mut u, middle_of_top, "Delete the Whole Outline");
+    let asked = pick(&mut u, middle_of_top, "Delete Every Path");
     assert_eq!(shape(&asked).map(|c| c.shape.len()), Some(0));
     assert!(asked.iter().any(|a| matches!(a, Action::Notify(_))));
     // the button: after the picked point, in the middle of the next line
@@ -1818,4 +1818,65 @@ fn the_right_column_is_wide_enough_for_properties() {
         assert!(at.x > start, "{word} at {at:?}, the column starts at {start}");
     }
     assert!(!u.find_all("Scale").is_empty() || !u.find_all("Transform").is_empty(), "Properties shows the layer");
+}
+/// Closed paths (Mac #158): the pen draws an open path, its first point closes it, a click
+/// elsewhere then starts another path; a point of another path makes that one edited.
+#[test]
+fn the_pen_closes_a_path_on_its_first_point_and_draws_another() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.edit.folded.remove("cut");
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    assert_eq!(m.len(), 4, "{m:?}");
+    // the picture's place: the square's corners are at 0.2 and 0.8
+    let (tl, br) = (m[0], m[3]);
+    let size = (br - tl) / 0.6;
+    let origin = tl - size * 0.2;
+    let at = |x: f32, y: f32| origin + egui::vec2(x * size.x, y * size.y);
+    // what the editor asked for becomes the show (as the player does)
+    let keep = |u: &mut Ui2| -> Cut {
+        let c = u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(*cut) } else { None }).last().expect("the Cut changed");
+        u.view.clips[0].cuts = vec![c.clone()];
+        u.time_passes();
+        c
+    };
+    u.edit.cuts.tool = cuts::Tool::Pen;
+    u.take();
+    // the square is closed: the pen starts another path, open
+    u.click(at(0.05, 0.05));
+    let c = keep(&mut u);
+    assert_eq!((c.shape.len(), c.more.len(), c.more[0].open), (4, 1, true), "{c:?}");
+    assert_eq!(u.edit.cuts.ap, 1);
+    u.click(at(0.15, 0.05));
+    keep(&mut u);
+    u.click(at(0.05, 0.15));
+    let c = keep(&mut u);
+    assert_eq!((c.more[0].points.len(), c.more[0].open, c.closed_paths().len()), (3, true, 1), "the open path does not cut");
+    // its first point closes it
+    u.click(at(0.05, 0.05));
+    let c = keep(&mut u);
+    assert_eq!((c.more[0].points.len(), c.more[0].open, c.closed_paths().len()), (3, false, 2), "{c:?}");
+    // a click elsewhere with the pen: a third path
+    u.click(at(0.93, 0.93));
+    let c = keep(&mut u);
+    assert_eq!((c.path_count(), u.edit.cuts.ap), (3, 2));
+    // a point of the square (another path) with the arrow: the square is edited, the others stay
+    u.edit.cuts.tool = cuts::Tool::Move;
+    u.drag(at(0.2, 0.2), at(0.25, 0.25));
+    let c = keep(&mut u);
+    assert_eq!(u.edit.cuts.ap, 0);
+    assert!((c.shape[0].x - 0.25).abs() < 0.02, "{c:?}");
+    assert_eq!(c.more.len(), 2);
+    assert_eq!(c.more[0].points.len(), 3);
 }

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Cut closed paths (Windows):** a Cut can hold several paths, read and written as the Mac does (`open`, `paths`; one closed path is written as before). Only closed paths cut, all of them together (swap inside/outside for the whole); open paths are only lines. In the editor the pen starts an open path (yellow), clicking its first point (green ring) closes it, and after that a pen click elsewhere starts another path; other paths are drawn thin, pressing one of their points or inside one edits that path. The menu has "Delete This Path" and "Delete Every Path"; fit-to-shape uses the box around every closed path; the mesh fit follows the first closed path (Mac #158).
 - **Cut editor pointer (Windows):** with several points picked, the pointer already changes when it is only over the box: two-way arrows on its handles (straight on the sides, slanted on the corners), a turning arrow just outside a corner; the hand tool shows an open hand (closed while dragging) (Mac #158).
 - **Right column (Windows):** Properties is never narrower than 380, so its tools are not cut at the left (Mac #154).
 - **Preview (Windows):** right-click a layer to choose it and open its menu: Clear Properties (position/size/rotation, corner pin, mesh, all), Hide/Show, Duplicate, Bring Forward/Send Backward, Delete Layer (the movie stays in Footage); the same items end the mesh editing menu (Mac #152). The Cut editor zooms out to 50 % and the picture can be moved inside the window; like the preview it shows the zoom (as "View 200 %", only how the editor shows the picture; the Scale tooltip says it is a different thing), has a hand tool (double-click to show all, the preview's hand too) and the preview's background switch, and no magnifier buttons. Its "fit the frame to the shape" button now shows a crop mark.
@@ -43,6 +44,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Cut のクローズパス（1 つの Cut に複数のパス）**（Mac の #158 と同じ）: ファイルの `open` と `paths` を Mac と同じに読み書きする（パスが 1 つで閉じていれば前と同じ書き方）。切り抜きに使うのは閉じたパスだけで、全部を合わせた形になる（内外の入れ替えも全体に）。開いたパスは線だけ。編集窓ではペンで打つと開いたパス（黄色）になり、最初の点（緑の輪）をクリックすると閉じる。閉じたあとにペンで別の所をクリックすると別のパスを描ける。ほかのパスは細い線で描き、その点か中を押すとそのパスの編集に移る。メニューに「このパスを削除」「パス（形）を全部削除」。「枠を形に合わせる」は閉じたパス全部を囲む。メッシュを形に合わせるのは最初の閉じたパス。
 - **Windows: Cut 編集窓のポインタを、乗せただけで変える**（Mac の #158 と同じ）: 複数の点を選んだときの囲みのつまみの上では拡大縮小の矢印（辺は上下か左右、角は斜め）、角の少し外では回転の矢印、手のひらツールでは開いた手（ドラッグ中は握った手）。
 - **Windows: 右の Properties 欄を 380 より狭くしない**（Mac の #154 と同じ）: 道具の列より狭くなって左が切れることが無いようにした。
 - **Windows: Preview でレイヤーを右クリックするとメニュー、Cut の編集ウィンドウは 50% まで縮小**（2026-12-04、Mac の #152 などと同じ）: 右クリックでそのレイヤーを選び、「プロパティをクリア」（位置・大きさ・回転／四隅／メッシュ／変形すべて）、隠す・見せる、複製、手前へ・奥へ、レイヤーを消す（Footage の映像は残る）。メッシュ編集中のメニューの末尾にも同じ項目。Cut の編集ウィンドウは 50% まで縮小でき、縮小中は絵を窓の中で動かせる。Preview と同じく拡大率の表示（「表示 200 %」。編集窓の見え方だけで、Properties の「大きさ」とは別とホバーで説明）・手のひらツール（ダブルクリックで全体を表示。Preview の手のひらも同じ）・背景の切り替え（Preview と同じ設定）を足し、虫眼鏡の＋−は外した。「枠を形にぴったり合わせる」のアイコンを切り抜きの図にした。CI の自動試験で確認。

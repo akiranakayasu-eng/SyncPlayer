@@ -3,7 +3,7 @@
 //! outline of corners and Bezier curves; a layer can show a Cut instead of the whole movie.
 //! A submodule of panels.rs.
 use super::*;
-use crate::show::{Cut, CutPoint};
+use crate::show::{flatten_points, Cut, CutPath, CutPoint};
 use egui::{pos2, vec2, Pos2, Rect, Stroke};
 use std::collections::BTreeSet;
 
@@ -75,6 +75,8 @@ pub struct CutUi {
     pub hand: bool,
     /// The background switch was pressed: the preview's setting goes to the next one (taken by `draw`).
     pub next_background: bool,
+    /// The path being edited (0: the first one; Mac #158 `ap`). The editor works on `Cut::viewing(ap)`.
+    pub ap: usize,
 }
 
 impl CutUi {
@@ -144,7 +146,7 @@ pub fn wheel_zoom(unit: egui::MouseWheelUnit, delta: egui::Vec2, ctrl_alt: bool)
     }
 }
 
-fn set(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
+fn put(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
 
 #[allow(clippy::too_many_arguments)]
 pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView, still: Option<egui::TextureId>) {
@@ -155,8 +157,9 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         e.cuts.picks.clear();
         (e.cuts.zoom, e.cuts.pan) = (1.0, egui::Vec2::ZERO);
         e.cuts.follow_show();
+        e.cuts.ap = 0;
         // An outline that is there already is for moving its points: start with the arrow.
-        if cut.is_some_and(|k| k.shape.len() >= 3) { e.cuts.tool = Tool::Move; }
+        if cut.is_some_and(|k| !k.closed_paths().is_empty()) { e.cuts.tool = Tool::Move; }
     }
     ui.horizontal(|ui| {
         ui.add(egui::Label::new(icon(I_SCISSORS, 12.0).color(weak(ui))).selectable(false));
@@ -184,7 +187,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         return;
     };    let mut name = k.name.clone();
     if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(ui.available_width())).changed() {
-        set(out, &c.id, Cut { name, ..k.clone() });
+        put(out, &c.id, Cut { name, ..k.clone() });
     }
     let tip = l(p, "この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)");
     let rows: [(&str, f64, f64, f64, fn(&mut Cut, f64)); 4] = [("X", k.x, 0.0, 0.0, |c, v| c.x = v), ("Y", k.y, 0.0, 0.0, |c, v| c.y = v),
@@ -195,7 +198,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             let mut cut = k.clone();
             put(&mut cut, value);
             cut.clamp();
-            if cut != *k { set(out, &c.id, cut); }
+            if cut != *k { put(out, &c.id, cut); }
         }
         r.response.on_hover_text(tip);
     }
@@ -208,7 +211,14 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
 /// corner, click and drag for a curve. Arrow tool: drag points and handles.
 #[allow(clippy::too_many_arguments)]
-fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, video: f64, still: Option<egui::TextureId>) {
+fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, video: f64, still: Option<egui::TextureId>) {
+    // one path at a time (Mac #158): the editor's Cut has the active path as its shape; changes go back into it
+    s.ap = s.ap.min(full.path_count() - 1);
+    let ap = s.ap;
+    let view = full.viewing(ap);
+    let cut = &view;
+    let set = |out: &mut Vec<Action>, clip: &str, next: Cut| put(out, clip, full.merged(ap, next));
+    let has_closed = !full.closed_paths().is_empty();
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
     s.picks.retain(|&i| i < cut.shape.len());
     ui.horizontal_wrapped(|ui| {
@@ -217,30 +227,31 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             if ui.selectable_label(s.tool == tool_, icon(glyph, 13.0)).on_hover_text(tip).clicked() { s.tool = tool_; }
         }
         ui.separator();
-        if tool(ui, I_ADD_POINT, cut.shape.len() >= 3, l(p, "線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) {
+        if tool(ui, I_ADD_POINT, cut.shape.len() >= 2, l(p, "線の途中に点を足す（線の上をクリック・右クリックでも）。点を選んでいれば、その次の線の真ん中に足す", "Add a point on the line (click the line or right-click). With a point selected, adds one in the middle of the next line")) {
             let mut c = cut.clone();
-            let seg = s.picked.unwrap_or(c.shape.len() - 1);
+            let seg = s.picked.unwrap_or(c.shape.len() - 1).min(c.shape.len() - if c.open { 2 } else { 1 });
             let i = insert_point(&mut c, seg, 0.5);
             s.pick(Some(i), false);
             set(out, clip, c);
         }
-        if tool(ui, I_WAND, !s.picks.is_empty() && cut.shape.len() >= 3, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected points between corner and curve")) {
+        if tool(ui, I_WAND, !s.picks.is_empty() && cut.shape.len() >= 2, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected points between corner and curve")) {
             set(out, clip, toggle_smooth_all(cut, &s.picks));
         }
         if tool(ui, I_POINT_OFF, !s.picks.is_empty(), l(p, "選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（Ctrl+Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (Ctrl+Z brings it back)")) {
-            set(out, clip, delete_points(cut, &s.picks));
+            let left = delete_points(cut, &s.picks);
+            if left.shape.is_empty() { s.ap = 0; }
+            set(out, clip, left);
             s.pick(None, false);
         }
-        if tool(ui, I_SWAP_IN_OUT, cut.shape.len() >= 3, l(p, "内と外を入れ替える", "Swap inside and outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
-        if tool(ui, I_FIT, cut.shape.len() >= 3 && !cut.invert, l(p, "枠を形にぴったり合わせる（レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (the layer's frame, corners and mesh then sit on the shape)")) {
+        if tool(ui, I_SWAP_IN_OUT, has_closed, l(p, "内と外を入れ替える", "Swap inside and outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+        if tool(ui, I_FIT, has_closed && !cut.invert, l(p, "枠を形にぴったり合わせる（すべての閉じたパスを囲む。レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (around every closed path; the layer's frame, corners and mesh then sit on the shape)")) {
             s.pick(None, false);
-            let mut c = cut.clone();
+            let mut c = full.clone();
             c.fit_rect_to_shape();
-            set(out, clip, c);
+            put(out, clip, c);
         }
-        if tool(ui, I_CLEAR, !cut.shape.is_empty(), l(p, "形を消して長方形に戻す", "Clear the outline (back to the rectangle)")) {
-            s.pick(None, false);
-            set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
+        if tool(ui, I_CLEAR, !cut.shape.is_empty() || !full.more.is_empty(), l(p, "パス（形）を全部消して長方形に戻す（Ctrl+Z で戻せる）", "Delete every path (back to the rectangle; Ctrl+Z brings it back)")) {
+            delete_all_paths(p, s, out, clip, full);
         }
         ui.separator();
         // the window's own play / stop (Mac #149): not the show's, so a follower can use it and nothing is sent
@@ -311,7 +322,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
 
     // the right-click menu, as the Mac's: its point and line are the spot that was clicked
     if r.secondary_clicked() { s.menu_at = r.interact_pointer_pos(); s.pressed_here = true; }
-    r.context_menu(|ui| menu(ui, p, s, out, clip, cut, area));
+    r.context_menu(|ui| menu(ui, p, s, out, clip, full, ap, area));
 
     // the press: begins on the box, goes on wherever the pointer goes
     let (pressed, down, pointer, alt, shift, ctrl) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift, i.modifiers.command));
@@ -323,6 +334,12 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             let grip = if ctrl || s.hand {
                 s.pan_from = s.pan;
                 Grip::Pan
+            } else if s.tool == Tool::Pen && cut.open && cut.shape.len() >= 3 && on_screen((cut.shape[0].x, cut.shape[0].y), area).distance(pointer) <= NEAR {
+                // the pen on the first point of an open path closes it (Illustrator): it cuts from now on
+                set(out, clip, Cut { open: false, ..cut.clone() });
+                s.pick(None, false);
+                out.push(Action::Notify(l(p, "パスを閉じました。ペンで別の所をクリックすると、別のパスを描けます", "Path closed. Click elsewhere with the pen to draw another path").to_string()));
+                Grip::Idle
             } else if let Some(grip) = xform_hit(cut, &s.picks, pointer, area) {
                 // the box is taken before the points; a click (no drag) on a point under it still picks as before
                 if let Some(Grip::Point(i)) = hit(cut, &s.picks, pointer, area) {
@@ -337,27 +354,48 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                     Grip::Point(i) if s.picks.contains(&i) && s.picks.len() > 1 => { s.tap_reduce = Some(i); Grip::Points }
                     Grip::Point(i) => {
                         s.pick(Some(i), false);
-                        if s.tool == Tool::Pen && cut.shape.len() >= 3 { s.pen_tap = Some(i); }
+                        if s.tool == Tool::Pen && (cut.is_closed() || cut.open) { s.pen_tap = Some(i); }
                         grip
                     }
                     _ => grip,
                 }
+            } else if let Some((j, i)) = other_point(full, ap, pointer, area) {
+                // a point of another path: that path is the one edited from now on, and the point is picked
+                s.ap = j;
+                start = full.viewing(j);
+                s.pick(Some(i), false);
+                Grip::Point(i)
             } else if let Some((seg, at_t)) = line_hit(cut, pointer, area) {
                 // on the line: a point is added there (pen or arrow); a drag right away moves it
                 let i = insert_point(&mut start, seg, at_t);
                 s.pick(Some(i), false);
                 set(out, clip, start.clone());
                 Grip::Point(i)
-            } else if inside(cut, pointer, area) {
-                if !shift { s.pick(None, false); }
+            } else if let Some(j) = closed_path_at(full, ap, pointer, area) {
+                // inside a closed path: a drag moves that whole path (it becomes the one edited)
+                if j != ap { s.ap = j; start = full.viewing(j); s.pick(None, false); }
+                else if !shift { s.pick(None, false); }
                 Grip::Shape
             } else if s.tool == Tool::Pen {
                 let (x, y) = unit(pointer, area);
-                start.shape.push(CutPoint { x, y, out: None, inn: None });
-                let i = start.shape.len() - 1;
-                s.pick(Some(i), false);
-                set(out, clip, start.clone());
-                Grip::Pen(i)
+                let point = CutPoint { x, y, out: None, inn: None };
+                if cut.is_closed() {
+                    // the path edited is closed: a new path starts here (open until its first point is clicked)
+                    let mut c = full.clone();
+                    c.more.push(CutPath { points: vec![point], open: true });
+                    s.ap = c.path_count() - 1;
+                    start = c.viewing(s.ap);
+                    put(out, clip, c);
+                    s.pick(Some(0), false);
+                    Grip::Pen(0)
+                } else {
+                    if start.shape.is_empty() { start.open = true; }   // the first path starts open too
+                    start.shape.push(point);
+                    let i = start.shape.len() - 1;
+                    s.pick(Some(i), false);
+                    set(out, clip, start.clone());
+                    Grip::Pen(i)
+                }
             } else {
                 // empty space with the arrow: a box that picks the points inside it (Shift adds)
                 s.marquee = (if shift { s.picks.clone() } else { BTreeSet::new() }, None);
@@ -389,7 +427,12 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     if !down {
         if let Some((_, _, from)) = s.drag.take() {
             if pointer.map(|q| q.distance(from) < 3.0).unwrap_or(true) {
-                if let Some(i) = s.pen_tap { set(out, clip, delete_points(cut, &[i].into())); s.pick(None, false); }
+                if let Some(i) = s.pen_tap {
+                    let left = delete_points(cut, &[i].into());
+                    if left.shape.is_empty() { s.ap = 0; }
+                    set(out, clip, left);
+                    s.pick(None, false);
+                }
                 else if let Some(i) = s.tap_reduce { s.pick(Some(i), false); }
                 else if let Some(i) = s.tap_toggle { s.pick(Some(i), true); }
             }
@@ -424,20 +467,37 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         let uv = Rect::from_min_size(pos2(cut.x as f32, cut.y as f32), vec2(cut.w as f32, cut.h as f32));
         picture.image(tex, area, uv, Color32::WHITE);
     }
-    if cut.shape.len() >= 3 {
-        // outside dimmed (inside when swapped)
-        let key = format!("{:?}{}{video:.4}{:.4}", cut.shape, cut.invert, cut.w / cut.h);
+    if has_closed {
+        // outside every closed path dimmed (inside, when swapped; Mac #158)
+        let key = format!("{:?}{:?}{}{}{video:.4}{:.4}", full.shape, full.more, full.open, full.invert, full.w / full.h);
         if s.overlay.as_ref().map(|o| o.0 != key).unwrap_or(true) {
-            let (w, h, mask) = cut.mask_picture(video, 384);
+            let (w, h, mask) = full.mask_picture(video, 384);
             let dim: Vec<u8> = mask.chunks(4).flat_map(|px| [0, 0, 0, ((255 - px[0]) as u32 * 150 / 255) as u8]).collect();
             let image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &dim);
             s.overlay = Some((key, ui.ctx().load_texture("cut-outline", image, egui::TextureOptions::LINEAR)));
         }
         if let Some((_, tex)) = &s.overlay { picture.image(tex.id(), area, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE); }
-        let outline: Vec<Pos2> = cut.flatten(1.0, 1.0).into_iter().map(|(x, y)| at(x, y)).collect();
-        painter.add(egui::Shape::closed_line(outline, Stroke::new(1.5, Color32::WHITE)));
-    } else if cut.shape.len() == 2 {
-        painter.line_segment([at(cut.shape[0].x, cut.shape[0].y), at(cut.shape[1].x, cut.shape[1].y)], Stroke::new(1.5, Color32::WHITE));
+    }
+    // the other paths: thin lines and small points (press one to edit it); open ones yellow
+    for j in (0..full.path_count()).filter(|&j| j != ap) {
+        let q = full.path(j);
+        if q.points.len() < 2 { continue; }
+        let line: Vec<Pos2> = flatten_points(&q.points, q.open, 1.0, 1.0).into_iter().map(|(x, y)| at(x, y)).collect();
+        let stroke = Stroke::new(1.0, if q.open { Color32::YELLOW.gamma_multiply(0.8) } else { Color32::from_white_alpha(215) });
+        painter.add(if q.open { egui::Shape::line(line, stroke) } else { egui::Shape::closed_line(line, stroke) });
+        for pt in &q.points {
+            painter.rect(Rect::from_center_size(at(pt.x, pt.y), vec2(5.0, 5.0)), 0.0, Color32::from_white_alpha(205), Stroke::new(0.5, Color32::BLACK), egui::StrokeKind::Middle);
+        }
+    }
+    // the path edited: white when closed, yellow while open (it does not cut yet)
+    if cut.shape.len() >= 2 {
+        let line: Vec<Pos2> = cut.flatten(1.0, 1.0).into_iter().map(|(x, y)| at(x, y)).collect();
+        let stroke = Stroke::new(1.5, if cut.open { Color32::YELLOW } else { Color32::WHITE });
+        painter.add(if cut.open { egui::Shape::line(line, stroke) } else { egui::Shape::closed_line(line, stroke) });
+    }
+    // with the pen, the first point of an open path closes it: a green ring shows it
+    if s.tool == Tool::Pen && cut.open && cut.shape.len() >= 3 {
+        painter.circle_stroke(at(cut.shape[0].x, cut.shape[0].y), 8.0, Stroke::new(2.0, Color32::from_rgb(60, 200, 90)));
     }
     for (i, point) in cut.shape.iter().enumerate() {
         let here = at(point.x, point.y);
@@ -460,7 +520,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         painter.rect(m, 0.0, Color32::from_rgba_unmultiplied(0, 220, 230, 30), Stroke::new(1.0, CYAN), egui::StrokeKind::Middle);
     }
     // where a click would add a point (+ on the line) or, with the pen, delete one (- on the point)
-    if let Some(q) = r.hover_pos().filter(|&q| s.drag.is_none() && cut.shape.len() >= 3 && xform_hit(cut, &s.picks, q, area).is_none()) {
+    if let Some(q) = r.hover_pos().filter(|&q| s.drag.is_none() && cut.shape.len() >= 2 && xform_hit(cut, &s.picks, q, area).is_none()) {
         let point = hit(cut, &s.picks, q, area);
         if let (None, Some((seg, at_t))) = (point, line_hit(cut, q, area)) {
             let (x, y) = segment_point(cut, seg, at_t);
@@ -468,20 +528,25 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             painter.circle(c, 6.0, Color32::from_rgb(60, 200, 90), Stroke::new(1.0, Color32::BLACK));
             painter.line_segment([c - vec2(3.5, 0.0), c + vec2(3.5, 0.0)], Stroke::new(1.5, Color32::BLACK));
             painter.line_segment([c - vec2(0.0, 3.5), c + vec2(0.0, 3.5)], Stroke::new(1.5, Color32::BLACK));
-        } else if let (Tool::Pen, Some(Grip::Point(i))) = (s.tool, point) {
+        } else if let (Tool::Pen, Some(Grip::Point(i))) = (s.tool, point.filter(|&g| !(cut.open && g == Grip::Point(0)))) {
             let c = at(cut.shape[i].x, cut.shape[i].y);
             painter.circle_filled(c, 7.0, Color32::from_rgb(220, 60, 50));
             painter.line_segment([c - vec2(4.0, 0.0), c + vec2(4.0, 0.0)], Stroke::new(1.8, Color32::WHITE));
         }
     }
-    let words = if cut.shape.len() < 3 { l(p, "ペンで 3 点以上クリックすると形ができる（まだ長方形のまま）", "Click 3 or more points with the pen to make a shape (still the plain rectangle)").to_string() }
+    let words = if !has_closed { l(p, "ペンで点を打ち、最初の点をクリックすると閉じて形（クローズパス）になる。開いたままの線（オープンパス）は切り抜きに使わない。閉じたあとにペンで別の所をクリックすると、別のパスを描ける",
+        "Click points with the pen, then click the first point to close the path. An open path is not used for the cut. After closing, click elsewhere with the pen to draw another path").to_string() }
         else if p.japanese { format!("{} 点。形の中をドラッグで形ごと動かす。矢印で空きをドラッグした枠・Shift クリック・Ctrl+A で点を複数選べる。線の上をクリックで点を足す（ペンで点をクリックすると消える）。ハンドルで曲線", cut.shape.len()) }
         else { format!("{} points. Drag inside the shape to move all of it. With the arrow, drag a box on empty space, Shift-click or press Ctrl+A to pick several points. Click the line to add a point (with the pen, click a point to delete it). Drag handles for curves", cut.shape.len()) };
     ui.add(egui::Label::new(RichText::new(words).size(t.small).color(weak(ui))).wrap());
 }
 
 /// The items of the outline's right-click menu (CutsView.swift `contextItems`).
-fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, cut: &Cut, area: Rect) {
+#[allow(clippy::too_many_arguments)]
+fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, ap: usize, area: Rect) {
+    let view = full.viewing(ap);
+    let cut = &view;
+    let set = |out: &mut Vec<Action>, clip: &str, next: Cut| put(out, clip, full.merged(ap, next));
     let Some(at) = s.menu_at else { return };
     let point = match hit(cut, &BTreeSet::new(), at, area) { Some(Grip::Point(i)) => Some(i), _ => None };
     let line = if point.is_none() { line_hit(cut, at, area) } else { None };
@@ -503,7 +568,9 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
     let take = |s: &mut CutUi| if let Some(i) = point { if !s.picks.contains(&i) { s.pick(Some(i), false); } };
     if item(ui, point.is_some(), l(p, "この頂点を削除", "Delete This Point")) {
         take(s);
-        set(out, clip, delete_points(cut, &s.picks));
+        let left = delete_points(cut, &s.picks);
+        if left.shape.is_empty() { s.ap = 0; }
+        set(out, clip, left);
         s.pick(None, false);
     }
     if item(ui, point.is_some(), l(p, "この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve")) {
@@ -511,12 +578,37 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
         set(out, clip, toggle_smooth_all(cut, &s.picks));
     }
     if item(ui, has, l(p, "すべての点を選ぶ", "Select All Points")) { s.select_all(cut.shape.len()); }
-    if item(ui, has, l(p, "パス（形）を全部削除", "Delete the Whole Outline")) {
+    if item(ui, has, l(p, "このパスを削除", "Delete This Path")) {
         s.pick(None, false);
-        set(out, clip, Cut { shape: vec![], invert: false, ..cut.clone() });
-        out.push(Action::Notify(l(p, "形を消しました（Ctrl+Z で戻せます）", "Outline deleted (Ctrl+Z brings it back)").to_string()));
+        s.ap = 0;
+        let mut c = full.clone();
+        if ap == 0 { (c.shape, c.open) = (vec![], false); } else if ap - 1 < c.more.len() { c.more.remove(ap - 1); }
+        c.normalize_paths();
+        put(out, clip, c);
+        out.push(Action::Notify(l(p, "このパスを消しました（Ctrl+Z で戻せます）", "This path deleted (Ctrl+Z brings it back)").to_string()));
     }
-    if item(ui, has, l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+    if item(ui, has || !full.more.is_empty(), l(p, "パス（形）を全部削除", "Delete Every Path")) { delete_all_paths(p, s, out, clip, full); }
+    if item(ui, !full.closed_paths().is_empty(), l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+}
+
+/// Every path goes (back to the rectangle), as the Mac's deleteAllPaths.
+fn delete_all_paths(p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut) {
+    s.pick(None, false);
+    s.ap = 0;
+    put(out, clip, Cut { shape: vec![], open: false, more: vec![], invert: false, ..full.clone() });
+    out.push(Action::Notify(l(p, "パスを全部消しました（Ctrl+Z で戻せます）", "Every path deleted (Ctrl+Z brings it back)").to_string()));
+}
+
+/// A point of a path other than the one edited under the press: (path, point).
+pub fn other_point(full: &Cut, ap: usize, at: Pos2, area: Rect) -> Option<(usize, usize)> {
+    (0..full.path_count()).filter(|&j| j != ap).find_map(|j| {
+        full.path(j).points.iter().enumerate().rev().find(|(_, q)| on_screen((q.x, q.y), area).distance(at) <= NEAR).map(|(i, _)| (j, i))
+    })
+}
+
+/// The closed path whose inside is under the press; the one edited is looked at first.
+pub fn closed_path_at(full: &Cut, ap: usize, at: Pos2, area: Rect) -> Option<usize> {
+    std::iter::once(ap).chain((0..full.path_count()).filter(|&j| j != ap)).find(|&j| inside(&full.viewing(j), at, area))
 }
 
 /// A press as fractions of the box, kept inside it.
@@ -632,10 +724,11 @@ fn segment_point(cut: &Cut, seg: usize, t: f64) -> (f64, f64) {
 
 /// The spot of the outline's line nearest the press (within 7 points): (segment, how far along it).
 pub fn line_hit(cut: &Cut, at: Pos2, area: Rect) -> Option<(usize, f64)> {
-    if cut.shape.len() < 3 { return None; }
+    if cut.shape.len() < 2 { return None; }
     let mut best = None;
     let mut near = 7.0;
-    for seg in 0..cut.shape.len() {
+    // an open path has no side from its last point back to the first
+    for seg in 0..cut.shape.len() - usize::from(cut.open) {
         for k in 1..32 {
             let t = k as f64 / 32.0;
             let (x, y) = segment_point(cut, seg, t);
@@ -664,7 +757,7 @@ pub fn insert_point(cut: &mut Cut, seg: usize, t: f64) -> usize {
 
 /// Whether the press is inside the outline (even-odd).
 pub fn inside(cut: &Cut, at: Pos2, area: Rect) -> bool {
-    if cut.shape.len() < 3 || !area.contains(at) { return false; }
+    if !cut.is_closed() || !area.contains(at) { return false; }
     let (x, y) = (((at.x - area.min.x) / area.width()) as f64, ((at.y - area.min.y) / area.height()) as f64);
     let poly = cut.flatten(1.0, 1.0);
     (0..poly.len()).filter(|&i| {
@@ -733,11 +826,13 @@ pub fn dragged(start: &Cut, grip: Grip, picks: &BTreeSet<usize>, by: (f64, f64),
 pub fn toggle_smooth(cut: &Cut, i: usize) -> Cut {
     let mut c = cut.clone();
     let n = c.shape.len();
-    if i >= n || n < 3 { return c; }
+    if i >= n || n < 2 { return c; }
     if c.shape[i].out.is_some() || c.shape[i].inn.is_some() {
         (c.shape[i].out, c.shape[i].inn) = (None, None);
     } else {
-        let (a, b, p) = (c.shape[(i + n - 1) % n].clone(), c.shape[(i + 1) % n].clone(), c.shape[i].clone());
+        // an open path has no side before its first point or after its last one
+        let (a, b) = if c.open { (c.shape[i.saturating_sub(1)].clone(), c.shape[(i + 1).min(n - 1)].clone()) } else { (c.shape[(i + n - 1) % n].clone(), c.shape[(i + 1) % n].clone()) };
+        let p = c.shape[i].clone();
         let (dx, dy) = ((b.x - a.x) / 6.0, (b.y - a.y) / 6.0);
         c.shape[i].out = Some((p.x + dx, p.y + dy));
         c.shape[i].inn = Some((p.x - dx, p.y - dy));
@@ -755,7 +850,9 @@ pub fn toggle_smooth_all(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
 pub fn delete_points(cut: &Cut, picks: &BTreeSet<usize>) -> Cut {
     let mut c = cut.clone();
     for &i in picks.iter().rev() { if i < c.shape.len() { c.shape.remove(i); } }
-    if c.shape.len() < 3 { c.shape.clear(); }
+    // fewer than 3 points is no closed path; an open one goes with its last point
+    if !c.open && c.shape.len() < 3 { c.shape.clear(); }
+    if c.shape.is_empty() { c.open = false; }
     c
 }
 
@@ -790,7 +887,7 @@ mod tests {
 
     fn square() -> Cut {
         let p = |x, y| CutPoint { x, y, out: None, inn: None };
-        Cut { id: "k1".into(), name: "Cut 1".into(), x: 0.0, y: 0.0, w: 0.5, h: 0.5, invert: false, shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] }
+        Cut { id: "k1".into(), name: "Cut 1".into(), x: 0.0, y: 0.0, w: 0.5, h: 0.5, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] }
     }
 
     #[test]
