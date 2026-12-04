@@ -78,17 +78,11 @@ fn set_cut_id(layer: &mut Value, cut: Option<&str>) {
     }
 }
 
-/// Corners and mesh were set for another picture: they start again from the frame.
-fn reset_shape(layer: &mut Value) {
-    if let Some(look) = layer.get_mut("look").and_then(|v| v.as_object_mut()) {
-        look.remove("corners");
-        look.remove("meshTan");
-        if look.contains_key("mesh") { look.insert("mesh".into(), json!([])); }
-    }
-}
-
 /// One Cut per movie, and every layer shows its movie's Cut (Show.swift enforceOneCut). A layer
-/// that takes up a Cut (or loses it) starts again from the frame. true: something changed.
+/// that takes up a Cut (or loses it) keeps its corner pin and mesh (Akira 2026-12-04): they are
+/// fractions of the picture's own frame, so they still fit when the picture becomes the Cut's part.
+/// A mesh that follows the Cut's shape is made again afterwards (meshfit::refresh). true: something
+/// changed.
 pub fn enforce_one_cut(doc: &mut Value) -> bool {
     let mut changed = false;
     for c in doc.get_mut("clips").and_then(Value::as_array_mut).into_iter().flatten() {
@@ -102,7 +96,6 @@ pub fn enforce_one_cut(doc: &mut Value) -> bool {
         let w = want.get(text(l, "clipID")).map(String::as_str);
         if l.get("cutID").and_then(Value::as_str) != w {
             set_cut_id(l, w);
-            reset_shape(l);
             changed = true;
         }
     });
@@ -977,12 +970,13 @@ mod tests {
         let mut d = one_movie_two_layers();
         apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k1".into() }).unwrap();
         apply(&mut d, &Change::AddCut { clip: "c1".into(), id: "k2".into() }).unwrap();
-        // one Cut, the whole frame; every layer of the movie shows it at once, from the frame again
+        // one Cut, the whole frame; every layer of the movie shows it at once
         let cuts = d["clips"][0]["cuts"].as_array().unwrap();
         assert_eq!((cuts.len(), cuts[0]["id"].as_str(), cuts[0]["w"].as_f64(), cuts[0]["name"].as_str()), (1, Some("k1"), Some(1.0), Some("Cut")));
         assert_eq!((layer(&d, 0)["cutID"].as_str(), layer(&d, 1)["cutID"].as_str()), (Some("k1"), Some("k1")));
-        let l = layer(&d, 0);
-        assert_eq!((l["look"].get("corners"), l["look"].get("meshTan"), l["look"]["mesh"].as_array().map(|a| a.len()), l["look"]["scale"].as_f64()), (None, None, Some(0), Some(2.0)));
+        // the corner pin, the mesh and its handles stay as they were
+        let shaped = one_movie_two_layers()["seats"][0]["outputs"][0]["layers"][0]["look"].clone();
+        assert_eq!(layer(&d, 0)["look"], shaped);
         // a layer that comes to the movie shows its Cut too
         apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c1".into(), id: "l3".into() }).unwrap();
         assert_eq!(layer(&d, 2)["cutID"], "k1");
@@ -1001,6 +995,22 @@ mod tests {
         apply(&mut d, &Change::RemoveCut { clip: "c1".into(), cut: "k1".into() }).unwrap();
         assert!(d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().all(|l| l.get("cutID").is_none()));
         assert!(d["clips"][0].get("cuts").is_none());
+        assert_eq!(layer(&d, 0)["look"], shaped, "deleting the Cut keeps them too");
+    }
+    #[test]
+    fn a_layer_moved_to_a_movie_with_another_cut_keeps_its_shape_and_a_following_mesh_is_made_again() {
+        let part = |x: f64| json!([{ "x": 0, "y": 0 }, { "x": x, "y": 0 }, { "x": x, "y": 1 }, { "x": 0, "y": 1 }]);
+        let moved: Vec<f64> = (0..18).map(|i| if i == 8 { 0.1 } else { 0.0 }).collect();
+        let look = json!({ "corners": [0,0,1,0,1,1,0,1], "mesh": moved, "meshTan": [0.1], "meshFitOn": true, "meshCols": 2, "meshRows": 2, "meshFit": [] });
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(1.0) }] },
+                { "id": "c2", "path": "b.mp4", "cuts": [{ "id": "k2", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(0.5) }] } ],
+            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k1", "look": look.clone() }] }] }] });
+        apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c2".into() }).unwrap();
+        let l = layer_mut(&mut d, "l1").unwrap().clone();
+        assert_eq!(l["cutID"], "k2");
+        for key in ["corners", "mesh", "meshTan"] { assert_eq!(l["look"][key], look[key], "{key}"); }
+        // the lattice is the new Cut's: its right edge at the middle of the picture
+        assert!((l["look"]["meshFit"][4].as_f64().unwrap() - 0.5).abs() < 1e-6, "{}", l["look"]["meshFit"]);
     }
     #[test]
     fn duplicating_a_layer_with_a_cut_copies_the_movie_entry_and_the_cut() {
