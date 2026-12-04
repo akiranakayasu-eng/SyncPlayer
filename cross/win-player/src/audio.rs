@@ -159,6 +159,9 @@ impl Sound {
 
     pub fn reading(&self) -> bool { self.loading.is_some() }
 
+    /// The file of the sound was replaced: read it again.
+    pub fn forget(&mut self) { self.have = None; }
+
     pub fn meter(&self) -> Option<Meter> {
         let e = f32::from_bits(self.shared.error_ms.load(Ordering::Relaxed));
         (self.stream.is_some() && e.is_finite()).then(|| Meter { error_ms: e,
