@@ -295,7 +295,7 @@ func isMaster_help(_ on: Bool) -> String {
 /// Which seat the control window is editing (Akira 2026-12-05): a badge in the top row, "Seat B" tags on the
 /// panels' titles, an orange band with a way back, and an orange frame on the Preview. Nothing shows while the
 /// show has one seat; on this Mac's own seat only the grey badge "This Mac: Seat A".
-struct SeatBadge: View {
+struct EditSeatBadge: View {
     @ObservedObject var model: AppModel
     var body: some View {
         if model.show.seats.count > 1 {
@@ -527,7 +527,7 @@ struct TopBar: View {
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
-                SeatBadge(model: model)
+                EditSeatBadge(model: model)
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
