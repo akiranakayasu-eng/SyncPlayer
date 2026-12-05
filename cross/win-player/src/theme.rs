@@ -27,6 +27,9 @@ pub struct Theme {
     pub good: Color32,
     pub warn: Color32,
     pub bad: Color32,
+    /// Editing another seat (Mac #191): its tags, band and frame, and their words.
+    pub seat_edit: Color32,
+    pub seat_edit_text: Color32,
     /// The word "Master" while this PC is the master.
     pub master_text: Color32,
     pub radius: u8,
@@ -47,14 +50,14 @@ pub fn theme(dark: bool) -> Theme {
         Theme { panel: rgb(0x303030), gap: rgb(0x161616), well: rgb(0x262626), line: rgb(0x424242), header: rgb(0x3d3d3d),
             text: rgb(0xe0e0e0), weak: rgb(0x9e9e9e), button: rgb(0x545454), hover: rgb(0x656565), active: rgb(0x767676),
             select: rgb(0xe87d0d), select_text: rgb(0x151515), editable: rgb(0xffffff),
-            good: rgb(0x4cd964), warn: rgb(0xffa022), bad: rgb(0xff5a4f), master_text: rgb(0xf5b200),
+            good: rgb(0x4cd964), warn: rgb(0xffa022), bad: rgb(0xff5a4f), master_text: rgb(0xf5b200), seat_edit: rgb(0x4cc97f), seat_edit_text: rgb(0x0b2616),
             radius: 5, gap_width: 2, body: 11.5, small: 10.0, time: 15.0, spacing: [5.0, 3.0], padding: [7.0, 2.0] }
     } else {
         // Light: panels a soft grey on a darker one, white-ish boxes, the same orange.
         Theme { panel: rgb(0xd6d6d6), gap: rgb(0x9a9a9a), well: rgb(0xbdbdbd), line: rgb(0xb0b0b0), header: rgb(0xc6c6c6),
             text: rgb(0x151515), weak: rgb(0x4d4d4d), button: rgb(0xf2f2f2), hover: rgb(0xffffff), active: rgb(0xaaaaaa),
             select: rgb(0xf5a040), select_text: rgb(0x151515), editable: rgb(0x0b0b0b),
-            good: rgb(0x146c2e), warn: rgb(0x8a4b00), bad: rgb(0xb3140c), master_text: rgb(0x6e4800),
+            good: rgb(0x146c2e), warn: rgb(0x8a4b00), bad: rgb(0xb3140c), master_text: rgb(0x6e4800), seat_edit: rgb(0x1c7f46), seat_edit_text: rgb(0xffffff),
             radius: 5, gap_width: 2, body: 11.5, small: 10.0, time: 15.0, spacing: [5.0, 3.0], padding: [7.0, 2.0] }
     }
 }
