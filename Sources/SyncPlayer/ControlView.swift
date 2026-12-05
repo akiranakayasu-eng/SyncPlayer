@@ -1257,7 +1257,7 @@ struct Sidebar: View {
                     HelpButton(anchor: "clips")
                 }
                 HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
-                if let id = model.selectedClip { clipDetails(id) }
+                if let id = model.selectedClip, model.clipPicks.count < 2 { clipDetails(id) }
                 }
     }
 
@@ -2314,7 +2314,10 @@ struct Inspector: View {
                     default:
                         // The selected thing's settings, like After Effects' Properties (Akira 2026-11-26):
                         // the layer first (touched most), then the Screen it is on.
-                        if model.selectedLayerIndex == nil {
+                        if model.multipleLayersPicked {
+                            Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
+                                .foregroundColor(.secondary)
+                        } else if model.selectedLayerIndex == nil {
                             Text(L("左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できる", "Select a layer at the left to adjust its transform, crop, mask and corner pin here"))
                                 .foregroundColor(.secondary)
                         } else {
