@@ -17,6 +17,10 @@ v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.m
 - **Seat**（展示の中の 1 台ぶんの役割）: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めた。別の Seat の Screen を、マスターのまま編集できる（編集中は緑の帯と「戻る」ボタンが出る）。
 - **新規ショー／いまのショーをクリア**（ファイルメニュー）、**保存場所の指定**、Layers・Footage の空白からドラッグして四角く選ぶ操作。
 
+## Raspberry Pi の箱（試作）
+
+`box/` に、Raspberry Pi を同じショーに加える再生の箱（SyncBox）がある。Mac と同じ知らせで同期し、Seat の Screen 1 つぶんの映像を全画面で流す。実機の確認は Raspberry Pi 4 で行った（[box/README.md](box/README.md)）。
+
 ## しくみ
 
 1. 時計合わせ: フォロワーがマスターに往復の問い合わせを送り、約 1 分ぶんのうち往復の短い 5 回から「マスターの時計 − 自分の時計」を出す（NTP と同じ考え）。
@@ -187,6 +191,10 @@ Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
 - **Slice** (use part of a video as if it were a separate video; formerly called "Cut"): each layer owns one. Cut out with a rectangle or a drawn polygon / Bezier shape; add or remove it on the "Slice" row in Properties.
 - **Seat** (one machine's role in an installation): adding, duplicating, renaming and deleting Seats is gathered in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
 - **New Show / Clear This Show** (File menu), **choosing where data is stored**, and box selection by dragging from the empty area of Layers and Footage.
+
+### Raspberry Pi box (prototype)
+
+`box/` holds SyncBox, which adds a Raspberry Pi to the same show. It syncs with the same messages as the Mac and plays, full screen, the movie of one Screen of its Seat. It has been tried on a real Raspberry Pi 4 ([box/README.md](box/README.md#english)).
 
 ### How it works
 
