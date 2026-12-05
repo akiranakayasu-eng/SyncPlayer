@@ -53,7 +53,22 @@ struct ShowFile {
         var cands: [URL] = []
         if !c.path.hasPrefix("/") { cands.append(folder.appendingPathComponent(c.path)) }
         cands += [folder.appendingPathComponent(name), folder.appendingPathComponent("movies").appendingPathComponent(name)]
+        if let f = ShowFile.footageDir { cands.append(f.appendingPathComponent(name)) }
         return cands.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// Where movies fetched from the master go (Documents/footage), when the device does not have them.
+    static var footageDir: URL? {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?.appendingPathComponent("footage", isDirectory: true)
+    }
+
+    /// The local file for each movie of the show, for fetching from the master: where it is now, else Documents/footage.
+    func footageWants() -> [FootageFetcher.Want] {
+        clips.compactMap { c in
+            let name = (c.path as NSString).lastPathComponent
+            guard !name.isEmpty, let to = clipURL(c.id) ?? ShowFile.footageDir?.appendingPathComponent(name) else { return nil }
+            return FootageFetcher.Want(name: name, path: to.path)
+        }
     }
 
     static func read(_ url: URL) -> ShowFile? {

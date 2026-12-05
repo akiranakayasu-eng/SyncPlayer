@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **iOS fetches footage from the master:** with a show received from the master, an iPhone or iPad downloads the movies it does not have (to Documents/footage, continuing after a break, checked by SHA-256) and replaces ones that differ when paused or at the loop start, as a Mac follower does.
 - **iOS shows Slices:** a layer with a Slice shows only that part of the movie on iPhone and iPad, fitted like a movie of its shape and cut by its closed paths (inside shows; invert swaps), as on the Mac. Several layers can show different Slices of one movie. Crop, feather and warp are not on iOS yet.
 - **iPhones and iPads find the master by themselves:** every master also announces itself by Bonjour, and sends its beacon straight to iPhones and iPads that ping it (they cannot hear broadcast). The iOS app no longer needs `--to <its IP>` on the master in the same network. The iOS app can now be the master for other iPhones and iPads (Master button: play, pause, jump; it hands out its show and footage like a Mac master). Macs and Windows PCs cannot follow an iOS master yet.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
@@ -77,6 +78,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **iOS がマスターから素材を取る:** マスターから受け取ったショーなら、iPhone・iPad は持っていない映像を取ってくる（Documents/footage へ。途中から続き、SHA-256 で確かめる）。中身の違う映像は、止めているときかループの頭で入れ替える。Mac のフォロワーと同じ。
 - **iOS で Slice を表示:** Slice を持つレイヤーは、iPhone・iPad でも映像のその部分だけを出す（その形の映像として画面に合わせ、閉じたパスで切り抜く。内側が見え、反転で入れ替わる。Mac と同じ）。1 つの映像の別々の Slice を複数のレイヤーで出せる。切り取り・ぼかし・ワープは iOS にはまだ無い。
 - **iPhone・iPad がマスターを自分で見つける:** マスターは Bonjour でも名乗り、ping してきた iPhone・iPad にはビーコンを直接送る（iPhone・iPad はブロードキャストを聞けないため）。同じネットワークなら、マスターに `--to <iPad の IP>` を付けなくてよい。iOS アプリ自身もほかの iPhone・iPad のマスターになれる（Master ボタン: 再生・止める・頭出し。Mac のマスターと同じくショーと素材を配る）。Mac・Windows はまだ iOS のマスターに追従できない。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
