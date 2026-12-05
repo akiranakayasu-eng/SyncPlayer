@@ -30,30 +30,29 @@ struct ScreensPanel: View {
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 6) {
-            Text("Screens").font(.caption).foregroundColor(.secondary)
+            Text("Screens").font(.system(size: 14, weight: .semibold)).foregroundColor(.secondary)
             if model.show.seats.count > 1 {
                 // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
                 Menu {
                     ForEach(model.show.seats) { st in
                         Button((st.id == model.show.seatID ? "● " : "") + "Seat「\(st.name)」" + (st.id == model.show.seatID ? L("（この Mac）", " (this Mac)") : "")) { model.viewSeat(st.id) }
                     }
-                } label: { Text("Seat " + model.viewSeatName).font(.caption.weight(.semibold)).foregroundColor(Color(nsColor: UIColors.seatEdit)) }
+                } label: {
+                    Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
+                        .padding(.vertical, 3)
+                }
                     .menuStyle(.borderlessButton).fixedSize().tint(Color(nsColor: UIColors.seatEdit))
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
             }
         }
         if model.isViewingOtherSeat {
-            // Which seat is edited and the way back, big; wraps onto two lines when the panel is narrow.
-            let tag = SeatTag(model: model, large: true)
+            // The way back (the seat being edited is read from the big menu above).
             let back = Button { model.viewSeat(nil) } label: {
                 Label(L("この Mac の Seat に戻る", "Back to this Mac's seat"), systemImage: "arrow.uturn.backward")
                     .font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
                     .padding(.horizontal, 4).padding(.vertical, 2)
             }.buttonStyle(.bordered).tint(Color(nsColor: UIColors.seatEdit))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 10) { tag; back }
-                VStack(alignment: .leading, spacing: 6) { tag; back }
-            }
+            back
         }
         List {
             ForEach(model.viewSeatOutputs) { o in
