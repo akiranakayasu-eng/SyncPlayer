@@ -283,6 +283,36 @@ final class CutTests: XCTestCase {
         XCTAssertGreaterThan(MeshFit.trouble(c, nodes: nodes, cols: 6, rows: 6), 0)
     }
 
+    // C-11b Fit then release brings the points and handles from before the fit back; the mesh size change forgets them.
+    func testMeshFitRelease() throws {
+        var d = DisplaySettings()
+        d.mesh = Array(repeating: 0, count: d.meshPointCount * 2); d.mesh[4] = 0.05; d.mesh[5] = -0.02
+        d.meshTan = Array(repeating: 0.01, count: d.meshPointCount * 4)
+        let before = d
+        d.releaseMeshFit()
+        XCTAssertEqual(d, before, "release without a fit does nothing")
+        d.startMeshFit()
+        XCTAssertTrue(d.meshFitOn); XCTAssertTrue(d.mesh.isEmpty, "the points start from the outline")
+        XCTAssertEqual(d.meshPre, before.mesh)
+        d.startMeshFit()   // already on: no change (the saved moves are not overwritten by the empty ones)
+        XCTAssertEqual(d.meshPre, before.mesh)
+        d.meshFit = [0, 0]
+        d.releaseMeshFit()
+        XCTAssertFalse(d.meshFitOn); XCTAssertEqual(d.mesh, before.mesh); XCTAssertEqual(d.meshTan, before.meshTan)
+        XCTAssertTrue(d.meshFit.isEmpty); XCTAssertTrue(d.meshPre.isEmpty); XCTAssertTrue(d.meshTanPre.isEmpty)
+        // a mesh size change while fitted forgets the saved moves (they would not fit the new lattice)
+        d.startMeshFit(); d.setMeshSize(3)
+        XCTAssertTrue(d.meshPre.isEmpty)
+        d.releaseMeshFit()
+        XCTAssertTrue(d.mesh.isEmpty)
+        // saved and read back, and an old file without the keys reads as nothing saved
+        var e = DisplaySettings(); e.mesh = Array(repeating: 0.1, count: e.meshPointCount * 2); e.startMeshFit()
+        let back = try JSONDecoder().decode(DisplaySettings.self, from: JSONEncoder().encode(e))
+        XCTAssertEqual(back, e)
+        let old = try JSONDecoder().decode(DisplaySettings.self, from: Data("{\"meshFitOn\":true}".utf8))
+        XCTAssertTrue(old.meshPre.isEmpty)
+    }
+
     // C-12 The outline polyline is counter-clockwise whichever way the points were given.
     func testOutlineWinding() {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(8)

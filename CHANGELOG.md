@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.0 (2026-12-05)
 
 - **Two or more picked = nothing to adjust (Windows):** a box keeps every layer it touches picked; with two or more layers picked, Properties shows only "N layers are selected. Select just one to adjust it", and the preview's frame, transform, mesh and Slice paths wait for exactly one; Footage shows no details with two or more movies picked (Mac #221, #223).
 - **New Show and Clear Properties in the top row (Windows):** New Show is the leftmost button and Clear Properties (eraser, was a broom) sits right of Open / Save / Collect; they are no longer under Layers. The Clear question says it clears every seat and screen (buttons Clear All / Cancel), and Enter answers Cancel there and for New Show (Mac #222).
@@ -67,9 +67,10 @@ For exhibitions with many Macs.
 
 ---
 
-## 未リリース
+## v0.4.0（2026-12-05）
 
 - **Windows: 2 つ以上選んでいるときは、1 つのための調整を出さない**（Mac #221・#223）: 枠選択で触れた行はすべて選ばれたまま。Layer を 2 つ以上選ぶと Properties は「N 本のレイヤーを選んでいます。1 つだけ選ぶと調整できます」の 1 行だけ、プレビューの枠・変形・メッシュ・Slice のパスは 1 つ選びのときだけ働く。Footage も 2 本以上で詳細を出さない。
+- **Mac: Preview のメッシュ編集の右クリックに「メッシュを Slice の形に合わせる」と「合わせを解除」**（Akira さん 2026-12-05）: 合わせると、メッシュの外周の点が Slice の輪郭に並び、内側の点が等分に並び直る。解除すると、合わせる前の点とハンドルの位置に戻る（⌘Z でも戻る）。Slice が無い・形が無い（四角だけ）・内外を入れ替えた Slice のときは灰色で、理由はメニューの説明に出る。凹みの深い形は、合わせたあとに警告が出る。点の数を変えると、合わせる前の記録は消える。 Right-click menu in Mesh editing: "Fit Mesh to the Slice" and "Release the Fit". Fitting puts the mesh's edge points on the Slice's outline and respreads the inside points; releasing brings back the points and handles from before the fit (⌘Z works too). Greyed (reason in the tooltip) with no Slice, a Slice without a shape, or an inverted Slice; a deep notch warns after fitting. Changing the point count forgets the saved moves.
 - **Windows: 「新規ショー」を上の段の一番左、「プロパティのクリア」（消しゴム）を開く・保存・まとめるの右へ**（Mac #222）: Layers の下のボタンは外した。クリアの確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」。クリアと新規ショーの確認では Enter が「やめる」。
 - **Mac: 「新規ショー」を操作窓の上の列の一番左、「プロパティのクリア」（消しゴム）を一番右へ**（Akira さん 2026-12-05）: Layers 一覧の下にあった 2 つのボタンをここへ移した（重複なし。ファイルメニューの項目は残る）。 New Show is now the leftmost icon of the top row and Clear Properties (eraser) the rightmost; both moved from under the Layers list (the File-menu items stay).
 - **Mac: 「クリア」は全 Seat・全 Screen に効くと、確認・ボタンの説明に書いた**（Akira さん 2026-12-05）: 確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」で、Return を押すと「やめる」（新規ショーの確認も同じ）。Layers の下の消しゴムの説明にも「この Screen だけではありません」と書いた。 The Clear confirmation says it clears every seat and screen (buttons Clear All / Cancel, Return = Cancel; same for New Show), and the eraser's hover says it is not just this screen.

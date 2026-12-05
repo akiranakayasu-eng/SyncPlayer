@@ -164,9 +164,34 @@ extension AppModel {
     /// The switch: the points follow the Cut's outline (their moves start again from there) or not.
     func setMeshFit(_ on: Bool) {
         guard var s = selectedLook, s.meshFitOn != on else { return }
-        s.meshFitOn = on
-        s.resetMesh()
-        if !on { s.meshFit = [] }
+        if on { s.startMeshFit() } else { s.releaseMeshFit() }
         updateLook(s)
+    }
+}
+
+extension AppModel {
+    /// Why "fit the mesh to the Slice" can't be used on the selected layer (nil = it can, or it is already on).
+    var meshFitBlocker: String? {
+        guard let i = selectedLayerIndex else { return L("レイヤーを選んでください", "Select a layer") }
+        let layer = editOutputs[i.o].layers[i.l]
+        if layer.look.meshFitOn { return nil }
+        guard let k = show.cut(of: layer) else { return L("このレイヤーに Slice がありません（Properties の Slice の＋で作る）", "This layer has no Slice (make one with + in Properties)") }
+        if k.closedPaths.isEmpty { return L("この Slice は四角だけで、形（多角形・ベジェ）がありません。形を描くと合わせられます", "This Slice is only a rectangle. Draw a shape (polygon / Bezier) first") }
+        if k.invert { return L("内側と外側を入れ替えた Slice には合わせられません（輪郭が画面全体を囲むため）", "A Slice with inside and outside swapped can't be followed (the outline would surround the whole picture)") }
+        return nil
+    }
+
+    /// The right-click menu's "Fit Mesh to the Slice" and "Release the Fit".
+    func fitMeshToSlice(_ on: Bool) {
+        setMeshFit(on)
+        if on {
+            refreshMeshFits()
+            if let look = selectedLook, let cut = selectedLayerShapeCut,
+               MeshFit.trouble(cut, nodes: look.meshFit, cols: look.meshCols, rows: look.meshRows) > 0 {
+                notify(L("合わせました。ただしこの形は凹みが深く、点が輪郭の外に出たりメッシュが折れたりします。点を減らすか、凹みを浅くしてください", "Fitted, but this shape's notch is deep: points may land outside it or the mesh may fold. Use fewer points or a shallower notch"))
+            } else { notify(L("メッシュを Slice の形に合わせました（⌘Z で戻す）", "Mesh fitted to the Slice (⌘Z to undo)")) }
+        } else {
+            notify(L("合わせを解除しました。合わせる前の点の位置に戻しました（⌘Z でやり直す）", "Fit released; the points are back where they were before the fit (⌘Z to redo)"))
+        }
     }
 }
