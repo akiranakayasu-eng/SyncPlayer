@@ -1288,6 +1288,15 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(u.edit.cuts.own_at.is_some_and(|t| t < 0.1) && !u.edit.cuts.own_playing);
     assert!(u.find_all("\u{e2e2}").is_empty(), "no link button");
     assert!(u.take().is_empty());
+    // Mac #185: the window's position is typed (Return sets) or dragged on its bar; nothing is sent
+    u.time_passes();
+    let seconds = right(&u, "0.02 s");
+    u.click(seconds);
+    u.frame(vec![]);
+    u.type_and_enter("4");
+    assert!(u.edit.cuts.own_at.is_some_and(|t| (t - 4.0).abs() < 1e-6), "{:?}", u.edit.cuts.own_at);
+    assert!(u.take().is_empty(), "the show is not moved");
+    assert!(!u.find_all(&crate::timefmt::time_string(10.0)).is_empty(), "the movie's length beside the bar");
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);
     let wide = before[1].x - before[0].x;
