@@ -592,6 +592,16 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(Message.decode(msg.encoded())?.ss, ["box-1": "o4"])
     }
 
+    // E-11 A seat in a menu carries its machines' names, or "free".
+    func testSeatMenuTitle() {
+        let m = model()
+        m.isMaster = true
+        let a = m.show.seats[0], b = m.show.seats[1]
+        XCTAssertEqual(m.seatMenuTitle(a), "Seat「A」 — \(m.opts.name)")
+        XCTAssertTrue(m.seatMenuTitle(b).hasPrefix("Seat「B」"))
+        XCTAssertTrue(m.seatMenuTitle(b).hasSuffix("（空き）") || m.seatMenuTitle(b).hasSuffix("(free)"))
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()

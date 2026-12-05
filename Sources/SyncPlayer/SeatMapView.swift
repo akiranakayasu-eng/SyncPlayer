@@ -413,7 +413,7 @@ struct SeatMapView: View {
             Menu {
                 ForEach(ordered) { st in
                     let busy = taken(st)
-                    Button((busy ? "⚠︎ " : "") + L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”") + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
+                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }
