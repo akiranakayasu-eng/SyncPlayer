@@ -219,6 +219,20 @@ final class CutTests: XCTestCase {
         XCTAssertFalse(d.mergeDuplicateClips(), "nothing left to merge")
     }
 
+    // C-9e Layers / Footage lists always keep an empty row in view: it is the blank area for the click and the box.
+    func testListsKeepABlankArea() {
+        for rows in [0, 1, 2, 5, 12, 40] {
+            let h = ListLayout.height(rows: rows, max: 12)
+            let shown = min(max(rows, 2), 12)
+            XCTAssertGreaterThanOrEqual(h, CGFloat(shown + 1) * 28, "room for the rows and one empty row (\(rows))")
+            XCTAssertGreaterThanOrEqual(ListLayout.emptyRow(listHeight: h, rows: shown), 28)
+        }
+        // a list dragged taller than its rows: the empty row grows to the bottom
+        XCTAssertEqual(ListLayout.emptyRow(listHeight: 400, rows: 3), 400 - 3 * 28 - 14)
+        // more rows than fit: the empty row stays 28 (it is at the end of the scroll)
+        XCTAssertEqual(ListLayout.emptyRow(listHeight: 200, rows: 30), 28)
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
