@@ -45,6 +45,11 @@ final class FollowerModel: ObservableObject {
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
     /// A one-screen device: plays only the Screen the master picks for this machine (beacon `ss`), else the seat's first Screen.
     private var wantScreen: String? = nil
+    private var lastSS: String? = nil            // the master's pick as last seen in a beacon: only a CHANGE of it moves this device (the later pick wins)
+    struct ScreenItem: Identifiable { let id: String; let name: String }
+    /// The seat's Screens (shown as a menu only when there are several) and the one played now (also sent in pings).
+    @Published var screenItems: [ScreenItem] = []
+    @Published var playingScreen: String = ""
     /// Says "I am here" over Bonjour (an iPhone/iPad cannot broadcast the `h` presence message); updated when seat or name changes.
     private let advert = PresenceAdvert()
     private var advertSig = ""
@@ -220,6 +225,8 @@ final class FollowerModel: ObservableObject {
             UserDefaults.standard.set(remembered, forKey: "seats")
         }
         let out = seat.outputs.first(where: { $0.id == wantScreen }) ?? seat.outputs.first
+        playingScreen = out?.id ?? ""
+        screenItems = seat.outputs.count > 1 ? seat.outputs.enumerated().map { ScreenItem(id: $1.id, name: "Screen \($0 + 1)") } : []
         let used = (out?.layers ?? []).map(\.clipID)
         var ids: [String] = []
         for c in used + (seat.audioClip.map { [$0] } ?? []) where !ids.contains(c) { ids.append(c) }
@@ -246,6 +253,12 @@ final class FollowerModel: ObservableObject {
     }
 
     /// A movie arrived or was replaced: build the seat's players again.
+    /// The user picked a Screen on this device: play only it, and tell the master (the ping carries it; the later pick wins).
+    func pickScreen(_ id: String) {
+        wantScreen = id
+        reloadSeat()
+    }
+
     private func reloadSeat() {
         guard show != nil, !seatID.isEmpty else { return }
         chooseSeat(seatID, chosen: seatIsChosen)
@@ -444,7 +457,7 @@ final class FollowerModel: ObservableObject {
         }
         lock.lock()
         let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
-                             errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
+                             errMs: lastErr * 1000, dur: longest, screen: playingScreen.isEmpty ? nil : playingScreen, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
         let addr = masterAddr
         let alive = f.masterAlive(now: now)
         let ready = f.clock.ready, offset = f.clock.offset, rtt = f.clock.rtt, count = f.clock.count
@@ -460,7 +473,8 @@ final class FollowerModel: ObservableObject {
             if st.id != seatID { chooseSeat(st.id) }
         }
         // The master picked a Screen for this machine: play that one only (nil / unknown id = the first Screen).
-        if wantShot != wantScreen {
+        if wantShot != lastSS {
+            lastSS = wantShot
             wantScreen = wantShot
             if show != nil, !seatID.isEmpty { reloadSeat() }
         }

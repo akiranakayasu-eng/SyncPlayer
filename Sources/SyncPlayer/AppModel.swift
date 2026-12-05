@@ -756,6 +756,21 @@ final class AppModel: ObservableObject {
         screenAssign[machine] = screen.id
         notify(L("「\(machine)」には Screen「\(screen.name)」だけを映すよう伝えました", "Told “\(machine)” to play only screen “\(screen.name)”"))
     }
+    /// The screen each one-screen machine last said it plays: a change means it was picked on the device, and the
+    /// later pick wins, so the master takes it (the Seat Map's pulldown then shows it and the beacon `ss` agrees).
+    private var reportedScreen: [String: String] = [:]
+    func followScreenPicks(_ ps: [Master.Peer]) {
+        for p in ps where p.screens == 1 {
+            guard let s = p.screen else { continue }
+            let was = reportedScreen[p.name]
+            reportedScreen[p.name] = s
+            if was != nil, was != s, let seat = p.seat, let o = show.seats.first(where: { $0.name == seat })?.outputs.first(where: { $0.id == s }),
+               screenAssign[p.name] != s {
+                screenAssign[p.name] = s
+                notify(L("「\(p.name)」が自分で Screen「\(o.name)」を選びました", "“\(p.name)” picked screen “\(o.name)” on the device"))
+            }
+        }
+    }
     /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
     private var lastSeatAssign: String?
 
@@ -3234,7 +3249,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps) }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {
