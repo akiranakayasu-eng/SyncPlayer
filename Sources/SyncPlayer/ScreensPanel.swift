@@ -46,13 +46,7 @@ struct ScreensPanel: View {
             }
         }
         if model.isViewingOtherSeat {
-            // The way back (the seat being edited is read from the big menu above).
-            let back = Button { model.viewSeat(nil) } label: {
-                Label(L("この Mac の Seat に戻る", "Back to this Mac's seat"), systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
-                    .padding(.horizontal, 4).padding(.vertical, 2)
-            }.buttonStyle(.bordered).tint(Color(nsColor: UIColors.seatEdit))
-            back
+            SeatBackButton(model: model)
         }
         List {
             ForEach(model.viewSeatOutputs) { o in

@@ -334,6 +334,28 @@ struct SeatTag: View {
     }
 }
 
+/// "Back to Seat A": the one button for the way back, on the band and on the Screens row (same look, Akira 2026-12-05).
+struct SeatBackButton: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Button { model.viewSeat(nil) } label: {
+            // Fixed height, content centred: the same space above and below.
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward")
+                Text(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"))
+            }
+            .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+            .foregroundColor(Color(nsColor: UIColors.seatEdit))
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help(L("この Mac の Seat の編集に戻る", "Go back to editing this Mac's seat"))
+    }
+}
+
 /// The band under the top row while another seat is being edited, with the way back.
 struct SeatEditBand: View {
     @ObservedObject var model: AppModel
@@ -344,20 +366,7 @@ struct SeatEditBand: View {
             Text(L("再生とプロジェクターは、この Mac の Seat \(model.show.seat.name) のまま", "Playback and projectors stay on this Mac's Seat \(model.show.seat.name)"))
                 .font(.system(size: 12)).lineLimit(1).truncationMode(.tail).opacity(0.9)
             Spacer(minLength: 8)
-            Button { model.viewSeat(nil) } label: {
-                // Fixed height, content centred: the same space above and below (Akira 2026-12-05).
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.uturn.backward")
-                    Text(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"))
-                }
-                .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
-                .foregroundColor(Color(nsColor: UIColors.seatEdit))
-                .padding(.horizontal, 12)
-                .frame(height: 24)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
-            }
-            .buttonStyle(.plain)
-            .help(L("この Mac の Seat の編集に戻る", "Go back to editing this Mac's seat"))
+            SeatBackButton(model: model)
         }
         .foregroundColor(Color(nsColor: UIColors.seatEditText))
         .padding(.horizontal, 12).padding(.vertical, 6)
