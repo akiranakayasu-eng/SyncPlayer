@@ -1033,9 +1033,7 @@ fn seat_band(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mu
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", if p.japanese { format!("Seat {own} に戻る") } else { format!("Back to Seat {own}") })).strong().color(t.seat_edit))
-                .fill(Color32::WHITE).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
-            if ui.add(back).on_hover_text(l(p, "この PC の Seat の編集に戻る", "Go back to editing this PC's seat")).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
+            seat_back(ui, v, p, t, e, out);
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.label(RichText::new(I_PENCIL).color(t.seat_edit_text));
                 ui.label(RichText::new(if p.japanese { format!("Seat {seat} を編集中") } else { format!("Editing Seat {seat}") }).strong().color(t.seat_edit_text));
@@ -1557,7 +1555,8 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own.clone());
     // anything that links with another seat is green; orange is only the ordinary choice (Mac #212, guide 4.5)
-    ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong().color(t.seat_edit), |ui| {
+    // big and green: it is also what says which seat is edited (Mac #219)
+    ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).size(t.body + 1.5).strong().color(t.seat_edit), |ui| {
         for (k, seat) in v.seat_rows.iter().enumerate() {
             let mine = k == v.seat_index;
             let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
@@ -1569,16 +1568,16 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
         }
     }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Slice・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
         "Edit another seat's screens here, down to layers, properties, Slice and mask (written to that seat). This PC keeps playing and showing its own seat"));
-    if other {
-        // which seat is edited and the way back, big (Mac #212); the row wraps them when it is narrow
-        let name = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or_default();
-        egui::Frame::new().fill(t.seat_edit).corner_radius(6).inner_margin(egui::Margin::symmetric(10, 3))
-            .show(ui, |ui| ui.add(egui::Label::new(RichText::new(format!("Seat {name}")).size(t.body + 1.5).strong().color(t.seat_edit_text)).selectable(false)))
-            .response.on_hover_text(l(p, "いま編集している Seat", "The seat being edited"));
-        let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", l(p, "この PC の Seat に戻る", "Back to this PC's seat"))).strong().color(t.seat_edit))
-            .stroke(egui::Stroke::new(1.5, t.seat_edit)).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
-        if ui.add(back).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
-    }
+    // only the way back, the same part as on the band; the menu itself says which seat (Mac #219)
+    if other { seat_back(ui, v, p, t, e, out); }
+}
+
+/// "Back to Seat A": the one button for the way back, on the band and on the Screens row, same look (Mac #219).
+fn seat_back(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", if p.japanese { format!("Seat {own} に戻る") } else { format!("Back to Seat {own}") })).strong().color(t.seat_edit))
+        .fill(Color32::WHITE).stroke(egui::Stroke::new(1.0, t.seat_edit)).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
+    if ui.add(back).on_hover_text(l(p, "この PC の Seat の編集に戻る", "Go back to editing this PC's seat")).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
 }
 
 /// The seat's Screens (ControlView.swift :668): choose, rename (double click), add, delete, and
