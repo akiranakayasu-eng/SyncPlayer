@@ -40,11 +40,19 @@ struct ScreensPanel: View {
                 } label: { Text("Seat " + model.viewSeatName).font(.caption.weight(.semibold)) }
                     .menuStyle(.borderlessButton).fixedSize()
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
-                if model.isViewingOtherSeat {
-                    SeatTag(model: model)
-                    Button { model.viewSeat(nil) } label: { Text(L("この Mac の Seat に戻る", "Back to this Mac's seat")).font(.caption2) }
-                        .buttonStyle(.link)
-                }
+            }
+        }
+        if model.isViewingOtherSeat {
+            // Which seat is edited and the way back, big; wraps onto two lines when the panel is narrow.
+            let tag = SeatTag(model: model, large: true)
+            let back = Button { model.viewSeat(nil) } label: {
+                Label(L("この Mac の Seat に戻る", "Back to this Mac's seat"), systemImage: "arrow.uturn.backward")
+                    .font(.system(size: 13, weight: .semibold)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 4).padding(.vertical, 2)
+            }.buttonStyle(.bordered)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) { tag; back }
+                VStack(alignment: .leading, spacing: 6) { tag; back }
             }
         }
         List {

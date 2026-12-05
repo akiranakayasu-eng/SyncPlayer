@@ -320,13 +320,15 @@ struct EditSeatBadge: View {
 /// A small "Seat B" tag for a panel's title while another seat is being edited.
 struct SeatTag: View {
     @ObservedObject var model: AppModel
+    /// The big one on the Screens row (Akira 2026-12-05: "小さめ、もっと大きくしてよい").
+    var large = false
     var body: some View {
         if model.isViewingOtherSeat {
             Text("Seat " + model.viewSeatName)
-                .font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()
+                .font(.system(size: large ? 14 : 10, weight: .bold)).lineLimit(1).fixedSize()
                 .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
+                .padding(.horizontal, large ? 10 : 6).padding(.vertical, large ? 3 : 1)
+                .background(RoundedRectangle(cornerRadius: large ? 6 : 4).fill(Color(nsColor: UIColors.seatEdit)))
                 .help(L("いま編集している Seat", "The seat being edited"))
         }
     }
