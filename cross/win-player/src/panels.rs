@@ -389,6 +389,12 @@ impl Edit {
     fn folder_chosen(&self) -> Option<&str> { self.chosen_folder.as_deref().filter(|_| self.layer.as_deref() == Some("")) }
 
     /// The chosen layer of the shown Screen, else the front one.
+    /// Two or more layers picked: treated as nothing chosen for anything done to one layer (Mac #223).
+    pub fn many_layers(&self) -> bool { self.layer_picks.picks.len() > 1 }
+
+    /// The chosen layer, only while exactly one is picked: Properties, the preview's frame, Slice and mask (Mac #223).
+    pub fn one_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> { if self.many_layers() { None } else { self.chosen_layer(v) } }
+
     pub fn chosen_layer<'a>(&self, v: &'a View) -> Option<&'a LayerView> {
         let layers = &v.shown()?.layers;
         if self.layer.as_deref() == Some("") { return None; }
@@ -398,7 +404,7 @@ impl Edit {
     /// The movie of the Cut editor, when it is on screen: the chosen layer's, in Properties.
     pub fn cut_clip_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
         if p.hide_right || p.right_tab == 1 || p.right_tab == 2 || self.folded.contains("cut") { return None; }
-        let id = &self.chosen_layer(v)?.clip_id;
+        let id = &self.one_layer(v)?.clip_id;
         v.clips.iter().find(|c| &c.id == id && !c.cuts.is_empty())
     }
 
@@ -406,7 +412,7 @@ impl Edit {
     pub fn details_of<'a>(&self, v: &'a View, p: &Prefs) -> Option<&'a ClipView> {
         // the Cut editor draws on the picture too
         if p.hide_left || self.folded.contains("details") { return None; }
-        let id = if p.left_tab == 1 { self.clip.clone() } else { self.chosen_layer(v).map(|l| l.clip_id.clone()) }?;
+        let id = if p.left_tab == 1 { self.clip.clone() } else { self.one_layer(v).map(|l| l.clip_id.clone()) }?;
         v.clips.iter().find(|c| c.id == id)
     }
 }
@@ -687,7 +693,7 @@ fn wheel(ui: &Ui, r: &egui::Response, f: &Frame, e: &mut Edit) {
 
 /// Under the preview (ControlView.swift `PreviewBar` :1268): the zoom and the view switches.
 fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f: Option<Frame>, out: &mut Vec<Action>) {
-    let layer = e.chosen_layer(v).is_some();
+    let layer = e.one_layer(v).is_some();
     ui.horizontal_wrapped(|ui| {
         // all of them fit under the preview of the narrowest window (900 wide, both columns)
         ui.spacing_mut().item_spacing.x = 1.0;
@@ -725,7 +731,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
-        let has_cut = e.chosen_layer(v).is_some_and(|l| l.cut.is_some());
+        let has_cut = e.one_layer(v).is_some_and(|l| l.cut.is_some());
         if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
@@ -876,7 +882,7 @@ fn mesh_menu(ui: &mut Ui, v: &View, d: &Drawing, at: egui::Rect, r: &egui::Respo
 /// The right-click menu of a layer in the preview (Mac #152): clear its properties, hide or show,
 /// duplicate, bring forward or send backward, delete (the movie stays in Footage).
 fn preview_layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    let Some(layer) = e.chosen_layer(v).cloned() else {
+    let Some(layer) = e.one_layer(v).cloned() else {
         ui.label(RichText::new(l(p, "レイヤーの上で右クリックすると、そのレイヤーのメニューが出る", "Right-click a layer for its menu")).small().color(weak(ui)));
         return;
     };
@@ -1682,7 +1688,7 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         Some(List::PreviewCut) => out.push(Action::CutDelete),
         Some(List::CutPoints) => {
             // the Slice belongs to the chosen layer (Mac #196)
-            let owner = e.chosen_layer(v).filter(|l| l.cut.is_some() && l.cut == e.cuts.selected).map(|l| l.id.clone());
+            let owner = e.one_layer(v).filter(|l| l.cut.is_some() && l.cut == e.cuts.selected).map(|l| l.id.clone());
             let shown = owner.and_then(|o| v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref())).map(|k| (o, k)));
             if let (Some((layer, k)), false) = (shown, e.cuts.picks.is_empty()) {
                 // the path edited only (Mac #158): the others stay
@@ -2053,7 +2059,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                 }                layer_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.chosen_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.one_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
         } else {
             section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
@@ -2133,7 +2139,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 clip_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
+            // two or more movies picked: no details (Mac #223)
+            if let Some(id) = e.clip.clone().filter(|_| e.clip_picks.picks.len() < 2) { clip_details(ui, v, p, t, e, &id); }
         }
     });
 }
@@ -2370,7 +2377,7 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     }
     if !many {
         if ui.button(l(p, "差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")).clicked() { out.push(Action::ReplaceClip(c.id.clone())); ui.close(); }
-        if let Some(layer) = e.chosen_layer(v).map(|l| l.id.clone()) {
+        if let Some(layer) = e.one_layer(v).map(|l| l.id.clone()) {
             if ui.button(l(p, "選んだレイヤーに出す", "Use in Selected Layer")).clicked() { out.push(Action::Edit(Change::LayerClip { layer, clip: c.id.clone() })); ui.close(); }
         }
         if v.shown().is_some() && ui.button(l(p, "新しいレイヤーに出す", "Add as New Layer")).clicked() { add_layers(p, v, e, out, vec![c.id.clone()]); ui.close(); }
@@ -2518,10 +2525,14 @@ fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（�
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
-    if e.chosen_layer(v).is_none() {
+    if e.many_layers() {
+        let n = e.layer_picks.picks.len();
+        let words = if p.japanese { format!("{n} 本のレイヤーを選んでいます。1 つだけ選ぶと調整できます") } else { format!("{n} layers are selected. Select just one to adjust it") };
+        ui.add(egui::Label::new(RichText::new(words).color(weak(ui))).wrap());
+    } else if e.chosen_layer(v).is_none() {
         ui.add(egui::Label::new(RichText::new(l(p, "左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できます", "Select a layer at the left to adjust its transform, crop, mask and corner pin here")).color(weak(ui))).wrap());
     }
-    if let Some(layer) = e.chosen_layer(v) {
+    if let Some(layer) = e.one_layer(v) {
         ui.horizontal(|ui| {
             seat_tag(ui, v, p, t);
             ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());

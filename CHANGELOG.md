@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Two or more picked = nothing to adjust (Windows):** a box keeps every layer it touches picked; with two or more layers picked, Properties shows only "N layers are selected. Select just one to adjust it", and the preview's frame, transform, mesh and Slice paths wait for exactly one; Footage shows no details with two or more movies picked (Mac #221, #223).
 - **Seat menu and the way back on the Screens row (Windows):** the green "Seat A ▾" menu is larger, the tag with only the seat name is gone, and while another seat is edited the row shows the same "Back to Seat A" button as the band (one part; "Back to this PC's seat" is no longer used) (Mac #219).
 - **Ctrl+C / Ctrl+V duplicates layers; readable name boxes; the box always ends (Windows):** with Layers pressed last, Ctrl+C then Ctrl+V duplicates the picked layers (several too, as one step; each copy just in front of its layer with its own Slice; the copies are picked), and the right-click Duplicate takes all picked layers; in a name box they copy text as usual; listed in the key list (Mac #210). Name boxes in Layers and folder rows use the system's text and background colours in Light and Dark (Mac #213). The box drawn under Layers or Footage always ends and disappears on release, Esc, a right press, the window losing focus or files dragged over it, and picks are worked out again only when the rows under it change (Mac #214).
 - **Sound only from a movie on the layers; seat colours (Windows):** this PC's sound comes from the chosen movie while one of its seat's layers shows it, else from the first movie on its layers, else none; the Audio menu lists only those movies (Mac #206). The Screens row's Seat menu is green, and while another seat is edited it shows a large green "Seat B" tag and a framed "Back to this PC's seat" button, wrapping onto a second line when narrow (Mac #212).
@@ -67,6 +68,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 2 つ以上選んでいるときは、1 つのための調整を出さない**（Mac #221・#223）: 枠選択で触れた行はすべて選ばれたまま。Layer を 2 つ以上選ぶと Properties は「N 本のレイヤーを選んでいます。1 つだけ選ぶと調整できます」の 1 行だけ、プレビューの枠・変形・メッシュ・Slice のパスは 1 つ選びのときだけ働く。Footage も 2 本以上で詳細を出さない。
 - **Windows: Screens 行の Seat プルダウンを大きくし、Seat 名だけの札を外した**（Mac #219）: 別の Seat の編集中は、帯と同じ「Seat A に戻る」ボタン（同じ部品）だけが出る。「この PC の Seat に戻る」の言い回しはやめた。
 - **Windows: Ctrl+C → Ctrl+V でレイヤーを複製・名前の欄を読みやすく・枠選択は必ず終わる**（Mac の #210・#213・#214 と同じ）: Layers を最後に押したとき、Ctrl+C → Ctrl+V で選んだレイヤーを複製する（複数も 1 手で。元の手前に重ね、Slice も別コピー、複製が選ばれる）。右クリックの「複製」も複数に対応。名前の入力中は普通の文字のコピー。キー一覧にも追加。Layers とフォルダの名前の入力欄は、Light・Dark ともシステムの文字色と背景色にした。Layers・Footage の枠選択は、離す・Esc・右クリック・窓が非アクティブ・ファイルを重ねたとき、必ず終わって枠が消える。選択の計算は枠の下の行が変わったときだけ。
 - **Windows: 音は Layer にある映像からだけ・Seat の色**（Mac の #206・#212 と同じ）: この PC の音は、選んだ映像が Seat の Layer にあればそれ、無ければ Layer の最初の映像、Layer が無ければ無音。音声のメニューも Layer にある映像だけ。Screens の行の Seat メニューを緑に、別の Seat を編集中は大きな緑の「Seat B」の札と枠つきの「この PC の Seat に戻る」ボタンを出し、狭いと 2 行に折り返す。
