@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::mpsc;
 use syncplayer_proto::share::{self, DeviceInfo, DeviceList};
+use syncplayer_proto::mdns::{self, Found};
 use syncplayer_proto::Message;
 
 /// Presence (docs/protocol.md "Presence", #262): every 2 s a follower broadcasts `h` about itself on the
@@ -31,6 +32,18 @@ impl Presence {
             ver: m.ver.as_deref().unwrap_or("?").chars().take(30).collect(), err: m.err.filter(|e| e.is_finite()),
             warn: m.warn.as_ref().map(|w| w.chars().take(60).collect()), master: None };
         self.seen.insert(n, (info, now));
+    }
+
+    /// A machine that says it is here over Bonjour (docs/protocol.md "Presence over Bonjour": an iPhone or
+    /// iPad, which cannot broadcast `h`). A goodbye (ttl 0) drops it.
+    pub fn hear_found(&mut self, f: &Found, own: &str, now: f64) {
+        let name: String = mdns::machine_name(f).chars().take(40).collect();
+        if name.is_empty() || name == own { return; }
+        if f.ttl == 0 { self.seen.remove(&name); return; }
+        let t = |k: &str| f.txt.get(k).filter(|v| !v.is_empty()).cloned();
+        let info = DeviceInfo { name: name.clone(), os: t("os").map(|o| o.chars().take(8).collect()), seat: t("seat").map(|s| s.chars().take(40).collect()),
+            ver: t("ver").unwrap_or_else(|| "?".into()).chars().take(30).collect(), err: None, warn: None, master: None };
+        self.seen.insert(name, (info, now));
     }
 
     /// The machines heard in the last PRESENCE_KEEP seconds, by name.
@@ -85,6 +98,14 @@ impl App {
 
     /// As a follower, every 2 s: say this PC is here (`h`), to the same addresses the master's beacon goes to.
     fn presence_tick(&mut self, now: f64) {
+        // Answers to the Bonjour question (below) come back to the same socket.
+        if let Some(sock) = &self.devlist.presence_sock {
+            let mut buf = [0u8; 9000];
+            let mut found = vec![];
+            while let Ok((n, _)) = sock.recv_from(&mut buf) { found.extend(mdns::parse(&buf[..n], mdns::PRESENCE_SERVICE)); }
+            let own = self.args.name.clone();
+            for f in &found { self.devlist.presence.hear_found(f, &own, now); }
+        }
         self.devlist.heard = self.devlist.presence.devices(now);
         if self.master.is_some() || self.args.local || now < self.devlist.next_presence { return; }
         self.devlist.next_presence = now + PRESENCE_EVERY;
@@ -105,6 +126,8 @@ impl App {
         let data = m.encode();
         if let Some(sock) = &self.devlist.presence_sock {
             for a in &self.devlist.presence_to { let _ = sock.send_to(&data, (*a, self.args.beacon_port)); }
+            // iPhones and iPads say they are here over Bonjour: ask (a one-shot mDNS question, answered to this socket).
+            let _ = sock.send_to(&mdns::query(mdns::PRESENCE_SERVICE), (Ipv4Addr::from(mdns::MDNS_ADDR), mdns::MDNS_PORT));
         }
     }
 
@@ -208,6 +231,23 @@ mod tests {
         assert_eq!(l.len(), 1);
         assert_eq!((l[0].name.as_str(), l[0].seat.as_deref(), l[0].os.as_deref(), l[0].err), ("Studio", Some("B"), Some("mac"), Some(1.2)));
         assert!(p.devices(16.5).is_empty(), "silent for 6 s: dropped");
+    }
+
+    #[test]
+    fn bonjour_presence_lists_the_ipad_and_its_goodbye_drops_it() {
+        let mut p = Presence::default();
+        let txt = |s: &[(&str, &str)]| s.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let ipad = Found { instance: "iPad mini._syncplayer-here._udp.local".into(), ttl: 120,
+            txt: txt(&[("n", "iPad mini"), ("os", "ios"), ("ver", "0.3.0-ios"), ("seat", "B"), ("sc", "1")]) };
+        p.hear_found(&ipad, "NAKA-MOUSE", 10.0);
+        let l = p.devices(11.0);
+        assert_eq!((l[0].name.as_str(), l[0].os.as_deref(), l[0].seat.as_deref(), l[0].ver.as_str()), ("iPad mini", Some("ios"), Some("B"), "0.3.0-ios"));
+        p.hear_found(&Found { ttl: 0, ..ipad.clone() }, "NAKA-MOUSE", 12.0);
+        assert!(p.devices(12.0).is_empty(), "goodbye");
+        // its own name, and no TXT: the instance label is the name
+        p.hear_found(&Found { instance: "NAKA-MOUSE._syncplayer-here._udp.local".into(), ttl: 120, txt: Default::default() }, "NAKA-MOUSE", 13.0);
+        p.hear_found(&Found { instance: "iPhone._syncplayer-here._udp.local".into(), ttl: 120, txt: Default::default() }, "NAKA-MOUSE", 13.0);
+        assert_eq!(p.devices(13.0).iter().map(|d| d.name.as_str()).collect::<Vec<_>>(), ["iPhone"]);
     }
 
     #[test]
