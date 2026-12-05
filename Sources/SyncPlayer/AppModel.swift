@@ -1992,9 +1992,8 @@ final class AppModel: ObservableObject {
         guard !urls.isEmpty else { return }
         var s = show
         for u in urls {
-            let c = Clip(id: s.newClipID(), path: u.path)
-            s.clips.append(c)
-            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: c.id)) } }
+            let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: cid)) } }
         }
         show = s
         learned("added")
@@ -2016,10 +2015,9 @@ final class AppModel: ObservableObject {
     func addClipsForLayer(_ layerID: String) {
         let urls = pickMovies(message: L("このレイヤーに出す映像を選んでください", "Choose the clip for this layer"), multiple: false)
         guard let u = urls.first else { return }
-        let c = Clip(id: show.newClipID(), path: u.path)
         var s = show
-        s.clips.append(c)
-        s.replaceLayerClip(layerID, with: c.id)
+        let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+        s.replaceLayerClip(layerID, with: cid)
         show = s
         learned("added")
         notify(L("映像: \(u.lastPathComponent)", "Clip: \(u.lastPathComponent)"))
