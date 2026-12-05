@@ -546,7 +546,7 @@ struct TopBar: View {
                     }
                     .buttonStyle(BlenderButtonStyle())
                     .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
-                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(.secondary)
+                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
                     Picker("", selection: Binding(get: { model.viewAudioClip },
                                                   set: { model.setAudioClip($0) })) {
                         ForEach(model.show.clips) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
@@ -558,7 +558,7 @@ struct TopBar: View {
                     AudioOutputControls(model: model)
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : Color.secondary.opacity(0.35), lineWidth: model.isViewingOtherSeat ? 1.5 : 1))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
