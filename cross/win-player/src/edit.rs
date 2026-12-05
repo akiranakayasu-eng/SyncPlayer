@@ -286,6 +286,8 @@ pub enum Change {
     ScreenDisplay { screen: String, display: u64 },
     ScreenFull { screen: String, on: bool },
     DuplicateLayer { layer: String, id: String },
+    /// Several layers duplicated as one step (Mac #210: Ctrl+C / Ctrl+V, the menu with several picked): (layer, copy's id).
+    DuplicateLayers { pairs: Vec<(String, String)> },
     RemoveLayer { layer: String },
     /// Toward the front (+1) or the back (-1).
     MoveLayer { layer: String, by: i32 },
@@ -665,6 +667,9 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             if layers.iter().any(|(clip, _)| !has_clip(doc, clip)) { return Err(gone()); }
             let list = list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers");
             for (clip, id) in layers { list.push(new_layer(id, clip)); }
+        }
+        Change::DuplicateLayers { pairs } => {
+            for (layer, id) in pairs { apply_change(doc, &Change::DuplicateLayer { layer: layer.clone(), id: id.clone() })?; }
         }
         Change::DuplicateLayer { layer, id } | Change::RemoveLayer { layer: layer @ id } => {
             let duplicate = matches!(c, Change::DuplicateLayer { .. });
@@ -1378,6 +1383,16 @@ mod tests {
         let n = emptied(&before, &me, false);
         assert_eq!((n["clips"].as_array().map(|a| a.len()), n.get("footageFolders"), n["id"] == before["id"]), (Some(0), None, false));
         assert_eq!(text(&n["seats"][0], "name"), "B");
+    }
+    #[test]
+    fn several_layers_are_duplicated_as_one_step() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::AddCut { layer: "l1".into(), id: "k1".into() }).unwrap();
+        apply(&mut d, &Change::DuplicateLayers { pairs: vec![("l1".into(), "a".into()), ("l2".into(), "b".into())] }).unwrap();
+        let ids: Vec<String> = (0..4).map(|i| text(&layer(&d, i), "id").to_string()).collect();
+        assert_eq!(ids, ["l1", "a", "l2", "b"], "each copy just in front of its layer");
+        assert_ne!(layer(&d, 1)["cut"]["id"], layer(&d, 0)["cut"]["id"], "the Slice is a copy of its own");
+        assert!(apply(&mut d.clone(), &Change::DuplicateLayers { pairs: vec![("gone".into(), "c".into())] }).is_err());
     }
     #[test]
     fn a_file_is_in_footage_once() {

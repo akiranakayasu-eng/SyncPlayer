@@ -291,7 +291,7 @@ pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize),
 pub struct Edit {
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
-    band_base: Option<HashSet<String>>,
+    band_base: Option<Band>,
     /// "Replace Clip": the movie under the pointer in the open list (set again on every frame it is drawn).
     pub(crate) replace_hover: Option<String>,
     /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
@@ -341,6 +341,10 @@ pub struct Edit {
     pub delete_wanted: bool,
     /// Ctrl+A was typed in the control window.
     pub select_all_wanted: bool,
+    /// Ctrl+C / Ctrl+V typed in the control window (Mac #210), and the layers copied.
+    pub copy_wanted: bool,
+    pub paste_wanted: bool,
+    copied: Vec<String>,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     pub(crate) renaming: Option<(String, String, bool)>,
     /// The layer or folder being dragged in the Layers list.
@@ -548,6 +552,15 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     }
     if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
+    // Ctrl+C / Ctrl+V with Layers pressed last: the picked layers duplicated, as the menu's Duplicate (Mac #210)
+    let (copy, paste) = (std::mem::take(&mut e.copy_wanted), std::mem::take(&mut e.paste_wanted));
+    if e.last_list == Some(List::Layers) && e.question.is_none() {
+        if copy { e.copied = picked_layers(v, e); }
+        if paste {
+            let here: Vec<String> = v.shown().map(|o| o.layers.iter().filter(|l| e.copied.contains(&l.id)).map(|l| l.id.clone()).collect()).unwrap_or_default();
+            if !here.is_empty() { duplicate_layers(e, out, here); }
+        }
+    }
     // Ctrl+A with the outline pressed last: all its points.
     if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
         if let Some(n) = v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
@@ -1510,9 +1523,18 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
 /// not (ControlView.swift :672). Some(name) when it is to be kept.
+/// A name box in a list row (Mac #213): the system's text and background colours in Light and Dark, not the
+/// chosen row's white text.
+fn readable<'a>(edit: egui::TextEdit<'a>, ui: &mut Ui) -> egui::TextEdit<'a> {
+    ui.visuals_mut().override_text_color = None;
+    let fg = if ui.visuals().dark_mode { Color32::from_gray(235) } else { Color32::from_gray(20) };
+    edit.text_color(fg).background_color(ui.visuals().text_edit_bg_color())
+}
+
 pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
     let (_, text, focus) = e.renaming.as_mut()?;
-    let r = ui.add(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()));
+    let field = readable(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()), ui);
+    let r = ui.add(field);
     if *focus {
         let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
         state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
@@ -2117,23 +2139,55 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
     });
 }
 
+/// The picked layers (else the chosen one), front first.
+fn picked_layers(v: &View, e: &Edit) -> Vec<String> {
+    let chosen = e.chosen_layer(v).map(|l| l.id.clone());
+    v.shown().map(|o| o.layers.iter().filter(|l| if e.layer_picks.picks.is_empty() { chosen.as_ref() == Some(&l.id) } else { e.layer_picks.picks.contains(&l.id) })
+        .map(|l| l.id.clone()).collect()).unwrap_or_default()
+}
+
+/// Duplicates `ids` (each copy just in front of its layer, its Slice copied) as one step; the copies are picked.
+fn duplicate_layers(e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    let pairs: Vec<(String, String)> = ids.into_iter().map(|id| (id, edit::new_id())).collect();
+    let copies: Vec<String> = pairs.iter().map(|p| p.1.clone()).collect();
+    e.choose(copies[0].clone());
+    if copies.len() > 1 { e.layer_picks = Picked { focus: Some(copies[0].clone()), picks: copies.iter().cloned().collect() }; }
+    e.last_list = Some(List::Layers);
+    out.push(Action::Edit(if pairs.len() == 1 { let (layer, id) = pairs.into_iter().next().unwrap(); Change::DuplicateLayer { layer, id } } else { Change::DuplicateLayers { pairs } }));
+}
+
 /// A box dragged from the empty part under a list (Mac #192): the rows it touches, with what was picked
 /// before when Shift or Ctrl is held. None while no such drag goes on.
-fn band(ui: &Ui, t: &Theme, strip: &egui::Response, rows: &[(egui::Rect, String)], base: &mut Option<HashSet<String>>, now: HashSet<String>) -> Option<HashSet<String>> {
-    if !strip.dragged_by(egui::PointerButton::Primary) { if strip.drag_stopped() || !ui.input(|i| i.pointer.any_down()) { *base = None; } return None; }
+/// Mac #214: the box always ends, and its box goes, when the button is let go (or is not down), on Esc, a
+/// right press, the window losing focus or files dragged over it; ended that way it stays off until the button
+/// is let go. The picks are worked out again only when the rows under the box change.
+fn band(ui: &Ui, t: &Theme, strip: &egui::Response, rows: &[(egui::Rect, String)], state: &mut Option<Band>, now: HashSet<String>) -> Option<HashSet<String>> {
+    let (down, stop) = ui.input(|i| (i.pointer.primary_down(),
+        i.key_pressed(egui::Key::Escape) || i.pointer.secondary_pressed() || !i.focused || !i.raw.hovered_files.is_empty()));
+    if !strip.dragged_by(egui::PointerButton::Primary) || !down { *state = None; return None; }
+    if state.as_ref().is_some_and(|b| b.over) { return None; }
+    if stop { *state = Some(Band { over: true, ..Default::default() }); return None; }
     let (from, at) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));
     let (Some(from), Some(at)) = (from, at) else { return None };
-    if base.is_none() {
+    let b = state.get_or_insert_with(|| {
         let m = ui.input(|i| i.modifiers);
-        *base = Some(if m.shift || m.command { now } else { HashSet::new() });
-    }
+        Band { base: if m.shift || m.command { now } else { HashSet::new() }, ..Default::default() }
+    });
     let rect = egui::Rect::from_two_pos(from, at);
     ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("list band")))
         .rect(rect, 0.0, t.select.gamma_multiply(0.15), egui::Stroke::new(1.0, t.select), egui::StrokeKind::Inside);
-    let mut hit = base.clone().unwrap_or_default();
-    hit.extend(rows.iter().filter(|(r, _)| r.intersects(rect)).map(|(_, id)| id.clone()));
+    let under: HashSet<String> = rows.iter().filter(|(r, _)| r.intersects(rect)).map(|(_, id)| id.clone()).collect();
+    if b.under.as_ref() == Some(&under) { return None; }
+    b.under = Some(under.clone());
+    let mut hit = b.base.clone();
+    hit.extend(under);
     Some(hit)
 }
+
+/// A box being dragged under a list: what was picked before it (Shift / Ctrl), the rows under it last time, and
+/// whether it was ended before the button was let go.
+#[derive(Debug, Clone, Default)]
+pub struct Band { base: HashSet<String>, under: Option<HashSet<String>>, over: bool }
 
 /// A folder's row in the Layers (`screen` Some, with an eye) or Footage list. In Layers the arrow opens
 /// and closes it, a press elsewhere picks it (Delete takes the folder away) and a drag moves it with
@@ -2158,7 +2212,8 @@ fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Act
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 if renaming {
                     if let Some((_, text)) = e.folder_renaming.as_mut() {
-                        let edit = ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                        let field = readable(egui::TextEdit::singleline(text).desired_width(f32::INFINITY), ui);
+                        let edit = ui.add(field);
                         edit.request_focus();
                         if ui.input(|i| i.key_pressed(egui::Key::Enter)) { typed = Some(Some(text.clone())); }
                         else if ui.input(|i| i.key_pressed(egui::Key::Escape)) { typed = Some(None); }
@@ -2255,9 +2310,9 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
         loop_switch(ui, v, p, out, &layer.clip_id);
         if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); ui.close(); }
         if ui.button(l(p, "複製", "Duplicate")).clicked() {
-            let id = edit::new_id();
-            e.choose(id.clone());
-            out.push(Action::Edit(Change::DuplicateLayer { layer: layer.id.clone(), id }));
+            // with several picked, all of them (Mac #210)
+            let ids = if many { picked_layers(v, e) } else { vec![layer.id.clone()] };
+            duplicate_layers(e, out, ids);
             ui.close();
         }
         // The same switch as in Corner Pin and Mesh (Mac #126); greyed with no outline to follow.
