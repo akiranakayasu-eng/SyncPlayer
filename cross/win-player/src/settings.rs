@@ -31,7 +31,8 @@ impl ConfirmKind {
 
 /// A question that is up, and what happens on yes.
 #[derive(Debug, Clone)]
-pub struct Question { pub kind: Option<ConfirmKind>, pub title: String, pub detail: String, pub ok: String, pub then: Action, pub never_again: bool }
+/// `cancel_first`: Enter answers Cancel, so the action needs a click (Mac #222).
+pub struct Question { pub kind: Option<ConfirmKind>, pub title: String, pub detail: String, pub ok: String, pub then: Action, pub never_again: bool, pub cancel_first: bool }
 
 /// Asks first, unless that kind was turned off.
 pub fn ask(p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, q: Question) {
@@ -48,7 +49,7 @@ pub fn delete_layers(p: &Prefs, names: &[String], ids: Vec<String>) -> Question 
     let change = if ids.len() == 1 { crate::edit::Change::RemoveLayer { layer: ids[0].clone() } } else { crate::edit::Change::RemoveLayers { layers: ids } };
     Question { kind: Some(ConfirmKind::Layer), title,
         detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます。レイヤーの Slice も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (Ctrl+Z brings them back). Movie files are kept."),
-        ok: pick(ja, "消す", "Delete"), then: Action::Edit(change), never_again: false }
+        ok: pick(ja, "消す", "Delete"), then: Action::Edit(change), never_again: false, cancel_first: false }
 }
 
 
@@ -57,7 +58,7 @@ pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
     Question { kind: Some(ConfirmKind::Screen),
         title: if ja { format!("Screen「{name}」を消しますか？") } else { format!("Delete screen \"{name}\"?") },
         detail: pick(ja, "この Screen のレイヤーと、その調整（四隅・メッシュなど）も消えます（Ctrl+Z で戻せます）。", "Its layers and their adjustments (corners, mesh…) are deleted too (Ctrl+Z brings them back)."),
-        ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreen { screen: id.into() }), never_again: false }
+        ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreen { screen: id.into() }), never_again: false, cancel_first: false }
 }
 
 pub fn remove_clips(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
@@ -69,17 +70,17 @@ pub fn remove_clips(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
     let change = if ids.len() == 1 { crate::edit::Change::RemoveClip { clip: ids[0].clone() } } else { crate::edit::Change::RemoveClips { clips: ids } };
     Question { kind: Some(ConfirmKind::Clip), title,
         detail: pick(ja, "この映像を出しているレイヤーも、どの Seat のものも消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "The layers showing it go too, on every seat (Ctrl+Z brings them back). The movie file is kept."),
-        ok: pick(ja, "外す", "Remove"), then: Action::Edit(change), never_again: false }
+        ok: pick(ja, "外す", "Remove"), then: Action::Edit(change), never_again: false, cancel_first: false }
 }
 
 
 /// Clear This Show (Mac #209): one undo step, and a copy is kept first.
 pub fn clear_show(p: &Prefs) -> Question {
     let ja = p.japanese;
-    Question { kind: None, title: pick(ja, "いまのショーをクリアしますか？", "Clear this show?"),
-        detail: pick(ja, "Layer・Slice・位置・拡大・四隅・Seat の設定・音など、すべてのプロパティを消します。Footage の素材は残ります。Ctrl+Z で元に戻せます（控えも保存します）。",
-            "All layers, Slices, positions, scales, corners, seat settings and sounds are cleared. The Footage stays. Ctrl+Z brings it back (a copy is also kept)."),
-        ok: pick(ja, "クリア", "Clear"), then: Action::ClearShow, never_again: false }
+    Question { kind: None, title: pick(ja, "全 Seat・全 Screen をクリアしますか？", "Clear every seat and screen?"),
+        detail: pick(ja, "全 Seat・全 Screen の Layer・Slice・位置・拡大・四隅・音・Seat の設定をすべて消します（Footage の素材は残ります）。Ctrl+Z で元に戻せます（控えも保存します）。",
+            "Every layer, Slice, position, scale, corner, sound and seat setting of all seats and screens is cleared (the Footage stays). Ctrl+Z brings it back (a copy is also kept)."),
+        ok: pick(ja, "すべてクリア", "Clear All"), then: Action::ClearShow, never_again: false, cancel_first: true }
 }
 
 /// New Show (Mac #209): cannot be undone; the show in use is kept as a copy and its file is not touched.
@@ -88,14 +89,14 @@ pub fn new_show(p: &Prefs) -> Question {
     Question { kind: None, title: pick(ja, "新規ショーを作りますか？", "Make a new show?"),
         detail: pick(ja, "Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は Ctrl+Z で戻せません。",
             "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). Ctrl+Z cannot bring it back."),
-        ok: pick(ja, "新規ショー", "New Show"), then: Action::NewShow, never_again: false }
+        ok: pick(ja, "新規ショー", "New Show"), then: Action::NewShow, never_again: false, cancel_first: true }
 }
 
 pub fn quit(p: &Prefs) -> Question {
     let ja = p.japanese;
     Question { kind: Some(ConfirmKind::Quit), title: pick(ja, "SyncPlayer を終了しますか？", "Quit SyncPlayer?"),
         detail: pick(ja, "この PC の Screen（全画面も）が閉じ、映像が止まります。ほかの機器はそのまま動きます。", "This PC's screens (full screen too) close and its picture stops. Other machines keep playing."),
-        ok: pick(ja, "終了", "Quit"), then: Action::QuitNow, never_again: false }
+        ok: pick(ja, "終了", "Quit"), then: Action::QuitNow, never_again: false, cancel_first: false }
 }
 
 fn pick(japanese: bool, ja: &str, en: &str) -> String { if japanese { ja.into() } else { en.into() } }
@@ -114,8 +115,11 @@ pub fn question(root: &mut Ui, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         ui.add_space(6.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.button(&q.ok).clicked() { answer = Some(true); }
-            if ui.button(if p.japanese { "やめる" } else { "Cancel" }).clicked() { answer = Some(false); }
+            let cancel = ui.add(egui::Button::new(if p.japanese { "やめる" } else { "Cancel" }).selected(q.cancel_first));
+            if cancel.clicked() { answer = Some(false); }
         });
+        // Enter is Cancel where the action must be clicked (Mac #222)
+        if q.cancel_first && ui.input(|i| i.key_pressed(egui::Key::Enter)) { answer = Some(false); }
     });
     if r.should_close() && answer.is_none() { answer = Some(false); } // Esc, or a press outside
     match answer {

@@ -302,22 +302,33 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
 }
 
-/// Mac #209: New Show and Clear This Show, at the top and under Layers, each ask first.
+/// Mac #209/#222: New Show (leftmost) and Clear Properties (eraser, after Collect) are in the top row only, each
+/// asks first; Clear says it is every seat and screen, and Enter answers Cancel in both.
 #[test]
 fn new_show_and_clear_show_ask_first() {
     let mut u = Ui2::new();
     u.frame(vec![]);
     u.frame(vec![]);
-    for (glyph, then) in [(I_CLEAR_SHOW, Action::ClearShow), (I_NEW_SHOW, Action::NewShow)] {
-        let at = u.find_all(glyph);
-        assert_eq!(at.len(), 2, "at the top and under Layers: {at:?}");
-        for p in at {
-            u.edit.question = None;
-            u.click(p);
-            assert!(u.take().is_empty(), "nothing before the answer");
-            assert_eq!(u.edit.question.as_ref().map(|q| q.then.clone()), Some(then.clone()));
-        }
+    let new = u.find_all(I_NEW_SHOW);
+    let open = u.find(I_OPEN);
+    let clear = u.find_all(I_CLEAR_SHOW);
+    let collect = u.find(I_PACKAGE);
+    assert_eq!((new.len(), clear.len()), (1, 1), "only in the top row: {new:?} {clear:?}");
+    assert!(new[0].x < open.x && clear[0].x > collect.x, "New Show leftmost, Clear right of Collect");
+    for (at, then) in [(clear[0], Action::ClearShow), (new[0], Action::NewShow)] {
+        u.edit.question = None;
+        u.click(at);
+        assert!(u.take().is_empty(), "nothing before the answer");
+        let q = u.edit.question.as_ref().unwrap();
+        assert_eq!(q.then, then);
+        assert!(q.cancel_first, "Enter is Cancel");
     }
+    let q = crate::settings::clear_show(&u.prefs);
+    assert_eq!((q.title.as_str(), q.ok.as_str()), ("Clear every seat and screen?", "Clear All"));
+    // Enter on the open question cancels it
+    u.edit.question = Some(q);
+    u.frame(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    assert!(u.edit.question.is_none() && !u.take().contains(&Action::ClearShow), "Enter answered Cancel");
 }
 
 #[test]
