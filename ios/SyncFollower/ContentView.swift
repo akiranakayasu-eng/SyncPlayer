@@ -131,8 +131,16 @@ struct ContentView: View {
                     }.font(.subheadline)
                     // Be the master (no Mac needed): the others on this network follow this device.
                     HStack(spacing: 14) {
-                        Button { model.isMaster ? model.stopMaster() : model.becomeMaster() } label: {
-                            Label(model.isMaster ? "Master ✓" : "Master", systemImage: "crown")
+                        // Role switch like the Seat menu: shows what this device is now; pick the other to change.
+                        Menu {
+                            Button { if model.isMaster { model.stopMaster() } } label: {
+                                if !model.isMaster { Label("Follower — follows another master", systemImage: "checkmark") } else { Text("Follower — follows another master") }
+                            }
+                            Button { if !model.isMaster { model.becomeMaster() } } label: {
+                                if model.isMaster { Label("Master — others follow this device", systemImage: "checkmark") } else { Text("Master — others follow this device") }
+                            }
+                        } label: {
+                            Label(model.isMaster ? "Master" : "Follower", systemImage: model.isMaster ? "crown" : "arrow.triangle.2.circlepath")
                         }
                         if model.isMaster {
                             Button { model.jumpToStart() } label: { Image(systemName: "backward.end.fill") }
