@@ -461,14 +461,14 @@ impl App {
         self.change(Change::Number { layer, field, value });
     }
 
-    /// The chosen layer's Cut: its movie, the Cut, the layer's look, the Screen's and the picture's aspect.
+    /// The chosen layer's Slice: the layer (its owner, Mac #196), the Slice, the layer's look, the Screen's and the picture's aspect.
     fn chosen_cut(&self) -> Option<(String, crate::show::Cut, Look, f64, f64)> {
         let (id, look, video) = self.chosen_layer()?;
         let screen = &self.chosen_screen()?.id;
         let l = self.shown_outputs().iter().find(|o| &o.id == screen)?.layers.iter().find(|l| l.id == id)?;
         let cut_id = l.cut.as_ref()?;
         let cut = self.clip_views.iter().find(|(k, _)| k == &l.clip_id)?.1.cuts.iter().find(|c| &c.id == cut_id)?.clone();
-        Some((l.clip_id.clone(), cut, look, self.view_aspect(), video))
+        Some((l.id.clone(), cut, look, self.view_aspect(), video))
     }
 
     /// The Cut paths over the preview while their mode is on (Mac #167).
@@ -529,7 +529,7 @@ impl App {
 
     /// A press on a point, a handle or a side of the Cut's paths in the preview.
     pub fn cut_grab(&mut self, target: CutTarget, shift: bool) {
-        let Some((clip, mut cut, ..)) = self.chosen_cut() else { return };
+        let Some((layer, mut cut, ..)) = self.chosen_cut() else { return };
         let target = match target {
             // on the line: a point is added there, the outline keeping its form, and taken
             CutTarget::Side(j, side, t) => {
@@ -538,7 +538,7 @@ impl App {
                 let i = crate::panels::cuts::insert_point(&mut v, side, t);
                 cut = cut.merged(j, v);
                 self.cut_picks = self.cut_picks.iter().map(|&(a, b)| if a == j && b >= i { (a, b + 1) } else { (a, b) }).collect();
-                self.change(Change::SetCut { clip, cut: Box::new(cut.clone()) });
+                self.change(Change::SetCut { layer, cut: Box::new(cut.clone()) });
                 CutTarget::Point(j, i)
             }
             t => t,
@@ -564,7 +564,7 @@ impl App {
     /// pointer, found back through the layer's place, corners and mesh (Newton's method).
     pub fn cut_drag_to(&mut self, at: (f64, f64)) {
         let Some((target, start, from)) = self.cut_drag.clone() else { return };
-        let Some((clip, now, look, view, video)) = self.chosen_cut() else { return };
+        let Some((layer, now, look, view, video)) = self.chosen_cut() else { return };
         let c = crate::warp::screen_to_picture(&look, view, video, at, (from.0, 1.0 - from.1));
         let to = (c.0, 1.0 - c.1);
         let by = (to.0 - from.0, to.1 - from.1);
@@ -589,12 +589,12 @@ impl App {
             }
             CutTarget::Side(..) => return,
         }
-        if cut != now { self.change(Change::SetCut { clip, cut: Box::new(cut) }); }
+        if cut != now { self.change(Change::SetCut { layer, cut: Box::new(cut) }); }
     }
 
     /// Delete with points picked on the preview: they go (a closed path under 3 points goes).
     pub fn cut_delete(&mut self) {
-        let Some((clip, mut cut, ..)) = self.chosen_cut() else { return };
+        let Some((layer, mut cut, ..)) = self.chosen_cut() else { return };
         if self.cut_picks.is_empty() { return; }
         let mut by_path: std::collections::BTreeMap<usize, std::collections::BTreeSet<usize>> = Default::default();
         for &(a, b) in &self.cut_picks { by_path.entry(a).or_default().insert(b); }
@@ -606,7 +606,7 @@ impl App {
         }
         self.cut_picks.clear();
         self.cut_drag = None;
-        self.change(Change::SetCut { clip, cut: Box::new(cut) });
+        self.change(Change::SetCut { layer, cut: Box::new(cut) });
     }
 
     /// A press on the Screen window at `at` (pixels): true when it took a point.

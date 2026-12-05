@@ -154,11 +154,12 @@ pub fn wheel_zoom(unit: egui::MouseWheelUnit, delta: egui::Vec2, ctrl_alt: bool)
     }
 }
 
-fn put(out: &mut Vec<Action>, clip: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { clip: clip.to_string(), cut: Box::new(cut) })); }
+fn put(out: &mut Vec<Action>, layer: &str, cut: Cut) { out.push(Action::Edit(Change::SetCut { layer: layer.to_string(), cut: Box::new(cut) })); }
 
 #[allow(clippy::too_many_arguments)]
-pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView, still: Option<egui::TextureId>) {
-    let cut = c.cuts.first();
+/// The Slice of one layer (`owner`, showing movie `c`): the layer owns it (Mac #196).
+pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView, owner: &LayerView, still: Option<egui::TextureId>) {
+    let cut = owner.cut.as_ref().and_then(|k| c.cuts.iter().find(|x| &x.id == k));
     if e.cuts.selected.as_ref() != cut.map(|k| &k.id) {
         e.cuts.selected = cut.map(|k| k.id.clone());
         (e.cuts.picked, e.cuts.drag) = (None, None);
@@ -171,21 +172,17 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     }
     ui.horizontal(|ui| {
         ui.add(egui::Label::new(icon(I_SCISSORS, 12.0).color(weak(ui))).selectable(false));
-        if cut.is_some() {
-            let n = c.cut_uses.first().copied().unwrap_or(0);
-            ui.label(RichText::new(if p.japanese { format!("使うレイヤー ×{n}") } else { format!("Layers ×{n}") }).small().color(weak(ui)));
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(k) = cut {
                 if tool(ui, I_MINUS, true, l(p, "Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
-                    out.push(Action::Edit(Change::RemoveCut { clip: c.id.clone(), cut: k.id.clone() }));
+                    out.push(Action::Edit(Change::RemoveCut { layer: owner.id.clone(), cut: k.id.clone() }));
                 }
             } else if tool(ui, I_PLUS, true, l(p, "この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
                 let taken = v.clips.iter().flat_map(|c| c.cuts.iter().map(|k| k.id.as_str()));
                 let id = edit::new_cut_id(taken);
                 e.cuts.pick(None, false);
                 e.cuts.tool = Tool::Pen;
-                out.push(Action::Edit(Change::AddCut { clip: c.id.clone(), id }));
+                out.push(Action::Edit(Change::AddCut { layer: owner.id.clone(), id }));
             }
         });
     });
@@ -195,7 +192,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         return;
     };    let mut name = k.name.clone();
     if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(ui.available_width())).changed() {
-        put(out, &c.id, Cut { name, ..k.clone() });
+        put(out, &owner.id, Cut { name, ..k.clone() });
     }
     let tip = l(p, "この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)");
     let rows: [(&str, f64, f64, f64, fn(&mut Cut, f64)); 4] = [("X", k.x, 0.0, 0.0, |c, v| c.x = v), ("Y", k.y, 0.0, 0.0, |c, v| c.y = v),
@@ -206,12 +203,12 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             let mut cut = k.clone();
             change(&mut cut, value);
             cut.clamp();
-            if cut != *k { put(out, &c.id, cut); }
+            if cut != *k { put(out, &owner.id, cut); }
         }
         r.response.on_hover_text(tip);
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
-    editor(ui, v, p, t, &mut e.cuts, out, &c.id, k, video, c.length, still);
+    editor(ui, v, p, t, &mut e.cuts, out, &owner.id, k, video, c.length, still);
     ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
         "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
 }
@@ -220,13 +217,13 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// corner, click and drag for a curve. Arrow tool: drag points and handles.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::too_many_arguments)]
-fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, video: f64, length: f64, still: Option<egui::TextureId>) {
+fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, layer: &str, full: &Cut, video: f64, length: f64, still: Option<egui::TextureId>) {
     // one path at a time (Mac #158): the editor's Cut has the active path as its shape; changes go back into it
     // (not written back: a new path's number is kept until the show has it, a frame later)
     let ap = s.ap.min(full.path_count() - 1);
     let view = full.viewing(ap);
     let cut = &view;
-    let set = |out: &mut Vec<Action>, clip: &str, next: Cut| put(out, clip, full.merged(ap, next));
+    let set = |out: &mut Vec<Action>, layer: &str, next: Cut| put(out, layer, full.merged(ap, next));
     let has_closed = !full.closed_paths().is_empty();
     if s.picked.is_some_and(|i| i >= cut.shape.len()) { s.picked = None; }
     s.picks.retain(|&i| i < cut.shape.len());
@@ -241,29 +238,29 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             let seg = s.picked.unwrap_or(c.shape.len() - 1).min(c.shape.len() - if c.open { 2 } else { 1 });
             let i = insert_point(&mut c, seg, 0.5);
             s.pick(Some(i), false);
-            set(out, clip, c);
+            set(out, layer, c);
         }
         if tool(ui, I_WAND, !s.picks.is_empty() && cut.shape.len() >= 2, l(p, "選んだ点を角と曲線で切り替える", "Switch the selected points between corner and curve")) {
-            set(out, clip, toggle_smooth_all(cut, &s.picks));
+            set(out, layer, toggle_smooth_all(cut, &s.picks));
         }
         if tool(ui, I_POINT_OFF, !s.picks.is_empty(), l(p, "選んだ点を消す（Delete キー・右クリックでも）。3 点から 1 つ消すと形は消えて長方形に戻る（Ctrl+Z で戻せる）", "Delete the selected point (also the Delete key or a right-click). Deleting one of 3 points removes the outline (Ctrl+Z brings it back)")) {
             let left = delete_points(cut, &s.picks);
             if left.shape.is_empty() { s.ap = 0; }
-            set(out, clip, left);
+            set(out, layer, left);
             s.pick(None, false);
         }
-        if tool(ui, I_SWAP_IN_OUT, has_closed, l(p, "内と外を入れ替える", "Swap inside and outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+        if tool(ui, I_SWAP_IN_OUT, has_closed, l(p, "内と外を入れ替える", "Swap inside and outside")) { set(out, layer, Cut { invert: !cut.invert, ..cut.clone() }); }
         if tool(ui, I_FIT, has_closed && !cut.invert, l(p, "枠を形にぴったり合わせる（すべての閉じたパスを囲む。レイヤーの枠・四隅・メッシュが形に合う）", "Fit the frame to the shape (around every closed path; the layer's frame, corners and mesh then sit on the shape)")) {
             s.pick(None, false);
             let mut c = full.clone();
             c.fit_rect_to_shape();
-            put(out, clip, c);
+            put(out, layer, c);
         }
         if tool(ui, I_WHOLE_FRAME, !full.is_whole_frame(), l(p, "枠を映像全体に戻す（「枠を形にぴったり合わせる」を取り消す。形は映像の中の同じ場所に残る）", "Put the frame back to the whole movie (undoes \"Fit the frame to the shape\"; the paths stay where they are in the movie)")) {
-            reset_frame(s, out, clip, full);
+            reset_frame(s, out, layer, full);
         }
         if tool(ui, I_CLEAR, !cut.shape.is_empty() || !full.more.is_empty(), l(p, "パス（形）を全部消して長方形に戻す（Ctrl+Z で戻せる）", "Delete every path (back to the rectangle; Ctrl+Z brings it back)")) {
-            delete_all_paths(p, s, out, clip, full);
+            delete_all_paths(p, s, out, layer, full);
         }
         ui.separator();
         // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
@@ -351,7 +348,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
 
     // the right-click menu, as the Mac's: its point and line are the spot that was clicked
     if r.secondary_clicked() { s.menu_at = r.interact_pointer_pos(); s.pressed_here = true; }
-    r.context_menu(|ui| menu(ui, p, s, out, clip, full, ap, area));
+    r.context_menu(|ui| menu(ui, p, s, out, layer, full, ap, area));
 
     // the press: begins on the box, goes on wherever the pointer goes
     let (pressed, down, pointer, alt, shift, ctrl) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos(), i.modifiers.alt, i.modifiers.shift, i.modifiers.command));
@@ -365,7 +362,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                 Grip::Pan
             } else if s.tool == Tool::Pen && cut.open && cut.shape.len() >= 3 && on_screen((cut.shape[0].x, cut.shape[0].y), area).distance(pointer) <= NEAR {
                 // the pen on the first point of an open path closes it (Illustrator): it cuts from now on
-                set(out, clip, Cut { open: false, ..cut.clone() });
+                set(out, layer, Cut { open: false, ..cut.clone() });
                 s.pick(None, false);
                 out.push(Action::Notify(l(p, "パスを閉じました。ペンで別の所をクリックすると、別のパスを描けます", "Path closed. Click elsewhere with the pen to draw another path").to_string()));
                 Grip::Idle
@@ -398,7 +395,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                 // on the line: a point is added there (pen or arrow); a drag right away moves it
                 let i = insert_point(&mut start, seg, at_t);
                 s.pick(Some(i), false);
-                set(out, clip, start.clone());
+                set(out, layer, start.clone());
                 Grip::Point(i)
             } else if let Some(j) = closed_path_at(full, ap, pointer, area) {
                 // inside a closed path: a drag moves that whole path (it becomes the one edited)
@@ -414,7 +411,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                     c.more.push(CutPath { points: vec![point], open: true });
                     s.ap = c.path_count() - 1;
                     start = c.viewing(s.ap);
-                    put(out, clip, c);
+                    put(out, layer, c);
                     s.pick(Some(0), false);
                     Grip::Pen(0)
                 } else {
@@ -422,7 +419,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                     start.shape.push(point);
                     let i = start.shape.len() - 1;
                     s.pick(Some(i), false);
-                    set(out, clip, start.clone());
+                    set(out, layer, start.clone());
                     Grip::Pen(i)
                 }
             } else {
@@ -448,7 +445,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                         Grip::Scale(_) | Grip::Rotate => transformed(start, &s.picks, grip, from, pointer, area, shift, alt),
                         _ => dragged(start, grip, &s.picks, ((moved.x / area.width()) as f64, (moved.y / area.height()) as f64), unit(pointer, area), alt),
                     };
-                    if next != *cut { set(out, clip, next); }
+                    if next != *cut { set(out, layer, next); }
                 }
             }
         }
@@ -459,7 +456,7 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
                 if let Some(i) = s.pen_tap {
                     let left = delete_points(cut, &[i].into());
                     if left.shape.is_empty() { s.ap = 0; }
-                    set(out, clip, left);
+                    set(out, layer, left);
                     s.pick(None, false);
                 }
                 else if let Some(i) = s.tap_reduce { s.pick(Some(i), false); }
@@ -572,10 +569,10 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
 
 /// The items of the outline's right-click menu (CutsView.swift `contextItems`).
 #[allow(clippy::too_many_arguments)]
-fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, ap: usize, area: Rect) {
+fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, layer: &str, full: &Cut, ap: usize, area: Rect) {
     let view = full.viewing(ap);
     let cut = &view;
-    let set = |out: &mut Vec<Action>, clip: &str, next: Cut| put(out, clip, full.merged(ap, next));
+    let set = |out: &mut Vec<Action>, layer: &str, next: Cut| put(out, layer, full.merged(ap, next));
     let Some(at) = s.menu_at else { return };
     let point = match hit(cut, &BTreeSet::new(), at, area) { Some(Grip::Point(i)) => Some(i), _ => None };
     let line = if point.is_none() { line_hit(cut, at, area) } else { None };
@@ -590,7 +587,7 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
             let mut c = cut.clone();
             let i = insert_point(&mut c, seg, t);
             s.pick(Some(i), false);
-            set(out, clip, c);
+            set(out, layer, c);
         }
     }
     // on a point that is not among the picked ones, the item is for it alone
@@ -599,41 +596,41 @@ fn menu(ui: &mut Ui, p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str
         take(s);
         let left = delete_points(cut, &s.picks);
         if left.shape.is_empty() { s.ap = 0; }
-        set(out, clip, left);
+        set(out, layer, left);
         s.pick(None, false);
     }
     if item(ui, point.is_some(), l(p, "この頂点を角と曲線で切り替える", "Switch This Point Between Corner and Curve")) {
         take(s);
-        set(out, clip, toggle_smooth_all(cut, &s.picks));
+        set(out, layer, toggle_smooth_all(cut, &s.picks));
     }
     if item(ui, has, l(p, "すべての点を選ぶ", "Select All Points")) { s.select_all(cut.shape.len()); }
-    if item(ui, !full.is_whole_frame(), l(p, "枠を映像全体に戻す", "Reset the Frame to the Whole Movie")) { reset_frame(s, out, clip, full); }
+    if item(ui, !full.is_whole_frame(), l(p, "枠を映像全体に戻す", "Reset the Frame to the Whole Movie")) { reset_frame(s, out, layer, full); }
     if item(ui, has, l(p, "このパスを削除", "Delete This Path")) {
         s.pick(None, false);
         s.ap = 0;
         let mut c = full.clone();
         if ap == 0 { (c.shape, c.open) = (vec![], false); } else if ap - 1 < c.more.len() { c.more.remove(ap - 1); }
         c.normalize_paths();
-        put(out, clip, c);
+        put(out, layer, c);
         out.push(Action::Notify(l(p, "このパスを消しました（Ctrl+Z で戻せます）", "This path deleted (Ctrl+Z brings it back)").to_string()));
     }
-    if item(ui, has || !full.more.is_empty(), l(p, "パス（形）を全部削除", "Delete Every Path")) { delete_all_paths(p, s, out, clip, full); }
-    if item(ui, !full.closed_paths().is_empty(), l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, clip, Cut { invert: !cut.invert, ..cut.clone() }); }
+    if item(ui, has || !full.more.is_empty(), l(p, "パス（形）を全部削除", "Delete Every Path")) { delete_all_paths(p, s, out, layer, full); }
+    if item(ui, !full.closed_paths().is_empty(), l(p, "内と外を入れ替える", "Swap Inside and Outside")) { set(out, layer, Cut { invert: !cut.invert, ..cut.clone() }); }
 }
 
 /// The frame back to the whole movie, the paths staying in place (Mac #169 resetRectToFrame).
-fn reset_frame(s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut) {
+fn reset_frame(s: &mut CutUi, out: &mut Vec<Action>, layer: &str, full: &Cut) {
     s.pick(None, false);
     let mut c = full.clone();
     c.reset_rect_to_frame();
-    put(out, clip, c);
+    put(out, layer, c);
 }
 
 /// Every path goes (back to the rectangle), as the Mac's deleteAllPaths.
-fn delete_all_paths(p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut) {
+fn delete_all_paths(p: &Prefs, s: &mut CutUi, out: &mut Vec<Action>, layer: &str, full: &Cut) {
     s.pick(None, false);
     s.ap = 0;
-    put(out, clip, Cut { shape: vec![], open: false, more: vec![], invert: false, ..full.clone() });
+    put(out, layer, Cut { shape: vec![], open: false, more: vec![], invert: false, ..full.clone() });
     out.push(Action::Notify(l(p, "パスを全部消しました（Ctrl+Z で戻せます）", "Every path deleted (Ctrl+Z brings it back)").to_string()));
 }
 

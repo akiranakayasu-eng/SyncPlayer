@@ -395,13 +395,10 @@ mod tests {
         let at = |x: u32, y: u32| mask.2[((y * mask.0 + x) * 4) as usize];
         assert_eq!((at(320, 180), at(5, 5)), (255, 0));
 
-        // A Cut with an outline on that layer: the outline and the layer's mask image both go to the Screen.
-        let clip = front.clip_id.clone();
+        // A Slice with an outline on that layer (the layer owns it): the outline and the layer's mask image both go to the Screen.
         let mut doc = doc.clone();
-        let c = doc["clips"].as_array_mut().unwrap().iter_mut().find(|c| c["id"] == clip.as_str()).unwrap();
-        c["cuts"] = serde_json::json!([{ "id": "k1", "name": "Cut", "x": 0.5, "y": 0.0, "w": 0.5, "h": 1.0,
-            "shape": [{ "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }, { "x": 0.0, "y": 1.0 }] }]);
-        doc["seats"][0]["outputs"][0]["layers"][3]["cutID"] = "k1".into();
+        doc["seats"][0]["outputs"][0]["layers"][3]["cut"] = serde_json::json!({ "id": "k1", "name": "Slice", "x": 0.5, "y": 0.0, "w": 0.5, "h": 1.0,
+            "shape": [{ "x": 0.0, "y": 0.0 }, { "x": 1.0, "y": 0.0 }, { "x": 0.0, "y": 1.0 }] });
         std::fs::write(&show, doc.to_string()).unwrap();
         let l = crate::Loaded::read(&show, Some("A"), 640, 360).unwrap();
         let spec = &l.layers[0].1[3];
