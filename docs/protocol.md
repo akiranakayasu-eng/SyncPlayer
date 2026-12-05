@@ -94,3 +94,8 @@ A Pi box or an iOS follower plays one screen only. It says so in its ping (`scre
 
 **日本語.** フォロワーは「自分はここにいる」と、2 秒おきにビーコンのポートへ小さな `h` を放送する。項目は `k:"h"`、`name`、`ver`、`os`、`seat`（ショーに Seat が複数あるとき）、`sc`、`err`（ms）、`warn`、`screens`（1 画面用の機器は 1）。聞いたフォロワーは送り主を一覧に出し、6 秒聞こえなければ外す。マスターが機器一覧を出さないとき（古い版、まだ届かない）の、フォロワーの Seat Map の代わりの情報で、マスターの一覧があればそちらを使う。放送できない機器（マルチキャストの許可の無い iPhone・iPad）はこの方法では聞こえず、マスターの一覧に出る。マスターは `h` を送らない（ビーコンが存在を知らせる）。知らない `k` は受け手が無視するので古い版に影響せず、`h` に返事はなく、再生も変えない。
 
+### Presence over Bonjour (added 2026-12-05, still protocol 1)
+
+**English.** A machine that cannot broadcast `h` (an iPhone or iPad without Apple's multicast entitlement) advertises a Bonjour service of type `_syncplayer-here._udp.` (instance name = the machine name, port 47801). Its TXT record holds the `h` fields: `n` (name), `os`, `ver`, `seat`, `sc` ("1"/"0"), `screens`. It is updated when the seat or name changes, not every 2 s, and carries no `err`. A Mac that is a follower browses this type and lists the machines like heard `h` messages (the same fallback for the Seat Map, used only while the master gives no list); a service that disappears is dropped. Apps that use Bonjour must declare the type in Info.plist `NSBonjourServices` (iOS); no multicast entitlement is needed for advertising and browsing declared Bonjour types, only the Local Network permission.
+
+**日本語.** `h` を放送できない機器（Apple のマルチキャスト許可の無い iPhone・iPad）は、Bonjour のサービス `_syncplayer-here._udp.`（名前 = 機器名、ポート 47801）で存在を知らせる。TXT に `h` の項目（`n` 名前、`os`、`ver`、`seat`、`sc` "1"/"0"、`screens`）を入れ、Seat や名前が変わったときだけ更新する（2 秒おきではない。`err` は載せない）。フォロワーの Mac はこの種類を探して、聞こえた `h` と同じ扱いで一覧に出す（マスターが一覧を出さないときの代わり）。消えたサービスは外す。iOS では Info.plist の `NSBonjourServices` に種類を書く。宣言した Bonjour の公開と検索にマルチキャスト許可は要らず、ローカルネットワークの許可だけでよい。

@@ -45,6 +45,9 @@ final class FollowerModel: ObservableObject {
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
     /// A one-screen device: plays only the Screen the master picks for this machine (beacon `ss`), else the seat's first Screen.
     private var wantScreen: String? = nil
+    /// Says "I am here" over Bonjour (an iPhone/iPad cannot broadcast the `h` presence message); updated when seat or name changes.
+    private let advert = PresenceAdvert()
+    private var advertSig = ""
     private let footage = FootageFetcher()
     private var footageWants: [FootageFetcher.Want] = []
     private var footageStatus: String?
@@ -460,6 +463,12 @@ final class FollowerModel: ObservableObject {
         if wantShot != wantScreen {
             wantScreen = wantShot
             if show != nil, !seatID.isEmpty { reloadSeat() }
+        }
+        let sig = "\(deviceName)|\(show == nil ? "" : seatName)|\(seatIsChosen)|\(show?.seats.count ?? 0)"
+        if sig != advertSig {
+            advertSig = sig
+            advert.update(name: deviceName, os: "ios", ver: Self.version, seat: (show?.seats.count ?? 0) > 1 ? seatName : nil,
+                          sc: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, screens: 1)
         }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }

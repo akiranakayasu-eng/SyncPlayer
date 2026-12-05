@@ -192,9 +192,14 @@ final class AppModel: ObservableObject {
     // MARK: presence (docs/protocol.md "Presence")
     private var presenceTable = PresenceTable()
     private let presenceSender = PresenceSender()
+    private let presenceBrowser = PresenceBrowser()     // iPhones and iPads cannot broadcast: they advertise over Bonjour instead
     private var presenceTimer: Timer?
     /// Machines heard saying they are here (a follower's fallback when the master gives no list).
-    var presenceDevices: [DeviceInfo] { presenceTable.devices(now: hostNow()) }
+    var presenceDevices: [DeviceInfo] {
+        let now = hostNow()
+        for m in presenceBrowser.heard.values { presenceTable.hear(m, ownName: opts.name, now: now) }   // refreshed while the service is there
+        return presenceTable.devices(now: now)
+    }
     func hearPresence(_ m: Message) { presenceTable.hear(m, ownName: opts.name, now: hostNow()) }
     /// What this Mac says about itself while it is a follower (every 2 s).
     var presenceMessage: Message {
@@ -208,6 +213,7 @@ final class AppModel: ObservableObject {
     }
     func startPresence() {
         guard presenceTimer == nil else { return }
+        presenceBrowser.start()
         let t = Timer.scheduledTimer(withTimeInterval: PresenceSender.every, repeats: true) { [weak self] _ in
             guard let self, !self.isMaster else { return }
             self.presenceSender.send(self.presenceMessage)
