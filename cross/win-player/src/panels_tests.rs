@@ -393,7 +393,12 @@ fn ctrl_c_and_ctrl_v_duplicate_the_picked_layers() {
     u.edit.paste_wanted = true;
     u.frame(vec![]);
     assert!(matches!(edits(&u.take()).as_slice(), [Change::DuplicateLayer { .. }]));
-    // two picked: both, as one step
+    // two picked: both, as one step (a fresh window: the copy above is not in this test's view)
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
     let b = in_list(&u, "bravo.mp4");
     u.modifiers = Modifiers::COMMAND;
     u.click(b);

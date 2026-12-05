@@ -2299,7 +2299,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
         if ui.button(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() { out.push(Action::Reveal(layer.clip_id.clone())); ui.close(); }
         loop_switch(ui, v, p, out, &layer.clip_id);
         if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); ui.close(); }
-        if ui.button(l(p, "複製（Ctrl+C → Ctrl+V）", "Duplicate (Ctrl+C, Ctrl+V)")).clicked() {
+        if ui.button(l(p, "複製", "Duplicate")).clicked() {
             // with several picked, all of them (Mac #210)
             let ids = if many { picked_layers(v, e) } else { vec![layer.id.clone()] };
             duplicate_layers(e, out, ids);
