@@ -493,7 +493,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         transport_row(ui, v, p, &t, e, out);
     });
     if v.view_seat.is_some() {
-        egui::Panel::top("seat band").show_separator_line(false).frame(egui::Frame::new().fill(t.select).inner_margin(egui::Margin::symmetric(12, 6)))
+        egui::Panel::top("seat band").show_separator_line(false).frame(egui::Frame::new().fill(t.seat_edit).inner_margin(egui::Margin::symmetric(12, 6)))
             .show(ui, |ui| seat_band(ui, v, p, &t, e, out));
     }
     if !p.hide_left {
@@ -637,7 +637,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
     // editing another seat (Mac #188): an orange frame round the preview
-    if v.view_seat.is_some() { ui.painter().rect_stroke(rect, t.radius as f32, egui::Stroke::new(3.0, t.select), egui::StrokeKind::Inside); }
+    if v.view_seat.is_some() { ui.painter().rect_stroke(rect, t.radius as f32, egui::Stroke::new(3.0, t.seat_edit), egui::StrokeKind::Inside); }
     ui.advance_cursor_after_rect(rect);
     let bar = ui.scope(|ui| preview_bar(ui, v, p, t, e, frame, out)).response.rect.height();
     if (bar.max(BAR_HEIGHT) - e.bar_height.max(BAR_HEIGHT)).abs() > 0.5 { e.bar_height = bar; ui.ctx().request_repaint(); }
@@ -974,10 +974,10 @@ fn header_bar_tagged(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str, se
     let words = ui.painter().with_clip_rect(rect).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(t.body), t.text);
     if let Some(seat) = seat {
         let painter = ui.painter().with_clip_rect(rect);
-        let tag = painter.layout_no_wrap(format!("Seat {seat}"), egui::FontId::proportional(t.body - 2.0), t.select_text);
+        let tag = painter.layout_no_wrap(format!("Seat {seat}"), egui::FontId::proportional(t.body - 2.0), t.seat_edit_text);
         let pill = egui::Rect::from_min_size(egui::pos2(words.right() + 8.0, rect.center().y - tag.size().y / 2.0 - 1.0), tag.size() + egui::vec2(12.0, 2.0));
-        painter.rect_filled(pill, 4.0, t.select);
-        painter.galley(pill.min + egui::vec2(6.0, 1.0), tag, t.select_text);
+        painter.rect_filled(pill, 4.0, t.seat_edit);
+        painter.galley(pill.min + egui::vec2(6.0, 1.0), tag, t.seat_edit_text);
     }
     r
 }
@@ -985,8 +985,8 @@ fn header_bar_tagged(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str, se
 /// The small orange "Seat B" tag while another seat is being edited (Mac #188).
 fn seat_tag(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
     let Some((_, name)) = &v.view_seat else { return };
-    egui::Frame::new().fill(t.select).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 1))
-        .show(ui, |ui| ui.add(egui::Label::new(RichText::new(format!("Seat {name}")).small().strong().color(t.select_text)).selectable(false)))
+    egui::Frame::new().fill(t.seat_edit).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| ui.add(egui::Label::new(RichText::new(format!("Seat {name}")).small().strong().color(t.seat_edit_text)).selectable(false)))
         .response.on_hover_text(l(p, "いま編集している Seat", "The seat being edited"));
 }
 
@@ -996,7 +996,7 @@ fn edit_seat_badge(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
     if v.seat_rows.len() < 2 { return; }
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     let (words, fill, ink, tip) = match &v.view_seat {
-        Some((_, seat)) => (format!("{I_PENCIL} {}{seat}", l(p, "編集中: Seat ", "Editing: Seat ")), t.select, t.select_text,
+        Some((_, seat)) => (format!("{I_PENCIL} {}{seat}", l(p, "編集中: Seat ", "Editing: Seat ")), t.seat_edit, t.seat_edit_text,
             l(p, "いま編集している Seat。再生とプロジェクターはこの PC の Seat のまま", "The seat being edited. Playback and the projectors stay on this PC's seat")),
         None => (format!("{}{own}", l(p, "この PC: Seat ", "This PC: Seat ")), t.button, t.text, l(p, "この PC が再生している Seat", "The seat this PC plays")),
     };
@@ -1011,14 +1011,14 @@ fn seat_band(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mu
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", if p.japanese { format!("Seat {own} に戻る") } else { format!("Back to Seat {own}") })).strong().color(t.select))
-                .fill(Color32::WHITE).corner_radius(5);
+            let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", if p.japanese { format!("Seat {own} に戻る") } else { format!("Back to Seat {own}") })).strong().color(t.seat_edit))
+                .fill(Color32::WHITE).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
             if ui.add(back).on_hover_text(l(p, "この PC の Seat の編集に戻る", "Go back to editing this PC's seat")).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.label(RichText::new(I_PENCIL).color(t.select_text));
-                ui.label(RichText::new(if p.japanese { format!("Seat {seat} を編集中") } else { format!("Editing Seat {seat}") }).strong().color(t.select_text));
+                ui.label(RichText::new(I_PENCIL).color(t.seat_edit_text));
+                ui.label(RichText::new(if p.japanese { format!("Seat {seat} を編集中") } else { format!("Editing Seat {seat}") }).strong().color(t.seat_edit_text));
                 let rest = if p.japanese { format!("再生とプロジェクターは、この PC の Seat {own} のまま") } else { format!("Playback and projectors stay on this PC's Seat {own}") };
-                ui.add(egui::Label::new(RichText::new(rest).small().color(t.select_text)).truncate());
+                ui.add(egui::Label::new(RichText::new(rest).small().color(t.seat_edit_text)).truncate());
             });
         });
     });

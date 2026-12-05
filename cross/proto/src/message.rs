@@ -69,6 +69,10 @@ pub struct Message {
     /// switches to that seat (Seat Map, 2026-12-04).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sa: Option<std::collections::BTreeMap<String, String>>,
+    /// Beacon: `[seat name, screen id]` the master is editing while it looks at another seat; the
+    /// machine of that seat selects that screen too (Mac #190, 2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub se: Option<Vec<String>>,
 }
 
 impl Message {

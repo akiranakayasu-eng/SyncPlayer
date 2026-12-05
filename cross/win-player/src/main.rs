@@ -364,6 +364,8 @@ struct App {
     next_ping: f64,
     /// The seat the master last gave this PC (so one chosen by hand afterwards stays).
     last_assign: Option<String>,
+    /// The last beacon `se` taken (Mac #190).
+    last_editing: Option<Vec<String>>,
     switch: seats::Switch,
     /// What the ping's `sc` says (seats.rs `chosen`).
     seat_chosen: Option<bool>,
@@ -618,7 +620,7 @@ impl App {
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
             beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
-            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
+            loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
             status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
@@ -859,6 +861,15 @@ impl App {
             if let Some(w) = seats::assigned(&self.f.master_assign, &self.args.name, self.last_assign.as_deref(), &self.seats) {
                 self.last_assign = Some(w.clone());
                 self.go_to_seat(w);
+            }
+        }
+        // The master edits a Screen of this PC's seat (beacon `se`, Mac #190): choose the same one here, once per
+        // new value; one chosen by hand afterwards stays until the master picks another.
+        if self.master.is_none() && self.f.master_alive(now) {
+            let own: Vec<&str> = self.screens.iter().map(|s| s.id.as_str()).collect();
+            if let Some(id) = seats::edited_screen(self.f.master_editing.as_deref(), &self.seat_name, self.last_editing.as_deref(), &own) {
+                self.last_editing = self.f.master_editing.clone();
+                if self.other.is_none() { self.select_screen(id); }
             }
         }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
