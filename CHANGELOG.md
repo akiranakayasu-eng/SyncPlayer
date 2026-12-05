@@ -60,6 +60,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: Slice（Cut）はレイヤーが持つ**（Mac の #196 と同じ）: Cut を映像ではなくレイヤーの `cut` に持つ。レイヤーごとに別々に編集・削除でき、複製は新しい番号でコピー、映像の差し替えでは残り、レイヤーを消すと一緒に消え、Footage から足したレイヤーは Slice なしで始まる。古いショーは開くときに、Cut を使っていたレイヤーごとにコピーを写し、映像側の一覧と `cutID` を消す（見た目は変わらない）。古い形のままのショーも今まで通り再生する。Footage は Slice に関係なく同じファイル 1 項目になった。画面の呼び名はまだ Cut（次の変更で Slice にする）。
+- **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。
