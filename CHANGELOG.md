@@ -55,6 +55,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: 「Cut」を「Slice」と呼ぶことにした（日本語の画面でも Slice）。Slice はレイヤーが持つ**（Akira さん 2026-12-05）。画面の文字・メニュー・ヘルプ・docs を Cut → Slice に直した。保存形式のキー（`cut` など）は互換のため変えない。Slice を映像（Footage）ではなくレイヤーが持つ形にした: レイヤーを消すと Slice も消え、Footage から足したレイヤーは Slice なしで始まり、複製は Slice もコピー、映像を替えても Slice は残る。同じ映像を出すレイヤーの Slice は、それぞれ独立になる。古いショーは開くときに、Slice を使っていたレイヤーごとにコピーを写し、見た目は変わらない。古い版はこの新しい形の Slice を読まず、映像全体を出す。 "Cut" is now called "Slice" on screen (also in the Japanese UI); a Slice belongs to its layer instead of the movie: deleted with the layer, none on a layer added from Footage, copied by Duplicate, kept by Replace Clip. Older shows are converted when opened (each layer that showed a Cut gets its own copy; nothing looks different). Older versions show the whole movie. The JSON keys keep the word `cut`.
 - **Windows: Cut 編集窓に再生位置のバー**（Mac の #185 と同じ）: ツールの下に 1 行、位置の秒数（押して打ち、Return で決める）、ドラッグで動かせるバー、映像の長さ。窓だけの再生・最初に戻ると連動し、全体やフォロワーには何も送らない。
 - **Mac: Cut 編集窓の再生・最初に戻るボタンを、再生位置バーの左隣へ移した**（Akira さんの依頼。ツールバーの上の段から、バーのすぐ近くへ）。 The Cut editor's play and back-to-start buttons now sit right beside the play-position bar instead of in the toolbar above.
 - **Windows: Seat 編集中の色を緑に、マスターが選んだ Screen をこの PC も選ぶ**（Mac の #190・#191 と同じ）: 編集中の札・帯・見出しの札・Preview の枠を緑に（ダーク #4cc97f・文字は濃い緑、ライト #1c7f46・文字は白）、帯の戻るボタンは高さ 24 で縦中央。マスターがこの PC の Seat を見て Screen を選ぶと（ビーコンの `se`）、この PC も同じ Screen を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Screen はマスターが次を選ぶまで変えない。

@@ -10,9 +10,9 @@
 
 | 層 | 何をするか | ファイル | 行数の目安 |
 |---|---|---|---|
-| ショーの形（データ） | `.syncshow` の中身、読み書き、Cut・フォルダ・Seat の規則、素材をまとめる | `Show.swift`、`Settings.swift` | 870 + 90 |
+| ショーの形（データ） | `.syncshow` の中身、読み書き、Slice・フォルダ・Seat の規則、素材をまとめる | `Show.swift`、`Settings.swift` | 870 + 90 |
 | 同期（時刻合わせ・予約再生） | 知らせ（UDP）、時計合わせ、予約再生、ループ、役の切り替え | `Protocol.swift`、`Net.swift`、`ClockSync.swift`、`Transport.swift`、`SyncNode.swift`、`Roles.swift` | 80 / 110 / 30 / 100 / 390 / 470 |
-| 描画 | Metal、四隅・メッシュ・Cut の形・エッジブレンド | `Renderer.swift`、`Warp.swift`、`MeshFit.swift`、`OutputWindow.swift` | 530 / 250 / 170 / 430 |
+| 描画 | Metal、四隅・メッシュ・Slice の形・エッジブレンド | `Renderer.swift`、`Warp.swift`、`MeshFit.swift`、`OutputWindow.swift` | 530 / 250 / 170 / 430 |
 | 編集の重ね（プレビュー・Screen の上の点） | 四隅・メッシュ・ベジェの点をドラッグ | `EditOverlay.swift` | 530 |
 | 操作の窓（UI） | 上の段、左（Screens・Footage）、まん中（プレビュー・状態）、右（Properties・Setup・Guide） | `ControlView.swift`、`CutsView.swift`、`SeatMapView.swift`、`SeatsView.swift`、`ScreensPanel.swift`、`ClipPreview.swift`、`BlenderStyle.swift`、`WarningHelp.swift`、`Lang.swift` | 2570 / 510 / 540 / 160 / 80 / 100 / 260 / 135 / 60 |
 | アプリの中心（状態と操作） | ショー・選択・キー・メニュー・保存・Seat・Screen・レイヤー・Footage・役・状態の言葉・点検 | `AppModel.swift`（1 ファイル） | 3415 |
@@ -28,8 +28,8 @@
 |---|---|---|
 | F1 ショーを作る | 練習用／映像を選ぶ → Screen・レイヤーができる → 保存 | S-8、S-15、U-1 |
 | F2 素材を入れる | Footage に足す・フォルダ・差し替え・外す | S-5、S-9、U-2 |
-| F3 Cut を作る | Footage で矩形・形・点の追加と削除 → レイヤーに出す | C-1〜C-9、U-3 |
-| F4 画面を調整する | 位置・大きさ・回転、四隅、メッシュ（Cut の形に合わせる）、切り取り、マスク、エッジブレンド | C-10〜C-14、S-11、S-12、U-4 |
+| F3 Slice を作る | Footage で矩形・形・点の追加と削除 → レイヤーに出す | C-1〜C-9、U-3 |
+| F4 画面を調整する | 位置・大きさ・回転、四隅、メッシュ（Slice の形に合わせる）、切り取り、マスク、エッジブレンド | C-10〜C-14、S-11、S-12、U-4 |
 | F5 Seat を割り当てる | Seat Map で足す・名前・この Mac をその Seat に・別の機器を動かす | S-4、S-7、S-14、N-6、U-5 |
 | F6 同期する | マスター／フォロワー、時計合わせ、ループ、再生・停止・移動 | N-1〜N-5、S-6、U-6、P-1〜P-4 |
 | F7 保存して開き直す | 自動保存、控え、別名で保存、素材をまとめる | S-1、S-2、S-15、S-16、U-7 |
@@ -45,7 +45,7 @@
 | M-4 | Screen（出す窓・全画面・ディスプレイ） | Screens タブ | `OutputConfig`、`OutputWindow`、`AppModel.syncOutputs` | Win 同じ |
 | M-5 | レイヤー（順番・目・不透明度・名前・映像を替える） | Screens タブの Layers | `Layer`、`AppModel` の layer 系 | Win 同じ |
 | M-6 | フォルダ（Footage と Layers は別々、1 段だけ） | 各一覧 | `Folder`、`regroupLayers`、`AppModel` の Folder 系（2 組） | Win 同じ |
-| M-7 | Cut（1 つの映像に 1 つ。矩形と形） | Layers の Properties の Cut 欄（レイヤーを選ぶ） | `Cut`、`CutsView.swift`、`enforceOneCut` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
+| M-7 | Slice（1 つの映像に 1 つ。矩形と形） | Layers の Properties の Slice 欄（レイヤーを選ぶ） | `Cut`、`CutsView.swift`、`enforceOneCut` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
 | M-8 | 四隅・メッシュ・ベジェ（E、W、B） | プレビューの下の帯、Properties | `Warp.swift`、`EditOverlay.swift`、`MeshFit.swift` | Win 同じ。メッシュの曲線は Win 0.2 の次の版から |
 | M-9 | 切り取り・ぼかし・マスク | Properties | `DisplaySettings`、`Renderer` | Win 同じ |
 | M-10 | エッジブレンド（Screen ごと） | Properties の Screen | `EdgeBlend` | Win 同じ |
@@ -66,7 +66,7 @@
 
 | ID | 食い違い | 状態 |
 |---|---|---|
-| F-1 | ガイドと README に **Cut** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Cut スレッドの版に合わせて |
+| F-1 | ガイドと README に **Slice** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Slice スレッドの版に合わせて |
 | F-2 | 同じ id のレイヤー・Screen が 1 つのファイルにあっても直さなかった（Seat と映像だけ直していた）。手で直したファイルや複製のバグで入ると、選択・ドラッグが別のものに効く | 直した（読み込みで 2 つ目以降に新しい id を振る。見た目は変わらない。S-4 が見張る） |
 | F-3 | ガイドは「⌘S = 保存」と書いていたが、実際は「別名で保存」を開く（直した） | 直した（このスレッド） |
 | F-4 | ガイドの版が v0.3.8、実際の最新リリースは v0.3.9（直した）。「未リリースの変更」を含むとも書いた | 直した（D-1 が毎回見張る） |
@@ -77,10 +77,10 @@
 
 | ID | 内容 | 場所 | 動作が変わるか | 整理の案 |
 |---|---|---|---|---|
-| R-1 | （済み）`EditMode.mesh` はどのキー・ボタンからも始まらなかった（W も B も `.bezier`）。`.mesh` を消した | `EditOverlay.swift`、`AppModel.swift`、`ControlView.swift` | 変わらない | `.mesh` を消す（Preview・Cut スレッドの作業が落ち着いてから） |
+| R-1 | （済み）`EditMode.mesh` はどのキー・ボタンからも始まらなかった（W も B も `.bezier`）。`.mesh` を消した | `EditOverlay.swift`、`AppModel.swift`、`ControlView.swift` | 変わらない | `.mesh` を消す（Preview・Slice スレッドの作業が落ち着いてから） |
 | R-2 | キー W と B が同じ。ボタンの表示も W と書いてある | `AppModel.key` | 変わる（B を空けるなら） | そのまま。変えるなら決定カード |
 | R-3 | Footage のフォルダの操作（新規・名前・開閉・消す・移す）と Layers のフォルダの操作が、形のそっくりな 2 組の関数（約 80 行） | `AppModel.swift` 1575〜1670 行 | 変わらない | `FolderOps`（フォルダの配列と、持ち主の id の欄を渡す共通の関数）にまとめる。S-5 が守る |
-| R-4 | `AppModel.swift` が 3400 行で、Seat・Screen・レイヤー・Footage・Cut・同期・状態の言葉・点検・キーが 1 つのクラス。テストしにくい（クラスを作るのに AppKit の窓が要る） | `AppModel.swift` | 変わらない | 拡張ごとにファイルを分ける（`AppModel+Seats.swift`、`+Layers.swift`、`+Footage.swift`、`+Keys.swift`、`+Status.swift`）。中身は動かさず移すだけ。ほかのスレッドが同じファイルを触っているので、PR を出す順番を決めてから |
+| R-4 | `AppModel.swift` が 3400 行で、Seat・Screen・レイヤー・Footage・Slice・同期・状態の言葉・点検・キーが 1 つのクラス。テストしにくい（クラスを作るのに AppKit の窓が要る） | `AppModel.swift` | 変わらない | 拡張ごとにファイルを分ける（`AppModel+Seats.swift`、`+Layers.swift`、`+Footage.swift`、`+Keys.swift`、`+Status.swift`）。中身は動かさず移すだけ。ほかのスレッドが同じファイルを触っているので、PR を出す順番を決めてから |
 | R-5 | （一部済み: レイヤーの並び替え・フォルダのドロップは `LayerOrder.swift` に出して L-1〜L-7 で固定）純粋な処理（レイヤーの並び替え・フォルダ・選択の計算・Seat の割り当て）が AppModel の中にあり、データだけのテストができない | `AppModel.swift` | 変わらない | `Show` の拡張に移し、AppModel は呼ぶだけにする。移すたびにテストを足す |
 | R-6 | `ControlView.swift` が 2570 行。上の段・左・右・設定・列・スライダー・ドラッグが 1 ファイル | `ControlView.swift` | 変わらない | 部品ごとにファイルを分ける（`TopBar`、`Sidebar`、`Inspector`、`Controls`（スライダー・数字・列見出し）） |
 | R-7 | 列幅をドラッグする部品が一覧ごとに作られていないか（今は共通の `ColumnHeader`）。同じ働きの部品が Layers・Footage・Seat Map・Setup にある | `ControlView.swift` ほか | 変わらない | 共通の部品に寄っているか点検（U-9）。残っていれば寄せる |
@@ -89,7 +89,7 @@
 ### 6. 整理を進める順番
 
 1. 先に挙動を試験で固定する（このスレッドの PR。`Tests/SyncPlayerTests`）。
-2. 動作が変わらない小さな整理を、1 件ずつ PR に分ける（R-1、R-3、R-5、R-4、R-6 の順）。ほかのスレッド（Cut・Seat・Preview・Windows）が触っているファイルは、そのスレッドに知らせて、先にマージしてもらってから出す。
+2. 動作が変わらない小さな整理を、1 件ずつ PR に分ける（R-1、R-3、R-5、R-4、R-6 の順）。ほかのスレッド（Slice・Seat・Preview・Windows）が触っているファイルは、そのスレッドに知らせて、先にマージしてもらってから出す。
 3. 見た目や操作が変わるもの（R-2、F-2 の直し方）は、おすすめ付きの決定カードで Akira さんに聞く。
 
 ## English
@@ -100,9 +100,9 @@ Last updated: 2026-12-04 (main 77b8e56). Check items in [check-items.md](check-i
 
 | Layer | What it does | Files |
 |---|---|---|
-| Show (data) | `.syncshow` content, reading and writing, rules for Cuts, folders and Seats, Collect Files | `Show.swift`, `Settings.swift` |
+| Show (data) | `.syncshow` content, reading and writing, rules for Slices, folders and Seats, Collect Files | `Show.swift`, `Settings.swift` |
 | Sync | UDP beacon, clock sync, scheduled playback, loop, role switching | `Protocol.swift`, `Net.swift`, `ClockSync.swift`, `Transport.swift`, `SyncNode.swift`, `Roles.swift` |
-| Rendering | Metal, corner pin, mesh, Cut shape, edge blend | `Renderer.swift`, `Warp.swift`, `MeshFit.swift`, `OutputWindow.swift` |
+| Rendering | Metal, corner pin, mesh, Slice shape, edge blend | `Renderer.swift`, `Warp.swift`, `MeshFit.swift`, `OutputWindow.swift` |
 | Edit overlay | dragging corner / mesh / Bezier points on the preview and the Screen | `EditOverlay.swift` |
 | Control window (UI) | top bar, left (Screens, Footage), middle (preview, status), right (Properties, Setup, Guide) | `ControlView.swift`, `CutsView.swift`, `SeatMapView.swift`, `SeatsView.swift`, `ScreensPanel.swift`, `ClipPreview.swift`, `BlenderStyle.swift`, `WarningHelp.swift`, `Lang.swift` |
 | App core (state and actions) | show, selection, keys, menus, saving, Seats, Screens, layers, Footage, roles, status text, pre-show check | `AppModel.swift` (one 3,400-line file) |
@@ -118,8 +118,8 @@ Other platforms: Windows player `cross/win-player` (Rust, egui), shared protocol
 |---|---|---|
 | F1 Make a show | practice show or pick movies → Screen and layers appear → save | S-8, S-15, U-1 |
 | F2 Add footage | add to Footage, folders, replace, remove | S-5, S-9, U-2 |
-| F3 Make a Cut | rectangle or shape in Footage, add / remove points → show it on a layer | C-1 to C-9, U-3 |
-| F4 Adjust the picture | position / scale / rotation, corner pin, mesh (follow the Cut shape), crop, mask, edge blend | C-10 to C-14, S-11, S-12, U-4 |
+| F3 Make a Slice | rectangle or shape in Footage, add / remove points → show it on a layer | C-1 to C-9, U-3 |
+| F4 Adjust the picture | position / scale / rotation, corner pin, mesh (follow the Slice shape), crop, mask, edge blend | C-10 to C-14, S-11, S-12, U-4 |
 | F5 Assign Seats | add, rename, make this Mac a Seat, move another machine in the Seat Map | S-4, S-7, S-14, N-6, U-5 |
 | F6 Sync | master / follower, clock, loop, play / stop / seek | N-1 to N-5, S-6, U-6, P-1 to P-4 |
 | F7 Save and reopen | auto-save, backup, Save As, Collect Files | S-1, S-2, S-15, S-16, U-7 |
@@ -133,7 +133,7 @@ See the Japanese table above (M-1 to M-22): each row gives the feature, where it
 
 | ID | Drift | State |
 |---|---|---|
-| F-1 | ガイドと README に **Cut** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Cut スレッドの版に合わせて |
+| F-1 | ガイドと README に **Slice** の説明が無い（ガイドは ⌘A の行だけ。作り方・1 映像 1 つ・形・メッシュを形に合わせる、の節が無い）。Seat Map の Seat 操作の移動、フォルダの規則も一部しか書いていない | 未対応（check-docs の D-10 が見張る）。書くのは Slice スレッドの版に合わせて |
 | F-2 | Duplicate layer or Screen ids in one file were not repaired (only Seat ids and clips were) | Fixed: later duplicates get new ids when reading; S-4 watches it |
 | F-3 | The guide said ⌘S = Save; the app opens Save As | Fixed here |
 | F-4 | The guide targeted v0.3.8; the newest release is v0.3.9 | Fixed here; D-1 checks every run |
@@ -147,5 +147,5 @@ See the Japanese table above (R-1 to R-8). In short: `EditMode.mesh` is unreacha
 ### 6. Order of the cleanup
 
 1. Pin the current behaviour with automatic tests first (this thread's PR).
-2. Behaviour-neutral cleanups as small separate PRs (R-1, R-3, R-5, R-4, R-6), after telling the thread that touches the same file (Cut, Seat, Preview, Windows) and letting its PR merge first.
+2. Behaviour-neutral cleanups as small separate PRs (R-1, R-3, R-5, R-4, R-6), after telling the thread that touches the same file (Slice, Seat, Preview, Windows) and letting its PR merge first.
 3. Anything that changes looks or operation (R-2, the way to fix F-2) is asked on a decision card with a recommendation.
