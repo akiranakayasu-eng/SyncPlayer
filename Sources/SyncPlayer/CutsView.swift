@@ -37,8 +37,8 @@ extension AppModel {
         show.seats[p.k].outputs[p.o].layers[p.l].cut = nil
     }
 
-    /// Name of the Cut a layer shows ("" for the whole movie).
-    func cutName(of l: Layer) -> String { show.cut(of: l)?.name ?? "" }
+    /// The layer shows a Slice (not the whole movie).
+    func hasCut(_ l: Layer) -> Bool { show.cut(of: l) != nil }
 }
 
 /// The selected footage's Cut: make it, then the rectangle's numbers and the outline editor.
@@ -68,10 +68,6 @@ struct CutsSection: View {
                 }
             }
             if let c = cut {
-                TextField("Name", text: Binding(
-                    get: { c.name },
-                    set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0.name = v } }))
-                    .textFieldStyle(.roundedBorder).controlSize(.small)
                 rectRow("X", c, \.x, 0...1)
                 rectRow("Y", c, \.y, 0...1)
                 rectRow("W", c, \.w, 0.01...1, def: 1)
