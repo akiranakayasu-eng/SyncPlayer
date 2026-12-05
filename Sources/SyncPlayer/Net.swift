@@ -96,6 +96,29 @@ final class UDPSocket {
         return a
     }
 
+    /// The directed broadcast address of every wired, Wi-Fi and bridge interface that is up
+    /// (192.168.2.255 on an Internet Sharing bridge, say). 255.255.255.255 leaves the Mac by the
+    /// default route only, so a follower on another interface (a Raspberry Pi on a direct cable)
+    /// would never hear the master without these.
+    static func interfaceBroadcasts() -> [String] {
+        var out: [String] = []
+        var ifa: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifa) == 0, let first = ifa else { return out }
+        defer { freeifaddrs(ifa) }
+        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            let flags = Int32(p.pointee.ifa_flags)
+            guard flags & IFF_UP != 0, flags & IFF_BROADCAST != 0, flags & IFF_LOOPBACK == 0,
+                  let a = p.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET),
+                  let d = p.pointee.ifa_dstaddr, d.pointee.sa_family == UInt8(AF_INET) else { continue }
+            let name = String(cString: p.pointee.ifa_name)
+            guard name.hasPrefix("en") || name.hasPrefix("bridge") else { continue }
+            let sin = d.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+            let host = hostString(sin)
+            if !host.hasPrefix("169.254"), !out.contains(host) { out.append(host) }
+        }
+        return out
+    }
+
     static func withPort(_ addr: sockaddr_in, _ port: UInt16) -> sockaddr_in {
         var a = addr
         a.sin_port = port.bigEndian

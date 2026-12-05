@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **The master reaches followers on a direct cable (Mac):** besides 255.255.255.255 (which leaves the Mac by the default route only) the master also sends its beacon to the broadcast address of each wired, Wi-Fi and bridge interface, re-read every 5 s, so a follower on an Internet Sharing cable (a Raspberry Pi box) hears it. With `--broadcast` given, only the named addresses are used. Not done for the Windows master.
 - **iOS fetches footage from the master:** with a show received from the master, an iPhone or iPad downloads the movies it does not have (to Documents/footage, continuing after a break, checked by SHA-256) and replaces ones that differ when paused or at the loop start, as a Mac follower does.
 - **iOS shows Slices:** a layer with a Slice shows only that part of the movie on iPhone and iPad, fitted like a movie of its shape and cut by its closed paths (inside shows; invert swaps), as on the Mac. Several layers can show different Slices of one movie. Crop, feather and warp are not on iOS yet.
 - **iPhones and iPads find the master by themselves:** every master also announces itself by Bonjour, and sends its beacon straight to iPhones and iPads that ping it (they cannot hear broadcast). The iOS app no longer needs `--to <its IP>` on the master in the same network. The iOS app can now be the master for other iPhones and iPads (Master button: play, pause, jump; it hands out its show and footage like a Mac master). Macs and Windows PCs cannot follow an iOS master yet.
@@ -79,6 +80,8 @@ For exhibitions with many Macs.
 ---
 
 ## 未リリース
+
+- **マスターが直結のネットワークにも信号を出す（Mac、Akira さんの依頼 2026-12-03）**: 255.255.255.255 宛ては Mac が既定経路の口にしか出さないため、Internet Sharing などの直結（例 192.168.2.x）にいるフォロワー（Raspberry Pi の箱）に届かなかった。有線・Wi-Fi・ブリッジの各口の専用ブロードキャストを 5 秒おきに調べ、ビーコンをそこにも送る。`--broadcast` を指定したときは指定した宛先だけ。Windows のマスターは未対応。
 
 - **iOS がマスターから素材を取る:** マスターから受け取ったショーなら、iPhone・iPad は持っていない映像を取ってくる（Documents/footage へ。途中から続き、SHA-256 で確かめる）。中身の違う映像は、止めているときかループの頭で入れ替える。Mac のフォロワーと同じ。
 - **iOS で Slice を表示:** Slice を持つレイヤーは、iPhone・iPad でも映像のその部分だけを出す（その形の映像として画面に合わせ、閉じたパスで切り抜く。内側が見え、反転で入れ替わる。Mac と同じ）。1 つの映像の別々の Slice を複数のレイヤーで出せる。切り取り・ぼかし・ワープは iOS にはまだ無い。

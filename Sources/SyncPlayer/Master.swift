@@ -28,6 +28,21 @@ final class Master {
     private let sock: UDPSocket          // clock answers + beacon sending
     private let listen: UDPSocket        // hears other masters' beacons
     private var targets: [sockaddr_in]
+    private var ifaceTargets: [sockaddr_in] = []   // only touched on sendQueue
+    private var ifaceAt = -100.0
+    private let useInterfaces: Bool      // false when --broadcast names where to send
+    private let extraHosts: [String]
+
+    static let anyBroadcast = "255.255.255.255"
+
+    /// Where the beacon goes. The interfaces' own broadcast addresses are added only while the
+    /// broadcast address is the default: `--broadcast` says where to send, so that a test master can
+    /// be kept off every other network (`--broadcast 127.0.0.1 --to <host>`).
+    static func beaconHosts(broadcast: String, extra: [String], interfaces: [String]) -> [String] {
+        var out = [broadcast, "127.0.0.1"] + extra      // 127.0.0.1: followers on this Mac
+        if broadcast == anyBroadcast { out += interfaces.filter { !out.contains($0) } }
+        return out
+    }
     private(set) var schedule: Schedule
     private var timer: Timer?
     var onDemote: (() -> Void)?
@@ -97,9 +112,10 @@ final class Master {
         } catch {
             sock.close(); throw error
         }
-        targets = [UDPSocket.address(broadcast, Ports.beacon),
-                   UDPSocket.address("127.0.0.1", Ports.beacon)]   // followers on this Mac
-        targets += extraTargets.map { UDPSocket.address($0, Ports.beacon) }
+        targets = Master.beaconHosts(broadcast: broadcast, extra: extraTargets, interfaces: [])
+            .map { UDPSocket.address($0, Ports.beacon) }
+        useInterfaces = broadcast == Master.anyBroadcast
+        extraHosts = extraTargets
         if let initial {
             schedule = initial
             if let c = initial.cycle, c > 0 { inherited = (c, hostNow() + forgetAfter) }
@@ -213,7 +229,20 @@ final class Master {
         unicastTo = unicastTo.filter { now - $0.value.at < Master.unicastFor }
         let targets = self.targets + unicastTo.values.map { $0.addr }, sock = self.sock
         lock.unlock()
-        sendQueue.async { for t in targets { sock.send(data, to: t) } }
+        let extra = extraHosts
+        sendQueue.async { [weak self] in
+            guard let self else { return }
+            // Re-read the interfaces every few seconds: a cable or Internet Sharing can come and go.
+            let now = hostNow()
+            if self.useInterfaces, now - self.ifaceAt > 5 {
+                self.ifaceAt = now
+                let fixed = Master.beaconHosts(broadcast: Master.anyBroadcast, extra: extra, interfaces: []).count
+                self.ifaceTargets = Master.beaconHosts(broadcast: Master.anyBroadcast, extra: extra,
+                                                       interfaces: UDPSocket.interfaceBroadcasts())
+                    .dropFirst(fixed).map { UDPSocket.address($0, Ports.beacon) }
+            }
+            for t in targets + self.ifaceTargets { sock.send(data, to: t) }
+        }
     }
 
     /// Keep the common loop length up to date (the longest clip on any Mac, or the show's fixed

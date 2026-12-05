@@ -6,7 +6,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 
 ## Transport
 - UDP, one JSON object per datagram (UTF-8). Unknown fields are ignored; absent optional fields are omitted (not `null`).
-- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS).
+- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS). A Mac master whose broadcast address is the default 255.255.255.255 also sends it to the directed broadcast address of each up wired, Wi-Fi and bridge interface (`en*`, `bridge*`), re-read every 5 s, because 255.255.255.255 leaves by the default route only; with `--broadcast` given, only the named addresses are used.
 - **Clock** (port 47801): follower ⇄ master, unicast. The follower sends pings from any free port to the master's address (the beacon's source address) on 47801; the master replies to the ping's source.
 - Times are seconds (f64) on each machine's own monotonic host clock (Mac: `CMClockGetHostTimeClock`). Machines never compare wall clocks except `since`.
 
