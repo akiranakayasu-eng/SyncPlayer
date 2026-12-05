@@ -1521,7 +1521,7 @@ final class AppModel: ObservableObject {
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
             : L("レイヤー \(gone.count) つを消しますか？", "Delete \(gone.count) layers?")
-        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。Cut もレイヤーと一緒に消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Cut (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
+        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。Slice もレイヤーと一緒に消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
               let o2 = editOutputs.firstIndex(where: { $0.id == oid }) else { return }
         var after = show
         withEdit(&after) { $0[o2].layers.removeAll { ids.contains($0.id) } }

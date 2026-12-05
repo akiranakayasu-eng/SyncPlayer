@@ -147,7 +147,7 @@ struct Cut: Codable, Equatable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
-        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Cut"
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "Slice"
         x = try c.decodeIfPresent(Double.self, forKey: .x) ?? 0
         y = try c.decodeIfPresent(Double.self, forKey: .y) ?? 0
         w = try c.decodeIfPresent(Double.self, forKey: .w) ?? 1

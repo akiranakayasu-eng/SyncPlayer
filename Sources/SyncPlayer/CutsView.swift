@@ -12,7 +12,7 @@ extension AppModel {
     func addCut(layerID: String) -> String? {
         guard let p = show.layerPosition(layerID) else { return nil }
         if let e = show.seats[p.k].outputs[p.o].layers[p.l].cut { selectedCut = e.id; return e.id }
-        let cut = Cut(id: show.newCutID(), name: "Cut")
+        let cut = Cut(id: show.newCutID(), name: "Slice")
         var s = show
         s.seats[p.k].outputs[p.o].layers[p.l].cut = cut
         show = s
@@ -55,14 +55,14 @@ struct CutsSection: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: "scissors").font(.system(size: 10)).foregroundColor(.secondary)
-                Text("Cut").font(.caption.bold())
+                Text("Slice").font(.caption.bold())
                 Spacer(minLength: 0)
                 if let c = cut {
-                    IconButton("minus", L("Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
+                    IconButton("minus", L("Slice を消す（このレイヤーは映像全体に戻る）", "Delete the Slice (this layer shows the whole movie again)")) {
                         model.removeCut(layerID: layerID)
                     }
                 } else {
-                    IconButton("plus", L("この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
+                    IconButton("plus", L("このレイヤーに Slice（一部分を切り出す形）を作る。作るとすぐ、このレイヤーに反映される", "Make a Slice (a part of the movie, shaped as you like) for this layer. It shows at once on this layer")) {
                         model.addCut(layerID: layerID)
                     }
                 }
@@ -77,10 +77,10 @@ struct CutsSection: View {
                 rectRow("W", c, \.w, 0.01...1, def: 1)
                 rectRow("H", c, \.h, 0.01...1, def: 1)
                 CutShapeEditor(model: model, clipID: clipID, cutID: c.id, path: path, frameAspect: frameAspect)
-                Text(L("別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。", "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut."))
+                Text(L("別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Slice もコピーされ、別々に編集できる。", "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Slice."))
                     .font(.caption2).foregroundColor(.secondary)
             } else {
-                Text(L("＋で Cut を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、この映像を使うレイヤーにすぐ反映される。", "Press + to make a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on layers using this movie."))
+                Text(L("＋で Slice を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、このレイヤーにすぐ反映される。Slice はレイヤーのもので、レイヤーを消すと一緒に消える。", "Press + to make a Slice: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on this layer. A Slice belongs to its layer and goes when the layer is deleted."))
                     .font(.caption).foregroundColor(.secondary)
             }
         }
@@ -99,7 +99,7 @@ struct CutsSection: View {
                   value: Binding(get: { c[keyPath: key] },
                                  set: { v in model.updateCut(clipID: clipID, cutID: c.id) { $0[keyPath: key] = v } }),
                   range: range, defaultValue: def, unit: ValueText.percent,
-                  help: L("この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)"))
+                  help: L("この Slice の長方形（映像の枠に対する割合、左上が 0）", "The Slice's rectangle (fraction of the movie frame, 0 = top left)"))
     }
 }
 
@@ -212,7 +212,7 @@ struct CutShapeEditor: View {
                         .buttonStyle(.plain)
                         .padding(10).frame(minWidth: 160, alignment: .leading)
                     }
-                    .help(L("この編集窓の「見え方」の拡大率だけ。Cut の形や、Layers の「大きさ（Scale）」は変わらない（Screen にも出ない）。全体 = 枠いっぱい、50 % まで縮小できる。ホイールで拡大縮小、ホイールを押し込んでドラッグか手のひらで動かす", "Only how this editor window is viewed. The Cut's shape and the layer's Scale in Layers do not change (and nothing shows on the Screens). Fit = the frame fills the window; down to 50 %. The wheel zooms; press the wheel in and drag, or use the hand, to move the view"))
+                    .help(L("この編集窓の「見え方」の拡大率だけ。Slice の形や、Layers の「大きさ（Scale）」は変わらない（Screen にも出ない）。全体 = 枠いっぱい、50 % まで縮小できる。ホイールで拡大縮小、ホイールを押し込んでドラッグか手のひらで動かす", "Only how this editor window is viewed. The Slice's shape and the layer's Scale in Layers do not change (and nothing shows on the Screens). Fit = the frame fills the window; down to 50 %. The wheel zooms; press the wheel in and drag, or use the hand, to move the view"))
                     BarIcon("hand.raised", on: handOn, L("手のひらツール。ドラッグで見る所を動かす。ダブルクリックで全体表示", "Hand tool. Drag to move the view. Double-click to fit")) { handOn.toggle() }
                         .onDoubleClick { zoom = 1; pan = .zero }
                     Button { bgOpen.toggle() } label: {
