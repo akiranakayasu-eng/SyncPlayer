@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
+- **Windows lists iPhones and iPads that say they are here over Bonjour:** a following Windows player asks for `_syncplayer-here._udp` every 2 s (a one-shot mDNS question, answered to its own port) and lists those devices with the machines heard by `h`, as a Mac follower does.
 - **HAP playback (Mac):** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed (BC1 / BC3) all the way to the GPU. Frames are read straight from the movie file and chosen from the playback schedule's time, so there is no player to drift. HAP Q is turned back into colours on the GPU and HAP Alpha's transparency works. No sound; HAP Q Alpha and HAP R are not supported; Windows, iOS and the box do not play HAP yet.
 - **Screen pictures:** Seat Map's Screen pick for a one-screen device is a popover with a small picture of each Screen (first frames of its visible layers); the Screens list also shows one per row.
 - **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
@@ -92,6 +93,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
+- **Windows も Bonjour で名乗る iPhone・iPad を一覧に出す:** フォロワーの Windows 版は 2 秒おきに `_syncplayer-here._udp` を問い合わせ（1 回きりの mDNS の問い。答えは自分のポートに届く）、`h` で聞こえた機器と同じく一覧に出す。Mac のフォロワーと同じ。
 - **HAP の再生（Mac）:** HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま（BC1・BC3）GPU に渡して再生する。コマは mov の中から直接読み、どのコマを出すかは再生の予約の時刻から決めるので、プレーヤーのずれが出ない。HAP Q は GPU で色を戻し、HAP Alpha は透明も効く。音は出ない。HAP Q Alpha・HAP R は未対応。Windows・iOS・箱は未対応。
 - **Pi の箱の存在放送（#263）:** フォロワーの箱は 2 秒おきに `h` を放送し、マスターが機器一覧を送らないときも Mac フォロワーの Seat Map に表示されます。
 - **Windows も「ここにいる」と知らせる（存在の放送、#262）:** フォロワーの Windows 版は 2 秒おきに小さな `h` を放送し（docs/protocol.md「Presence」）、マスターが機器一覧を出さないときは、聞こえた機器を Seat Map に出す。マスターのときは送らない。

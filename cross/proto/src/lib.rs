@@ -4,6 +4,7 @@ pub mod message;
 pub mod follower;
 pub mod share;
 pub mod footage;
+pub mod mdns;
 mod serve_footage;
 
 pub use clock::ClockSync;
