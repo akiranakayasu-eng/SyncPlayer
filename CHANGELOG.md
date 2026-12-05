@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **New Show and Clear Properties in the top row (Windows):** New Show is the leftmost button and Clear Properties (eraser, was a broom) sits right of Open / Save / Collect; they are no longer under Layers. The Clear question says it clears every seat and screen (buttons Clear All / Cancel), and Enter answers Cancel there and for New Show (Mac #222).
 - **Seat menu and the way back on the Screens row (Windows):** the green "Seat A ▾" menu is larger, the tag with only the seat name is gone, and while another seat is edited the row shows the same "Back to Seat A" button as the band (one part; "Back to this PC's seat" is no longer used) (Mac #219).
 - **Ctrl+C / Ctrl+V duplicates layers; readable name boxes; the box always ends (Windows):** with Layers pressed last, Ctrl+C then Ctrl+V duplicates the picked layers (several too, as one step; each copy just in front of its layer with its own Slice; the copies are picked), and the right-click Duplicate takes all picked layers; in a name box they copy text as usual; listed in the key list (Mac #210). Name boxes in Layers and folder rows use the system's text and background colours in Light and Dark (Mac #213). The box drawn under Layers or Footage always ends and disappears on release, Esc, a right press, the window losing focus or files dragged over it, and picks are worked out again only when the rows under it change (Mac #214).
 - **Sound only from a movie on the layers; seat colours (Windows):** this PC's sound comes from the chosen movie while one of its seat's layers shows it, else from the first movie on its layers, else none; the Audio menu lists only those movies (Mac #206). The Screens row's Seat menu is green, and while another seat is edited it shows a large green "Seat B" tag and a framed "Back to this PC's seat" button, wrapping onto a second line when narrow (Mac #212).
@@ -67,6 +68,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 「新規ショー」を上の段の一番左、「プロパティのクリア」（消しゴム）を開く・保存・まとめるの右へ**（Mac #222）: Layers の下のボタンは外した。クリアの確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」。クリアと新規ショーの確認では Enter が「やめる」。
 - **Mac: 「新規ショー」を操作窓の上の列の一番左、「プロパティのクリア」（消しゴム）を一番右へ**（Akira さん 2026-12-05）: Layers 一覧の下にあった 2 つのボタンをここへ移した（重複なし。ファイルメニューの項目は残る）。 New Show is now the leftmost icon of the top row and Clear Properties (eraser) the rightmost; both moved from under the Layers list (the File-menu items stay).
 - **Mac: 「クリア」は全 Seat・全 Screen に効くと、確認・ボタンの説明に書いた**（Akira さん 2026-12-05）: 確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」で、Return を押すと「やめる」（新規ショーの確認も同じ）。Layers の下の消しゴムの説明にも「この Screen だけではありません」と書いた。 The Clear confirmation says it clears every seat and screen (buttons Clear All / Cancel, Return = Cancel; same for New Show), and the eraser's hover says it is not just this screen.
 - **Windows: Screens 行の Seat プルダウンを大きくし、Seat 名だけの札を外した**（Mac #219）: 別の Seat の編集中は、帯と同じ「Seat A に戻る」ボタン（同じ部品）だけが出る。「この PC の Seat に戻る」の言い回しはやめた。
