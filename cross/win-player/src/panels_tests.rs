@@ -1305,7 +1305,8 @@ fn the_cut_editor_plays_zooms_and_pans() {
     // Mac #185: the window's position is typed (Return sets) or dragged on its bar; nothing is sent
     u.time_passes();
     // (the row starts at the panel's left edge, so it is not looked for by x)
-    let seconds = *u.find_all("0.02 s").last().unwrap_or_else(|| panic!("the window's position in seconds; shown: {:?}", u.texts_right_of(900.0)));
+    // (the number and its " s" are drawn as two texts)
+    let seconds = *u.find_all("0.02").last().unwrap_or_else(|| panic!("the window's position in seconds; shown: {:?}", u.texts_right_of(900.0)));
     u.click(seconds);
     u.frame(vec![]);
     u.type_and_enter("4");
