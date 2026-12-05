@@ -189,6 +189,33 @@ final class AppModel: ObservableObject {
     /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
     @Published private(set) var masterDevices: [DeviceInfo]?
     private var masterDevicesAt = 0.0
+    // MARK: presence (docs/protocol.md "Presence")
+    private var presenceTable = PresenceTable()
+    private let presenceSender = PresenceSender()
+    private var presenceTimer: Timer?
+    /// Machines heard saying they are here (a follower's fallback when the master gives no list).
+    var presenceDevices: [DeviceInfo] { presenceTable.devices(now: hostNow()) }
+    func hearPresence(_ m: Message) { presenceTable.hear(m, ownName: opts.name, now: hostNow()) }
+    /// What this Mac says about itself while it is a follower (every 2 s).
+    var presenceMessage: Message {
+        var m = Message(k: "h")
+        m.name = opts.name; m.ver = AppModel.version; m.os = "mac"
+        if transport.schedule != nil { m.err = transport.maxError * 1000 }
+        m.warn = problemNow().map { String($0.prefix(60)) }
+        if show.seats.count > 1 { m.seat = show.seat.name }
+        m.sc = seatIsChosen
+        return m
+    }
+    func startPresence() {
+        guard presenceTimer == nil else { return }
+        let t = Timer.scheduledTimer(withTimeInterval: PresenceSender.every, repeats: true) { [weak self] _ in
+            guard let self, !self.isMaster else { return }
+            self.presenceSender.send(self.presenceMessage)
+        }
+        RunLoop.main.add(t, forMode: .common)
+        presenceTimer = t
+    }
+
     /// The machines in a seat, by name (this Mac included): what the Screens row shows beside the seat name.
     func deviceNames(inSeat seat: String) -> [String] {
         var out: [String] = []
@@ -407,6 +434,7 @@ final class AppModel: ObservableObject {
         buildControlWindow()
         tellMissingDataFolder()
         watchUse()
+        startPresence()
         applyTheme()
         show = show0
         selectedOutput = show.outputs.first?.id
@@ -2576,6 +2604,7 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.seatChosen = { [weak self] in self?.seatIsChosen }
+                    f.onPresence = { [weak self] m in DispatchQueue.main.async { self?.hearPresence(m) } }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }

@@ -52,7 +52,7 @@ struct DeviceList: Codable {
 }
 
 struct Message: Codable {
-    var k: String           // "b" beacon, "p" ping, "q" pong
+    var k: String           // "b" beacon, "p" ping, "q" pong, "h" presence (a follower says it is here, broadcast every 2 s)
     var s: Schedule? = nil
     var id: Int? = nil
     var t1: Double? = nil   // follower send time (follower clock)
