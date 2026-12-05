@@ -43,6 +43,11 @@ struct ScreensPanel: View {
                 }
                     .menuStyle(.borderlessButton).fixedSize().tint(Color(nsColor: UIColors.seatEdit))
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
+                // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
+                let names = model.deviceNames(inSeat: model.viewSeatName)
+                Text(names.isEmpty ? L("機器なし", "no device") : names.joined(separator: ", "))
+                    .font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                    .help(names.isEmpty ? L("この Seat に割り当てられた機器はありません", "No machine is in this seat") : L("この Seat で動いている機器", "Machines in this seat"))
             }
         }
         if model.isViewingOtherSeat {
@@ -64,6 +69,16 @@ struct ScreensPanel: View {
                             .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
                             .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
                             .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+                    }
+                    // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
+                    let boxes = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
+                        && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id == o.id }.map(\.name) : []
+                    if !boxes.isEmpty {
+                        Text(boxes.joined(separator: ", ")).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                            .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                            .padding(.horizontal, 5).padding(.vertical, 1)
+                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
+                            .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
                     }
                     Spacer()
                     Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)

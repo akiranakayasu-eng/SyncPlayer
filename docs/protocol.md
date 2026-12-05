@@ -14,7 +14,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 | k | from | fields |
 |---|---|---|
 | `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver`, `sa` (seat assignments: machine name → seat name; the named machine switches to that seat), `se` (`[seat name, screen id]` or `[seat name, screen id, layer id]` the master is editing while it looks at another seat; the machine of that seat selects that screen and layer) |
-| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
+| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind), `screens` (optional, 1 = a one-screen device: Pi box, iOS; it plays only one screen of its seat) |
 | `q` pong | master | `id`, `t1` (echoed), `t2` (master receive time), `t3` (master send time) |
 
 Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorHost` (master host seconds), `anchorMedia` (media seconds at anchorHost), `cycle` (optional common loop length in s).
@@ -83,3 +83,7 @@ The master hands the list of every machine to every follower, so a follower's Se
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
 - Windows firewall prompt on first run (UDP in, and TCP 47802 in for a master).
 - Show sharing and the device list have no key: anyone on the network can name a show. Exhibitions run on a closed network of their own (a later version may sign the beacon with a shared key).
+
+### One-screen devices (`screens`, `ss`; added 2026-12-05, still protocol 1)
+
+A Pi box or an iOS follower plays one screen only. It says so in its ping (`screens: 1`). The master picks the screen per machine and sends it in every beacon as `ss` (machine name → screen id, like `sa`). The machine plays only that screen of its own seat; a name that is not in `ss`, or an id its seat does not have, means the seat's first screen. A screen without layers is black; no other screen's picture is borrowed and the other screens are not played or decoded in the background. Changing the seat (`sa`) resets the pick to the first screen.

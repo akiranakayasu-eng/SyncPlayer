@@ -333,6 +333,7 @@ struct SeatMapView: View {
                         Image(systemName: kindSymbol(d.os)).help(kindName(d.os))
                         Text(d.name + (d.thisMac ? L("（この Mac）", " (this Mac)") : "")).lineLimit(1).truncationMode(.middle)
                         assignMenu(d)
+                        screenPick(d)
                     }
                     .font(.caption)
                     HStack(spacing: 10) {
@@ -409,6 +410,32 @@ struct SeatMapView: View {
             } label: { Image(systemName: "arrow.left.arrow.right") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+        }
+    }
+
+    /// A one-screen device (Pi box, iOS) plays only one screen of its seat: say so, and let the master pick which.
+    @ViewBuilder private func screenPick(_ d: Device) -> some View {
+        if model.isMaster, !d.thisMac, let seat = d.seat, model.peers.first(where: { $0.name == d.name })?.screens == 1,
+           let st = model.show.seats.first(where: { $0.name == seat }) {
+            let cur = model.screenOf(machine: d.name, seat: seat)
+            Menu {
+                ForEach(st.outputs) { o in
+                    Button((o.id == cur?.id ? "● " : "") + o.name) { model.assignScreen(machine: d.name, screen: o) }
+                }
+            } label: {
+                Text(cur.map { $0.name } ?? L("Screen なし", "no screen")).font(.caption.weight(.semibold))
+                    .foregroundColor(Color(nsColor: UIColors.seatEdit))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+            .help(L("1 画面用の機器: Seat の Screen のうち、選んだ 1 つだけを映す（ほかの Screen は裏でも再生しない）。選ぶとすぐ切り替わる",
+                    "One-screen device: plays only the one screen picked here (the other screens are not played, even in the background). Picking switches it at once"))
+            Text(L("1 画面用", "1 screen")).font(.system(size: 10, weight: .bold))
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.25)))
+                .help(L("この機器は 1 つの Screen しか映さない", "This device plays one screen only"))
+            if st.outputs.count > 1 {
+                Text(L("※ほかの Screen は映さない", "other screens are not shown")).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+            }
         }
     }
 
@@ -492,7 +519,7 @@ struct SeatMapView: View {
                 ForEach(ds) { d in
                     GridRow {
                         seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
-                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }, seat, col: 1)
+                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d); screenPick(d) }, seat, col: 1)
                         menu(Text(kindName(d.os)), seat, col: 2)
                         menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")

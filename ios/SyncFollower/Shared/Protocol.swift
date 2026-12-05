@@ -75,6 +75,9 @@ struct Message: Codable {
     var se: [String]? = nil // beacon: [seat name, screen id, selected layer id (optional)] the master is editing while it looks at another seat; the machine of that seat selects that screen too (2026-12-05)
     var sa: [String: String]? = nil // beacon: the master moves machines to seats (machine name → seat name); a machine named here switches to that seat (Seat Map, 2026-12-04)
 
+    var screens: Int? = nil // ping: how many screens the machine plays; 1 = a one-screen device (Pi box, iOS), which plays only the screen the master picks (2026-12-05)
+    var ss: [String: String]? = nil // beacon: the screen a one-screen machine plays (machine name → screen id); not named or not found = the seat's first screen (2026-12-05)
+
     var dv: Int? = nil      // beacon: the TCP port that answers GET /devices (docs/protocol.md "Device list")
 
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }

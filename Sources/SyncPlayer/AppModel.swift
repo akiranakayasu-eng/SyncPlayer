@@ -189,6 +189,15 @@ final class AppModel: ObservableObject {
     /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
     @Published private(set) var masterDevices: [DeviceInfo]?
     private var masterDevicesAt = 0.0
+    /// The machines in a seat, by name (this Mac included): what the Screens row shows beside the seat name.
+    func deviceNames(inSeat seat: String) -> [String] {
+        var out: [String] = []
+        func add(_ n: String) { if !out.contains(n) { out.append(n) } }
+        if show.seat.name == seat { add(opts.name) }
+        if isMaster { for p in peers where p.seat == seat { add(p.name) } }
+        else if let all = masterDevices { for i in all where i.seat == seat { add(i.name) } }
+        return out
+    }
     /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
     var otherDevices: [DeviceInfo] {
         guard let all = masterDevices else { return [] }
@@ -699,6 +708,20 @@ final class AppModel: ObservableObject {
     /// The master's seat assignments for other machines (name → seat name), sent in every beacon
     /// while this Mac is master. A machine named here switches to that seat (Akira 2026-12-04).
     var seatAssign: [String: String] = [:]
+    /// Master only: the screen each one-screen machine (Pi box, iOS) plays: machine name → screen id. Sent in every beacon.
+    var screenAssign: [String: String] = [:]
+    /// The screen a one-screen machine plays now: the one picked, else the first of its seat; nil when the seat has none.
+    func screenOf(machine: String, seat: String) -> OutputConfig? {
+        guard let st = show.seats.first(where: { $0.name == seat }) else { return nil }
+        if let id = screenAssign[machine], let o = st.outputs.first(where: { $0.id == id }) { return o }
+        return st.outputs.first
+    }
+    /// Master only: pick the screen a one-screen machine plays.
+    func assignScreen(machine: String, screen: OutputConfig) {
+        guard isMaster else { return }
+        screenAssign[machine] = screen.id
+        notify(L("「\(machine)」には Screen「\(screen.name)」だけを映すよう伝えました", "Told “\(machine)” to play only screen “\(screen.name)”"))
+    }
     /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
     private var lastSeatAssign: String?
 
@@ -737,6 +760,7 @@ final class AppModel: ObservableObject {
     func assignSeat(machine: String, seat: String, automatic: Bool = false) {
         guard isMaster else { notify(L("他の機器の Seat を変えられるのはマスターの Mac だけ", "Only the master can change another machine's seat")); return }
         seatAssign[machine] = seat
+        screenAssign[machine] = nil   // a new seat starts at its first screen
         notify(automatic ? L("「\(machine)」は Seat を選んでいなかったので、空いている Seat「\(seat)」に入れました", "“\(machine)” had not chosen a seat: put it in the free seat “\(seat)”")
                          : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
     }
@@ -2515,6 +2539,7 @@ final class AppModel: ObservableObject {
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
                     m.assign = { [weak self] in self?.seatAssign ?? [:] }
+                    m.screenAssign = { [weak self] in self?.screenAssign ?? [:] }
                     m.editing = { [weak self] in self?.editingBeacon }
                     m.name = opts.name
                     m.ver = AppModel.version
