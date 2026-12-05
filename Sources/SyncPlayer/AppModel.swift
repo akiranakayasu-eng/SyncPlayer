@@ -737,6 +737,7 @@ final class AppModel: ObservableObject {
     /// What the beacon says the master is editing: [seat name, screen id] while it looks at another seat. Master only.
     var editingBeacon: [String]? {
         guard isMaster, isViewingOtherSeat, let id = selectedOutput else { return nil }
+        if let l = selectedLayer, selectedOutputConfig?.layers.contains(where: { $0.id == l }) == true { return [viewSeatName, id, l] }
         return [viewSeatName, id]
     }
     private var lastEditing: [String]?
@@ -744,10 +745,14 @@ final class AppModel: ObservableObject {
     /// Follower: the master edits a screen of this Mac's seat: select the same screen here, once per new choice
     /// (a screen picked by hand afterwards stays until the master picks another).
     func applyEditing(_ e: [String]) {
-        guard !isMaster, e.count == 2, e != lastEditing, e[0] == show.seat.name else { return }
-        guard show.outputs.contains(where: { $0.id == e[1] }) else { return }   // the show has not come yet: next beacon
+        guard !isMaster, e.count == 2 || e.count == 3, e != lastEditing, e[0] == show.seat.name else { return }
+        guard let o = show.outputs.first(where: { $0.id == e[1] }) else { return }   // the show has not come yet: next beacon
         lastEditing = e
         if selectedOutput != e[1] { selectedOutput = e[1] }
+        // The layer the master has selected there (3rd item), when this Mac's show has it.
+        if e.count == 3, o.layers.contains(where: { $0.id == e[2] }), selectedLayer != e[2] {
+            layerPicks = []; selectedLayer = e[2]
+        }
     }
 
     /// Follower: the master named this machine in a beacon.
