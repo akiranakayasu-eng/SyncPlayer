@@ -19,7 +19,7 @@ final class FollowerModel: ObservableObject {
         func currentPosition() -> Double { timeline(atLocal: hostNow()) ?? 0 }
     }
 
-    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double }
+    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double; var cut: ShowFile.Cut? = nil }
 
     @Published var status = "Waiting for a master…"
     @Published var detail = ""
@@ -42,6 +42,12 @@ final class FollowerModel: ObservableObject {
     private let finder = MasterFinder()
     private var amMaster = false            // guarded by lock (read on the network queue)
     private var nextHello = 0.0
+    // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
+    private let footage = FootageFetcher()
+    private var footageWants: [FootageFetcher.Want] = []
+    private var footageStatus: String?
+    /// Different movies that are complete and wait for the loop to start again (or a pause).
+    private var pendingSwaps = Set<String>()
 
     private var show: ShowFile?
     private var nodes: [ClipNode] = []
@@ -115,7 +121,12 @@ final class FollowerModel: ObservableObject {
             if followed {
                 let sh = m.sh, dv = m.dv, mid = m.mid ?? host
                 DispatchQueue.main.async {
-                    if let sh { self.heardShow(sh, host: host) }
+                    if let sh {
+                        self.heardShow(sh, host: host)
+                        if self.haveRev == sh.rev, !self.footageWants.isEmpty, self.master == nil {
+                            self.footage.update(host: host, port: sh.port, wants: self.footageWants)
+                        }
+                    }
                     self.heardDevices(port: dv, host: host, mid: mid)
                 }
             }
@@ -128,6 +139,9 @@ final class FollowerModel: ObservableObject {
         beaconSock.start(queue: queue)
         clockSock.start(queue: queue)
         myIPs = Self.localIPs().joined(separator: "  ")
+        footage.onStatus = { [weak self] st in self?.footageStatus = st }
+        footage.onFile = { [weak self] _ in self?.reloadSeat() }
+        footage.onReplace = { [weak self] path in self?.pendingSwaps.insert(path) }
         refreshShows()
         if let u = UserDefaults.standard.string(forKey: "lastShow"), FileManager.default.fileExists(atPath: u) {
             openShow(URL(fileURLWithPath: u))
@@ -173,6 +187,7 @@ final class FollowerModel: ObservableObject {
         // Opened by hand while following: keep it until the master's show changes again.
         if let r = lastHeardRev { skipRev = (r, .infinity) }
         haveRev = nil
+        footageWants = []; footage.stop(); pendingSwaps = []
         use(sh)
     }
 
@@ -214,15 +229,30 @@ final class FollowerModel: ObservableObject {
         }
         setNodes(made)
         layers = (out?.layers ?? []).filter(\.visible).compactMap { l in
-            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity) }
+            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity, cut: l.cut) }
         }
         let all = out?.layers ?? []
         layerInfo = all.enumerated().reversed().map { i, l in
             let nm = l.name ?? sh.clips.first { $0.id == l.clipID }.map { ($0.path as NSString).lastPathComponent } ?? l.clipID
-            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.visible ? "" : "  (hidden)")
+            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.cut == nil ? "" : "  Slice") + (l.visible ? "" : "  (hidden)")
         }
         if !missing.isEmpty { status = "Missing movies: " + missing.joined(separator: ", ") }
         shareShow()
+    }
+
+    /// A movie arrived or was replaced: build the seat's players again.
+    private func reloadSeat() {
+        guard show != nil, !seatID.isEmpty else { return }
+        chooseSeat(seatID, chosen: seatIsChosen)
+    }
+
+    /// Put replaced movies in place when it does not cut the picture: paused, or right after the loop starts.
+    private func trySwaps(playing: Bool, atLoopStart: Bool) {
+        guard !pendingSwaps.isEmpty, !playing || atLoopStart else { return }
+        var done = false
+        for p in pendingSwaps where footage.commit(p) { done = true }
+        pendingSwaps = []
+        if done { reloadSeat() }
     }
 
     // MARK: being the master
@@ -245,6 +275,7 @@ final class FollowerModel: ObservableObject {
             m.name = deviceName; m.ver = Self.version
             m.assign = { [:] }
             m.onDemote = { [weak self] in self?.stopMaster(status: "Another master took over") }
+            footage.stop(); footageWants = []; pendingSwaps = []
             master = m
             finder.ownName = "SyncPlayer " + String(m.id.prefix(8))
             lock.lock(); amMaster = true; lock.unlock()
@@ -308,6 +339,7 @@ final class FollowerModel: ObservableObject {
                 file.folder = self.ownFolder ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? file.folder
                 let first = self.haveRev == nil
                 self.haveRev = sh.rev; self.skipRev = nil
+                self.footageWants = file.footageWants()
                 self.use(file)
                 if first { self.status = "Opened the master's show" }
             }
@@ -443,13 +475,15 @@ final class FollowerModel: ObservableObject {
         lastErr = nodes.map(\.lastErr).max { abs($0) < abs($1) } ?? 0
         let span = (s.cycle ?? 0) > 0 ? s.cycle! : longest
         let idx = Int(s.timeline(local: now, offset: offset) / span)
-        if lastCycleIndex >= 0 && idx > lastCycleIndex { loops += 1 }
+        let wrapped = lastCycleIndex >= 0 && idx > lastCycleIndex
+        if wrapped { loops += 1 }
         lastCycleIndex = idx
+        trySwaps(playing: s.playing, atLoopStart: wrapped)
         let resyncs = nodes.map(\.resyncs).reduce(0, +)
         let st = (s.playing ? "Following " : "Paused by ") + mname + (show == nil ? "" : " — seat \(seatName)")
         let dt = String(format: "offset %.3f ms  rtt %.1f ms  err %+.2f ms  resyncs %d  loops %d  clips %d  epoch %d",
                         offset * 1000, rtt * 1000, lastErr * 1000, resyncs, loops, nodes.count, s.epoch)
-        setText(st, dt)
+        setText(st, footageStatus.map { dt + "\n" + $0 } ?? dt)
         writeLog(now: now, offset: offset, rtt: rtt, s: s, resyncs: resyncs)
     }
 
