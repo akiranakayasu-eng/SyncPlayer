@@ -432,6 +432,8 @@ final class AppModel: ObservableObject {
         // The app's file name carries its version, so after an update the login item may still name
         // the old file: enter this one again when Open at Login was on (check 63 M1: also when it was
         // turned on in 0.3.4, which did not remember it).
+        Relaunch.clearMarker()
+        if Relaunch.wanted { Relaunch.apply(true) }   // the file names this version's app
         if SMAppService.mainApp.status == .enabled { UserDefaults.standard.set(true, forKey: "login.wanted") }
         if UserDefaults.standard.bool(forKey: "login.wanted") {
             try? SMAppService.mainApp.register()
@@ -2617,6 +2619,17 @@ final class AppModel: ObservableObject {
                 SMAppService.openSystemSettingsLoginItems()
             }
             loginItemOn = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    /// Reopen the app within ~20 s when it ends by itself (crash, force quit). This Mac only.
+    @Published private(set) var relaunchOn = Relaunch.wanted
+    var reopenAfterCrash: Bool {
+        get { relaunchOn }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Relaunch.defaultsKey)
+            if !Relaunch.apply(newValue) { notify(L("落ちたら開き直す設定ができません", "Can't set Reopen After a Crash")) }
+            relaunchOn = Relaunch.wanted
         }
     }
 
