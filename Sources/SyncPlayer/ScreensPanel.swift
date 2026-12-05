@@ -87,7 +87,7 @@ struct ScreensPanel: View {
                 }
             }
         }
-        .frame(height: CGFloat(min(max(model.show.outputs.count, 2), 8)) * 28 + 12)
+        .frame(height: CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 28 + 12)
         .scrollContentBackground(.hidden)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
         ListBar {
