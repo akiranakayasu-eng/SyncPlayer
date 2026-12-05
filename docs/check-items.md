@@ -27,6 +27,7 @@
 | S-3 | `clips` の無いファイルはショーとして読まない | `testClipsAreRequired` |
 | S-4 | 同じ id が重なっても落ちない。Seat・Screen・レイヤーは新しい id にして直す（F-2 は直した） | `testDuplicateSeatIDsAreFixed`、`testDuplicateLayerIDsAreFixed`、`testDuplicateClipIDsDoNotCrash` |
 | S-5 | フォルダ: 無いフォルダを指す映像・レイヤーはフォルダ無しに。同じフォルダのレイヤーは並びが隣どうし | `testDanglingFoldersAreCleared`、`testRegroupKeepsFolderLayersTogether` |
+| S-4c | 同じパスと id の Footage が重複しても、先頭の素材と各参照を保持する / Keep the first Footage record and its references when its path and ID repeat | `testOpeningDuplicateFootageRecordKeepsClipAndReferences` |
 | S-6 | ループ: 短すぎる固定長は最小に、消えた映像への追従は外す、負の値は 0 | `testLoopSettingsAreCleaned` |
 | S-7 | 新しい Seat の名前・映像の id は使われていない物 | `testNewSeatNameAndIDs` |
 | S-8 | 新しいショー（1 つなら全面、複数なら格子）。格子は重ならず 0〜1 に収まる（1〜20 枚） | `testMakeShow`、`testGridCornersTile` |
