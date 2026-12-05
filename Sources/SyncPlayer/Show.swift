@@ -731,11 +731,20 @@ struct Show: Codable, Equatable {
     mutating func mergeDuplicateClips() -> Bool {
         var keep: [String: String] = [:]   // path -> id kept
         var remap: [String: String] = [:]
+        var firstIDs = Set<String>()
+        var keptClips: [Clip] = []
         for c in clips {
-            if let k = keep[c.path] { remap[c.id] = k } else { keep[c.path] = c.id }
+            // References to a repeated id resolve to its first entry, as in clip(_:).
+            let firstID = firstIDs.insert(c.id).inserted
+            if let keptID = keep[c.path] {
+                if firstID && c.id != keptID { remap[c.id] = keptID }
+            } else {
+                keep[c.path] = c.id
+                keptClips.append(c)
+            }
         }
-        guard !remap.isEmpty else { return false }
-        clips.removeAll { remap[$0.id] != nil }
+        guard keptClips.count < clips.count else { return false }
+        clips = keptClips
         for k in seats.indices {
             if let a = seats[k].audioClip, let n = remap[a] { seats[k].audioClip = n }
             for o in seats[k].outputs.indices {
