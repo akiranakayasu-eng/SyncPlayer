@@ -45,6 +45,18 @@ final class FollowerModel: ObservableObject {
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
     /// A one-screen device: plays only the Screen the master picks for this machine (beacon `ss`), else the seat's first Screen.
     private var wantScreen: String? = nil
+    /// While this device is the master: the movie the common loop length follows (nil = the longest movie, like the Mac's "Longest Clip").
+    @Published var loopClipID: String? = nil
+    struct LoopItem: Identifiable { let id: String; let name: String; let seconds: Double }
+    /// The movies of this seat with their lengths, for the Loop menu.
+    var loopItems: [LoopItem] {
+        nodes.filter { $0.duration > 0 }.map { n in
+            LoopItem(id: n.id, name: show?.clips.first { $0.id == n.id }.map { ($0.path as NSString).lastPathComponent } ?? "test.mp4", seconds: n.duration)
+        }
+    }
+    /// What the master loops by: the chosen movie's length (0 = the longest movie of all).
+    private var loopFixed: Double { loopClipID.flatMap { id in nodes.first { $0.id == id }?.duration } ?? 0 }
+    func chooseLoopClip(_ id: String?) { loopClipID = id }
     private var lastSS: String? = nil            // the master's pick as last seen in a beacon: only a CHANGE of it moves this device (the later pick wins)
     struct ScreenItem: Identifiable { let id: String; let name: String }
     /// The seat's Screens (shown as a menu only when there are several) and the one played now (also sent in pings).
@@ -289,7 +301,7 @@ final class FollowerModel: ObservableObject {
         masterClock.clips = { [weak self] in self?.nodes ?? [] }
         do {
             let m = try Master(transport: masterClock, broadcast: "255.255.255.255", extraTargets: [], initial: initial, since: since,
-                               fileLabel: { [weak self] in self?.fileLabel ?? "" }, loopPolicy: { (true, 0) })
+                               fileLabel: { [weak self] in self?.fileLabel ?? "" }, loopPolicy: { [weak self] in (true, self?.loopFixed ?? 0) })
             m.name = deviceName; m.ver = Self.version
             m.assign = { [:] }
             m.onDemote = { [weak self] in self?.stopMaster(status: "Another master took over") }

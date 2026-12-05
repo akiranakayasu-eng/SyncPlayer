@@ -154,6 +154,19 @@ struct ContentView: View {
                             Label(model.isMaster ? "Master" : "Follower", systemImage: model.isMaster ? "crown" : "arrow.triangle.2.circlepath")
                         }
                         if model.isMaster {
+                            // How long the common loop is: the longest movie, or the length of the one picked (same meaning as the Mac's Loop menu).
+                            Menu {
+                                Button { model.chooseLoopClip(nil) } label: {
+                                    if model.loopClipID == nil { Label("Longest clip", systemImage: "checkmark") } else { Text("Longest clip") }
+                                }
+                                Divider()
+                                ForEach(model.loopItems) { c in
+                                    Button { model.chooseLoopClip(c.id) } label: {
+                                        let t = "\(c.name)  " + String(format: "%.1f s", c.seconds)
+                                        if model.loopClipID == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
+                                    }
+                                }
+                            } label: { Image(systemName: "repeat") }
                             Button { model.jumpToStart() } label: { Image(systemName: "backward.end.fill") }
                             Button { model.jump(by: -5) } label: { Image(systemName: "gobackward.5") }
                             Button { model.togglePlay() } label: { Image(systemName: model.masterPlaying ? "pause.fill" : "play.fill") }
