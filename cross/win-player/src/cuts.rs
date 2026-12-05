@@ -190,10 +190,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         ui.add(egui::Label::new(RichText::new(l(p, "＋で Slice を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。Slice はこのレイヤーだけのもの。",
             "Press + to make a Slice: a rectangle of the frame, shaped with polygon corners and Bezier curves. The Slice is this layer's own.")).small().color(weak(ui))).wrap());
         return;
-    };    let mut name = k.name.clone();
-    if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(ui.available_width())).changed() {
-        put(out, &owner.id, Cut { name, ..k.clone() });
-    }
+    };
+    // no name field: a layer has one Slice (Akira 2026-12-05, Mac); the saved `name` stays for older versions
     let tip = l(p, "この Slice の長方形（映像の枠に対する割合、左上が 0）", "The Slice's rectangle (fraction of the movie frame, 0 = top left)");
     let rows: [(&str, f64, f64, f64, fn(&mut Cut, f64)); 4] = [("X", k.x, 0.0, 0.0, |c, v| c.x = v), ("Y", k.y, 0.0, 0.0, |c, v| c.y = v),
         ("W", k.w, 1.0, 100.0, |c, v| c.w = v), ("H", k.h, 1.0, 100.0, |c, v| c.h = v)];

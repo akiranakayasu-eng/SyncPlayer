@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **No Slice name field (Windows):** a layer has one Slice, so its Properties section no longer has a name box; the saved `name` is kept for older versions (as on the Mac).
 - **"Cut" is called "Slice" (Windows):** the Properties section, the editor, tooltips, the preview's path switch, the mesh switch and the delete confirmation say Slice (also in the Japanese UI); the + and − tips now say the Slice is this layer's own. Saved keys keep the word `cut` (Mac #196).
 - **A Slice belongs to its layer (Windows):** the Cut is now kept on the layer (`cut`), not on the movie: each layer has its own, edited and deleted on its own; Duplicate copies it with a new id, Replace Clip keeps it, deleting the layer takes it, a layer added from Footage starts with none. Older shows are converted when opened (each layer that showed a Cut gets its own copy, the movies' lists and `cutID` go; nothing looks different), and a show still in the old form is played as before. Footage now has one entry per file whatever the Slices (Mac #196). The on-screen word stays "Cut" for now.
 - **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
@@ -60,6 +61,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Slice の名前の欄をなくした**（Mac と同じ。Akira さん「Slice は 1 レイヤーに 1 つなので名前は不要」）: Properties の Slice 節から名前の入力欄を外した。保存形式の `name` は古い版と読み合うため残す（画面には出さない）。
 - **Windows: 画面の「Cut」を「Slice」に**（Mac の #196 と同じ）: Properties の節、編集窓、ヒント、プレビューのパスのボタン、メッシュのスイッチ、削除の確認を Slice に直した（日本語の画面でも Slice）。＋と−のヒントは「このレイヤーだけの Slice」と言うようにした。保存形式のキー（`cut`）は変えない。
 - **Windows: Slice（Cut）はレイヤーが持つ**（Mac の #196 と同じ）: Cut を映像ではなくレイヤーの `cut` に持つ。レイヤーごとに別々に編集・削除でき、複製は新しい番号でコピー、映像の差し替えでは残り、レイヤーを消すと一緒に消え、Footage から足したレイヤーは Slice なしで始まる。古いショーは開くときに、Cut を使っていたレイヤーごとにコピーを写し、映像側の一覧と `cutID` を消す（見た目は変わらない）。古い形のままのショーも今まで通り再生する。Footage は Slice に関係なく同じファイル 1 項目になった。画面の呼び名はまだ Cut（次の変更で Slice にする）。
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
