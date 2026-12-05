@@ -286,6 +286,9 @@ pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize),
 /// Fields being typed or dragged, and folded sections.
 #[derive(Default)]
 pub struct Edit {
+    /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
+    /// (kept with Shift or Ctrl), while the drag goes on.
+    band_base: Option<HashSet<String>>,
     /// "Replace Clip": the movie under the pointer in the open list (set again on every frame it is drawn).
     pub(crate) replace_hover: Option<String>,
     /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
@@ -1931,9 +1934,24 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
 
                 }
                 // The end of the list: dropped here (or lower), to the very back, in no folder (Mac #132).
-                let (end, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click());
+                let (end, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click_and_drag());
                 // a click on the empty part under the rows chooses nothing (Mac #176)
                 if below.clicked() && e.dragging.is_none() { e.deselect(); e.last_list = None; }
+                // a drag from there: a box that picks the rows it touches (Mac #192)
+                let now = if e.layer_picks.picks.is_empty() { chosen.iter().filter(|c| !c.is_empty()).cloned().collect() } else { e.layer_picks.picks.clone() };
+                if let Some(hit) = band(ui, t, &below, &rows, &mut e.band_base, now) {
+                    let ordered: Vec<String> = order.iter().filter(|id| hit.contains(*id)).cloned().collect();
+                    match ordered.first() {
+                        Some(first) => {
+                            if chosen.as_deref() != Some(first.as_str()) { out.push(Action::Chosen); }
+                            e.chosen_folder = None;
+                            e.layer = Some(first.clone());
+                            e.layer_picks = Picked { focus: Some(first.clone()), picks: if ordered.len() > 1 { ordered.iter().cloned().collect() } else { HashSet::new() } };
+                        }
+                        None => e.deselect(),
+                    }
+                    e.last_list = Some(List::Layers);
+                }
                 if let Some(drag) = e.dragging.clone() {
                     let pointer = ui.input(|i| i.pointer.latest_pos());
                     // only inside the left column: let go elsewhere and nothing moves
@@ -2051,13 +2069,39 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                 }
                 // a click on the empty part under the rows chooses nothing (Mac #176)
-                let (_, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click());
+                let (_, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click_and_drag());
                 if below.clicked() && e.clip_dragging.is_none() { (e.clip, e.clip_picks, e.last_list) = (None, Picked::default(), None); }
+                // a drag from there: a box that picks the rows it touches (Mac #192)
+                let now = if e.clip_picks.picks.is_empty() { e.clip.iter().cloned().collect() } else { e.clip_picks.picks.clone() };
+                if let Some(hit) = band(ui, t, &below, &clip_rects, &mut e.band_base, now) {
+                    let ordered: Vec<String> = order.iter().filter(|id| hit.contains(*id)).cloned().collect();
+                    e.clip = ordered.first().cloned();
+                    e.clip_picks = Picked { focus: e.clip.clone(), picks: if ordered.len() > 1 { ordered.iter().cloned().collect() } else { HashSet::new() } };
+                    e.last_list = Some(List::Footage);
+                }
                 clip_buttons(ui, v, p, e, out);
             });
             if let Some(id) = e.clip.clone() { clip_details(ui, v, p, t, e, &id); }
         }
     });
+}
+
+/// A box dragged from the empty part under a list (Mac #192): the rows it touches, with what was picked
+/// before when Shift or Ctrl is held. None while no such drag goes on.
+fn band(ui: &Ui, t: &Theme, strip: &egui::Response, rows: &[(egui::Rect, String)], base: &mut Option<HashSet<String>>, now: HashSet<String>) -> Option<HashSet<String>> {
+    if !strip.dragged_by(egui::PointerButton::Primary) { if strip.drag_stopped() || !ui.input(|i| i.pointer.any_down()) { *base = None; } return None; }
+    let (from, at) = ui.input(|i| (i.pointer.press_origin(), i.pointer.latest_pos()));
+    let (Some(from), Some(at)) = (from, at) else { return None };
+    if base.is_none() {
+        let m = ui.input(|i| i.modifiers);
+        *base = Some(if m.shift || m.command { now } else { HashSet::new() });
+    }
+    let rect = egui::Rect::from_two_pos(from, at);
+    ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("list band")))
+        .rect(rect, 0.0, t.select.gamma_multiply(0.15), egui::Stroke::new(1.0, t.select), egui::StrokeKind::Inside);
+    let mut hit = base.clone().unwrap_or_default();
+    hit.extend(rows.iter().filter(|(r, _)| r.intersects(rect)).map(|(_, id)| id.clone()));
+    Some(hit)
 }
 
 /// A folder's row in the Layers (`screen` Some, with an eye) or Footage list. In Layers the arrow opens

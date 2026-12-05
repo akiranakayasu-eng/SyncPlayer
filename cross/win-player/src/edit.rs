@@ -50,8 +50,40 @@ pub fn normalize(doc: &mut Value) -> Result<(), String> {
     }
     // a show made when a movie could have several Cuts (Show.swift read)
     split_legacy_cuts(doc);
+    merge_duplicate_clips(doc);
     enforce_one_cut(doc);
     Ok(())
+}
+
+fn has_no_cut(c: &Value) -> bool { c["cuts"].as_array().map(|a| a.is_empty()).unwrap_or(true) }
+
+/// The Footage entry for a file: one entry per file (Mac #194, Akira 2026-12-05). An entry without a Cut is
+/// reused; a new one is made only when the file is not there yet.
+fn clip_reusing(doc: &mut Value, path: &str) -> String {
+    if let Some(c) = clips_of(doc).find(|c| text(c, "path") == path && has_no_cut(c)) { return text(c, "id").to_string(); }
+    let id = new_clip_id(list_mut(doc, "clips"));
+    list_mut(doc, "clips").push(json!({ "id": id, "path": path }));
+    id
+}
+
+/// A show that has the same file twice in Footage (Show.swift mergeDuplicateClips, Mac #194): entries without a
+/// Cut and with the same path become one; layers, the audio and the loop clip follow. Entries with a Cut stay.
+pub fn merge_duplicate_clips(doc: &mut Value) -> bool {
+    let mut keep: std::collections::HashMap<String, String> = Default::default();
+    let mut remap: std::collections::HashMap<String, String> = Default::default();
+    for c in clips_of(doc).filter(|c| has_no_cut(c)) {
+        let (id, path) = (text(c, "id").to_string(), text(c, "path").to_string());
+        match keep.get(&path) { Some(k) => { remap.insert(id, k.clone()); } None => { keep.insert(path, id); } }
+    }
+    if remap.is_empty() { return false; }
+    list_mut(doc, "clips").retain(|c| !remap.contains_key(text(c, "id")));
+    let follow = |v: &mut Value, key: &str| {
+        if let Some(n) = v.get(key).and_then(Value::as_str).and_then(|id| remap.get(id)).cloned() { v[key] = json!(n); }
+    };
+    for seat in list_mut(doc, "seats") { follow(seat, "audioClip"); }
+    each_layer(doc, |l| follow(l, "clipID"));
+    follow(doc, "loopClip");
+    true
 }
 
 fn each_layer(doc: &mut Value, mut f: impl FnMut(&mut Value)) {
@@ -809,8 +841,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::AddClips { screen, paths } => {
             for p in paths {
-                let id = new_clip_id(list_mut(doc, "clips"));
-                list_mut(doc, "clips").push(json!({ "id": id, "path": p }));
+                let id = clip_reusing(doc, p);   // the same file is in Footage once (Mac #194)
                 if let Some(o) = screen_mut(doc, screen) { list_mut(o, "layers").push(new_layer(&new_id(), &id)); }
             }
         }
@@ -825,8 +856,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::LayerNewClip { layer, path } => {
             if layer_mut(doc, layer).is_none() { return Err(gone()); }
-            let id = new_clip_id(list_mut(doc, "clips"));
-            list_mut(doc, "clips").push(json!({ "id": id, "path": path }));
+            let id = clip_reusing(doc, path);   // the same file is in Footage once (Mac #194)
             replace_layer_clip(doc, layer, &id);
         }
         Change::Relink { mask, from, to } => {
@@ -1432,6 +1462,28 @@ mod tests {
         assert_eq!((f["audioVolume"].as_f64(), f["audioDevice"].as_str()), (Some(0.25), Some("HDMI")));
         apply(&mut d, &Change::AudioDevice { seat: "B".into(), device: None }).unwrap();
         assert_eq!(seat_audio(&d, "B").1, None);
+    }
+    #[test]
+    fn a_file_is_in_footage_once() {
+        // Mac #194: adding a file that is there (without a Cut) reuses its entry
+        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4" }, { "id": "c2", "path": "b.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1 }] } ],
+            "seats": [{ "outputs": [{ "id": "o1", "layers": [{ "id": "l1", "clipID": "c1" }] }] }] });
+        apply(&mut d, &Change::AddClips { screen: "o1".into(), paths: vec!["a.mp4".into(), "b.mp4".into()] }).unwrap();
+        let clips = d["clips"].as_array().unwrap().clone();
+        assert_eq!(clips.len(), 3, "a.mp4 reused; b.mp4's entry has a Cut, so a new one: {clips:?}");
+        assert_eq!(d["seats"][0]["outputs"][0]["layers"][1]["clipID"], "c1");
+        apply(&mut d, &Change::LayerNewClip { layer: "l1".into(), path: "b.mp4".into() }).unwrap();
+        assert_eq!(d["clips"].as_array().unwrap().len(), 3, "the Cut-less b.mp4 is reused");
+        // a show read with the same file twice: the Cut-less ones become one; layers, audio and loop follow
+        let mut e = json!({ "clips": [ { "id": "c1", "path": "a.mp4" }, { "id": "c2", "path": "a.mp4" }, { "id": "c3", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1 }] } ],
+            "loopClip": "c2",
+            "seats": [{ "audioClip": "c2", "outputs": [{ "layers": [{ "id": "l1", "clipID": "c2" }, { "id": "l2", "clipID": "c3", "cutID": "k1" }] }] }] });
+        normalize(&mut e).unwrap();
+        let ids: Vec<&str> = e["clips"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["c1", "c3"]);
+        assert_eq!((e["loopClip"].as_str(), e["seats"][0]["audioClip"].as_str()), (Some("c1"), Some("c1")));
+        assert_eq!((e["seats"][0]["outputs"][0]["layers"][0]["clipID"].as_str(), e["seats"][0]["outputs"][0]["layers"][1]["clipID"].as_str()), (Some("c1"), Some("c3")));
+        assert!(!merge_duplicate_clips(&mut e), "read again: nothing more");
     }
     #[test]
     fn clips_are_added_with_a_layer_and_removed_with_theirs() {
