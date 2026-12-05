@@ -473,6 +473,8 @@ final class AppModel: ObservableObject {
         main.addItem(fileItem)
         let file = NSMenu(title: L("ファイル", "File"))
         file.addItem(MenuAction.item(L("開く…", "Open…"), key: "o") { [weak self] in self?.openShow() })
+        file.addItem(MenuAction.item(L("新規ショー…", "New Show…"), key: "n") { [weak self] in self?.newShow() })
+        file.addItem(MenuAction.item(L("いまのショーをクリア…", "Clear This Show…"), key: "") { [weak self] in self?.clearShow() })
         file.addItem(MenuAction.item(L("別名で保存…", "Save As…"), key: "s") { [weak self] in self?.saveShowAs() })
         file.addItem(storageMenuItem())
         file.addItem(.separator())
@@ -2216,6 +2218,44 @@ final class AppModel: ObservableObject {
         guard runPanel(p) == .OK, let u = p.url else { return }
         if ShowStore.write(show, to: u) { showFile = u.path; fileShow = show; notify(L("保存: \(u.lastPathComponent)", "Saved: \(u.lastPathComponent)")) }
         else { notify(L("保存できませんでした", "Couldn't save")) }
+    }
+
+    /// A copy of the show in ShowStore.base/backups/ before something that cannot be taken back is done.
+    private func backUpShow(tag: String) {
+        let dir = ShowStore.base.appendingPathComponent("backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
+        _ = ShowStore.write(show, to: dir.appendingPathComponent("\(tag)-\(f.string(from: Date())).syncshow"))
+    }
+
+    /// File ▸ Clear This Show: every layer, Slice, position, scale, corner, seat setting and sound goes;
+    /// the Footage (movies and folders) stays. ⌘Z brings it back; a copy is kept in backups/ too.
+    func clearShow() {
+        guard confirm(L("いまのショーをクリアしますか？", "Clear this show?"),
+                      L("Layer・Slice・位置・拡大・四隅・Seat の設定・音など、すべてのプロパティを消します。Footage の素材は残ります。⌘Z で元に戻せます（控えも保存します）。", "All layers, Slices, positions, scales, corners, seat settings and sounds are cleared. The Footage stays. ⌘Z brings it back (a copy is also kept)."),
+                      ok: L("クリア", "Clear")) else { return }
+        backUpShow(tag: "before-clear")
+        var s = Show.make(paths: [])
+        s.id = show.id; s.clips = show.clips; s.footageFolders = show.footageFolders
+        show = s     // one undo step through the usual change path
+        viewSeatID = nil
+        selectedLayer = nil; layerPicks = []; selectedCut = nil
+        fixSelection()
+        notify(L("クリアしました（⌘Z で元に戻す）", "Cleared (⌘Z to undo)"))
+    }
+
+    /// File ▸ New Show: an empty show (no footage). The open one is kept as a copy in backups/.
+    func newShow() {
+        guard confirm(L("新規ショーを作りますか？", "Make a new show?"),
+                      L("Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
+                      ok: L("新規ショー", "New Show")) else { return }
+        saveNow()
+        backUpShow(tag: "before-new")
+        receivedURL = nil
+        detachShowFile(forget: true)
+        applyShow(Show.make(paths: []))
+        saveNow()
+        notify(L("新規ショーを作りました", "Made a new show"))
     }
 
     func applyShow(_ s: Show) {
