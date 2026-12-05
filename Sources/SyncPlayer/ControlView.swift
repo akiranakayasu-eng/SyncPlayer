@@ -1115,9 +1115,14 @@ struct Sidebar: View {
                 // A click on the empty part clears the selection (Akira 2026-12-05).
                 Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
                     .onTapGesture { model.deselectLayers() }
+                    // Drag from the empty part: a box that picks the rows it touches (⇧ / ⌘ add to the picked ones).
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                        .onChanged { g in model.bandSelect(layers: true, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                        .onEnded { _ in model.bandEnd() })
                     .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
             }
             .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
+            .overlay(BandBox(model: model, layers: true))
             .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
@@ -1164,6 +1169,7 @@ struct Sidebar: View {
                         .padding(.leading, inFolder ? 16 : 0)
                         .tag(Optional(c.id))
                         .background(ListMark(kind: .clips))
+                        .background(GeometryReader { g in Color.clear.preference(key: ClipRowFramesKey.self, value: [c.id: g.frame(in: .global)]) })
                         .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
                         .contextMenu { clipMenu(c) }
                         .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる。フォルダへドラッグして入れる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several. Drag onto a folder to put it in"))
@@ -1197,9 +1203,14 @@ struct Sidebar: View {
                     // A click on the empty part clears the selection (Akira 2026-12-05).
                     Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
                         .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
+                        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                            .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                            .onEnded { _ in model.bandEnd() })
                 }
                 // Dropped on the empty part of the list: out of any folder.
                 .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
+                .onPreferenceChange(ClipRowFramesKey.self) { model.clipRowFrames = $0 }
+                .overlay(BandBox(model: model, layers: false))
                 .frame(height: listH(hClips, model.footageRows.count, max: 6))
                 .scrollContentBackground(.hidden)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
@@ -1438,6 +1449,29 @@ enum LayerDrag { static let prefix = "syncplayer-layer:" }
 struct LayerRowFramesKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+struct ClipRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+/// The box drawn while dragging from the empty part of Layers / Footage.
+struct BandBox: View {
+    @ObservedObject var model: AppModel
+    let layers: Bool
+    var body: some View {
+        GeometryReader { g in
+            if let b = model.band, b.layers == layers {
+                let o = g.frame(in: .global)
+                Rectangle().fill(Color.accentColor.opacity(0.15))
+                    .overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
+                    .frame(width: b.rect.width, height: b.rect.height)
+                    .position(x: b.rect.midX - o.minX, y: b.rect.midY - o.minY)
+            }
+        }
+        .allowsHitTesting(false)
+    }
 }
 
 /// A drop on a Layers folder's row: upper third = above the folder (outside it), else into it.
