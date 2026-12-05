@@ -448,6 +448,7 @@ struct Show: Codable, Equatable {
     /// the movies' lists are emptied, and nothing looks different. Layers that showed the whole movie stay so.
     mutating func migrateCutsToLayers() {
         var used = Set(seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
+        var seenInline = Set<String>()
         var n = 1
         func fresh() -> String { while used.contains("k\(n)") { n += 1 }; used.insert("k\(n)"); return "k\(n)" }
         for k in seats.indices {
@@ -455,7 +456,14 @@ struct Show: Codable, Equatable {
                 for l in seats[k].outputs[o].layers.indices {
                     let layer = seats[k].outputs[o].layers[l]
                     defer { seats[k].outputs[o].layers[l].legacyCutID = nil }
-                    guard layer.cut == nil, let key = layer.legacyCutID,
+                    if var cut = layer.cut {
+                        if !seenInline.insert(cut.id).inserted {
+                            cut.id = fresh()
+                            seats[k].outputs[o].layers[l].cut = cut
+                        }
+                        continue
+                    }
+                    guard let key = layer.legacyCutID,
                           var cut = clip(layer.clipID)?.cuts.first(where: { $0.id == key }) else { continue }
                     cut.id = fresh()
                     seats[k].outputs[o].layers[l].cut = cut
@@ -481,11 +489,20 @@ struct Show: Codable, Equatable {
     mutating func mergeDuplicateClips() -> Bool {
         var keep: [String: String] = [:]   // path -> id kept
         var remap: [String: String] = [:]
+        var firstIDs = Set<String>()
+        var keptClips: [Clip] = []
         for c in clips {
-            if let k = keep[c.path] { remap[c.id] = k } else { keep[c.path] = c.id }
+            // References to a repeated id resolve to its first entry, as in clip(_:).
+            let firstID = firstIDs.insert(c.id).inserted
+            if let keptID = keep[c.path] {
+                if firstID && c.id != keptID { remap[c.id] = keptID }
+            } else {
+                keep[c.path] = c.id
+                keptClips.append(c)
+            }
         }
-        guard !remap.isEmpty else { return false }
-        clips.removeAll { remap[$0.id] != nil }
+        guard keptClips.count < clips.count else { return false }
+        clips = keptClips
         for k in seats.indices {
             if let a = seats[k].audioClip, let n = remap[a] { seats[k].audioClip = n }
             for o in seats[k].outputs.indices {

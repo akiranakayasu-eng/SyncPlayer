@@ -5,7 +5,7 @@ import Foundation
 /// (warp, crop, mask, edge blend, loop settings) is ignored for now.
 struct ShowFile {
     struct Clip { var id: String; var path: String }
-    struct Layer { var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
+    struct Layer { var id = ""; var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
     /// A Slice (docs/protocol.md "Slices"): the rectangle x, y, w, h of the movie (fractions, 0,0 top left) and
     /// its closed paths (fractions of that rectangle). Only closed paths cut; none = the whole rectangle.
     struct Cut: Equatable {
@@ -35,7 +35,7 @@ struct ShowFile {
             return c
         }
     }
-    struct Output { var name: String; var layers: [Layer] }
+    struct Output { var id: String; var name: String; var layers: [Layer] }
     struct Seat { var id: String; var name: String; var outputs: [Output]; var audioClip: String?; var audioOn: Bool? }
     var id: String
     /// The .syncshow file itself (handed out as it is, paths cut to names, when this device is the master).
@@ -88,10 +88,10 @@ struct ShowFile {
                 let layers = ((o["layers"] as? [[String: Any]]) ?? []).compactMap { l -> Layer? in
                     guard let cid = l["clipID"] as? String else { return nil }
                     let cut = (l["cut"] as? [String: Any]).map(Cut.parse) ?? (l["cutID"] as? String).flatMap { oldCuts[$0] }
-                    return Layer(clipID: cid, visible: (l["visible"] as? Bool) ?? true,
+                    return Layer(id: (l["id"] as? String) ?? "", clipID: cid, visible: (l["visible"] as? Bool) ?? true,
                                  opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut)
                 }
-                return Output(name: (o["name"] as? String) ?? "Screen", layers: layers)
+                return Output(id: (o["id"] as? String) ?? "", name: (o["name"] as? String) ?? "Screen", layers: layers)
             }
             seats.append(Seat(id: (s["id"] as? String) ?? "seat\(k)", name: (s["name"] as? String) ?? "A",
                               outputs: outs, audioClip: s["audioClip"] as? String, audioOn: s["audioOn"] as? Bool))

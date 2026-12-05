@@ -52,7 +52,7 @@ struct DeviceList: Codable {
 }
 
 struct Message: Codable {
-    var k: String           // "b" beacon, "p" ping, "q" pong
+    var k: String           // "b" beacon, "p" ping, "q" pong, "h" presence (a follower says it is here, broadcast every 2 s)
     var s: Schedule? = nil
     var id: Int? = nil
     var t1: Double? = nil   // follower send time (follower clock)
@@ -74,6 +74,11 @@ struct Message: Codable {
     var sc: Bool? = nil     // ping: the follower's seat was chosen (remembered or given), false = it is the default; the master moves unchosen ones off a seat that is already taken (2026-12-04)
     var se: [String]? = nil // beacon: [seat name, screen id, selected layer id (optional)] the master is editing while it looks at another seat; the machine of that seat selects that screen too (2026-12-05)
     var sa: [String: String]? = nil // beacon: the master moves machines to seats (machine name → seat name); a machine named here switches to that seat (Seat Map, 2026-12-04)
+
+    var screens: Int? = nil // ping: how many screens the machine plays; 1 = a one-screen device (Pi box, iOS), which plays only the screen the master picks (2026-12-05)
+    var scr: String? = nil  // ping: the screen id a one-screen machine plays now; when it changes (the user picked on the device) the master takes it as the pick (the later pick wins, 2026-12-05)
+    var lk: [String]? = nil // ping: [layer id, clip id] the user picked on a one-screen device; the master gives that layer the clip when it CHANGES (the later pick wins, 2026-12-05)
+    var ss: [String: String]? = nil // beacon: the screen a one-screen machine plays (machine name → screen id); not named or not found = the seat's first screen (2026-12-05)
 
     var dv: Int? = nil      // beacon: the TCP port that answers GET /devices (docs/protocol.md "Device list")
 

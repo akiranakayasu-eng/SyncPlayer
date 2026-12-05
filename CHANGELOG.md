@@ -8,6 +8,18 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Windows HAP check (#272):** the Windows player's ffmpeg path was checked against HAP, HAP Alpha and HAP Q movies (probe, seek, RGBA frames): it needs no change. A test (`tools/test_hap_ffmpeg.py`) keeps it that way; the window itself on a real PC is still to be checked.
+- **Sync measurement clip (#273):** `tools/make-sync-test.py` makes a clip with a white flash and a 1 kHz beep on the same frame at a fixed interval, to measure the offset between devices by filming them together. See `docs/sync-measure.md`.
+- **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
+- **Windows lists iPhones and iPads that say they are here over Bonjour:** a following Windows player asks for `_syncplayer-here._udp` every 2 s (a one-shot mDNS question, answered to its own port) and lists those devices with the machines heard by `h`, as a Mac follower does.
+- **HAP playback (Mac):** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed (BC1 / BC3) all the way to the GPU. Frames are read straight from the movie file and chosen from the playback schedule's time, so there is no player to drift. HAP Q is turned back into colours on the GPU and HAP Alpha's transparency works. No sound; HAP Q Alpha and HAP R are not supported; Windows, iOS and the box do not play HAP yet.
+- **Screen pictures:** Seat Map's Screen pick for a one-screen device is a popover with a small picture of each Screen (first frames of its visible layers); the Screens list also shows one per row.
+- **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
+- **Pi box presence (#263):** a follower broadcasts `h` every 2 s so Mac followers can list it in Seat Map when the master supplies no device list.
+- **Windows says it is on the network (presence, #262):** as a follower, the Windows player broadcasts a small `h` message every 2 s (docs/protocol.md "Presence"), and lists the machines it hears in its Seat Map when the master gives no device list. Not sent while it is the master.
+- **Raspberry Pi box (SyncBox, prototype, `box/`):** a Raspberry Pi follows a SyncPlayer master (or is the master), takes the footage of its Seat from the master, plays one Screen (black when it is empty), opens the picture again after the display is changed, and has a status page.
+- **Raspberry Pi box, loop seam:** mpv's own loop and the loop made by the early seek are now learned apart, so the offset no longer swings between early and late, and a correction that does not settle switches itself off (any loop length).
+- **The master reaches followers on a direct cable (Mac):** besides 255.255.255.255 (which leaves the Mac by the default route only) the master also sends its beacon to the broadcast address of each wired, Wi-Fi and bridge interface, re-read every 5 s, so a follower on an Internet Sharing cable (a Raspberry Pi box) hears it. With `--broadcast` given, only the named addresses are used. Not done for the Windows master.
 - **iOS fetches footage from the master:** with a show received from the master, an iPhone or iPad downloads the movies it does not have (to Documents/footage, continuing after a break, checked by SHA-256) and replaces ones that differ when paused or at the loop start, as a Mac follower does.
 - **iOS shows Slices:** a layer with a Slice shows only that part of the movie on iPhone and iPad, fitted like a movie of its shape and cut by its closed paths (inside shows; invert swaps), as on the Mac. Several layers can show different Slices of one movie. Crop, feather and warp are not on iOS yet.
 - **iOS groundwork:** share the Mac Slice geometry and legacy-compatible Slice types with iOS.
@@ -15,7 +27,9 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Reopen after a crash (Mac, Setup):** a new switch "Reopen After a Crash (within ~20 s)", off by default and per Mac. It writes a small LaunchAgent that, every 20 s, opens the app if it is not running and did not end on purpose (⌘Q, Q, `kill`, restart and shut down leave a marker; a crash or force quit does not). Turn it off before force-quitting for good.
 - **Documentation:** align the Slice checks and feature map with layer ownership and preserve the expected behaviour for Replace Clip.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
+- **Mac:** repair duplicate Slice IDs when opening a show so edits reach the intended layer.
 - **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
+- **Mac:** retain the original Footage entry and its references when the show contains a duplicate record.
 
 ### v0.4.0 (2026-12-05)
 
@@ -81,6 +95,17 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
+- **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
+- **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
+- **Windows も Bonjour で名乗る iPhone・iPad を一覧に出す:** フォロワーの Windows 版は 2 秒おきに `_syncplayer-here._udp` を問い合わせ（1 回きりの mDNS の問い。答えは自分のポートに届く）、`h` で聞こえた機器と同じく一覧に出す。Mac のフォロワーと同じ。
+- **HAP の再生（Mac）:** HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま（BC1・BC3）GPU に渡して再生する。コマは mov の中から直接読み、どのコマを出すかは再生の予約の時刻から決めるので、プレーヤーのずれが出ない。HAP Q は GPU で色を戻し、HAP Alpha は透明も効く。音は出ない。HAP Q Alpha・HAP R は未対応。Windows・iOS・箱は未対応。
+- **Pi の箱の存在放送（#263）:** フォロワーの箱は 2 秒おきに `h` を放送し、マスターが機器一覧を送らないときも Mac フォロワーの Seat Map に表示されます。
+- **Windows も「ここにいる」と知らせる（存在の放送、#262）:** フォロワーの Windows 版は 2 秒おきに小さな `h` を放送し（docs/protocol.md「Presence」）、マスターが機器一覧を出さないときは、聞こえた機器を Seat Map に出す。マスターのときは送らない。
+- **Raspberry Pi の箱（SyncBox、試作、`box/`）:** Raspberry Pi がマスターに合わせて（またはマスターになって）再生する。Seat の映像をマスターから取り、Screen 1 つを流し（空なら黒）、画面を差し替えると出し直し、状態ページを持つ。 / **Raspberry Pi box (SyncBox, prototype):** a Pi follows or leads, fetches its Seat's footage, plays one Screen (black when empty), reopens after a display change and has a status page.
+- **箱: ループの継ぎ目の補正を直した:** mpv 自身のループと早出しの周を別々に学習し、ずれが早い・遅いに揺れないようにした。落ち着かなければ自動で切る（長さによらない）。 / **Box: fixed the loop-seam correction:** mpv's own loop and the early-seek loop are learned apart, so the offset no longer swings, and a correction that does not settle switches itself off at any loop length.
+- **マスターが直結のネットワークにも信号を出す（Mac、Akira さんの依頼 2026-12-03）**: 255.255.255.255 宛ては Mac が既定経路の口にしか出さないため、Internet Sharing などの直結（例 192.168.2.x）にいるフォロワー（Raspberry Pi の箱）に届かなかった。有線・Wi-Fi・ブリッジの各口の専用ブロードキャストを 5 秒おきに調べ、ビーコンをそこにも送る。`--broadcast` を指定したときは指定した宛先だけ。Windows のマスターは未対応。
+
 - **iOS がマスターから素材を取る:** マスターから受け取ったショーなら、iPhone・iPad は持っていない映像を取ってくる（Documents/footage へ。途中から続き、SHA-256 で確かめる）。中身の違う映像は、止めているときかループの頭で入れ替える。Mac のフォロワーと同じ。
 - **iOS で Slice を表示:** Slice を持つレイヤーは、iPhone・iPad でも映像のその部分だけを出す（その形の映像として画面に合わせ、閉じたパスで切り抜く。内側が見え、反転で入れ替わる。Mac と同じ）。1 つの映像の別々の Slice を複数のレイヤーで出せる。切り取り・ぼかし・ワープは iOS にはまだ無い。
 - **iOS の下準備:** Mac と iOS で Slice の形の計算と旧形式互換の型を共有します。
@@ -88,7 +113,9 @@ For exhibitions with many Macs.
 - **落ちたら開き直す（Mac、Setup）**: 新しいスイッチ「落ちたら 20 秒ほどで開き直す」（既定は切、Mac ごと）。小さな LaunchAgent が 20 秒おきに、アプリが動いておらず、しかも自分で終わったのでなければ開き直す（⌘Q・Q・`kill`・再起動・シャットダウンは印を残し、クラッシュや強制終了は残さない）。強制終了で止めたいときは先にスイッチを切る。
 - **ドキュメント:** Slice がレイヤーに属し、映像を差し替えても保持される仕様を、チェック項目表と機能地図に反映。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
+- **Mac:** ショーを開くときに重複 Slice ID を修復し、意図したレイヤーを編集できるようにしました。
 - **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
+- **Mac:** ショーに重複する素材項目があるとき、最初の素材と参照を保持します。
 
 ## v0.4.0（2026-12-05）
 
@@ -243,6 +270,13 @@ For exhibitions with many Macs.
 - **Mac: 別の Seat に関わる UI は緑、と決めた**（Akira さん 2026-12-05）: 他の Seat を編集中は、音声の枠と「音声」の字も緑になる。決まりはガイド 4.5 に 1 行。⚠︎ の注意の橙と、選択中の行の橙はそのまま。
 - **Mac: Screens 行の「Screens」と Seat のプルダウンを大きくし、Seat 名だけの札は外した**（Akira さん 2026-12-05）: どの Seat かはプルダウン（14pt・緑）で分かる。他の Seat の編集中は「この Mac の Seat に戻る」ボタンだけが下に出る。
 - **Mac: Screens 行の戻るボタンを帯と同じ「Seat A に戻る」にそろえた**（Akira さん 2026-12-05）: 帯と Screens 行は 1 つの部品（見た目も同じ）。「この Mac の Seat に戻る」の言い回しはやめた。
+- **Mac: Seat Map の ⇄ が Pi の箱（Linux）にも出る**（Akira さんの質問 2026-12-05「box-1 は別シートになる想定」）: マスターが箱に Seat 名を割り当てられる（ビーコンの `sa`、機器名 → Seat 名）。箱側が `sa` を読んで自分の Seat を切り替えるまでは、割り当てても箱は動かない（害はない）。箱には、ほかの機器がいない Seat を先に並べ、ほかの機器がいる Seat には「⚠︎ …（ほかの機器がいる）」を付ける（Akira さん「箱は専用の Seat に」）。Seat を名乗らない箱は、マスターの自動割り振りでも空いている Seat に入る（空きが無ければそのまま）。
+- **Mac: Screens 行の Seat 名の隣に、その Seat の機器名を出す**（Akira さん 2026-12-05）: 例「Seat A　ProTest, box-1」。いない Seat は「機器なし」。長いときは … で切る。マスターは聞こえている機器、フォロワーはマスターの機器一覧から。上の段の「この Mac: Seat A」の札は「Screens: Seat A ▾」のプルダウンになり、Screens タブと同じく、どの Seat の Screens を見て直すかをここから選べる（再生はこの Mac の Seat のまま）。
+- **Mac: 1 画面用の機器（Pi の箱・iOS）が映す Screen を、マスターが選べる**（Akira さんの方針 2026-12-05）: ping の新しい項目 `screens: 1`（1 画面用）と、ビーコンの新しい項目 `ss`（機器名 → Screen の id）を足した（なくても今までどおり動く）。Seat Map の機器の行に「1 画面用」の札と Screen のプルダウン（選ぶとすぐ切り替わる、ほかの Screen は映さない）、Screens タブの Screen の行には、それを映している機器の札が出る。Seat を変えるとその Seat の最初の Screen に戻る。箱と iOS 側の対応はそれぞれのスレッド。
+- **Mac: Seat Map の「1 画面用」の札と Screen のプルダウンを、機器名の下の段に出す**（Pro の実機で、一覧の列が狭いと札が潰れて機器名も切れた）: 札は幅を取り、機器名は 1 段目いっぱいに出る。「ほかの Screen は映さない」の注意はカードだけ。まだ手元でビルドしていない（CI で確認）。
+- **Mac: フォロワーの Seat Map に、マスターから一覧が来ないときもマスターを出す**（Akira さん 2026-12-05「自身が master でなくても、ネットワーク上で認識できるものは出していい」）: マスターの機器一覧（GET /devices）が来ないときは、この Mac に加えて、ビーコンで分かるマスター（名前・版）の行を出す。ほかのフォロワーはマスターにだけ ping を送るので、一覧が来ない間は見えない。まだ手元でビルドしていない（CI で確認）。
+- **Mac: フォロワーの Seat Map に、ネットワークで聞こえる機器を出す（存在の放送）**（Akira さんの決定 2026-12-05「全デバイスを出す」）: フォロワーは 2 秒おきに自分の名前・版・Seat などを `h` メッセージでビーコンのポートへ放送し、ほかのフォロワーはそれを聞いて一覧に出す（6 秒聞こえなければ外す）。マスターが機器一覧を出さないとき（古い版・まだ届かない）の代わりで、一覧があればそちらを使う。古い版は `h` を無視するので影響しない。iPhone・iPad は放送できないので、マスターの一覧に出る。仕様は docs/protocol.md の Presence。まだ手元でビルドしていない（CI で確認）。
+- **Mac: Seat のプルダウンに、その Seat の機器名も出す**（Akira さん 2026-12-05「Seat 名だけではデバイスがわからない」）: 「Seat「B」— NAKA-MOUSE, box-1」、機器がいない Seat は「（空き）」。Screens タブと上の段の Seat のプルダウン、Screen を別の Seat へ移すメニュー、Seat Map の割り当て（⇄）で同じ表示にそろえた。
 
 ## v0.3.9（2026-12-02）
 

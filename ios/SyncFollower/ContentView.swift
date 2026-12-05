@@ -119,6 +119,17 @@ struct ContentView: View {
                             Button("Import folder…") { picking = true }
                             Button("Refresh") { model.refreshShows() }
                         } label: { Label(model.showTitle, systemImage: "film.stack") }
+                        if model.screenItems.count > 1 {
+                            // This device plays ONE Screen of its seat (the others are not played at all). Pick it here;
+                            // the master's Seat Map shows it, and the later pick (here or on the master) wins.
+                            Menu {
+                                ForEach(model.screenItems) { s in
+                                    Button { model.pickScreen(s.id) } label: {
+                                        if s.id == model.playingScreen { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                                    }
+                                }
+                            } label: { Label(model.screenItems.first { $0.id == model.playingScreen }?.name ?? "Screen", systemImage: "display") }
+                        }
                         if !model.seats.isEmpty {
                             Menu {
                                 ForEach(model.seats, id: \.id) { s in
@@ -131,18 +142,52 @@ struct ContentView: View {
                     }.font(.subheadline)
                     // Be the master (no Mac needed): the others on this network follow this device.
                     HStack(spacing: 14) {
-                        Button { model.isMaster ? model.stopMaster() : model.becomeMaster() } label: {
-                            Label(model.isMaster ? "Master ✓" : "Master", systemImage: "crown")
+                        // Role switch like the Seat menu: shows what this device is now; pick the other to change.
+                        Menu {
+                            Button { if model.isMaster { model.stopMaster() } } label: {
+                                if !model.isMaster { Label("Follower — follows another master", systemImage: "checkmark") } else { Text("Follower — follows another master") }
+                            }
+                            Button { if !model.isMaster { model.becomeMaster() } } label: {
+                                if model.isMaster { Label("Master — others follow this device", systemImage: "checkmark") } else { Text("Master — others follow this device") }
+                            }
+                        } label: {
+                            Label(model.isMaster ? "Master" : "Follower", systemImage: model.isMaster ? "crown" : "arrow.triangle.2.circlepath")
                         }
                         if model.isMaster {
+                            // How long the common loop is: the longest movie, or the length of the one picked (same meaning as the Mac's Loop menu).
+                            Menu {
+                                Button { model.chooseLoopClip(nil) } label: {
+                                    if model.loopClipID == nil { Label("Longest clip", systemImage: "checkmark") } else { Text("Longest clip") }
+                                }
+                                Divider()
+                                ForEach(model.loopItems) { c in
+                                    Button { model.chooseLoopClip(c.id) } label: {
+                                        let t = "\(c.name)  " + String(format: "%.1f s", c.seconds)
+                                        if model.loopClipID == c.id { Label(t, systemImage: "checkmark") } else { Text(t) }
+                                    }
+                                }
+                            } label: { Image(systemName: "repeat") }
                             Button { model.jumpToStart() } label: { Image(systemName: "backward.end.fill") }
                             Button { model.jump(by: -5) } label: { Image(systemName: "gobackward.5") }
                             Button { model.togglePlay() } label: { Image(systemName: model.masterPlaying ? "pause.fill" : "play.fill") }
                             Button { model.jump(by: 5) } label: { Image(systemName: "goforward.5") }
                         }
                     }.font(.title3).padding(.vertical, 2)
-                    ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
-                        Text("Layer " + t).font(.caption.monospacedDigit())
+                    if model.layerRows.isEmpty {
+                        ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
+                            Text("Layer " + t).font(.caption.monospacedDigit())
+                        }
+                    } else {
+                        // Tap a layer to give it another movie of the show (same as the Mac's Layers → movie of a layer).
+                        ForEach(model.layerRows) { r in
+                            Menu {
+                                ForEach(model.clipChoices) { c in
+                                    Button { model.pickLayerClip(r.id, c.id) } label: {
+                                        if c.id == r.clipID { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                                    }
+                                }
+                            } label: { Text("Layer " + r.text + " ▾").font(.caption.monospacedDigit()) }
+                        }
                     }
                     if !model.devices.isEmpty {
                         // every machine, from the master (docs/protocol.md "Device list")

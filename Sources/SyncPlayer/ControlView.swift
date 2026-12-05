@@ -299,20 +299,26 @@ struct EditSeatBadge: View {
     @ObservedObject var model: AppModel
     var body: some View {
         if model.show.seats.count > 1 {
-            if model.isViewingOtherSeat {
-                Label(L("編集中: Seat ", "Editing: Seat ") + model.viewSeatName, systemImage: "pencil")
-                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
-                    .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
-                    .help(L("いま編集している Seat。再生とプロジェクターはこの Mac の Seat のまま", "The seat being edited. Playback and the projectors stay on this Mac's seat"))
-            } else {
-                Text(L("この Mac: Seat ", "This Mac: Seat ") + model.show.seat.name)
-                    .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.button)))
-                    .help(L("この Mac が再生している Seat", "The seat this Mac plays"))
+            // "Screens: Seat A ▾": pick whose Screens the panels show and edit (the same menu as on the Screens tab).
+            // This Mac keeps playing its own seat; its own seat is the one marked ●.
+            let other = model.isViewingOtherSeat
+            Menu {
+                ForEach(model.show.seats) { st in
+                    Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    if other { Image(systemName: "pencil") }
+                    Text("Screens: Seat " + model.viewSeatName)
+                }
+                .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+                .foregroundColor(other ? Color(nsColor: UIColors.seatEditText) : .primary)
+                .padding(.horizontal, 8).padding(.vertical, 3)
+                .background(RoundedRectangle(cornerRadius: 5).fill(other ? Color(nsColor: UIColors.seatEdit) : Color(nsColor: UIColors.button)))
             }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help(other ? L("いま編集している Seat の Screens。押すと別の Seat に切り替え（再生とプロジェクターはこの Mac の Seat のまま）", "Screens of the seat being edited. Click to switch seat (playback and projectors stay on this Mac's seat)")
+                        : L("いま表示している Seat の Screens（この Mac が再生している Seat）。押すと別の Seat の Screens を見て直せる", "Screens of the seat shown (the one this Mac plays). Click to look at and edit another seat"))
         }
     }
 }

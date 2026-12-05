@@ -17,6 +17,10 @@ v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.m
 - **Seat**（展示の中の 1 台ぶんの役割）: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めた。別の Seat の Screen を、マスターのまま編集できる（編集中は緑の帯と「戻る」ボタンが出る）。
 - **新規ショー／いまのショーをクリア**（ファイルメニュー）、**保存場所の指定**、Layers・Footage の空白からドラッグして四角く選ぶ操作。
 
+## Raspberry Pi の箱（試作）
+
+`box/` に、Raspberry Pi を同じショーに加える再生の箱（SyncBox）がある。Mac と同じ知らせで同期し、Seat の Screen 1 つぶんの映像を全画面で流す。実機の確認は Raspberry Pi 4 で行った（[box/README.md](box/README.md)）。
+
 ## しくみ
 
 1. 時計合わせ: フォロワーがマスターに往復の問い合わせを送り、約 1 分ぶんのうち往復の短い 5 回から「マスターの時計 − 自分の時計」を出す（NTP と同じ考え）。
@@ -157,7 +161,7 @@ swift build -c release
 ## 既知の制限
 
 - ディスプレイの描画タイミングは揃わないので、最大 1 フレームの差は残る。
-- 素材はフレーム間圧縮の少ないもの（ProRes、または全フレームがキーの H.264）を推奨。飛び先の読み込みが遅いと予約に間に合わない。HAP は未対応。
+- 素材はフレーム間圧縮の少ないもの（ProRes、または全フレームがキーの H.264）を推奨。飛び先の読み込みが遅いと予約に間に合わない。HAP（HAP・HAP Alpha・HAP Q）は Mac で圧縮のまま GPU に渡して再生できる（音は出ない。HAP Q Alpha・HAP R は未対応）。
 - ディスプレイは「何番目のディスプレイか」で覚える。つなぐ順が変わると、Screen が別のディスプレイに出ることがある。
 - フォロワーの詳しい状態と札の末尾には、マスターと映像の名前が違うと知らせが出る。Mac ごとに別の映像を出す使い方では出続けるが、再生には関係しない（札は橙にならない）。
 - 同じ Mac の上で、マスターが動いたまま別の窓をマスターにすることはできない（ポートが 1 つのため）。
@@ -187,6 +191,10 @@ Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
 - **Slice** (use part of a video as if it were a separate video; formerly called "Cut"): each layer owns one. Cut out with a rectangle or a drawn polygon / Bezier shape; add or remove it on the "Slice" row in Properties.
 - **Seat** (one machine's role in an installation): adding, duplicating, renaming and deleting Seats is gathered in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
 - **New Show / Clear This Show** (File menu), **choosing where data is stored**, and box selection by dragging from the empty area of Layers and Footage.
+
+### Raspberry Pi box (prototype)
+
+`box/` holds SyncBox, which adds a Raspberry Pi to the same show. It syncs with the same messages as the Mac and plays, full screen, the movie of one Screen of its Seat. It has been tried on a real Raspberry Pi 4 ([box/README.md](box/README.md#english)).
 
 ### How it works
 
@@ -285,7 +293,7 @@ One-time macOS setup for exhibition Macs: automatic login (not available with Fi
 ### Known limitations
 
 - Display refresh timing cannot be aligned, so up to one frame of difference remains.
-- Footage with little inter-frame compression is recommended (ProRes, or H.264 with every frame a keyframe); slow seeks can miss the scheduled start. HAP is not supported.
+- Footage with little inter-frame compression is recommended (ProRes, or H.264 with every frame a keyframe); slow seeks can miss the scheduled start. HAP (HAP, HAP Alpha, HAP Q) plays on the Mac with the picture kept compressed on the GPU (no sound; HAP Q Alpha and HAP R are not supported).
 - Displays are remembered by index; if the connection order changes, a Screen may appear on a different display.
 - When the master and the footage name differ, a note appears in the follower's detailed status; it does not affect playback.
 - A second master window on the same Mac is not possible (one port).

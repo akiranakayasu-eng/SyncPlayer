@@ -106,6 +106,15 @@ struct SeatMapView: View {
                 out.append(other(i))
             }
         }
+        // No list from the master: the machines heard saying they are here (presence, docs/protocol.md "Presence").
+        if !model.isMaster, model.masterDevices == nil {
+            let masterName = model.follower?.masterName
+            for i in model.presenceDevices where i.name != masterName && i.name != model.opts.name { out.append(other(i)) }
+        }
+        // No list from the master (an older master, or not received yet): at least the master itself is known from its beacon.
+        if !model.isMaster, model.masterDevices == nil, let f = model.follower, f.masterAlive, let n = f.masterName {
+            out.append(Device(name: n, os: nil, master: true, thisMac: false, err: nil, ver: f.masterVer ?? "?", warn: nil, seat: nil, issue: nil))
+        }
         // Two machines in one seat.
         let named = out.compactMap(\.seat)
         for i in out.indices {
@@ -144,8 +153,8 @@ struct SeatMapView: View {
                     .background(Color.orange.opacity(0.15))
                 }
                 if !model.isMaster && model.masterDevices == nil {
-                    Text(L("この Mac だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Mac の Seat Map で見る。",
-                           "Showing this Mac only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat."))
+                    Text(L("この Mac と、ネットワークで聞こえる機器（マスターのビーコンと、各機器の存在の放送）を出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。",
+                           "Showing this Mac and the machines heard on the network (the master's beacon and each machine's presence message): no list from the master (an older version, or not received yet)."))
                         .font(.caption).foregroundColor(.secondary)
                         .padding(.horizontal, 14).padding(.top, 10)
                 }
@@ -335,6 +344,7 @@ struct SeatMapView: View {
                         assignMenu(d)
                     }
                     .font(.caption)
+                    screenPick(d, note: true).font(.caption)
                     HStack(spacing: 10) {
                         Text(d.master ? L("基準", "ref") : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
                         Text(d.ver).lineLimit(1).truncationMode(.tail)
@@ -395,15 +405,67 @@ struct SeatMapView: View {
     /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
     /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
     @ViewBuilder private func assignMenu(_ d: Device) -> some View {
-        if model.isMaster, !d.thisMac, d.os != "linux", model.show.seats.count > 1 {
+        if model.isMaster, !d.thisMac, model.show.seats.count > 1 {   // Pi boxes too: one that does not read `sa` just stays where it is
+            // A box plays one clip alone: seats nobody else is in come first, and a taken seat carries a warning mark.
+            let all = devices(ownErr: nil)
+            let taken: (Seat) -> Bool = { st in all.contains { $0.seat == st.name && $0.name != d.name } }
+            let ordered = d.os == "linux" ? model.show.seats.filter { !taken($0) } + model.show.seats.filter(taken) : model.show.seats
             Menu {
-                ForEach(model.show.seats) { st in
-                    Button(L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”")) { model.assignSeat(machine: d.name, seat: st.name) }
+                ForEach(ordered) { st in
+                    let busy = taken(st)
+                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+        }
+    }
+
+    /// A one-screen device (Pi box, iOS) plays only one screen of its seat: say so, and let the master pick which.
+    @State private var screenPickOpen: String?
+    @ViewBuilder private func screenPick(_ d: Device, note: Bool) -> some View {
+        if model.isMaster, !d.thisMac, let seat = d.seat, model.peers.first(where: { $0.name == d.name })?.screens == 1,
+           let st = model.show.seats.first(where: { $0.name == seat }) {
+            let cur = model.screenOf(machine: d.name, seat: seat)
+            VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+            Button { screenPickOpen = d.name } label: {
+                HStack(spacing: 3) {
+                    Text(cur.map { $0.name } ?? L("Screen なし", "no screen")).font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                }
+                .foregroundColor(Color(nsColor: UIColors.seatEdit))
+            }
+            .buttonStyle(.plain).fixedSize()
+            .popover(isPresented: Binding(get: { screenPickOpen == d.name }, set: { if !$0 { screenPickOpen = nil } }), arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("映す Screen を選ぶ（小さな絵は各 Screen の最初の映像）", "Pick the screen to play (pictures are each screen's first frames)")).font(.caption2).foregroundColor(.secondary)
+                    ForEach(st.outputs) { o in
+                        Button { model.assignScreen(machine: d.name, screen: o); screenPickOpen = nil } label: {
+                            HStack(spacing: 8) {
+                                ScreenThumb(output: o, clips: model.show.clips, width: 96)
+                                Text((o.id == cur?.id ? "● " : "") + o.name).font(.system(size: 12, weight: o.id == cur?.id ? .bold : .regular))
+                                Spacer(minLength: 4)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10).frame(minWidth: 230)
+            }
+            .help(L("1 画面用の機器: Seat の Screen のうち、選んだ 1 つだけを映す（ほかの Screen は裏でも再生しない）。選ぶとすぐ切り替わる",
+                    "One-screen device: plays only the one screen picked here (the other screens are not played, even in the background). Picking switches it at once"))
+            Text(L("1 画面用", "1 screen")).font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.secondary.opacity(0.25)))
+                .help(L("この機器は 1 つの Screen しか映さない", "This device plays one screen only"))
+            }
+            if note, st.outputs.count > 1 {
+                Text(L("※ほかの Screen は映さない", "other screens are not shown")).font(.caption2).foregroundColor(.secondary).lineLimit(2)
+            }
+            }
         }
     }
 
@@ -487,7 +549,7 @@ struct SeatMapView: View {
                 ForEach(ds) { d in
                     GridRow {
                         seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
-                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }, seat, col: 1)
+                        menu(VStack(alignment: .leading, spacing: 2) { HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }; screenPick(d, note: false) }, seat, col: 1)
                         menu(Text(kindName(d.os)), seat, col: 2)
                         menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")

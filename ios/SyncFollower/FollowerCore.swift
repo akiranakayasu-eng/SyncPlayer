@@ -24,6 +24,7 @@ struct FollowerCore {
     var masterIdent = false
     /// Seats the master gave to machines (beacon `sa`: machine name → seat name).
     var masterAssign: [String: String] = [:]
+    var masterScreens: [String: String] = [:]   // beacon `ss`: machine name -> screen id (one-screen devices)
     var schedule: Schedule?
     /// The followed master's `since`, so this device can take over with a newer one.
     private(set) var masterSince = 0.0
@@ -44,7 +45,7 @@ struct FollowerCore {
             adopted = false; masterID = mid; masterSince = since
             clock.reset(); generationStart = pingID
         }
-        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false; masterAssign = m.sa ?? [:]
+        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false; masterAssign = m.sa ?? [:]; masterScreens = m.ss ?? [:]
         if !adopted && clock.ready { adopted = true }
         if adopted { schedule = s } else { pending = s }
         return true
@@ -59,14 +60,14 @@ struct FollowerCore {
     func masterAlive(now: Double) -> Bool { masterID != nil && now - lastBeacon < 5.0 }   // like the Windows player: ride out short Wi‑Fi gaps, stop after 5 s
 
     /// Called every 50 ms (`tick` counts calls): every call while learning, then every 5th (0.25 s).
-    mutating func pingDue(now: Double, name: String, ver: String, errMs: Double, dur: Double, seat: String?, seatChosen: Bool? = nil, tick: Int) -> Message? {
+    mutating func pingDue(now: Double, name: String, ver: String, errMs: Double, dur: Double, screen: String? = nil, layerPick: [String]? = nil, seat: String?, seatChosen: Bool? = nil, tick: Int) -> Message? {
         guard masterID != nil else { return nil }
         if clock.count >= 40 && tick % 5 != 0 { return nil }
         pingID += 1
         var m = Message(k: "p")
         m.id = pingID; m.dur = dur > 0 ? dur : nil
         m.name = name; m.ver = ver; m.seat = seat; m.sc = seatChosen; m.err = errMs.isFinite ? errMs : nil
-        m.os = "ios"
+        m.os = "ios"; m.scr = screen; m.lk = layerPick; m.screens = 1   // a one-screen device: plays only the screen the master picks
         m.t1 = now
         return m
     }

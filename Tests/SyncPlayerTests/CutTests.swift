@@ -132,6 +132,28 @@ final class CutTests: XCTestCase {
         XCTAssertNil(s.layerPosition(cutID: "nope"))
     }
 
+    // S-4b A hand-edited show can repeat an inline Slice id across Seats.
+    func testDuplicateInlineSliceIDsAreFixedOnRead() throws {
+        let s = try Fixtures.decode(#"""
+        {"clips":[{"id":"c","path":"/a.mov"}],"seats":[
+          {"id":"a","outputs":[{"layers":[{"id":"first","clipID":"c","cut":{"id":"same","x":0.1,"w":0.5}}]}]},
+          {"id":"b","outputs":[{"layers":[
+            {"id":"second","clipID":"c","cut":{"id":"same","x":0.2,"w":0.5}},
+            {"id":"third","clipID":"c","cut":{"id":"k1","x":0.3,"w":0.5}}
+          ]}]}
+        ]}
+        """#)
+        let first = try XCTUnwrap(s.seats[0].outputs[0].layers[0].cut)
+        let second = try XCTUnwrap(s.seats[1].outputs[0].layers[0].cut)
+        let third = try XCTUnwrap(s.seats[1].outputs[0].layers[1].cut)
+        XCTAssertEqual(first.id, "same")
+        XCTAssertEqual(third.id, "k1")
+        XCTAssertEqual(Set([first.id, second.id, third.id]).count, 3)
+        XCTAssertEqual(second.x, 0.2)
+        XCTAssertEqual(s.layerPosition(cutID: second.id)?.k, 1)
+        XCTAssertEqual(try JSONDecoder().decode(Show.self, from: JSONEncoder().encode(s)).seats, s.seats)
+    }
+
     // C-9 Replacing a layer's movie keeps the layer's Cut (Akira 2026-12-05: the Cut is a property too).
     func testReplaceLayerClip() {
         var s = Fixtures.richShow()
@@ -551,6 +573,57 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.viewAudioChoices.map(\.id), Show.layerClipIDs(of: m.show.seats[1]))
     }
 
+    // E-8 A Pi box that names no seat goes to a free seat; a box already alone in its seat stays.
+    func testBoxWithoutSeatGoesToFreeSeat() {
+        let m = model()
+        m.isMaster = true   // master is in seat A
+        func box(_ seat: String?, chosen: Bool?) -> Master.Peer {
+            Master.Peer(name: "box-1", ver: "x", err: nil, warn: nil, file: nil, seat: seat, seatChosen: chosen, os: "linux", at: 0)
+        }
+        m.autoSeatPeers([box("", chosen: false)])
+        XCTAssertEqual(m.seatAssign["box-1"], "B", "no seat named: the free seat")
+        m.seatAssign = [:]
+        m.autoSeatPeers([box("B", chosen: false)])
+        XCTAssertNil(m.seatAssign["box-1"], "alone in its seat: stays")
+        m.autoSeatPeers([box("A", chosen: false)])
+        XCTAssertEqual(m.seatAssign["box-1"], "B", "in the master's seat: moved to the free one")
+    }
+
+    // E-9 The Screens row names the machines in a seat; this Mac is in its own seat only.
+    func testDeviceNamesInSeat() {
+        let m = model()
+        m.isMaster = true
+        XCTAssertEqual(m.deviceNames(inSeat: m.show.seat.name), [m.opts.name])
+        XCTAssertEqual(m.deviceNames(inSeat: "B"), [])
+    }
+
+    // E-10 A one-screen device plays the picked screen of its seat, else the first; a new seat starts at its first screen.
+    func testOneScreenDeviceScreen() {
+        let m = model()
+        m.isMaster = true
+        var o4 = OutputConfig(name: "Screen 2"); o4.id = "o4"
+        m.show.seats[1].outputs.append(o4)
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o3", "not picked: the first screen")
+        m.assignScreen(machine: "box-1", screen: o4)
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o4")
+        XCTAssertNil(m.screenOf(machine: "box-1", seat: "nope"))
+        m.assignSeat(machine: "box-1", seat: "B")
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o3", "a new seat starts at its first screen")
+        var msg = Message(k: "b", s: nil)
+        msg.ss = ["box-1": "o4"]
+        XCTAssertEqual(Message.decode(msg.encoded())?.ss, ["box-1": "o4"])
+    }
+
+    // E-11 A seat in a menu carries its machines' names, or "free".
+    func testSeatMenuTitle() {
+        let m = model()
+        m.isMaster = true
+        let a = m.show.seats[0], b = m.show.seats[1]
+        XCTAssertEqual(m.seatMenuTitle(a), "Seat「A」 — \(m.opts.name)")
+        XCTAssertTrue(m.seatMenuTitle(b).hasPrefix("Seat「B」"))
+        XCTAssertTrue(m.seatMenuTitle(b).hasSuffix("（空き）") || m.seatMenuTitle(b).hasSuffix("(free)"))
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
@@ -586,5 +659,35 @@ final class EditOtherSeatTests: XCTestCase {
         f.selectedOutput = "o3"
         f.applyEditing(["B", "o4", "nope"])
         XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
+    }
+}
+
+final class PresenceTests: XCTestCase {
+    private func hello(_ name: String, seat: String? = nil, os: String = "win") -> Message {
+        var m = Message(k: "h"); m.name = name; m.os = os; m.seat = seat; m.ver = "0.4"
+        return m
+    }
+
+    // P-1 A machine heard saying it is here is listed; one that went quiet drops out after 6 s; this Mac's own message is ignored.
+    func testPresenceTable() {
+        var t = PresenceTable()
+        t.hear(hello("NAKA-MOUSE", seat: "B"), ownName: "pro", now: 100)
+        t.hear(hello("box-1", os: "linux"), ownName: "pro", now: 101)
+        t.hear(hello("pro"), ownName: "pro", now: 101)
+        XCTAssertEqual(t.devices(now: 102).map(\.name), ["NAKA-MOUSE", "box-1"])
+        XCTAssertEqual(t.devices(now: 102).first?.seat, "B")
+        XCTAssertEqual(t.devices(now: 106.5).map(\.name), ["box-1"], "NAKA-MOUSE was last heard at 100")
+        XCTAssertEqual(t.devices(now: 120).count, 0)
+    }
+
+    // P-2 Only `h` counts, and a message without a name is dropped; the wire form round-trips.
+    func testPresenceMessage() {
+        var t = PresenceTable()
+        var b = hello("x"); b.k = "b"
+        t.hear(b, ownName: "pro", now: 1)
+        t.hear(Message(k: "h"), ownName: "pro", now: 1)
+        XCTAssertEqual(t.devices(now: 1).count, 0)
+        let back = Message.decode(hello("box-1", seat: "E", os: "linux").encoded())
+        XCTAssertEqual([back?.k, back?.name, back?.seat, back?.os], ["h", "box-1", "E", "linux"])
     }
 }

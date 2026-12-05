@@ -850,6 +850,8 @@ impl App {
             }
         }
         for (m, ip, now) in got {
+            // Presence (`h`, #262): who is on the network; never a master, never answered.
+            if m.k == "h" { self.presence_heard(&m, now); continue; }
             if let Some(ms) = &self.master {
                 // Our own beacon (sent to 127.0.0.1 too) is not another master.
                 if m.mid.as_deref() == Some(ms.id.as_str()) { continue; }

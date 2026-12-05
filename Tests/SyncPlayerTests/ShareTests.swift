@@ -84,3 +84,13 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(r.copied, 1)
     }
 }
+
+final class FootageHeaderCRLFTests: XCTestCase {
+    /// Swift treats "\r\n" as ONE Character, so splitting on "\r" or "\n" never split a real HTTP head.
+    func testHeaderFoundInCRLFHead() {
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 1234\r\nAccept-Ranges: bytes"
+        XCTAssertEqual(FootageServe.header(head, "Content-Length"), "1234")
+        XCTAssertEqual(FootageServe.header("GET /footage/a HTTP/1.1\r\nRange: bytes=10-\r\n", "Range"), "bytes=10-")
+        XCTAssertEqual(FootageServe.header("a: 1\nb: 2", "b"), "2")
+    }
+}

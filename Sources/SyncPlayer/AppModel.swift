@@ -189,6 +189,57 @@ final class AppModel: ObservableObject {
     /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
     @Published private(set) var masterDevices: [DeviceInfo]?
     private var masterDevicesAt = 0.0
+    // MARK: presence (docs/protocol.md "Presence")
+    private var presenceTable = PresenceTable()
+    private let presenceSender = PresenceSender()
+    private let presenceBrowser = PresenceBrowser()     // iPhones and iPads cannot broadcast: they advertise over Bonjour instead
+    private var presenceTimer: Timer?
+    /// Machines heard saying they are here (a follower's fallback when the master gives no list).
+    var presenceDevices: [DeviceInfo] {
+        let now = hostNow()
+        for m in presenceBrowser.heard.values { presenceTable.hear(m, ownName: opts.name, now: now) }   // refreshed while the service is there
+        return presenceTable.devices(now: now)
+    }
+    func hearPresence(_ m: Message) { presenceTable.hear(m, ownName: opts.name, now: hostNow()) }
+    /// What this Mac says about itself while it is a follower (every 2 s).
+    var presenceMessage: Message {
+        var m = Message(k: "h")
+        m.name = opts.name; m.ver = AppModel.version; m.os = "mac"
+        if transport.schedule != nil { m.err = transport.maxError * 1000 }
+        m.warn = problemNow().map { String($0.prefix(60)) }
+        if show.seats.count > 1 { m.seat = show.seat.name }
+        m.sc = seatIsChosen
+        return m
+    }
+    func startPresence() {
+        guard presenceTimer == nil else { return }
+        presenceBrowser.start()
+        let t = Timer.scheduledTimer(withTimeInterval: PresenceSender.every, repeats: true) { [weak self] _ in
+            guard let self, !self.isMaster else { return }
+            self.presenceSender.send(self.presenceMessage)
+        }
+        RunLoop.main.add(t, forMode: .common)
+        presenceTimer = t
+    }
+
+    /// The machines in a seat, by name (this Mac included): what the Screens row shows beside the seat name.
+    func deviceNames(inSeat seat: String) -> [String] {
+        var out: [String] = []
+        func add(_ n: String) { if !out.contains(n) { out.append(n) } }
+        if show.seat.name == seat { add(opts.name) }
+        if isMaster { for p in peers where p.seat == seat { add(p.name) } }
+        else if let all = masterDevices { for i in all where i.seat == seat { add(i.name) } }
+        else { for i in presenceDevices where i.seat == seat { add(i.name) } }   // no list from the master: the machines heard
+        return out
+    }
+    /// A seat in a menu: its name and the machines in it, so a seat is known by its machine
+    /// ("Seat「B」— NAKA-MOUSE, box-1"; "Seat「C」（空き）" when none). Akira 2026-12-05.
+    func seatMenuTitle(_ st: Seat, thisMacNote: Bool = false) -> String {
+        let names = deviceNames(inSeat: st.name)
+        let who = names.isEmpty ? L("（空き）", " (free)") : " — " + names.joined(separator: ", ")
+        let note = thisMacNote && st.id == show.seatID ? L("（この Mac）", " (this Mac)") : ""
+        return "Seat「\(st.name)」" + who + note
+    }
     /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
     var otherDevices: [DeviceInfo] {
         guard let all = masterDevices else { return [] }
@@ -398,6 +449,7 @@ final class AppModel: ObservableObject {
         buildControlWindow()
         tellMissingDataFolder()
         watchUse()
+        startPresence()
         applyTheme()
         show = show0
         selectedOutput = show.outputs.first?.id
@@ -699,6 +751,46 @@ final class AppModel: ObservableObject {
     /// The master's seat assignments for other machines (name → seat name), sent in every beacon
     /// while this Mac is master. A machine named here switches to that seat (Akira 2026-12-04).
     var seatAssign: [String: String] = [:]
+    /// Master only: the screen each one-screen machine (Pi box, iOS) plays: machine name → screen id. Sent in every beacon.
+    var screenAssign: [String: String] = [:]
+    /// The screen a one-screen machine plays now: the one picked, else the first of its seat; nil when the seat has none.
+    func screenOf(machine: String, seat: String) -> OutputConfig? {
+        guard let st = show.seats.first(where: { $0.name == seat }) else { return nil }
+        if let id = screenAssign[machine], let o = st.outputs.first(where: { $0.id == id }) { return o }
+        return st.outputs.first
+    }
+    /// Master only: pick the screen a one-screen machine plays.
+    func assignScreen(machine: String, screen: OutputConfig) {
+        guard isMaster else { return }
+        screenAssign[machine] = screen.id
+        notify(L("「\(machine)」には Screen「\(screen.name)」だけを映すよう伝えました", "Told “\(machine)” to play only screen “\(screen.name)”"))
+    }
+    /// The screen each one-screen machine last said it plays: a change means it was picked on the device, and the
+    /// later pick wins, so the master takes it (the Seat Map's pulldown then shows it and the beacon `ss` agrees).
+    private var reportedScreen: [String: String] = [:]
+    private var reportedLayerPick: [String: [String]] = [:]
+    /// A one-screen device picked another movie for a layer: give the layer that clip (same as the Layers list's movie chooser).
+    func followLayerPicks(_ ps: [Master.Peer]) {
+        for p in ps where p.screens == 1 {
+            // The device sends its pick for ~10 s only (so a restarted master never replays an old one); a pick is taken once.
+            guard let pick = p.layerPick, pick.count == 2 else { reportedLayerPick[p.name] = nil; continue }
+            let was = reportedLayerPick[p.name]
+            reportedLayerPick[p.name] = pick
+            if was != pick, show.clip(pick[1]) != nil { setLayerClip(pick[0], pick[1]) }
+        }
+    }
+    func followScreenPicks(_ ps: [Master.Peer]) {
+        for p in ps where p.screens == 1 {
+            guard let s = p.screen else { continue }
+            let was = reportedScreen[p.name]
+            reportedScreen[p.name] = s
+            if was != nil, was != s, let seat = p.seat, let o = show.seats.first(where: { $0.name == seat })?.outputs.first(where: { $0.id == s }),
+               screenAssign[p.name] != s {
+                screenAssign[p.name] = s
+                notify(L("「\(p.name)」が自分で Screen「\(o.name)」を選びました", "“\(p.name)” picked screen “\(o.name)” on the device"))
+            }
+        }
+    }
     /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
     private var lastSeatAssign: String?
 
@@ -713,17 +805,19 @@ final class AppModel: ObservableObject {
     /// Master only: one machine to a seat. A machine that has not chosen a seat (it took the first one as
     /// its default) goes to the first free seat when another machine is already in its seat; a seat chosen
     /// on purpose (a spare placed beside another machine) is never moved (Akira 2026-12-04).
-    private func autoSeatPeers(_ ps: [Master.Peer]) {
+    func autoSeatPeers(_ ps: [Master.Peer]) {
         guard isMaster, show.seats.count > 1 else { return }
         var taken: [String: Int] = [show.seat.name: 1]
         for p in ps where p.seatChosen != false { if let s = p.seat { taken[s, default: 0] += 1 } }
-        let unchosen = ps.filter { $0.seatChosen == false && $0.seat != nil && $0.os != "linux" }.sorted { $0.name < $1.name }
+        // A Pi box (linux) that names no seat (empty or none) and has not chosen one is put in a free seat too: it plays alone.
+        func noSeat(_ p: Master.Peer) -> Bool { p.os == "linux" && p.seatChosen != true && (p.seat ?? "").isEmpty }
+        let unchosen = ps.filter { ($0.seatChosen == false && $0.seat != nil) || noSeat($0) }.sorted { $0.name < $1.name }
         for p in unchosen {
-            guard let s = p.seat else { continue }
+            let s = p.seat ?? ""
             if let a = seatAssign[p.name], show.seats.contains(where: { $0.name == a }) {   // already told: count where it is going
                 taken[a, default: 0] += 1; continue
             }
-            if taken[s, default: 0] == 0 { taken[s] = 1; continue }
+            if !s.isEmpty, taken[s, default: 0] == 0 { taken[s] = 1; continue }
             if let free = show.seats.first(where: { taken[$0.name, default: 0] == 0 }) {
                 taken[free.name] = 1
                 assignSeat(machine: p.name, seat: free.name, automatic: true)
@@ -735,6 +829,7 @@ final class AppModel: ObservableObject {
     func assignSeat(machine: String, seat: String, automatic: Bool = false) {
         guard isMaster else { notify(L("他の機器の Seat を変えられるのはマスターの Mac だけ", "Only the master can change another machine's seat")); return }
         seatAssign[machine] = seat
+        screenAssign[machine] = nil   // a new seat starts at its first screen
         notify(automatic ? L("「\(machine)」は Seat を選んでいなかったので、空いている Seat「\(seat)」に入れました", "“\(machine)” had not chosen a seat: put it in the free seat “\(seat)”")
                          : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
     }
@@ -2269,7 +2364,7 @@ final class AppModel: ObservableObject {
     /// The movie cannot be opened (missing file or failed to load).
     func clipBroken(_ id: String) -> Bool {
         guard let n = transport.orderedNodes.first(where: { $0.id == id })?.node else { return false }
-        return n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path)
+        return n.failed || missingFiles().contains(n.url.path)
     }
 
     func clipName(_ id: String) -> String { show.clip(id)?.name ?? L("（なし）", "(none)") }
@@ -2513,6 +2608,7 @@ final class AppModel: ObservableObject {
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
                     m.assign = { [weak self] in self?.seatAssign ?? [:] }
+                    m.screenAssign = { [weak self] in self?.screenAssign ?? [:] }
                     m.editing = { [weak self] in self?.editingBeacon }
                     m.name = opts.name
                     m.ver = AppModel.version
@@ -2549,6 +2645,7 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.seatChosen = { [weak self] in self?.seatIsChosen }
+                    f.onPresence = { [weak self] m in DispatchQueue.main.async { self?.hearPresence(m) } }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
@@ -3172,7 +3269,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps) }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {

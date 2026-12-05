@@ -6,7 +6,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 
 ## Transport
 - UDP, one JSON object per datagram (UTF-8). Unknown fields are ignored; absent optional fields are omitted (not `null`).
-- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS).
+- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS). A Mac master whose broadcast address is the default 255.255.255.255 also sends it to the directed broadcast address of each up wired, Wi-Fi and bridge interface (`en*`, `bridge*`), re-read every 5 s, because 255.255.255.255 leaves by the default route only; with `--broadcast` given, only the named addresses are used.
 - **Clock** (port 47801): follower ⇄ master, unicast. The follower sends pings from any free port to the master's address (the beacon's source address) on 47801; the master replies to the ping's source.
 - Times are seconds (f64) on each machine's own monotonic host clock (Mac: `CMClockGetHostTimeClock`). Machines never compare wall clocks except `since`.
 
@@ -14,7 +14,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 | k | from | fields |
 |---|---|---|
 | `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver`, `sa` (seat assignments: machine name → seat name; the named machine switches to that seat), `se` (`[seat name, screen id]` or `[seat name, screen id, layer id]` the master is editing while it looks at another seat; the machine of that seat selects that screen and layer) |
-| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
+| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind), `screens` (optional, 1 = a one-screen device: Pi box, iOS; it plays only one screen of its seat) |
 | `q` pong | master | `id`, `t1` (echoed), `t2` (master receive time), `t3` (master send time) |
 
 Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorHost` (master host seconds), `anchorMedia` (media seconds at anchorHost), `cycle` (optional common loop length in s).
@@ -83,3 +83,19 @@ The master hands the list of every machine to every follower, so a follower's Se
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
 - Windows firewall prompt on first run (UDP in, and TCP 47802 in for a master).
 - Show sharing and the device list have no key: anyone on the network can name a show. Exhibitions run on a closed network of their own (a later version may sign the beacon with a shared key).
+
+### One-screen devices (`screens`, `ss`; added 2026-12-05, still protocol 1)
+
+A Pi box or an iOS follower plays one screen only. It says so in its ping (`screens: 1`). The master picks the screen per machine and sends it in every beacon as `ss` (machine name → screen id, like `sa`). The machine plays only that screen of its own seat; a name that is not in `ss`, or an id its seat does not have, means the seat's first screen. A screen without layers is black; no other screen's picture is borrowed and the other screens are not played or decoded in the background. Changing the seat (`sa`) resets the pick to the first screen.
+
+### Presence (`h`; added 2026-12-05, still protocol 1) / 存在の放送
+
+**English.** A follower says it is on the network: every 2 s it broadcasts a small `h` message to the beacon port (47800-range beacon port, same addresses the master's beacon goes to). Fields: `k:"h"`, `name`, `ver`, `os`, `seat` (when the show has several), `sc`, `err` (ms), `warn`, and `screens` (1 for a one-screen device). Any follower that hears it lists the sender; one not heard for 6 s is dropped. It is a fallback for a follower's Seat Map when the master gives no device list (an older master, or the list has not arrived); when the master's list is there, that is used. A machine that cannot broadcast (an iPhone or iPad without the multicast entitlement) is not heard this way; it is in the master's list. The master does not send `h` (its beacon says it is here). Receivers ignore any `k` they do not know, so older versions are not affected; `h` is never answered and never changes playback.
+
+**日本語.** フォロワーは「自分はここにいる」と、2 秒おきにビーコンのポートへ小さな `h` を放送する。項目は `k:"h"`、`name`、`ver`、`os`、`seat`（ショーに Seat が複数あるとき）、`sc`、`err`（ms）、`warn`、`screens`（1 画面用の機器は 1）。聞いたフォロワーは送り主を一覧に出し、6 秒聞こえなければ外す。マスターが機器一覧を出さないとき（古い版、まだ届かない）の、フォロワーの Seat Map の代わりの情報で、マスターの一覧があればそちらを使う。放送できない機器（マルチキャストの許可の無い iPhone・iPad）はこの方法では聞こえず、マスターの一覧に出る。マスターは `h` を送らない（ビーコンが存在を知らせる）。知らない `k` は受け手が無視するので古い版に影響せず、`h` に返事はなく、再生も変えない。
+
+### Presence over Bonjour (added 2026-12-05, still protocol 1)
+
+**English.** A machine that cannot broadcast `h` (an iPhone or iPad without Apple's multicast entitlement) advertises a Bonjour service of type `_syncplayer-here._udp.` (instance name = the machine name, port 47801). Its TXT record holds the `h` fields: `n` (name), `os`, `ver`, `seat`, `sc` ("1"/"0"), `screens`. It is updated when the seat or name changes, not every 2 s, and carries no `err`. A Mac or Windows follower browses this type (Windows: a one-shot mDNS PTR question to 224.0.0.251:5353 from its own port every 2 s, answered by unicast) and lists the machines like heard `h` messages (the same fallback for the Seat Map, used only while the master gives no list); a service that disappears is dropped. Apps that use Bonjour must declare the type in Info.plist `NSBonjourServices` (iOS); no multicast entitlement is needed for advertising and browsing declared Bonjour types, only the Local Network permission.
+
+**日本語.** `h` を放送できない機器（Apple のマルチキャスト許可の無い iPhone・iPad）は、Bonjour のサービス `_syncplayer-here._udp.`（名前 = 機器名、ポート 47801）で存在を知らせる。TXT に `h` の項目（`n` 名前、`os`、`ver`、`seat`、`sc` "1"/"0"、`screens`）を入れ、Seat や名前が変わったときだけ更新する（2 秒おきではない。`err` は載せない）。フォロワーの Mac と Windows はこの種類を探して（Windows は 2 秒おきに自分のポートから 224.0.0.251:5353 へ 1 回きりの mDNS の PTR の問いを送り、答えは自分のポートに届く）、聞こえた `h` と同じ扱いで一覧に出す（マスターが一覧を出さないときの代わり）。消えたサービスは外す。iOS では Info.plist の `NSBonjourServices` に種類を書く。宣言した Bonjour の公開と検索にマルチキャスト許可は要らず、ローカルネットワークの許可だけでよい。

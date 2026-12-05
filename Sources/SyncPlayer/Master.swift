@@ -28,6 +28,21 @@ final class Master {
     private let sock: UDPSocket          // clock answers + beacon sending
     private let listen: UDPSocket        // hears other masters' beacons
     private var targets: [sockaddr_in]
+    private var ifaceTargets: [sockaddr_in] = []   // only touched on sendQueue
+    private var ifaceAt = -100.0
+    private let useInterfaces: Bool      // false when --broadcast names where to send
+    private let extraHosts: [String]
+
+    static let anyBroadcast = "255.255.255.255"
+
+    /// Where the beacon goes. The interfaces' own broadcast addresses are added only while the
+    /// broadcast address is the default: `--broadcast` says where to send, so that a test master can
+    /// be kept off every other network (`--broadcast 127.0.0.1 --to <host>`).
+    static func beaconHosts(broadcast: String, extra: [String], interfaces: [String]) -> [String] {
+        var out = [broadcast, "127.0.0.1"] + extra      // 127.0.0.1: followers on this Mac
+        if broadcast == anyBroadcast { out += interfaces.filter { !out.contains($0) } }
+        return out
+    }
     private(set) var schedule: Schedule
     private var timer: Timer?
     var onDemote: (() -> Void)?
@@ -63,6 +78,8 @@ final class Master {
     var ident: () -> Bool = { false }
     /// Seats the master has given to machines (name → seat name), sent in every beacon.
     var assign: () -> [String: String] = { [:] }
+    /// The screen each one-screen machine plays (machine name → screen id), sent in every beacon.
+    var screenAssign: () -> [String: String] = { [:] }
     /// The seat and screen the master is editing when it looks at another seat (seat name, screen id), sent in every beacon.
     var editing: () -> [String]? = { nil }
     /// This Mac's name and app version, sent in the beacon.
@@ -72,6 +89,12 @@ final class Master {
     struct Peer: Equatable { var name: String; var ver: String; var err: Double?; var warn: String?; var file: String?; var seat: String? = nil
         /// false: the follower says this seat is only its default (nil: it does not say, so treat it as chosen).
         var seatChosen: Bool? = nil
+        /// 1: a one-screen device (Pi box, iOS): it plays only the screen the master picks for it.
+        var screens: Int? = nil
+        /// The screen id the one-screen machine says it plays now (its own pick on the device).
+        var screen: String? = nil
+        /// [layer id, clip id] the device picked on itself.
+        var layerPick: [String]? = nil
         /// "mac", "win", "ios", "linux"; nil from a follower that does not say (a Mac before the Seat Map).
         var os: String? = nil
         var at: Double }
@@ -97,9 +120,10 @@ final class Master {
         } catch {
             sock.close(); throw error
         }
-        targets = [UDPSocket.address(broadcast, Ports.beacon),
-                   UDPSocket.address("127.0.0.1", Ports.beacon)]   // followers on this Mac
-        targets += extraTargets.map { UDPSocket.address($0, Ports.beacon) }
+        targets = Master.beaconHosts(broadcast: broadcast, extra: extraTargets, interfaces: [])
+            .map { UDPSocket.address($0, Ports.beacon) }
+        useInterfaces = broadcast == Master.anyBroadcast
+        extraHosts = extraTargets
         if let initial {
             schedule = initial
             if let c = initial.cycle, c > 0 { inherited = (c, hostNow() + forgetAfter) }
@@ -130,7 +154,7 @@ final class Master {
                 let os = (m.os ?? (ver.hasSuffix("-ios") ? "ios" : nil)).map { String($0.prefix(8)) }
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
-                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, os: os, at: t2)
+                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, screens: m.screens, screen: m.scr.map { String($0.prefix(40)) }, layerPick: m.lk.map { Array($0.prefix(2)).map { String($0.prefix(60)) } }, os: os, at: t2)
                 self.lock.lock()
                 self.peerTable[key] = p
                 if Master.wantsUnicast(os: m.os, ver: m.ver) { self.unicastTo[key] = (UDPSocket.withPort(from, Ports.beacon), t2) }
@@ -202,6 +226,7 @@ final class Master {
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
         let a = assign(); if !a.isEmpty { m.sa = a }
+        let sa = screenAssign(); if !sa.isEmpty { m.ss = sa }
         if let e = editing() { m.se = e }
         if let r = sharedRef { m.sh = r }
         if showServer != nil { m.dv = Int(ShowShare.port) }
@@ -213,7 +238,20 @@ final class Master {
         unicastTo = unicastTo.filter { now - $0.value.at < Master.unicastFor }
         let targets = self.targets + unicastTo.values.map { $0.addr }, sock = self.sock
         lock.unlock()
-        sendQueue.async { for t in targets { sock.send(data, to: t) } }
+        let extra = extraHosts
+        sendQueue.async { [weak self] in
+            guard let self else { return }
+            // Re-read the interfaces every few seconds: a cable or Internet Sharing can come and go.
+            let now = hostNow()
+            if self.useInterfaces, now - self.ifaceAt > 5 {
+                self.ifaceAt = now
+                let fixed = Master.beaconHosts(broadcast: Master.anyBroadcast, extra: extra, interfaces: []).count
+                self.ifaceTargets = Master.beaconHosts(broadcast: Master.anyBroadcast, extra: extra,
+                                                       interfaces: UDPSocket.interfaceBroadcasts())
+                    .dropFirst(fixed).map { UDPSocket.address($0, Ports.beacon) }
+            }
+            for t in targets + self.ifaceTargets { sock.send(data, to: t) }
+        }
     }
 
     /// Keep the common loop length up to date (the longest clip on any Mac, or the show's fixed

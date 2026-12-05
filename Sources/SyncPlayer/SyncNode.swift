@@ -22,6 +22,9 @@ final class SyncNode {
     var item: AVPlayerItem { items[active] }
 
     private(set) var duration: Double = 0
+    /// Set for a HAP movie: its frames are read from the file and chosen straight from the schedule
+    /// (AVFoundation does not play it), so the players below stay idle.
+    private(set) var hap: HapFrames?
     /// Length of one frame (s), 0 until known.
     private(set) var frameDuration: Double = 0
     private(set) var videoSize = CGSize.zero
@@ -96,6 +99,13 @@ final class SyncNode {
         players = ps; items = its
 
         Task { @MainActor in
+            if HapMovie.isHap(url: url), let m = HapMovie(url: url), let g = HapFrames(movie: m) {
+                self.frameDuration = m.frameDuration
+                self.videoSize = CGSize(width: m.width, height: m.height)
+                self.hap = g
+                self.duration = m.duration
+                return
+            }
             var subtype: FourCharCode? = nil
             if let track = try? await its[0].asset.loadTracks(withMediaType: .video).first {
                 let fps = (try? await track.load(.nominalFrameRate)) ?? 0
@@ -155,7 +165,10 @@ final class SyncNode {
         return true
     }
 
-    var ready: Bool { items.allSatisfy { $0.status == .readyToPlay } && duration > 0 }
+    /// The file could not be opened (a HAP movie never counts: AVFoundation not playing it is expected).
+    var failed: Bool { hap == nil && items.contains { $0.status == .failed } }
+
+    var ready: Bool { if hap != nil { return duration > 0 }; return items.allSatisfy { $0.status == .readyToPlay } && duration > 0 }
 
     /// Length of one loop. With a common loop (schedule.cycle, set by the master) every clip on
     /// every Mac restarts together; a shorter clip holds its last frame until then.
@@ -276,7 +289,10 @@ final class SyncNode {
     }
 
     /// Media time of the active player (s).
-    var position: Double { mediaTime(active) }
+    var position: Double {
+        if hap != nil { return expectedMedia(atLocal: hostNow()) ?? 0 }
+        return mediaTime(active)
+    }
 
     /// Media time of a player read from its item's timebase. AVPlayer.currentTime() takes the
     /// player's internal lock, which audio stops at the clip's end also hold; the timebase does not.
@@ -288,6 +304,7 @@ final class SyncNode {
 
     func tick() {
         guard ready, let s = schedule, clockOffset() != nil else { return }
+        if hap != nil { lastError = 0; return }   // the frame follows the schedule directly
         if !audioApplied { applyAudio() }
         // The delayed stop after a loop handover runs whatever the state (stopped, resync...).
         if let pp = pendingPause, hostNow() >= pp.at {

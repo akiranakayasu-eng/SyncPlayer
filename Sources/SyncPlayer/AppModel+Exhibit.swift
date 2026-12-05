@@ -118,7 +118,7 @@ extension AppModel {
             return L("素材がない: \(String(clipName(id).prefix(30)))", "Clip missing: \(String(clipName(id).prefix(30)))")
         }
         for (id, n) in transport.orderedNodes {
-            if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
+            if n.failed || missingFiles().contains(n.url.path) {
                 return L("映像が開けない: \(String(clipName(id).prefix(20)))", "Can't open clip: \(String(clipName(id).prefix(20)))")
             }
         }
@@ -251,7 +251,7 @@ extension AppModel {
         }
         for (id, n) in transport.orderedNodes {
             let name = clipName(id)
-            if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
+            if n.failed || missingFiles().contains(n.url.path) {
                 add(L("\(name): 開けません", "\(name): can't open"), 3, L("ファイルの場所が変わったか確かめ、Footage の行を右クリックして「差し替え」で選び直す。開けない形式なら H.264/HEVC の mov・mp4 に書き出す", "Check whether the file moved and choose it again with right-click › Replace Footage in Footage. If the format won't open, export H.264/HEVC mov or mp4"))
             } else if !n.ready {
                 add(L("\(name): 読み込み中", "\(name): loading"))
