@@ -177,7 +177,8 @@ impl Control {
     }
 
     /// The layer chosen in the list.
-    pub fn chosen_layer_id(&self) -> Option<String> { self.edit.chosen_id().map(String::from) }
+    /// Several layers picked: nothing chosen for the preview's frame and handles (Mac #223).
+    pub fn chosen_layer_id(&self) -> Option<String> { if self.edit.many_layers() { Some(String::new()) } else { self.edit.chosen_id().map(String::from) } }
 
     pub fn wake(&mut self) { self.last_use = Instant::now(); }
 
