@@ -2,6 +2,7 @@
 # - mac-logic: swift test (Tests/SyncPlayerTests) on a macOS runner
 # - docs: tools/check-docs.py (guide / README / code do not drift apart)
 # - proto: cargo test of the shared protocol library (cross/proto)
+# - ios-build: the iOS app (ios/) builds for the simulator, unsigned
 name: test
 
 on:
@@ -48,6 +49,21 @@ jobs:
             ui-smoke.log
             smoke-out/
           retention-days: 14
+
+  # Builds the iOS app (ios/) for the simulator, unsigned: does it still compile with the shared files?
+  ios-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: xcodebuild (iOS simulator, no signing)
+        shell: bash
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project SyncFollower.xcodeproj -scheme SyncFollower -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
 
   docs:
     runs-on: ubuntu-latest

@@ -761,7 +761,7 @@ struct Show: Codable, Equatable {
     }
 
     /// Shortest fixed loop length (s); shorter ones would keep restarting.
-    static let minLoop = 0.5
+    static let minLoop = Master.minLoop
 
     func newClipID() -> String {
         var n = clips.count + 1

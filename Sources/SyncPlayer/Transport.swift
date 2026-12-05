@@ -108,3 +108,5 @@ final class Transport {
         frames.values.forEach { $0.resetCounts() }
     }
 }
+
+extension Transport: MasterClock {}
