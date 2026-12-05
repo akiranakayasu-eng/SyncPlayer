@@ -173,8 +173,21 @@ struct ContentView: View {
                             Button { model.jump(by: 5) } label: { Image(systemName: "goforward.5") }
                         }
                     }.font(.title3).padding(.vertical, 2)
-                    ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
-                        Text("Layer " + t).font(.caption.monospacedDigit())
+                    if model.layerRows.isEmpty {
+                        ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
+                            Text("Layer " + t).font(.caption.monospacedDigit())
+                        }
+                    } else {
+                        // Tap a layer to give it another movie of the show (same as the Mac's Layers → movie of a layer).
+                        ForEach(model.layerRows) { r in
+                            Menu {
+                                ForEach(model.clipChoices) { c in
+                                    Button { model.pickLayerClip(r.id, c.id) } label: {
+                                        if c.id == r.clipID { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
+                                    }
+                                }
+                            } label: { Text("Layer " + r.text + " ▾").font(.caption.monospacedDigit()) }
+                        }
                     }
                     if !model.devices.isEmpty {
                         // every machine, from the master (docs/protocol.md "Device list")
