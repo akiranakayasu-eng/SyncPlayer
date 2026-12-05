@@ -66,6 +66,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: 「クリア」は全 Seat・全 Screen に効くと、確認・ボタンの説明に書いた**（Akira さん 2026-12-05）: 確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」で、Return を押すと「やめる」（新規ショーの確認も同じ）。Layers の下の消しゴムの説明にも「この Screen だけではありません」と書いた。 The Clear confirmation says it clears every seat and screen (buttons Clear All / Cancel, Return = Cancel; same for New Show), and the eraser's hover says it is not just this screen.
 - **Windows: Ctrl+C → Ctrl+V でレイヤーを複製・名前の欄を読みやすく・枠選択は必ず終わる**（Mac の #210・#213・#214 と同じ）: Layers を最後に押したとき、Ctrl+C → Ctrl+V で選んだレイヤーを複製する（複数も 1 手で。元の手前に重ね、Slice も別コピー、複製が選ばれる）。右クリックの「複製」も複数に対応。名前の入力中は普通の文字のコピー。キー一覧にも追加。Layers とフォルダの名前の入力欄は、Light・Dark ともシステムの文字色と背景色にした。Layers・Footage の枠選択は、離す・Esc・右クリック・窓が非アクティブ・ファイルを重ねたとき、必ず終わって枠が消える。選択の計算は枠の下の行が変わったときだけ。
 - **Windows: 音は Layer にある映像からだけ・Seat の色**（Mac の #206・#212 と同じ）: この PC の音は、選んだ映像が Seat の Layer にあればそれ、無ければ Layer の最初の映像、Layer が無ければ無音。音声のメニューも Layer にある映像だけ。Screens の行の Seat メニューを緑に、別の Seat を編集中は大きな緑の「Seat B」の札と枠つきの「この PC の Seat に戻る」ボタンを出し、狭いと 2 行に折り返す。
 - **保存場所（Mac）:** ファイル ▸ 保存場所 で、アプリ自身のファイル（自動保存のショー・控え・受け取ったショーと映像・練習用の素材）を置くフォルダを選べる。いまの中身は写し、何も消さない。自分で保存したショーのファイルはそのままの場所で、アプリの設定は macOS の標準の場所のまま。起動時にフォルダが無ければ（ディスクが未接続など）、標準の場所を使い、そう知らせる。

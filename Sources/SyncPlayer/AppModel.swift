@@ -2299,9 +2299,9 @@ final class AppModel: ObservableObject {
     /// File ▸ Clear This Show: every layer, Slice, position, scale, corner, seat setting and sound goes;
     /// the Footage (movies and folders) stays. ⌘Z brings it back; a copy is kept in backups/ too.
     func clearShow() {
-        guard confirm(L("いまのショーをクリアしますか？", "Clear this show?"),
-                      L("Layer・Slice・位置・拡大・四隅・Seat の設定・音など、すべてのプロパティを消します。Footage の素材は残ります。⌘Z で元に戻せます（控えも保存します）。", "All layers, Slices, positions, scales, corners, seat settings and sounds are cleared. The Footage stays. ⌘Z brings it back (a copy is also kept)."),
-                      ok: L("クリア", "Clear")) else { return }
+        guard confirm(L("全 Seat・全 Screen をクリアしますか？", "Clear every seat and screen?"),
+                      L("全 Seat・全 Screen の Layer・Slice・位置・拡大・四隅・音・Seat の設定をすべて消します（Footage の素材は残ります）。⌘Z で元に戻せます（控えも保存します）。", "Every layer, Slice, position, scale, corner, sound and seat setting of all seats and screens is cleared (the Footage stays). ⌘Z brings it back (a copy is also kept)."),
+                      ok: L("すべてクリア", "Clear All"), cancelIsDefault: true) else { return }
         backUpShow(tag: "before-clear")
         var s = Show.make(paths: [])
         s.id = show.id; s.clips = show.clips; s.footageFolders = show.footageFolders
@@ -2316,7 +2316,7 @@ final class AppModel: ObservableObject {
     func newShow() {
         guard confirm(L("新規ショーを作りますか？", "Make a new show?"),
                       L("Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
-                      ok: L("新規ショー", "New Show")) else { return }
+                      ok: L("新規ショー", "New Show"), cancelIsDefault: true) else { return }
         saveNow()
         backUpShow(tag: "before-new")
         receivedURL = nil
@@ -2904,7 +2904,7 @@ final class AppModel: ObservableObject {
     /// `icon`: a small picture of what happens, shown instead of the app's logo (Akira 2026-11-26:
     /// the logo says nothing here). Default: a symbol for the kind of question.
     func confirm(_ title: String, _ detail: String, ok: String, skip: ConfirmKind? = nil,
-                 suppressTitle: String? = nil, icon: NSImage? = nil) -> Bool {
+                 suppressTitle: String? = nil, icon: NSImage? = nil, cancelIsDefault: Bool = false) -> Bool {
         if let k = skip, !asks(k) { return true }
         let skippable = skip != nil
         let a = NSAlert()
@@ -2913,6 +2913,10 @@ final class AppModel: ObservableObject {
         a.informativeText = detail
         a.addButton(withTitle: ok)
         a.addButton(withTitle: L("やめる", "Cancel"))
+        if cancelIsDefault {   // Return picks Cancel; the action needs a click
+            a.buttons[0].keyEquivalent = ""
+            a.buttons[1].keyEquivalent = "\r"
+        }
         if skippable {
             a.showsSuppressionButton = true
             a.suppressionButton?.title = suppressTitle ?? L("次から確かめない（⌘Z で戻せます）", "Don't ask again (⌘Z undoes)")
