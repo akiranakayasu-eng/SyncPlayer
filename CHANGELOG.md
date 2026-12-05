@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Seat editing in green; the master's screen follows (Windows):** the badge, band, tags and preview frame for editing another seat are green (dark #4cc97f with dark text, light #1c7f46 with white text), and the band's "Back" button is 24 high, centred. When the master looks at this PC's seat and chooses a Screen (beacon `se`), this PC chooses the same Screen once per new choice; one chosen by hand stays until the master picks another (Mac #190, #191).
 - **Which seat is edited (Windows):** with several seats the top row shows a grey "This PC: Seat A"; while another seat is edited it becomes an orange "Editing: Seat B", an orange band under the top row says "Editing Seat B" with a large "Back to Seat A", the Screens, Preview, Layers and Properties titles carry a "Seat B" tag, and the preview gets an orange frame. Nothing shows with one seat. The viewed seat's own movies were already read for its preview and are not counted in the sync numbers (Mac #187, #188).
 - **Replace Clip keeps the Cut (Windows):** the layer's Cut now stays too. It goes onto the new movie when that has no Cut and no other layer shows it; otherwise onto another Footage entry of the same file, so no other layer changes. A layer without a Cut takes the new movie's (Mac #183).
 - **Edit another seat's screens (Windows):** with several seats, the Screens header has a "Seat ▾" menu. Choosing another seat shows its Screens in the list and the preview, and its layers, properties, Cut and mask are edited here and written to that seat; this PC keeps playing and showing its own seat. Display, full screen, adding/removing/renaming Screens stay with this PC's own seat; "Back to this PC's seat" returns (Mac #148, #173).
@@ -53,6 +54,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Seat 編集中の色を緑に、マスターが選んだ Screen をこの PC も選ぶ**（Mac の #190・#191 と同じ）: 編集中の札・帯・見出しの札・Preview の枠を緑に（ダーク #4cc97f・文字は濃い緑、ライト #1c7f46・文字は白）、帯の戻るボタンは高さ 24 で縦中央。マスターがこの PC の Seat を見て Screen を選ぶと（ビーコンの `se`）、この PC も同じ Screen を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Screen はマスターが次を選ぶまで変えない。
 - **Windows: 編集中の Seat がひと目で分かる**（Mac の #187・#188 と同じ）: Seat が複数のとき、上の行に灰色の「この PC: Seat A」。別の Seat を編集中は橙の「編集中: Seat B」になり、上の行の下に橙の帯「Seat B を編集中」と大きな「Seat A に戻る」、Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview に橙の枠。Seat が 1 つなら何も出さない。見ている Seat だけが使う素材は以前から Preview 用に読み込み、誤差の数には入れていない。
 - **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
 - **Mac: Cut 編集窓に再生位置のバーを出した**（Akira さんの依頼）。ツールバーの下に、位置の数字（押して打てる）・バー（ドラッグで動かせる）・映像の長さ。独立再生の再生・最初に戻るボタンと連動し、全体やフォロワーには何も送らない。 The Cut editor has a play-position bar: the time as a number (click and type), a bar to drag and the movie's length; it goes with the window's own play / back buttons and sends nothing to the show or the followers.
