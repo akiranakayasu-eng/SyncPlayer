@@ -5,7 +5,7 @@ import CryptoKit
 /// Show sharing, follower side (docs/protocol.md "Show sharing", 2026-12-01): fetches the show the
 /// master names in its beacon (`sh`) with `GET /show` over TCP, checks size and hash, and keeps it in
 /// Application Support/received/<id>.syncshow. Plain TCP (Network.framework), so no ATS exception.
-enum ShowShare {
+enum ShowReceive {
     static let maxSize = 1 << 20
 
     /// First 16 hex characters of the SHA-256 of the bytes.
