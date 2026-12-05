@@ -84,6 +84,7 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 フォロワーの箱は、時計合わせの問い合わせに名前・種類（`linux`）・ずれ・注意・Seat・映像の名前を添える。Mac が**マスター**のとき、Setup タブの一覧と Seat Map（⇧⌘M）に、`box-1` が Linux の機器として並ぶ（v0.3.8 以降）。
 
 - Seat Map は、ずれが 1 ms を超えると橙色にする。箱は mpv の位置を 30 fps の 1 コマ（約 33 ms）ずつ読むので、ならした値でも 1 ms 以下に収まらないことが多い。
+- フォロワーの箱は存在を知らせる `h` を 2 秒おきに放送する。マスターが機器一覧を送らないときも、受信した Mac フォロワーの Seat Map に箱が出る。
 - 注意に出る言葉は、mpv が止まったときと、電圧不足・速度低下・温度制限が「いま」起きているときだけ。
 - 版は `syncbox-0.1.0` と送る。Setup の一覧は、Mac の版と違う機器に「版がちがう」と出す（Seat Map は Linux の版を比べない）。
 - 箱がマスターのとき、フォロワーの名前などは受け取って覚えるが、まだどこにも表示しない。
@@ -269,6 +270,7 @@ The same can be done from the command line: `python3 syncbox.py movie.mp4 --mast
 A follower box adds its name, kind (`linux`), offset, notes, Seat and movie name to its clock queries. While a Mac is the **master**, the box appears as a Linux machine in the Setup list and the Seat Map (Shift+Cmd+M) (v0.3.8 and later).
 
 - The Seat Map turns orange when the offset is above 1 ms. The box reads mpv's position one 30 fps frame (about 33 ms) at a time, so even the smoothed value often does not get below 1 ms.
+- A follower box broadcasts its presence (`h`) every 2 s. Mac followers that hear it can list the box in Seat Map even when the master supplies no device list.
 - Notes appear only when mpv has stopped, or while under-voltage, throttling or a temperature limit is happening.
 - The version is sent as `syncbox-0.1.0`. The Setup list marks machines whose version differs from the Mac's.
 - When the box is the master it records the followers' names but does not show them anywhere yet.

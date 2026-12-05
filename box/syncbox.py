@@ -37,8 +37,9 @@ import statuspage
 
 VERSION = "0.1.0"
 
-BEACON_PORT = 47800   # master -> everyone (broadcast)
+BEACON_PORT = 47800   # master beacons and follower presence (broadcast)
 CLOCK_PORT = 47801    # follower <-> master (unicast)
+DEFAULT_BROADCAST = "255.255.255.255"
 MIN_LOOP = 0.5        # Show.minLoop on the Mac
 WEB_PORT = 8047       # read-only status page (statuspage.py)
 
@@ -636,9 +637,12 @@ class Master:
 class Follower:
     """Listens for the master's beacon, measures the clock, takes on the schedule."""
 
+    PRESENCE_EVERY = 2.0
+
     def __init__(self, reader: Reader, timeline: Timeline, *, file_label: str,
                  provisional_offset: Optional[float] = None,
-                 report: Optional[Callable[[], dict]] = None, name: Optional[str] = None) -> None:
+                 report: Optional[Callable[[], dict]] = None, name: Optional[str] = None,
+                 broadcast: str = DEFAULT_BROADCAST) -> None:
         self.name = name          # this box's name, to find its seat in the beacon's `sa`
         self.assigned: Optional[str] = None
         self.screen: Optional[str] = None         # the id of the screen to play, from the beacon's `ss`
@@ -664,7 +668,10 @@ class Follower:
         self.warned_file: Optional[str] = None
         self.footage: Optional[tuple] = None      # (master address, port, rev) from the beacon's `fs`
         self.beacon_sock = udp_socket(BEACON_PORT, reuse=True)
-        self.clock_sock = udp_socket(0)
+        self.clock_sock = udp_socket(0, broadcast=True)
+        self.presence_targets = [(broadcast, BEACON_PORT)]
+        if broadcast != "127.0.0.1":
+            self.presence_targets.append(("127.0.0.1", BEACON_PORT))
         reader.add(self.beacon_sock, self._on_beacon)
         reader.add(self.clock_sock, self._on_pong)
         self.running = True
@@ -764,10 +771,29 @@ class Follower:
                 s, _, _ = self.timeline.snapshot()
                 self.timeline.set(s, self.clock.offset)
 
+    def _announce_presence(self) -> None:
+        if self.report is None:
+            return
+        try:
+            report = self.report()
+            fields = ("name", "ver", "os", "screens", "seat", "sc", "err", "warn")
+            data = encode({"k": "h", **{key: report[key] for key in fields if key in report}})
+        except Exception:        # a failing report must not stop clock sync
+            return
+        for addr in self.presence_targets:
+            send(self.clock_sock, data, addr)
+
     def _loop(self) -> None:
         tick = 0
+        next_presence = host_now()
         while self.running:
             time.sleep(0.1)
+            if not self.running:
+                break
+            now = host_now()
+            if now >= next_presence:
+                next_presence = now + self.PRESENCE_EVERY
+                self._announce_presence()
             tick += 1
             with self.lock:
                 addr = self.master_addr
@@ -1533,7 +1559,8 @@ def wait_for_footage(o: dict, movie: str, reader: "Reader", stop: threading.Even
                               reserve=int(o["fetchReserveMB"]) * 1024 * 1024, log=log)
     report = make_report(name=o["name"], file_label=label, seat=o["seat"], version=f"syncbox-{VERSION}",
                          stats=lambda: (None, True), power=lambda: None, extra_warn=fetcher.warn)
-    follower = Follower(reader, Timeline(), file_label=label, report=report)
+    follower = Follower(reader, Timeline(), file_label=label, report=report,
+                        broadcast=o["broadcast"])
     ref = footage_source(o, follower.footage_ref)
     threading.Thread(target=fetcher.poll, args=(ref, 0.5), daemon=True, name="footage-first").start()
     log(f"{label} is not here yet: waiting for the master to hand it over")
@@ -1766,7 +1793,7 @@ def parse_args(argv=None):
     role.add_argument("--master", action="store_true", help="be the master (plays on start)")
     role.add_argument("--follower", action="store_true", help="follow a master (default)")
     p.add_argument("--name", help="name shown on the Macs (default: host name)")
-    p.add_argument("--broadcast", help="broadcast address for the master (default 255.255.255.255)")
+    p.add_argument("--broadcast", help=f"address for beacons and follower presence (default {DEFAULT_BROADCAST})")
     p.add_argument("--to", action="append", default=None, help="extra address the master sends to")
     p.add_argument("--loop", type=float, default=None, help="master: fixed common loop length (s)")
     p.add_argument("--own-loop", action="store_true", help="master: each movie loops by its own length")
@@ -1804,7 +1831,7 @@ def merged(args, cfg: dict) -> dict:
         "sequence": [x for x in (args.sequence.split(",") if args.sequence else cfg.get("sequence", [])) if x],
         "role": role,
         "name": pick("name", args.name, socket.gethostname()),
-        "broadcast": pick("broadcast", args.broadcast, "255.255.255.255"),
+        "broadcast": pick("broadcast", args.broadcast, DEFAULT_BROADCAST),
         "to": pick("to", args.to, []),
         "loop": pick("loop", args.loop, 0.0),
         "together": not (args.own_loop or cfg.get("ownLoop", False)),
@@ -1991,7 +2018,7 @@ def main(argv=None) -> int:
             return
         node.stop()
         role["node"] = Follower(reader, timeline, file_label=label, provisional_offset=0.0,
-                                report=report, name=o["name"])
+                                report=report, name=o["name"], broadcast=o["broadcast"])
         log("now a follower")
 
     if o["role"] == "master":
@@ -2000,7 +2027,8 @@ def main(argv=None) -> int:
             time.sleep(0.3)
             role["node"].play()
     else:
-        role["node"] = Follower(reader, timeline, file_label=label, report=report, name=o["name"])
+        role["node"] = Follower(reader, timeline, file_label=label, report=report, name=o["name"],
+                                broadcast=o["broadcast"])
 
     # The common loop can be longer than this movie: then mpv must not loop by itself.
     def watch_loop_mode():
