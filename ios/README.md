@@ -12,3 +12,21 @@ An iPhone/iPad follower for a Mac SyncPlayer master (protocol 1, `docs/protocol.
 - Every machine (0.2.2): when the master gives its device list (beacon `dv`, docs/protocol.md "Device list"), the info panel lists every machine (♛ master, ▶ this iPad with its own offset), asked every 2 s while the panel is shown.
 - Slices (0.3.0): a layer with a Slice (docs/protocol.md "Slices") shows only that part of the movie, fitted like a movie of the Slice's aspect and cut by the union of its closed paths (invert swaps inside and outside). Older files that keep Slices on the movie (cutID) work too. No crop, feather or warp yet.
 - Footage from the master (0.3.0): with a show received from the master, movies this device does not have are fetched into Documents/footage (continuing after a break, checked by SHA-256); a different movie is replaced when paused or at the loop start. The status shows "Fetching footage: … %".
+
+## iOS だけで使う / Use iOS without a Mac
+
+[日本語](#ios-だけで使うmac-なし) | [English](#use-ios-without-a-mac)
+
+<!-- 機能が入ったら確かめる -->
+
+### iOS だけで使う（Mac なし）
+
+- **1台:** SyncFollower を開き、情報パネルで「Master」をタップして再生ボタン（▶）を押します。同梱の13秒のカウンター映像が流れます。
+- **2台:** 同じ Wi-Fi に接続し、ローカルネットワークの許可を求められたら許可します。1台目で上の操作を行い、2台目でアプリを開くと、自動でマスターに追従します。
+- マスターのアプリは前面に表示し、画面を点灯したままにします。バックグラウンドでは停止します。
+
+### Use iOS without a Mac
+
+- **One device:** Open SyncFollower, tap **Master** in the information panel, then tap Play (▶) to play the bundled 13-second counter video.
+- **Two devices:** Connect both to the same Wi-Fi network and allow Local Network access if prompted. Start playback on the first device, then open SyncFollower on the second. It follows the master automatically.
+- Keep the master app in the foreground and its screen awake. It stops in the background.
