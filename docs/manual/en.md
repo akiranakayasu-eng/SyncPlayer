@@ -76,7 +76,7 @@ Note: keep every device on the **same version**. A different version turns the b
 
 - Power on: the app opens by itself and takes a few seconds to sync. A green badge means normal.
 - Orange: the "→" under the detail line says what to do.
-- If the app quits, double-click SyncPlayer in the Dock. It returns to its previous state (there is no automatic relaunch yet).
+- If the app quits, double-click SyncPlayer in the Dock. It returns to its previous state. If "Reopen After a Crash" is on in Setup, it reopens by itself within about 20 seconds (the installer turns it on for every Mac; ⌘Q, Q and a restart do not reopen it).
 - Do not: move or rename footage files, run macOS updates, or make two masters.
 
 ## 7. Other platforms
