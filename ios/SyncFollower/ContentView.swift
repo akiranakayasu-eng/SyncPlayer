@@ -119,6 +119,17 @@ struct ContentView: View {
                             Button("Import folder…") { picking = true }
                             Button("Refresh") { model.refreshShows() }
                         } label: { Label(model.showTitle, systemImage: "film.stack") }
+                        if model.screenItems.count > 1 {
+                            // This device plays ONE Screen of its seat (the others are not played at all). Pick it here;
+                            // the master's Seat Map shows it, and the later pick (here or on the master) wins.
+                            Menu {
+                                ForEach(model.screenItems) { s in
+                                    Button { model.pickScreen(s.id) } label: {
+                                        if s.id == model.playingScreen { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                                    }
+                                }
+                            } label: { Label(model.screenItems.first { $0.id == model.playingScreen }?.name ?? "Screen", systemImage: "display") }
+                        }
                         if !model.seats.isEmpty {
                             Menu {
                                 ForEach(model.seats, id: \.id) { s in
