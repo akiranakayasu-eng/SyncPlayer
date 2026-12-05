@@ -395,7 +395,7 @@ struct SeatMapView: View {
     /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
     /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
     @ViewBuilder private func assignMenu(_ d: Device) -> some View {
-        if model.isMaster, !d.thisMac, d.os != "linux", model.show.seats.count > 1 {
+        if model.isMaster, !d.thisMac, model.show.seats.count > 1 {   // Pi boxes too: one that does not read `sa` just stays where it is
             Menu {
                 ForEach(model.show.seats) { st in
                     Button(L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”")) { model.assignSeat(machine: d.name, seat: st.name) }
