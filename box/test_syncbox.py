@@ -3,6 +3,7 @@ follower talking over this machine's UDP. Run: python3 -m unittest box/test_sync
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import threading
@@ -1016,6 +1017,48 @@ class StatusPageTests(unittest.TestCase):
     def test_power_flags(self):
         self.assertEqual(sp.throttle_notes(0), [])
         self.assertEqual(sp.throttle_notes(0x50000), ["電圧不足があった", "速度低下があった"])
+
+
+class ScreenWaitTests(unittest.TestCase):
+    def sysfs(self, **states):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        for name, state in states.items():
+            os.makedirs(os.path.join(d, name.replace("_", "-")))
+            self.set(d, name, state)
+        return d
+
+    def set(self, d, name, state):
+        with open(os.path.join(d, name.replace("_", "-"), "status"), "w") as f:
+            f.write(state + "\n")
+
+    def test_the_writeback_connector_is_not_a_screen(self):
+        d = self.sysfs(card1_HDMI_A_1="disconnected", card1_HDMI_A_2="disconnected", card1_Writeback_1="unknown")
+        self.assertFalse(sb.screen_connected(d))
+        self.set(d, "card1_HDMI_A_2", "connected")
+        self.assertTrue(sb.screen_connected(d))
+
+    def test_no_connectors_listed_does_not_block(self):
+        self.assertTrue(sb.screen_connected(self.sysfs()))
+
+    def test_waits_until_a_screen_is_plugged_in(self):
+        d = self.sysfs(card1_HDMI_A_1="disconnected")
+        plug = threading.Timer(0.1, self.set, (d, "card1_HDMI_A_1", "connected"))
+        plug.start()
+        self.addCleanup(plug.cancel)
+        t0 = time.monotonic()
+        self.assertTrue(sb.wait_for_screen({"mpvArgs": ["--gpu-context=drm"]}, threading.Event(), d, 0.02, 0.0))
+        self.assertGreaterEqual(time.monotonic() - t0, 0.08)
+
+    def test_stopping_ends_the_wait(self):
+        d = self.sysfs(card1_HDMI_A_1="disconnected")
+        stop = threading.Event()
+        threading.Timer(0.05, stop.set).start()
+        self.assertFalse(sb.wait_for_screen({"mpvArgs": ["--vo=drm"]}, stop, d, 0.02, 0.0))
+
+    def test_no_wait_without_drm_output(self):
+        d = self.sysfs(card1_HDMI_A_1="disconnected")
+        self.assertTrue(sb.wait_for_screen({"mpvArgs": ["--vo=null"]}, threading.Event(), d))
 
 
 if __name__ == "__main__":

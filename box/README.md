@@ -118,7 +118,7 @@ python3 box/footage.py serve ~/Movies/展示素材       # Ctrl+C で止める
 ## Raspberry Pi 4 での注意（実機で分かったこと）
 
 - **`--profile=fast` が要る。** 画面に出す設定（`--vo=gpu --gpu-context=drm`）のままだと、Pi 4（Raspberry Pi OS Lite trixie、mpv 0.40）で 1080p の HEVC を 1024×600 や大きな画面に出したとき、描画が間に合わず、再生が実時間の約 2 割しか進まなかった（コマ落ちの数字には出ない）。`--profile=fast`（描画を軽くする）を付けると、実時間で再生し、コマ落ち 0、ハードウェアでの復号（`hwdec: drm`）のまま動いた。`--vo=drm` は実時間で進むが、1 秒に約 20 コマを落とした。
-- 画面（HDMI）がつながっていないと、mpv は映像の出力を開けずに終わり、SyncBox も終わって、systemd が 2 秒後にやり直す。画面がない間は `--vo=null` の設定にする。
+- 画面（HDMI）がどの口にもつながっていないと、SyncBox は終わらずに待つ。ログに `no screen found (nothing connected on HDMI): waiting for one` と出し、2 秒おきに調べ、つながると `screen found` を出して始める（画面に直接出す設定のときだけ。`--vo=null` なら待たない）。待っている間は状態ページ（8047 番）は開かない。
 - mpv は起動したときにつながっていた口に出す。口を差し替えたら SyncBox を再起動する。
 - 頭出しのあとの最初のコマは、画面に出す設定だと遅れて出ることがある。その遅れを最初の頭出しで測って学習し、次からは先の位置へ飛んで始める（Controller の `start_lag`）。
 

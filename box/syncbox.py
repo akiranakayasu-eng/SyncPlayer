@@ -14,6 +14,7 @@ Stage 1: one movie, full screen, loop, follower or master, autostart (systemd).
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import math
 import os
@@ -1271,6 +1272,41 @@ def footage_source(o: dict, from_beacon: Callable[[], Optional[tuple]]) -> Calla
     return from_beacon
 
 
+def screen_connected(sysfs: str = "/sys/class/drm") -> bool:
+    """Is a screen plugged in, as far as the kernel knows? True when it cannot be told (no connectors
+    listed, as off Linux). A "Writeback" connector is not a screen and always says "unknown"."""
+    states = []
+    for path in glob.glob(os.path.join(sysfs, "card*-*", "status")):
+        if "Writeback" in os.path.basename(os.path.dirname(path)):
+            continue
+        try:
+            with open(path) as f:
+                states.append(f.read().strip())
+        except OSError:
+            continue
+    return not states or any(x != "disconnected" for x in states)
+
+
+def wait_for_screen(o: dict, stop: threading.Event, sysfs: str = "/sys/class/drm",
+                    poll: float = 2.0, settle: float = 2.0) -> bool:
+    """mpv drawing straight to the screen (DRM) cannot start without one, and ending here would only
+    have systemd start us again and again: stay, and look every few seconds. True when the box can go
+    on, False when stopped first."""
+    if not any(a in ("--gpu-context=drm", "--vo=drm") for a in o["mpvArgs"]):
+        return not stop.is_set()
+    if screen_connected(sysfs):
+        return not stop.is_set()
+    log("no screen found (nothing connected on HDMI): waiting for one")
+    while not stop.is_set():
+        if screen_connected(sysfs):
+            stop.wait(settle)                 # the screen's list of modes comes a moment later
+            if screen_connected(sysfs):
+                log("screen found")
+                return not stop.is_set()
+        stop.wait(poll)
+    return False
+
+
 def wait_for_footage(o: dict, movie: str, reader: "Reader", stop: threading.Event,
                      poll: float = 1.0) -> bool:
     """The movie file is not here: be a follower that only listens for the master's footage and takes the
@@ -1606,6 +1642,9 @@ def main(argv=None) -> int:
     # Loop inside mpv unless the common loop may be longer than this movie (decided once the
     # length is known; a longer common loop holds the last frame, which needs keep-open).
     o["mpvArgs"] = list(o["mpvArgs"])
+    if not wait_for_screen(o, stop):
+        reader.running = False
+        return 0
     apply_display_mode(o, movie)
     mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
               loop_file=True, binary=o["mpv"], playlist=seq or None,
