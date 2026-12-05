@@ -202,15 +202,15 @@ final class FollowerModel: ObservableObject {
         if let s = skipRev, s.rev == sh.rev, now < s.until { return }
         nextFetch = now + 1   // at most once a second
         fetching = true
-        ShowShare.fetch(host: host, ref: sh) { [weak self] r in
+        ShowReceive.fetch(host: host, ref: sh) { [weak self] r in
             guard let self else { return }
             self.fetching = false
             switch r {
             case .failure: self.nextFetch = hostNow() + 2   // retry after 2 s
             case .success(let data):
-                let url = ShowShare.receivedURL(id: sh.id)
+                let url = ShowReceive.receivedURL(id: sh.id)
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                guard let safe = ShowShare.safeCopy(data), (try? safe.write(to: url)) != nil, var file = ShowFile.read(url) else {
+                guard let safe = ShowReceive.safeCopy(data), (try? safe.write(to: url)) != nil, var file = ShowFile.read(url) else {
                     self.skipRev = (sh.rev, hostNow() + 30); self.status = "Could not open the master's show"; return
                 }
                 // movies by name next to the show opened here, else in Documents
@@ -234,7 +234,7 @@ final class FollowerModel: ObservableObject {
         guard listShown, !devAsking, now >= devNextAsk, let from = devFrom else { return }
         devNextAsk = now + 2
         devAsking = true
-        ShowShare.fetchDevices(host: from.host, port: from.port) { [weak self] r in
+        ShowReceive.fetchDevices(host: from.host, port: from.port) { [weak self] r in
             guard let self else { return }
             self.devAsking = false
             switch r {
