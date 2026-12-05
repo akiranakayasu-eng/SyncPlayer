@@ -138,25 +138,41 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(Set(s.clips.flatMap { $0.cuts.map(\.id) }).count, s.clips.flatMap { $0.cuts.map(\.id) }.count)
     }
 
-    // C-9 Replacing a layer's movie takes the new movie's Cut; the shape is kept when the new movie has none.
+    // C-9 Replacing a layer's movie keeps the layer's Cut (Akira 2026-12-05: the Cut is a property too).
     func testReplaceLayerClip() {
         var s = Fixtures.richShow()
         XCTAssertFalse(s.replaceLayerClip("l2", with: "nope"))
         XCTAssertFalse(s.replaceLayerClip("nolayer", with: "c1"))
-        // only the source changes; a movie without a Cut leaves the layer with no Cut (Akira 2026-12-04)
         s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
         let before = s.seats[0].outputs[0].layers[1]
+        let oldShape = s.clip("c2")!.cuts[0].shape
+        XCTAssertNotNil(before.cutID)
         XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"))
         let l = s.seats[0].outputs[0].layers[1]
-        XCTAssertEqual(l.clipID, "c9")
-        XCTAssertNil(l.cutID, "the new movie has no Cut")
+        XCTAssertEqual(l.clipID, "c9", "nobody else shows c9: the Cut is copied onto it")
+        XCTAssertNotNil(l.cutID)
+        XCTAssertEqual(s.cut(of: l)?.shape, oldShape)
         XCTAssertEqual(l.look, before.look, "every other property is kept")
-        XCTAssertTrue(s.clip("c9")!.cuts.isEmpty)
+        XCTAssertEqual(s.clip("c2")?.cuts.count, 1, "the old movie keeps its own Cut")
         XCTAssertEqual(Fixtures.problems(s), [])
         XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"), "same movie is a no-op that succeeds")
-        // a movie that another layer already uses keeps its own (no) Cut: the layer then shows the whole movie
+        // a movie that another layer already shows: the Cut goes onto a copy of the movie's entry, so that layer is unchanged
+        let other = s.seats[0].outputs[0].layers[0]
+        let nClips = s.clips.count
         XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"))
-        XCTAssertNil(s.seats[0].outputs[0].layers[1].cutID)
+        let l2 = s.seats[0].outputs[0].layers[1]
+        XCTAssertNotEqual(l2.clipID, "c1")
+        XCTAssertEqual(s.clip(l2.clipID)?.path, s.clip("c1")?.path)
+        XCTAssertEqual(s.clips.count, nClips + 1)
+        XCTAssertEqual(s.cut(of: l2)?.shape, oldShape)
+        XCTAssertEqual(s.seats[0].outputs[0].layers[0], other, "the other layer did not change")
+        XCTAssertEqual(Fixtures.problems(s), [])
+        // a layer with no Cut takes the new movie's Cut
+        var t = Fixtures.richShow()
+        let noCut = t.seats[0].outputs[0].layers[0]
+        XCTAssertNil(noCut.cutID)
+        XCTAssertTrue(t.replaceLayerClip(noCut.id, with: "c2"))
+        XCTAssertEqual(t.seats[0].outputs[0].layers[0].cutID, t.clip("c2")!.cuts[0].id)
     }
 
     // C-9b Replacing a layer's movie keeps EVERY property of the layer (regression: Akira 2026-12-05 saw them vanish).
@@ -171,13 +187,14 @@ final class CutTests: XCTestCase {
         for target in ["c9", "c3", "c1"] {   // a clip without a Cut, with none, and a plain one
             XCTAssertTrue(s.replaceLayerClip("l2", with: target))
             let a = s.seats[0].outputs[0].layers[1]
-            XCTAssertEqual(a.clipID, target)
+            XCTAssertEqual(s.clip(a.clipID)?.path, s.clip(target)?.path)
             XCTAssertEqual(a.look, before.look, "look kept (\(target))")
             XCTAssertEqual(a.opacity, before.opacity); XCTAssertEqual(a.visible, before.visible)
             XCTAssertEqual(a.name, before.name); XCTAssertEqual(a.mask, before.mask)
             XCTAssertEqual(a.maskInvert, before.maskInvert); XCTAssertEqual(a.folder, before.folder)
             XCTAssertEqual(a.id, before.id)
         }
+        XCTAssertNotNil(s.seats[0].outputs[0].layers[1].cutID, "the layer's Cut is kept")
         // the old movie keeps its Cut; the others were not touched
         XCTAssertEqual(s.clip("c2")?.cuts.count, 1)
         XCTAssertEqual(s.seats[0].outputs[0].layers[0].opacity, 0.5)
@@ -197,7 +214,7 @@ final class CutTests: XCTestCase {
         m.setLayerClip("l2", "c9")
         let a = m.show.seats[0].outputs[0].layers[1]
         XCTAssertEqual(a.clipID, "c9")
-        XCTAssertNil(a.cutID)
+        XCTAssertNotNil(a.cutID, "the layer's Cut is kept")
         XCTAssertEqual(a.look, before.look)
         XCTAssertEqual(a.folder, before.folder)
         XCTAssertEqual(a.opacity, before.opacity)
