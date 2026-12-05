@@ -142,7 +142,7 @@ enum FootageServe {
     }
 
     static func header(_ head: String, _ name: String) -> String? {
-        for line in head.split(whereSeparator: { $0 == "\r" || $0 == "\n" }) {
+        for line in head.split(whereSeparator: { $0.isNewline }) {
             let l = String(line)
             if l.lowercased().hasPrefix(name.lowercased() + ":") {
                 return l.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces)
