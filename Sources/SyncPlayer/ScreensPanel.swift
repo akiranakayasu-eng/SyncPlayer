@@ -56,6 +56,7 @@ struct ScreensPanel: View {
         List {
             ForEach(model.viewSeatOutputs) { o in
                 HStack {
+                    ScreenThumb(output: o, clips: model.show.clips, width: 48)
                     // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
                     if renamingOutput == o.id {
                         TextField("", text: $renameText)

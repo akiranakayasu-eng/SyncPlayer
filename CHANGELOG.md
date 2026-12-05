@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Screen pictures:** Seat Map's Screen pick for a one-screen device is a popover with a small picture of each Screen (first frames of its visible layers); the Screens list also shows one per row.
 - **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
 - **Pi box presence (#263):** a follower broadcasts `h` every 2 s so Mac followers can list it in Seat Map when the master supplies no device list.
 - **Windows says it is on the network (presence, #262):** as a follower, the Windows player broadcasts a small `h` message every 2 s (docs/protocol.md "Presence"), and lists the machines it hears in its Seat Map when the master gives no device list. Not sent while it is the master.
