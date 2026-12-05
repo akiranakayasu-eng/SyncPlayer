@@ -2468,18 +2468,41 @@ final class AppModel: ObservableObject {
                            volume: show.audioVolume ?? 1, deviceUID: AudioDevices.resolve(show.audioDevice))
     }
 
+    // The sound controls act on the shown seat (own seat: this Mac plays it; another seat: it is written
+    // to that seat's entry and reaches that seat's PC with the show, Akira 2026-12-05).
+    private var viewSeatIndex: Int? {
+        isViewingOtherSeat ? show.seats.firstIndex { $0.id == viewSeatID } : nil
+    }
+    /// The shown seat's sound switch (another seat: its saved value, off when never set).
+    var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
+    var viewAudioClip: String { (viewSeatIndex.map { show.seats[$0].audioClip } ?? show.audioClip) ?? viewSeatClipsFirst ?? "" }
+    private var viewSeatClipsFirst: String? {
+        guard let i = viewSeatIndex else { return show.seatClips.first?.id }
+        return show.seats[i].outputs.flatMap { $0.layers.map(\.clipID) }.first
+    }
+    var viewAudioVolume: Double { (viewSeatIndex.map { show.seats[$0].audioVolume } ?? show.audioVolume) ?? 1 }
+    var viewAudioDevice: String? { viewSeatIndex.map { show.seats[$0].audioDevice } ?? show.audioDevice }
+
     func setAudioVolume(_ v: Double) {
-        show.audioVolume = min(1, max(0, v))
+        let v = min(1, max(0, v))
+        if let i = viewSeatIndex { show.seats[i].audioVolume = v; return }
+        show.audioVolume = v
         applyAudio()
     }
 
     /// uid nil = the system's default output.
     func setAudioDevice(_ uid: String?) {
+        if let i = viewSeatIndex { show.seats[i].audioDevice = uid; return }
         show.audioDevice = uid
         applyAudio()
     }
 
     func setAudio(_ on: Bool) {
+        if let i = viewSeatIndex {
+            show.seats[i].audioOn = on
+            notify(on ? L("Seat \(viewSeatName) の音を出します", "Sound on for Seat \(viewSeatName)") : L("Seat \(viewSeatName) は消音", "Seat \(viewSeatName) muted"))
+            return
+        }
         audioOn = on
         applyAudio()
         if show.audioOn != on { show.audioOn = on }   // kept in this Mac's show
@@ -2487,6 +2510,7 @@ final class AppModel: ObservableObject {
     }
 
     func setAudioClip(_ id: String?) {
+        if let i = viewSeatIndex { show.seats[i].audioClip = id; return }
         show.audioClip = id
         applyAudio()
     }

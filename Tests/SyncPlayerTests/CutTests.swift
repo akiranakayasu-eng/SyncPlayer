@@ -438,6 +438,29 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.show.seats[0].outputs[0].layers.last?.clipID, "c9")
     }
 
+    // E-6 The sound controls follow the shown seat: another seat's clip / switch / volume / device are written to that seat only.
+    func testAudioControlsWriteTheShownSeat() {
+        let m = model()
+        m.viewSeat("sB")
+        m.setAudio(true)
+        m.setAudioClip("c2")
+        m.setAudioVolume(0.4)
+        m.setAudioDevice("dev-x")
+        XCTAssertEqual(m.viewAudioClip, "c2")
+        XCTAssertTrue(m.viewAudioOn)
+        XCTAssertEqual(m.viewAudioVolume, 0.4, accuracy: 1e-9)
+        XCTAssertEqual(m.viewAudioDevice, "dev-x")
+        let b = m.show.seats[1]
+        XCTAssertEqual([b.audioClip, b.audioDevice], ["c2", "dev-x"])
+        XCTAssertEqual(b.audioOn, true)
+        XCTAssertEqual(m.show.seats[0].audioClip, "c1", "own seat untouched")
+        XCTAssertNil(m.show.seats[0].audioDevice)
+        XCTAssertEqual(m.show.seats[0].audioVolume, 0.8)
+        m.viewSeat(nil)
+        XCTAssertNotEqual(m.viewAudioClip, "c2")
+        XCTAssertNil(m.viewAudioDevice)
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
