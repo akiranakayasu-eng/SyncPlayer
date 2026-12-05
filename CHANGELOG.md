@@ -170,6 +170,7 @@ For exhibitions with many Macs.
 - **別の Seat を編集中、Footage から足した映像が Master の Preview に出ない不具合を直した**（Akira さんの報告 2026-12-05、Mac）: Master は自分の Seat の映像しか読み込んでいなかったため、B だけが使う映像の絵が Master に無かった。見ている Seat の映像も読み込む（再生の時間や誤差には数えない）。レイヤー追加・Footage の追加・ドラッグの経路を自動テストで固めた（E-1〜E-4）。まだ手元でビルドしていない（CI で確認）。
 - **別の Seat を編集中であることをはっきり出す**（Akira さんの依頼 2026-12-05、案 2、Mac）: 上の行（マスターのスイッチの行）に札「編集中: Seat B」（自分の Seat のときは灰色の「この Mac: Seat A」）。編集中は窓の上にオレンジの帯「Seat B を編集中」と大きな「Seat A に戻る」ボタン。Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview の枠もオレンジ。自分の Seat に戻ると全部消える。まだ手元でビルドしていない（CI で確認）。
 - **マスターが別の Seat の Screen を選ぶと、その Seat の PC でも同じ Screen が選ばれる**（Akira さんの報告 2026-12-05、Mac）: マスターが Seat B を見て Screen 2 を選ぶと、ビーコンの `se`（Seat 名と Screen の id）で B の PC に伝え、B の PC の操作の窓でも Screen 2 が選ばれる。あとから B の PC で手で選んだ Screen は、マスターが次の Screen を選ぶまで変わらない。Windows と iOS は `se` を読まなければ今までどおり（iOS は読まない）。まだ手元でビルドしていない（CI で確認）。
+- **Seat を編集中の色を橙から緑に変えた。帯のボタンの上下の余白をそろえた**（Akira さんの提案 2026-12-05、Mac）: 編集中の札・帯・見出しの Seat 札・Preview の枠は緑（警告の橙と区別できる。Light / Dark で別の値、`UIColors.seatEdit` の 1 か所）。帯の「Seat A に戻る」は高さを固定して縦中央に置き、上下の余白が同じになる。まだ手元でビルドしていない（CI で確認）。
 
 ## v0.3.9（2026-12-02）
 

@@ -47,6 +47,10 @@ enum UIColors {
     /// The chosen row, tab or switch: orange, with dark text on it.
     static let select = dynamic(dark: 0xe87d0d, light: 0xf5a040)
     static let selectText = dynamic(dark: 0x151515, light: 0x151515)
+    /// Editing another seat (badge, band, panel tags, Preview frame): green, so it is not read as a warning's orange.
+    /// One place; the Windows player uses the same values (Akira 2026-12-05).
+    static let seatEdit = dynamic(dark: 0x4cc97f, light: 0x1c7f46)
+    static let seatEditText = dynamic(dark: 0x0b2616, light: 0xffffff)
     /// Numbers that can be clicked and typed: plain bright text in a rounded box (no longer blue).
     static let editable = dynamic(dark: 0xffffff, light: 0x0b0b0b)
     /// State colours for words on the panels: in light the system orange, green and red are too pale on

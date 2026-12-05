@@ -69,7 +69,7 @@ struct ControlView: View {
                         }
                         PreviewView(model: model)
                             .frame(minHeight: 160)
-                            .overlay(Rectangle().stroke(Color(nsColor: UIColors.select), lineWidth: model.isViewingOtherSeat ? 3 : 0).allowsHitTesting(false))
+                            .overlay(Rectangle().stroke(Color(nsColor: UIColors.seatEdit), lineWidth: model.isViewingOtherSeat ? 3 : 0).allowsHitTesting(false))
                         PreviewBar(model: model)
                     }
                     .padding(8)
@@ -302,9 +302,9 @@ struct EditSeatBadge: View {
             if model.isViewingOtherSeat {
                 Label(L("編集中: Seat ", "Editing: Seat ") + model.viewSeatName, systemImage: "pencil")
                     .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
-                    .foregroundColor(Color(nsColor: UIColors.selectText))
+                    .foregroundColor(Color(nsColor: UIColors.seatEditText))
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.select)))
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
                     .help(L("いま編集している Seat。再生とプロジェクターはこの Mac の Seat のまま", "The seat being edited. Playback and the projectors stay on this Mac's seat"))
             } else {
                 Text(L("この Mac: Seat ", "This Mac: Seat ") + model.show.seat.name)
@@ -324,9 +324,9 @@ struct SeatTag: View {
         if model.isViewingOtherSeat {
             Text("Seat " + model.viewSeatName)
                 .font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()
-                .foregroundColor(Color(nsColor: UIColors.selectText))
+                .foregroundColor(Color(nsColor: UIColors.seatEditText))
                 .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.select)))
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
                 .help(L("いま編集している Seat", "The seat being edited"))
         }
     }
@@ -336,26 +336,31 @@ struct SeatTag: View {
 struct SeatEditBand: View {
     @ObservedObject var model: AppModel
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             Image(systemName: "pencil")
             Text(L("Seat \(model.viewSeatName) を編集中", "Editing Seat \(model.viewSeatName)")).font(.system(size: 13, weight: .bold))
             Text(L("再生とプロジェクターは、この Mac の Seat \(model.show.seat.name) のまま", "Playback and projectors stay on this Mac's Seat \(model.show.seat.name)"))
                 .font(.system(size: 12)).lineLimit(1).truncationMode(.tail).opacity(0.9)
             Spacer(minLength: 8)
             Button { model.viewSeat(nil) } label: {
-                Label(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"), systemImage: "arrow.uturn.backward")
-                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
-                    .foregroundColor(Color(nsColor: UIColors.select))
-                    .padding(.horizontal, 12).padding(.vertical, 4)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
+                // Fixed height, content centred: the same space above and below (Akira 2026-12-05).
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.uturn.backward")
+                    Text(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"))
+                }
+                .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+                .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                .padding(.horizontal, 12)
+                .frame(height: 24)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
             }
             .buttonStyle(.plain)
             .help(L("この Mac の Seat の編集に戻る", "Go back to editing this Mac's seat"))
         }
-        .foregroundColor(Color(nsColor: UIColors.selectText))
+        .foregroundColor(Color(nsColor: UIColors.seatEditText))
         .padding(.horizontal, 12).padding(.vertical, 6)
         .frame(maxWidth: .infinity)
-        .background(Color(nsColor: UIColors.select))
+        .background(Color(nsColor: UIColors.seatEdit))
     }
 }
 
