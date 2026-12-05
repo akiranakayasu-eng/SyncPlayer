@@ -304,7 +304,7 @@ struct EditSeatBadge: View {
             let other = model.isViewingOtherSeat
             Menu {
                 ForEach(model.show.seats) { st in
-                    Button((st.id == model.show.seatID ? "● " : "") + "Seat「\(st.name)」" + (st.id == model.show.seatID ? L("（この Mac が再生）", " (this Mac plays)") : "")) { model.viewSeat(st.id) }
+                    Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
                 }
             } label: {
                 HStack(spacing: 4) {

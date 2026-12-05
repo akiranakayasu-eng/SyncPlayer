@@ -413,7 +413,7 @@ struct SeatMapView: View {
             Menu {
                 ForEach(ordered) { st in
                     let busy = taken(st)
-                    Button((busy ? "⚠︎ " : "") + L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”") + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
+                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }
@@ -423,21 +423,38 @@ struct SeatMapView: View {
     }
 
     /// A one-screen device (Pi box, iOS) plays only one screen of its seat: say so, and let the master pick which.
+    @State private var screenPickOpen: String?
     @ViewBuilder private func screenPick(_ d: Device, note: Bool) -> some View {
         if model.isMaster, !d.thisMac, let seat = d.seat, model.peers.first(where: { $0.name == d.name })?.screens == 1,
            let st = model.show.seats.first(where: { $0.name == seat }) {
             let cur = model.screenOf(machine: d.name, seat: seat)
             VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
-            Menu {
-                ForEach(st.outputs) { o in
-                    Button((o.id == cur?.id ? "● " : "") + o.name) { model.assignScreen(machine: d.name, screen: o) }
+            Button { screenPickOpen = d.name } label: {
+                HStack(spacing: 3) {
+                    Text(cur.map { $0.name } ?? L("Screen なし", "no screen")).font(.caption.weight(.semibold))
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
-            } label: {
-                Text(cur.map { $0.name } ?? L("Screen なし", "no screen")).font(.caption.weight(.semibold))
-                    .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                .foregroundColor(Color(nsColor: UIColors.seatEdit))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.visible).fixedSize()
+            .buttonStyle(.plain).fixedSize()
+            .popover(isPresented: Binding(get: { screenPickOpen == d.name }, set: { if !$0 { screenPickOpen = nil } }), arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(L("映す Screen を選ぶ（小さな絵は各 Screen の最初の映像）", "Pick the screen to play (pictures are each screen's first frames)")).font(.caption2).foregroundColor(.secondary)
+                    ForEach(st.outputs) { o in
+                        Button { model.assignScreen(machine: d.name, screen: o); screenPickOpen = nil } label: {
+                            HStack(spacing: 8) {
+                                ScreenThumb(output: o, clips: model.show.clips, width: 96)
+                                Text((o.id == cur?.id ? "● " : "") + o.name).font(.system(size: 12, weight: o.id == cur?.id ? .bold : .regular))
+                                Spacer(minLength: 4)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10).frame(minWidth: 230)
+            }
             .help(L("1 画面用の機器: Seat の Screen のうち、選んだ 1 つだけを映す（ほかの Screen は裏でも再生しない）。選ぶとすぐ切り替わる",
                     "One-screen device: plays only the one screen picked here (the other screens are not played, even in the background). Picking switches it at once"))
             Text(L("1 画面用", "1 screen")).font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()

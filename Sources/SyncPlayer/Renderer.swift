@@ -106,8 +106,22 @@ final class GPU {
         // A Cut shows only its part of the movie frame (region: x, y, w, h from the top left).
         float2 vst = u.region.xy + st * u.region.zw;
         float4 c = float4(0.1, 0.1, 0.1, 1);
+        float ca = 1.0;
         if (u.hasTex > 0.5) {
-            c = u.yuv > 0.5 ? float4(toRGB(tex.sample(s, vst).r, chroma.sample(s, vst).rg, u.yuv), 1.0) : tex.sample(s, vst);
+            if (u.yuv > 0.5) {
+                c = float4(toRGB(tex.sample(s, vst).r, chroma.sample(s, vst).rg, u.yuv), 1.0);
+            } else {
+                // HAP textures are padded to a multiple of 4 (q2, q3 = the picture's share of the texture).
+                c = tex.sample(s, u.q2 > 0.0 ? vst * float2(u.q2, u.q3) : vst);
+                if (u.q1 > 1.5) {            // HAP Q: scaled YCoCg stored in a DXT5 texture
+                    float sc = c.b * (255.0 / 8.0) + 1.0;
+                    float co = (c.r - 0.50196078431373) / sc;
+                    float cg = (c.g - 0.50196078431373) / sc;
+                    c = float4(c.a + co - cg, c.a + cg, c.a - co - cg, 1.0);
+                } else if (u.q1 > 0.5) {     // HAP Alpha: the alpha channel of the picture
+                    ca = c.a;
+                }
+            }
         }
         if (u.grid > 0.5) {
             float2 g = uv * 10.0;
@@ -145,7 +159,7 @@ final class GPU {
             float4 ck = cutTex.sample(s, st);
             f *= dot(ck.rgb, float3(0.2126, 0.7152, 0.0722));
         }
-        float a = clamp(u.opacity, 0.0, 1.0) * f;
+        float a = clamp(u.opacity, 0.0, 1.0) * f * ca;
         return float4(c.rgb * a, a);
     }
     """
@@ -351,8 +365,29 @@ final class FrameSource {
         lastShown = t
     }
 
+    /// HAP: the compressed texture itself, 0 = RGB, 1 = with alpha, 2 = YCoCg (HAP Q), and the picture's
+    /// share of the padded texture.
+    private(set) var hapTexture: MTLTexture?
+    private(set) var hapMode: Float = 0
+    private(set) var hapScale = SIMD2<Float>(0, 0)
+
+    private func fetchHap(_ g: HapFrames, now: Double) {
+        let m = g.movie
+        aspect = Double(m.width) / Double(m.height)
+        format = "HAP"
+        texture = nil; chromaTexture = nil; yuvMatrix = 0
+        hapMode = m.kind == .dxt1 ? 0 : (m.kind == .dxt5 ? 1 : 2)
+        hapScale = SIMD2<Float>(Float(m.width) / Float(m.paddedWidth), Float(m.height) / Float(m.paddedHeight))
+        let i = m.frameIndex(at: node.expectedMedia(atLocal: now) ?? 0)
+        guard let tex = g.texture(frame: i) else { return }
+        hapTexture = tex
+        lastFrameAt = now
+        count(m.time(ofFrame: i))
+    }
+
     func fetch(now: Double) {
         guard let gpu = GPU.shared else { return }
+        if let g = node.hap { fetchHap(g, now: now); return }
         guard node.outputs.count == 2 else { return }
         let out = node.outputs[node.displayIndex(atLocal: now)]
         let t = out.itemTime(forHostTime: now)
@@ -416,7 +451,7 @@ final class FrameSource {
         }
     }
 
-    var mtlTexture: MTLTexture? { texture.flatMap { CVMetalTextureGetTexture($0) } }
+    var mtlTexture: MTLTexture? { hapTexture ?? texture.flatMap { CVMetalTextureGetTexture($0) } }
     var mtlChroma: MTLTexture? { chromaTexture.flatMap { CVMetalTextureGetTexture($0) } }
 }
 
@@ -521,6 +556,7 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
             u[12] = yuv; u[13] = maskMode; u[14] = Float(s.feather); u[15] = 0
             u[16] = reg[0]; u[17] = reg[1]; u[18] = reg[2]; u[19] = reg[3]
             u[20] = cutTex == nil ? 0 : 1
+            if let f = fs, f.hapTexture != nil { u[21] = f.hapMode; u[22] = f.hapScale.x; u[23] = f.hapScale.y }
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
             enc.setFragmentTexture(tex ?? gpu.blank, index: 0)

@@ -113,6 +113,16 @@ class SimPlayer(sb.PlayerAPI):
         return self.dur
 
 
+class UnevenSeekPlayer(SimPlayer):
+    """The picture is late by a different amount after one seek and after the next."""
+
+    gaps = [0.0]
+
+    def seek(self, t):
+        self.seek_gap = self.gaps[self.seeks % len(self.gaps)]
+        super().seek(t)
+
+
 def make(clock, dur, schedule, offset=0.0):
     tl = sb.Timeline()
     tl.duration = dur
@@ -169,6 +179,61 @@ class ControllerTests(unittest.TestCase):
         self.assertGreater(ctl.seam_lead, 0.02)
         self.assertLess(ctl.seam_lead, 0.04)
         self.assertEqual(ctl.stats.restarts, 1)                  # no restart on the way
+
+    def uneven_loops(self, seek_gaps, loops=40, dur=4.0, loop_gap=0.030):
+        """mpv's own loop is late by `loop_gap`; a loop made by the seek takes `seek_gaps` in turn
+        (negative: early)."""
+        c = Clock()
+        tl = make(c, dur, sb.Schedule(1, True, c.now(), 0.0))
+        pl = UnevenSeekPlayer(c, dur, loop_gap=loop_gap)
+        pl.gaps = seek_gaps
+        ctl = sb.Controller(tl, pl, now=c.now, sleep=c.sleep)
+        leads = []
+        for _ in range(loops):
+            run(ctl, c, dur)
+            leads.append(ctl.seam_lead)
+        return ctl, tl, pl, c, leads
+
+    def quietly(self, *args, **kwargs):
+        said = []
+        old, sb.log = sb.log, lambda *a: said.append(" ".join(str(x) for x in a))
+        try:
+            out = self.uneven_loops(*args, **kwargs)
+        finally:
+            sb.log = old
+        return out + ([x for x in said if "seam correction off" in x],)
+
+    def test_a_short_loop_is_corrected_on_the_mean_of_several_loops(self):
+        ctl, tl, pl, c, leads = self.uneven_loops([0.022, 0.038], loops=24)
+        self.assertFalse(ctl.seam_off)
+        self.assertGreater(ctl.seam_lead, 0.015)
+        self.assertLess(ctl.seam_lead, 0.045)
+        changes = sum(a != b for a, b in zip(leads, leads[1:]))
+        self.assertLessEqual(changes, 24 // sb.Controller.SEAM_BATCH)   # not after every loop
+        self.assertEqual(ctl.stats.restarts, 1)
+
+    def test_the_two_kinds_of_loop_are_learned_apart(self):
+        # As measured on a Pi 4: mpv's own loop 32 ms late, the seek on time or a little early.
+        for dur in (4.0, 20.0):
+            ctl, tl, pl, c, leads, said = self.quietly([-0.005], loops=30, dur=dur, loop_gap=0.032)
+            first = next(i for i, x in enumerate(leads) if x > 0)
+            self.assertTrue(all(x > 0 for x in leads[first:]), (dur, leads))   # never back and forth
+            self.assertAlmostEqual(ctl.seam_lead, sb.Controller.SEAM_MIN)
+            self.assertFalse(ctl.seam_off, said)
+            self.assertEqual(ctl.stats.restarts, 1)
+
+    def test_a_correction_that_does_not_settle_is_switched_off(self):
+        for dur, gaps in ((4.0, [-0.040, 0.040]), (20.0, [-0.040, 0.040]), (4.0, [-0.045]), (20.0, [-0.045])):
+            ctl, tl, pl, c, leads, said = self.quietly(gaps, loops=30, dur=dur)
+            self.assertTrue(ctl.seam_off, (dur, gaps, leads))
+            self.assertEqual(ctl.seam_lead, 0.0)
+            self.assertEqual(len(said), 1, said)
+            seeks = pl.seeks
+            run(ctl, c, 3 * dur)
+            self.assertEqual(pl.seeks, seeks)                     # mpv loops by itself from here on
+            self.assertEqual(ctl.stats.restarts, 1)
+            ctl._reload()
+            self.assertFalse(ctl.seam_off)                        # another movie: tried again
 
     def start_run(self, delay, gain=None, seconds=40):
         c = Clock()

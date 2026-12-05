@@ -35,7 +35,7 @@ struct ScreensPanel: View {
                 // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
                 Menu {
                     ForEach(model.show.seats) { st in
-                        Button((st.id == model.show.seatID ? "● " : "") + "Seat「\(st.name)」" + (st.id == model.show.seatID ? L("（この Mac）", " (this Mac)") : "")) { model.viewSeat(st.id) }
+                        Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
                     }
                 } label: {
                     Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
@@ -56,6 +56,7 @@ struct ScreensPanel: View {
         List {
             ForEach(model.viewSeatOutputs) { o in
                 HStack {
+                    ScreenThumb(output: o, clips: model.show.clips, width: 48)
                     // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
                     if renamingOutput == o.id {
                         TextField("", text: $renameText)
@@ -80,6 +81,19 @@ struct ScreensPanel: View {
                             .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
                             .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
                     }
+                    // Same Seat's one-screen devices playing another Screen: press to send that device to this Screen.
+                    let others = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
+                        && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id != o.id }.map(\.name) : []
+                    ForEach(others, id: \.self) { dev in
+                        Button { model.assignScreen(machine: dev, screen: o) } label: {
+                            Text(L("← \(dev)", "← \(dev)")).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
+                    }
                     Spacer()
                     Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
                 }
@@ -92,7 +106,7 @@ struct ScreensPanel: View {
                     if model.isMaster, model.show.seats.count > 1, model.show.outputs.count > 1 {
                         Menu(L("別の Seat へ移す", "Move to Seat")) {
                             ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                                Button("Seat「\(st.name)」") { model.moveOutput(o.id, toSeat: st.id) }
+                                Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
                             }
                         }
                     }
