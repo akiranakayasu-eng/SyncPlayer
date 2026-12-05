@@ -10,3 +10,21 @@ An iPhone/iPad follower for a Mac SyncPlayer master (protocol 1, `docs/protocol.
 - N on the master (0.2.1): the iPad/iPhone shows a big name card (device name, IP, seat) while the master has N on, like the Mac followers. follow-log.csv has an `ident` column (1 while shown).
 - Show from the master (0.2.2): when the master names its show in the beacon (docs/protocol.md "Show sharing"), the app fetches it, keeps it in Application Support/received, and opens it; seats added on the master appear here. Movies are looked up by name in the folder of the show opened here (else Documents), so the footage must still be on the device. Opening a show by hand keeps it until the master's show changes again. Movie and mask paths of the received show are cut to file names. There is no key: use it only on the exhibition's own closed network.
 - Every machine (0.2.2): when the master gives its device list (beacon `dv`, docs/protocol.md "Device list"), the info panel lists every machine (♛ master, ▶ this iPad with its own offset), asked every 2 s while the panel is shown.
+
+## iOS だけで使う / Use iOS without a Mac
+
+[日本語](#ios-だけで使うmac-なし) | [English](#use-ios-without-a-mac)
+
+<!-- 機能が入ったら確かめる -->
+
+### iOS だけで使う（Mac なし）
+
+- **1台:** SyncFollower を開き、情報パネルで「Master」をタップして再生ボタン（▶）を押します。同梱の13秒のカウンター映像が流れます。
+- **2台:** 同じ Wi-Fi に接続し、ローカルネットワークの許可を求められたら許可します。1台目で上の操作を行い、2台目でアプリを開くと、自動でマスターに追従します。
+- マスターのアプリは前面に表示し、画面を点灯したままにします。バックグラウンドでは停止します。
+
+### Use iOS without a Mac
+
+- **One device:** Open SyncFollower, tap **Master** in the information panel, then tap Play (▶) to play the bundled 13-second counter video.
+- **Two devices:** Connect both to the same Wi-Fi network and allow Local Network access if prompted. Start playback on the first device, then open SyncFollower on the second. It follows the master automatically.
+- Keep the master app in the foreground and its screen awake. It stops in the background.
