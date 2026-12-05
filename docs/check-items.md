@@ -51,10 +51,10 @@
 | C-3 | 形の線の途中に点を足しても形が変わらない | `testInsertPointKeepsTheCurve`、`testInsertPointClampsT` |
 | C-4 | 「形に合わせる」で矩形が縮んでも、形の映像上の位置は変わらない。反転の形は縮めない | `testFitRectToShapeKeepsPlace` |
 | C-5 | 形が変わると shapeKey が変わる（マスク絵の作り直し） | `testShapeKey` |
-| C-6 | 1 つの映像に Slice は 1 つ、レイヤーは映像の Slice を出す。四隅・メッシュは残る | `testEnforceOneCut`、`testEnforceOneCutKeepsTheLook` |
-| C-7 | 複数 Slice の古いショーは、Slice ごとの映像に分かれて見た目が変わらない | `testSplitLegacyCuts` |
-| C-8 | 複製した映像は自分の Slice（新しい id）を持つ | `testCloneClipWithCut` |
-| C-9 | 映像を替えたとき、新しい映像の Slice を取る（無ければ形を写す） | `testReplaceLayerClip` |
+| C-6 | Slice はレイヤーに属し、ファイルのレイヤーの `cut` に保存する | `testLayerOwnsItsCutInTheFile` |
+| C-7 | 古いショーでは、参照していた Slice を各レイヤーに移す。素材項目は増えず、同じ Slice を参照していたレイヤーも個別に編集できる | `testMigrateCutsToLayers` |
+| C-8 | レイヤーの複製には新しい id の Slice を割り当て、元のレイヤーと個別に編集できる | `testCutIDsAreUnique` |
+| C-9 | レイヤーの映像を差し替えても、Slice と他のレイヤープロパティを保持する。Slice がなかったレイヤーはそのまま | `testReplaceLayerClip`、`testReplaceLayerClipKeepsEveryProperty`、`testSetLayerClipKeepsPropertiesInTheApp` |
 | C-10 | 形に沿ったメッシュ: 点の数・0〜1・丸い形は警告 0 | `testMeshFitNodes` |
 | C-11 | 深いへこみの形では警告の数が 0 より大きい | `testMeshFitWarnsOnDeepU` |
 | C-11b | メッシュを Slice に合わせて解除すると、合わせる前の点とハンドルに戻る。点の数を変えると記録が消える | `testMeshFitRelease` |
@@ -76,6 +76,7 @@
 | N-7 | 列見出し: 昇順 → 降順 → 元の順 | `testNextSort` |
 | N-8 | ポートは 47800・47801 のまま | `testPorts` |
 | N-9 | マスターは MasterClock（Mac の Transport か iOS の再生）だけで動く: 再生・止める・頭出し・ping への返事・新しいマスターに譲る | `testStartsFromThePlayerAndControlsTheSchedule`・`testAnswersAPingWithItsClock`・`testStepsDownForANewerMaster` |
+| N-10 | iPhone・iPad（ブロードキャストを聞けない）にはマスターがビーコンを直接（ユニキャストで）送る。Mac・Windows には送らない | `testSendsTheBeaconStraightToIOSDevices` |
 
 ### L: レイヤーの順番とフォルダ（自動）
 
@@ -113,6 +114,7 @@
 | D-8 | README・ガイドのリンク先がリポジトリにある |
 | D-9 | どこからも始まらない編集モードが無い（今は `.mesh` が既知） |
 | D-10 | 主な機能の名前（Slice・Seat Map・Mesh・Edge Blend・素材をまとめる）がガイドにある（今は Slice が既知） |
+| D-11 | C-6〜C-9 が参照する Slice の回帰試験が `CutTests.swift` にある |
 
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
@@ -122,7 +124,7 @@ U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物の�
 |---|---|---|
 | U-1 | ショーを開く | アプリが起動して /status に答える、Screen とレイヤーの数が合う（`tools/ui-smoke.sh` が自動で確かめる。CI の `ui-smoke`） |
 | U-2 | 素材を入れる | Footage で映像を足す・フォルダに入れる・外す → 一覧と Layers の表示が合う、外す前に使っている所が出る |
-| U-3 | Slice | Footage の Slices で矩形を作る → Layers に出す → プレビューで形が出る。点の追加・削除・形ごと動かす |
+| U-3 | Slice | Layers でレイヤーを選び Properties の Slice 欄で矩形・形を作る → そのレイヤーの形が Preview に出る。点の追加・削除・形ごと動かす |
 | U-4 | 画面の調整 | E・W で点を動かす、0 で戻す → プレビューと Screen の窓が同じ形。ラベル・格子・Esc で終える |
 | U-5 | Seat | Seat Map で Seat を足す・名前・消す。別の機器を動かす（機器が無いときは確認できる範囲のみ） |
 | U-6 | 同期 | マスターで再生・停止・←→・↑↓ → 時刻とフォロワーの表示（もう 1 台があるとき） |
@@ -151,7 +153,7 @@ Windows 版（`cross/win-player`）には回帰項目と `cargo test` がすで�
 |---|---|
 | S-4（同じ id の Seat・Screen・レイヤー） | 同じ id を含むショーを読んだあと id が重ならない（Mac は 12/4 に直した） |
 | S-5・L-1〜L-7（フォルダと順番） | 乱数の操作（手前へ・奥へ・ドロップ・フォルダの出し入れ）を 200 通り流して、レイヤーが増減せずフォルダの塊が離れない |
-| C-6・C-7（1 映像 1 Slice、古いショーの分割） | 複数 Slice の古いショーが、Mac と同じ結果に分かれる |
+| C-6・C-7（レイヤーごとの Slice と旧形式の移行） | 古いショーを開くと、参照していた Slice が各レイヤーに移り、形が Mac と一致する |
 | P-6（Mac と同じ結果） | `cross/win-player/test/*.syncshow` を Mac の `Show` でも読み、Slice・四隅・メッシュの数値が同じ |
 | N-1・N-3 | `cross/proto` の知らせと時計の試験は既にある。null を書かない・古い知らせが読めることを足す |
 
@@ -183,9 +185,11 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-9 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-10 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
+
+For C-6 through C-9, a Slice is stored on its layer as `cut`. Legacy shows copy the referenced Slice onto each layer without adding Footage entries. Duplicating a layer gives its Slice a new ID. Replacing a layer's clip preserves the Slice and the layer's other properties. D-11 verifies that these rows cite regression tests that exist in `CutTests.swift`.
 
 The Japanese table above lists tests worth adding on the Windows side (same ids / folder order / Slice rules and the shared sample shows read by both); the Windows thread decides.
 

@@ -46,6 +46,19 @@ final class Master {
     /// Show sharing: the TCP service (nil when the port is taken) and what the beacon says about it.
     private var showServer: ShowServer?
     private var sharedRef: ShowRef?
+    /// iPhones and iPads cannot hear broadcast without an entitlement Apple grants on request, so they find
+    /// a master by Bonjour (`_syncplayer._udp`, docs/protocol.md "Finding a master without broadcast") and
+    /// ping it; the master then sends its beacon to each of them by unicast too (guarded by lock).
+    static let bonjourType = "_syncplayer._udp."
+    private var bonjour: NetService?
+    private var unicastTo: [String: (addr: sockaddr_in, at: Double)] = [:]
+    /// How long a device that stopped pinging still gets the beacon.
+    static let unicastFor = 10.0
+    /// Devices that get the beacon by unicast as well: the iOS app (its pings say os "ios", or an older
+    /// version only ends its version with "-ios"). Others hear the broadcast.
+    static func wantsUnicast(os: String?, ver: String?) -> Bool {
+        os == "ios" || (os == nil && (ver ?? "").hasSuffix("-ios"))
+    }
     /// Ask every Mac to show its name and screen numbers (read when announcing).
     var ident: () -> Bool = { false }
     /// Seats the master has given to machines (name → seat name), sent in every beacon.
@@ -97,6 +110,9 @@ final class Master {
         transport.clockOffset = { 0 }
         transport.schedule = schedule
         showServer = try? ShowServer()   // without it the master still runs, it just announces no show
+        let ns = NetService(domain: "local.", type: Master.bonjourType, name: "SyncPlayer " + String(id.prefix(8)), port: Int32(Ports.clock))
+        ns.publish()
+        bonjour = ns
 
         sock.onReceive = { [weak self] data, from in
             let t2 = hostNow()
@@ -115,7 +131,10 @@ final class Master {
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
                              file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, os: os, at: t2)
-                self.lock.lock(); self.peerTable[key] = p; self.lock.unlock()
+                self.lock.lock()
+                self.peerTable[key] = p
+                if Master.wantsUnicast(os: m.os, ver: m.ver) { self.unicastTo[key] = (UDPSocket.withPort(from, Ports.beacon), t2) }
+                self.lock.unlock()
             }
             var reply = Message(k: "q")
             reply.id = m.id; reply.t1 = m.t1; reply.t2 = t2
@@ -148,6 +167,7 @@ final class Master {
         timer?.invalidate(); timer = nil
         sock.close(); listen.close()
         showServer?.close(); showServer = nil
+        bonjour?.stop(); bonjour = nil
     }
 
     /// The show to hand out (nil = none). Main thread.
@@ -188,7 +208,11 @@ final class Master {
         if !name.isEmpty { m.name = name }
         if !ver.isEmpty { m.ver = ver }
         let data = m.encoded()
-        let targets = self.targets, sock = self.sock
+        let now = hostNow()
+        lock.lock()
+        unicastTo = unicastTo.filter { now - $0.value.at < Master.unicastFor }
+        let targets = self.targets + unicastTo.values.map { $0.addr }, sock = self.sock
+        lock.unlock()
         sendQueue.async { for t in targets { sock.send(data, to: t) } }
     }
 
