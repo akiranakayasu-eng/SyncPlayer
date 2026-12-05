@@ -551,6 +551,22 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.viewAudioChoices.map(\.id), Show.layerClipIDs(of: m.show.seats[1]))
     }
 
+    // E-8 A Pi box that names no seat goes to a free seat; a box already alone in its seat stays.
+    func testBoxWithoutSeatGoesToFreeSeat() {
+        let m = model()
+        m.isMaster = true   // master is in seat A
+        func box(_ seat: String?, chosen: Bool?) -> Master.Peer {
+            Master.Peer(name: "box-1", ver: "x", err: nil, warn: nil, file: nil, seat: seat, seatChosen: chosen, os: "linux", at: 0)
+        }
+        m.autoSeatPeers([box("", chosen: false)])
+        XCTAssertEqual(m.seatAssign["box-1"], "B", "no seat named: the free seat")
+        m.seatAssign = [:]
+        m.autoSeatPeers([box("B", chosen: false)])
+        XCTAssertNil(m.seatAssign["box-1"], "alone in its seat: stays")
+        m.autoSeatPeers([box("A", chosen: false)])
+        XCTAssertEqual(m.seatAssign["box-1"], "B", "in the master's seat: moved to the free one")
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
