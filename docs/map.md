@@ -28,7 +28,7 @@
 |---|---|---|
 | F1 ショーを作る | 練習用／映像を選ぶ → Screen・レイヤーができる → 保存 | S-8、S-15、U-1 |
 | F2 素材を入れる | Footage に足す・フォルダ・差し替え・外す | S-5、S-9、U-2 |
-| F3 Slice を作る | Footage で矩形・形・点の追加と削除 → レイヤーに出す | C-1〜C-9、U-3 |
+| F3 Slice を作る | Layers でレイヤーを選ぶ → Properties の Slice 欄で矩形・形・点を編集 → Preview で確認 | C-1〜C-9、U-3 |
 | F4 画面を調整する | 位置・大きさ・回転、四隅、メッシュ（Slice の形に合わせる）、切り取り、マスク、エッジブレンド | C-10〜C-14、S-11、S-12、U-4 |
 | F5 Seat を割り当てる | Seat Map で足す・名前・この Mac をその Seat に・別の機器を動かす | S-4、S-7、S-14、N-6、U-5 |
 | F6 同期する | マスター／フォロワー、時計合わせ、ループ、再生・停止・移動 | N-1〜N-5、S-6、U-6、P-1〜P-4 |
@@ -45,7 +45,7 @@
 | M-4 | Screen（出す窓・全画面・ディスプレイ） | Screens タブ | `OutputConfig`、`OutputWindow`、`AppModel.syncOutputs` | Win 同じ |
 | M-5 | レイヤー（順番・目・不透明度・名前・映像を替える） | Screens タブの Layers | `Layer`、`AppModel` の layer 系 | Win 同じ |
 | M-6 | フォルダ（Footage と Layers は別々、1 段だけ） | 各一覧 | `Folder`、`regroupLayers`、`AppModel` の Folder 系（2 組） | Win 同じ |
-| M-7 | Slice（1 つの映像に 1 つ。矩形と形） | Layers の Properties の Slice 欄（レイヤーを選ぶ） | `Cut`、`CutsView.swift`、`enforceOneCut` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
+| M-7 | Slice（レイヤーごとに独立した矩形と形） | Layers の Properties の Slice 欄、Preview 上のパス編集 | `Layer.cut`、`CutsView.swift`、`CutPathOverlay.swift`、`Show.migrateCutsToLayers` | Win は表示と編集、iOS・Pi は未対応（全体を出す） |
 | M-8 | 四隅・メッシュ・ベジェ（E、W、B） | プレビューの下の帯、Properties | `Warp.swift`、`EditOverlay.swift`、`MeshFit.swift` | Win 同じ。メッシュの曲線は Win 0.2 の次の版から |
 | M-9 | 切り取り・ぼかし・マスク | Properties | `DisplaySettings`、`Renderer` | Win 同じ |
 | M-10 | エッジブレンド（Screen ごと） | Properties の Screen | `EdgeBlend` | Win 同じ |
@@ -118,7 +118,7 @@ Other platforms: Windows player `cross/win-player` (Rust, egui), shared protocol
 |---|---|---|
 | F1 Make a show | practice show or pick movies → Screen and layers appear → save | S-8, S-15, U-1 |
 | F2 Add footage | add to Footage, folders, replace, remove | S-5, S-9, U-2 |
-| F3 Make a Slice | rectangle or shape in Footage, add / remove points → show it on a layer | C-1 to C-9, U-3 |
+| F3 Make a Slice | select a layer → edit its rectangle, shape and points in the Slice section of Properties → check it in Preview | C-1 to C-9, U-3 |
 | F4 Adjust the picture | position / scale / rotation, corner pin, mesh (follow the Slice shape), crop, mask, edge blend | C-10 to C-14, S-11, S-12, U-4 |
 | F5 Assign Seats | add, rename, make this Mac a Seat, move another machine in the Seat Map | S-4, S-7, S-14, N-6, U-5 |
 | F6 Sync | master / follower, clock, loop, play / stop / seek | N-1 to N-5, S-6, U-6, P-1 to P-4 |
@@ -128,6 +128,8 @@ Other platforms: Windows player `cross/win-player` (Rust, egui), shared protocol
 ### 3. Feature list (what is where)
 
 See the Japanese table above (M-1 to M-22): each row gives the feature, where it is on screen, the source file, and what other platforms do. IDs are shared, so a check item can name "M-7".
+
+M-7 stores each Slice on its layer as `Layer.cut`. Open the Slice section in Properties to edit it, or edit its existing paths in Preview. Replacing the layer's clip preserves its Slice.
 
 ### 4. Spec drift (README, guide, code, requests)
 
