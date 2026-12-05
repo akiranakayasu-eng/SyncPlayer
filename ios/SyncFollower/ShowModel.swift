@@ -35,7 +35,7 @@ struct ShowFile {
             return c
         }
     }
-    struct Output { var name: String; var layers: [Layer] }
+    struct Output { var id: String; var name: String; var layers: [Layer] }
     struct Seat { var id: String; var name: String; var outputs: [Output]; var audioClip: String?; var audioOn: Bool? }
     var id: String
     /// The .syncshow file itself (handed out as it is, paths cut to names, when this device is the master).
@@ -91,7 +91,7 @@ struct ShowFile {
                     return Layer(clipID: cid, visible: (l["visible"] as? Bool) ?? true,
                                  opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut)
                 }
-                return Output(name: (o["name"] as? String) ?? "Screen", layers: layers)
+                return Output(id: (o["id"] as? String) ?? "", name: (o["name"] as? String) ?? "Screen", layers: layers)
             }
             seats.append(Seat(id: (s["id"] as? String) ?? "seat\(k)", name: (s["name"] as? String) ?? "A",
                               outputs: outs, audioClip: s["audioClip"] as? String, audioOn: s["audioOn"] as? Bool))
