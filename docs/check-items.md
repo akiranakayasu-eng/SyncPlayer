@@ -76,6 +76,7 @@
 | N-8 | ポートは 47800・47801 のまま | `testPorts` |
 | N-9 | マスターは MasterClock（Mac の Transport か iOS の再生）だけで動く: 再生・止める・頭出し・ping への返事・新しいマスターに譲る | `testStartsFromThePlayerAndControlsTheSchedule`・`testAnswersAPingWithItsClock`・`testStepsDownForANewerMaster` |
 | N-10 | iPhone・iPad（ブロードキャストを聞けない）にはマスターがビーコンを直接（ユニキャストで）送る。Mac・Windows には送らない | `testSendsTheBeaconStraightToIOSDevices` |
+| N-11 | Pi のフォロワーは 2 秒ごとに素材名・長さを含まない `h` を送り、受信した `h` を無視する / A Pi follower sends `h` every 2 s without movie name or duration and ignores incoming `h` | `box/test_syncbox.py: PresenceTests` |
 
 ### L: レイヤーの順番とフォルダ（自動）
 

@@ -13,6 +13,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import footage  # noqa: E402
@@ -664,7 +665,7 @@ class ReportTests(unittest.TestCase):
         mt.duration = ft.duration = 20.0
         m = sb.Master(reader, mt, name="master", file_label="a.mp4", broadcast="127.255.255.255",
                       extra_targets=[], since=time.time())
-        f = sb.Follower(reader, ft, file_label="a.mp4",
+        f = sb.Follower(reader, ft, file_label="a.mp4", broadcast="127.0.0.1",
                         report=lambda: {"name": "box-1", "ver": "syncbox-0.1.0", "os": "linux",
                                         "err": 0.8, "seat": "左", "file": "a.mp4"})
         try:
@@ -679,6 +680,67 @@ class ReportTests(unittest.TestCase):
             f.stop()
             m.stop()
             reader.running = False
+
+
+class PresenceTests(unittest.TestCase):
+    def setUp(self):
+        isolated_ports(self)
+
+    def follower(self, report, broadcast="127.0.0.1"):
+        with mock.patch.object(sb, "udp_socket") as udp_socket, mock.patch.object(sb.threading, "Thread"):
+            f = sb.Follower(mock.Mock(), sb.Timeline(), file_label="movie.mp4",
+                            report=report, broadcast=broadcast)
+        udp_socket.assert_any_call(0, broadcast=True)
+        self.addCleanup(f.stop)
+        return f
+
+    def test_presence_uses_ping_report_without_movie_fields(self):
+        seat = None
+        report = sb.make_report(name="box-1", file_label="movie.mp4", seat=lambda: seat,
+                                version="syncbox-0.1.0", stats=lambda: (1.5, True),
+                                power=lambda: None, extra_warn=lambda: "footage pending", black=True)
+        f = self.follower(report)
+        f._announce_presence()
+        packet, addr = f.clock_sock.sendto.call_args.args
+        self.assertEqual(addr, ("127.0.0.1", sb.BEACON_PORT))
+        self.assertEqual(json.loads(packet), {"k": "h", "name": "box-1", "ver": "syncbox-0.1.0",
+                                              "os": "linux", "screens": 1, "sc": False,
+                                              "err": 1.5, "warn": "footage pending"})
+        seat = "B"
+        f._announce_presence()
+        packet, _ = f.clock_sock.sendto.call_args.args
+        self.assertEqual(json.loads(packet)["seat"], "B")
+        self.assertNotIn("sc", json.loads(packet))
+
+    def test_follower_ignores_presence_even_if_it_has_a_schedule(self):
+        f = self.follower(lambda: {})
+        packet = sb.encode({"k": "h", "name": "box-2", "mid": "other", "since": 1,
+                            "s": sb.Schedule(1, True, 0.0, 0.0).to_json()})
+        f._on_beacon(packet, ("127.0.0.1", sb.BEACON_PORT), 1000.0)
+        self.assertIsNone(f.master_addr)
+        self.assertIsNone(f.master_id)
+        self.assertIsNone(f.timeline.snapshot()[0])
+        f.clock_sock.sendto.assert_not_called()
+
+    def test_presence_runs_every_two_seconds_without_a_master_and_stops(self):
+        f = self.follower(lambda: {"name": "box-1", "ver": "v", "os": "linux", "screens": 1},
+                          broadcast="255.255.255.255")
+        ticks = iter((1000.0, 1000.1, 1002.0, 1002.1, 1004.0, 1004.1, 1006.0))
+        now = 999.9
+        sent = []
+
+        def sleep(_seconds):
+            nonlocal now
+            now = next(ticks)
+            if now == 1006.0:
+                f.stop()
+
+        f.clock_sock.sendto.side_effect = lambda data, addr: sent.append((now, json.loads(data)["k"], addr))
+        with mock.patch.object(sb, "host_now", side_effect=lambda: now), mock.patch.object(sb.time, "sleep", sleep):
+            f._loop()
+        self.assertEqual(sent, [(t, "h", (host, sb.BEACON_PORT))
+                                for t in (1000.0, 1002.0, 1004.0)
+                                for host in ("255.255.255.255", "127.0.0.1")])
 
 
 class FootageWiringTests(unittest.TestCase):
@@ -742,6 +804,7 @@ class FootageWiringTests(unittest.TestCase):
 
     def test_a_mac_masters_footage_is_found_by_the_show_port(self):
         """SyncPlayer on Mac has no `fs`; its footage answers on the show's TCP port (`dv`, else `sh.port`)."""
+        isolated_ports(self)
         for beacon, expect in (({"dv": 47802}, 47802), ({"sh": {"port": 47810, "rev": "x"}}, 47810),
                                ({"dv": 47802, "sh": {"port": 47810}}, 47802), ({}, None), ({"dv": 0}, None),
                                ({"dv": True}, None)):
@@ -749,9 +812,9 @@ class FootageWiringTests(unittest.TestCase):
             try:
                 msg = {"k": "b", "s": sb.Schedule(1, True, 0.0, 0.0, 20.0).to_json(),
                        "mid": "m", "since": 1.0, **beacon}
-                f._on_beacon(sb.encode(msg), ("10.0.0.5", 47800), sb.host_now())
+                f._on_beacon(sb.encode(msg), ("127.0.0.1", sb.BEACON_PORT), sb.host_now())
                 got = f.footage_ref()
-                self.assertEqual(got, ("10.0.0.5", expect, None) if expect else None, beacon)
+                self.assertEqual(got, ("127.0.0.1", expect, None) if expect else None, beacon)
             finally:
                 f.stop()
 
@@ -787,7 +850,8 @@ class FootageWiringTests(unittest.TestCase):
                           extra_targets=[], since=time.time(),
                           footage_fs=lambda: store.fs(server.port))
             stop = threading.Event()
-            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0}
+            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0,
+                 "broadcast": "127.0.0.1"}
             result = {}
             t = threading.Thread(target=lambda: result.update(ok=sb.wait_for_footage(o, os.path.join(dst, "movie.mp4"), reader, stop, poll=0.1)),
                                  daemon=True)
@@ -806,11 +870,13 @@ class FootageWiringTests(unittest.TestCase):
                 reader.running = False
 
     def test_waiting_for_footage_ends_when_stopped(self):
+        isolated_ports(self)
         with tempfile.TemporaryDirectory() as tmp:
             reader = sb.Reader()
             reader.start()
             stop = threading.Event()
-            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0}
+            o = {"name": "box-9", "seat": None, "fetchAll": False, "fetchMBps": 8, "fetchReserveMB": 0,
+                 "broadcast": "127.0.0.1"}
             threading.Timer(0.5, stop.set).start()
             try:
                 self.assertFalse(sb.wait_for_footage(o, os.path.join(tmp, "movie.mp4"), reader, stop, poll=0.1))
@@ -1238,18 +1304,19 @@ class SeatTests(unittest.TestCase):
         self.assertIsNone(sb.fetch_show(("127.0.0.1", port, "0" * 16, len(body))))
 
     def test_the_follower_reads_its_seat_and_the_show_from_the_beacon(self):
+        isolated_ports(self)
         reader = sb.Reader()
         f = sb.Follower(reader, sb.Timeline(), file_label="a.mp4", name="box-1")
         self.addCleanup(f.stop)
         beacon = {"k": "b", "mid": "m", "since": 1.0, "s": sb.Schedule(1, False, 0.0, 0.0, 20.0).to_json(),
                   "sa": {"box-1": "B", "other": "A"}, "ss": {"box-1": "B2", "other": "A1"}, "sh": {"id": "x", "rev": "r1", "size": 10, "port": 47802}}
-        f._on_beacon(sb.encode(beacon), ("192.0.2.1", 1), sb.host_now())
+        f._on_beacon(sb.encode(beacon), ("127.0.0.1", sb.BEACON_PORT), sb.host_now())
         self.assertEqual(f.assigned, "B")
         self.assertEqual(f.screen, "B2")
         del beacon["ss"]
-        f._on_beacon(sb.encode(beacon), ("192.0.2.1", 1), sb.host_now())
+        f._on_beacon(sb.encode(beacon), ("127.0.0.1", sb.BEACON_PORT), sb.host_now())
         self.assertIsNone(f.screen)                                        # not named: the first screen
-        self.assertEqual(f.show, ("192.0.2.1", 47802, "r1", 10))
+        self.assertEqual(f.show, ("127.0.0.1", 47802, "r1", 10))
 
 
 if __name__ == "__main__":
