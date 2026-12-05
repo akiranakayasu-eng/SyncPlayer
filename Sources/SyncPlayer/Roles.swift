@@ -34,6 +34,8 @@ final class Master {
     var ident: () -> Bool = { false }
     /// Seats the master has given to machines (name → seat name), sent in every beacon.
     var assign: () -> [String: String] = { [:] }
+    /// The seat and screen the master is editing when it looks at another seat (seat name, screen id), sent in every beacon.
+    var editing: () -> [String]? = { nil }
     /// This Mac's name and app version, sent in the beacon.
     var name = ""
     var ver = ""
@@ -164,6 +166,7 @@ final class Master {
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
         let a = assign(); if !a.isEmpty { m.sa = a }
+        if let e = editing() { m.se = e }
         if let r = sharedRef { m.sh = r }
         if showServer != nil { m.dv = Int(ShowShare.port) }
         if !name.isEmpty { m.name = name }
@@ -291,6 +294,8 @@ final class Follower {
     var onMasterHost: ((String, Int) -> Void)?
     /// The seats the master gave to machines (beacon `sa`).
     var onSeatAssign: (([String: String]) -> Void)?
+    /// The seat and screen the master is editing (beacon `se`).
+    var onEditing: (([String]) -> Void)?
     private var fetchingDevices = false
     private var nextDevicesAt = 0.0
     private var fetching = false
@@ -352,6 +357,7 @@ final class Follower {
                 self.masterIdent = m.ident ?? false
                 self.masterName = m.name
                 if let a = m.sa { self.onSeatAssign?(a) }
+                if let e = m.se { self.onEditing?(e) }
                 self.masterVer = m.ver
                 self.masterAddr = UDPSocket.withPort(from, Ports.clock)
                 if let sh = m.sh { self.fetchShow(sh, host: host) }

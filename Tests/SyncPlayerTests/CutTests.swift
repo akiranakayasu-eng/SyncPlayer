@@ -438,4 +438,31 @@ final class EditOtherSeatTests: XCTestCase {
         m.addLayer(clip: "c9")
         XCTAssertEqual(m.show.seats[0].outputs[0].layers.last?.clipID, "c9")
     }
+
+    // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
+    func testMasterEditingSelectionReachesTheSeatsPC() {
+        let m = model()
+        m.isMaster = true
+        XCTAssertNil(m.editingBeacon, "own seat: nothing to say")
+        m.viewSeat("sB")
+        XCTAssertEqual(m.editingBeacon, ["B", "o3"])
+        m.viewSeat(nil)
+        XCTAssertNil(m.editingBeacon)
+
+        let f = model()
+        f.isMaster = false
+        var s = Fixtures.richShow()
+        s.seatID = "sB"
+        var o4 = OutputConfig(name: "Screen 2"); o4.id = "o4"
+        s.seats[1].outputs.append(o4)
+        f.show = s
+        f.selectedOutput = "o3"
+        f.applyEditing(["A", "o1"])
+        XCTAssertEqual(f.selectedOutput, "o3", "another seat's screen is not selected here")
+        f.applyEditing(["B", "o4"])
+        XCTAssertEqual(f.selectedOutput, "o4")
+        f.selectedOutput = "o3"
+        f.applyEditing(["B", "o4"])
+        XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
+    }
 }
