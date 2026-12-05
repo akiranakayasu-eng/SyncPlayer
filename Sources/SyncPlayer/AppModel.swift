@@ -28,6 +28,20 @@ struct StatusLine: Equatable, Identifiable {
     var fix: String? = nil
 }
 
+/// A row of the Footage list: a folder (with its movie count) or a movie.
+enum FootageRow: Identifiable {
+    case folder(Folder, Int)
+    case clip(Clip, inFolder: Bool)
+    var id: String { switch self { case .folder(let f, _): return "folder:" + f.id; case .clip(let c, _): return c.id } }
+}
+
+/// A row of the Layers list: a folder (movie count, all hidden) or a layer.
+enum LayerRow: Identifiable {
+    case folder(Folder, count: Int, allHidden: Bool)
+    case layer(Layer, inFolder: Bool)
+    var id: String { switch self { case .folder(let f, _, _): return "folder:" + f.id; case .layer(let l, _): return l.id } }
+}
+
 /// The app: the show, the playback (transport + master/follower), the output windows and the control window.
 final class AppModel: ObservableObject {
     var opts: Options
@@ -35,21 +49,36 @@ final class AppModel: ObservableObject {
     let status = StatusModel()
 
     @Published var show = Show() { didSet { showDidChange(oldValue) } }
-    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; fixSelection(); redrawOverlays() } } }
+    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; layerDeselected = false; fixSelection(); redrawOverlays() } } }
     @Published var selectedLayer: String? = nil {
         didSet {
             if selectedLayer != oldValue { selectedHandle = 0; redrawOverlays() }
+            if selectedLayer != nil { layerDeselected = false; selectedLayerFolder = nil }
             // Chosen from the preview, L or a menu (not a click in the list): the ⌘/⇧ group and
             // the delete target no longer match what is shown (check 39).
             if !rowClicking && selectedLayer != oldValue { layerPicks = []; deleteTarget = nil; arrowTarget = nil }
         }
     }
-    private var rowClicking = false
+    var rowClicking = false
+    /// Nothing is selected on purpose (a click on empty space in the preview, or the selected layer
+    /// was hidden; Akira 2026-12-03): fixSelection does not pick the front layer again.
+    private var layerDeselected = false
+    /// Select nothing, like Illustrator's click on empty artboard / Deselect All.
+    func deselectLayers() {
+        layerDeselected = true
+        layerPicks = []
+        selectedLayer = nil
+        redrawOverlays()
+    }
     /// Several layers picked with ⌘ / ⇧ click (empty = just selectedLayer). Same for clips.
-    @Published var layerPicks: Set<String> = []
+    @Published var layerPicks: Set<String> = [] { didSet { if (oldValue.count > 1) != (layerPicks.count > 1) { redrawOverlays() } } }
     @Published var selectedClip: String? = nil
+    /// The Cut selected under the selected footage.
+    @Published var selectedCut: String? = nil
     @Published var clipPicks: Set<String> = []
-    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; redrawOverlays() } }
+    @Published var editMode: EditMode = .none { didSet { selectedHandle = 0; bezierAnchor = 0; redrawOverlays() } }
+    /// Bezier mode: the mesh point whose handles show.
+    var bezierAnchor = 0
     @Published var selectedHandle = 0 { didSet { redrawOverlays() } }
     @Published var isMaster = false
     @Published var audioOn = false
@@ -82,15 +111,22 @@ final class AppModel: ObservableObject {
     /// layers show around it (Akira 2026-11-26).
     func fitPreviewToLayer() {
         guard let i = selectedLayerIndex, let box = previewBox else { notify(L("レイヤーを選んでください", "Select a layer")); return }
-        guard let r = layerBox(show.outputs[i.o].layers[i.l], viewAspect: box.aspect) else { return }
+        guard let r = layerBox(editOutputs[i.o].layers[i.l], viewAspect: box.aspect) else { return }
         box.focus(r)
+    }
+
+    /// Width over height of the picture a layer places: its movie, or the part of it a Cut takes
+    /// (16:9 while the movie's size is not known yet).
+    func layerAspect(_ l: Layer) -> Double {
+        let a = transport.frames[l.clipID]?.aspect ?? 0
+        let video = a > 0 ? a : 16.0 / 9.0
+        return show.cut(of: l)?.aspect(video: video) ?? video
     }
 
     /// Where a layer lands in its output (normalized, 0,0 bottom-left): the box around its corners and mesh.
     func layerBox(_ l: Layer, viewAspect: Double) -> CGRect? {
         let s = l.look
-        var video = 16.0 / 9.0
-        if let a = transport.frames[l.clipID]?.aspect, a > 0 { video = a }
+        let video = layerAspect(l)
         let q = Warp.corners(s, viewAspect: viewAspect, videoAspect: video)
         let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: viewAspect)
         var lo = SIMD2<Double>(.infinity, .infinity), hi = -lo
@@ -104,10 +140,30 @@ final class AppModel: ObservableObject {
     /// Layer name and file name, large, on every visible layer of the preview and the outputs
     /// (T, or the tag under the preview; this Mac only. Akira 2026-11-26).
     @Published var showLabels = false { didSet { redrawOverlays() } }
-    /// The selected layer's outline on the preview (B, on by default, kept per Mac; Akira 2026-11-26).
-    /// Only on the preview, so it never reaches the projectors.
-    @Published var showSelection = UserDefaults.standard.object(forKey: "ui.showSelection") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(showSelection, forKey: "ui.showSelection"); redrawOverlays() }
+    /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
+    /// left drag edits the selected layer (E), like Illustrator's selection tool (Akira 2026-12-02;
+    /// B, the outline switch, is folded into E). Only on the preview.
+    @Published var handTool = false {
+        didSet {
+            redrawOverlays()
+            if let ov = preview?.overlay { ov.window?.invalidateCursorRects(for: ov) }
+        }
+    }
+    /// The Cut-path mode of the preview: the selected layer's Cut paths are drawn on the picture and their points
+    /// and handles are dragged there (Akira 2026-12-05).
+    @Published var cutPathMode = false { didSet { redrawOverlays() } }
+    /// Whether the selected layer shows a Cut that has a path to edit.
+    var selectedLayerHasCutPath: Bool {
+        guard let i = selectedLayerIndex, let c = show.cut(of: editOutputs[i.o].layers[i.l]) else { return false }
+        return !c.shape.isEmpty || !c.more.isEmpty
+    }
+    /// The preview's background behind the layers: 0 black, 1 white, 2 transparency grid (Akira
+    /// 2026-12-03). Only the preview; the Screens stay black. Kept between launches.
+    @Published var previewBackground = UserDefaults.standard.integer(forKey: "previewBackground") {
+        didSet {
+            preview?.renderer.background = previewBackground
+            UserDefaults.standard.set(previewBackground, forKey: "previewBackground")
+        }
     }
     var showHelp = false
     /// Info text on windowed outputs (shown unless I hides it).
@@ -163,13 +219,13 @@ final class AppModel: ObservableObject {
     /// e.g. from the command line or at login, so outputs still cover the menu bar then).
     private var leftFront = false
     /// Info settings before H showed the key list (restored when it is closed).
-    private var helpSaved: (Bool, Bool)?
-    private var message = ""
-    private var messageUntil = 0.0
+    var helpSaved: (Bool, Bool)?
+    var message = ""
+    var messageUntil = 0.0
     private var saveWork: DispatchWorkItem?
     private var tickTimer: Timer?
     private var logTimer: Timer?
-    private var keyMonitor: Any?
+    var keyMonitor: Any?
 
     /// Every key, in groups: shown in the key list window (Help menu) and, as text, on the outputs with H.
     static var keyGroups: [KeyGroup] { [
@@ -189,8 +245,10 @@ final class AppModel: ObservableObject {
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
-            KeyItem(key: "B", what: L("選んだレイヤーの枠（プレビュー）", "Selected layer outline (preview)")),
+            KeyItem(key: "V", what: L("選択ツール（既定）: 左ドラッグで素材を動かす・回す（プレビューだけ）", "Selection tool (default): left drag moves or turns a layer (preview only)")),
+            KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
+            KeyItem(key: "⌘C  ⌘V", what: L("Layers で選んだレイヤーを複製（元の手前に重ねる）", "In Layers: copy the picked layers (stacked in front of the originals)")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
             KeyItem(key: "D", what: L("次のディスプレイへ", "Next display")),
@@ -204,8 +262,8 @@ final class AppModel: ObservableObject {
             KeyItem(key: "[  ]", what: L("回転", "Rotate")),
             KeyItem(key: "0", what: L("戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"))]),
         KeyGroup(title: "Editing Warps", keys: [
-            KeyItem(key: "E", what: L("四隅の変形", "Corner pin")),
-            KeyItem(key: "W", what: L("曲面メッシュ", "Mesh")),
+            KeyItem(key: "E", what: L("変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、⇧ または ⌥ +角の点で縦横比を保って全体を拡大縮小（中心から）、⇧ で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, ⇧ or ⌥ on a point to scale everything with the aspect kept (about the middle), ⇧ for axis / 15°")),
+            KeyItem(key: "W / B", what: L("曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、四角いハンドルをドラッグで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles, drag a square one to bend the curve; 0 resets points and handles")),
             KeyItem(key: "Tab", what: L("次の点", "Next point")),
             KeyItem(key: "↑ ↓ ← →", what: L("点を 1 px 動かす（左の一覧を押したあとは ↑ ↓ は一覧の行。プレビューを押すと点に戻る）", "Move the point 1 px (after a click in a left list, ↑ ↓ move its rows; click the preview to move points again)")),
             KeyItem(key: "⇧ + ↑ ↓ ← →", what: L("点を 10 px 動かす", "Move the point 10 px"))]),
@@ -338,6 +396,7 @@ final class AppModel: ObservableObject {
         audioOn = opts.audio ?? show0.audioOn ?? startMaster
 
         buildControlWindow()
+        tellMissingDataFolder()
         watchUse()
         applyTheme()
         show = show0
@@ -373,6 +432,8 @@ final class AppModel: ObservableObject {
         // The app's file name carries its version, so after an update the login item may still name
         // the old file: enter this one again when Open at Login was on (check 63 M1: also when it was
         // turned on in 0.3.4, which did not remember it).
+        Relaunch.clearMarker()
+        if Relaunch.wanted { Relaunch.apply(true) }   // the file names this version's app
         if SMAppService.mainApp.status == .enabled { UserDefaults.standard.set(true, forKey: "login.wanted") }
         if UserDefaults.standard.bool(forKey: "login.wanted") {
             try? SMAppService.mainApp.register()
@@ -402,7 +463,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
-    private func buildMenu() {
+    func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
         main.addItem(appItem)
@@ -415,7 +476,10 @@ final class AppModel: ObservableObject {
         main.addItem(fileItem)
         let file = NSMenu(title: L("ファイル", "File"))
         file.addItem(MenuAction.item(L("開く…", "Open…"), key: "o") { [weak self] in self?.openShow() })
+        file.addItem(MenuAction.item(L("新規ショー…", "New Show…"), key: "n") { [weak self] in self?.newShow() })
+        file.addItem(MenuAction.item(L("いまのショーをクリア…", "Clear This Show…"), key: "") { [weak self] in self?.clearShow() })
         file.addItem(MenuAction.item(L("別名で保存…", "Save As…"), key: "s") { [weak self] in self?.saveShowAs() })
+        file.addItem(storageMenuItem())
         file.addItem(.separator())
         let col = MenuAction.item(L("素材をまとめる…", "Collect Files…"), key: "e") { [weak self] in self?.showCollectWindow() }
         col.keyEquivalentModifierMask = [.command, .shift]
@@ -475,7 +539,7 @@ final class AppModel: ObservableObject {
             w.title = "Seat Map"
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("SeatMap")
-            w.contentView = NSHostingView(rootView: SeatMapView(model: self))
+            w.contentView = NSHostingView(rootView: SeatMapView(model: self).toggleStyle(CheckLabelToggleStyle()))
             if w.frame.origin == .zero { w.center() }
             seatMapWindow = w
         }
@@ -495,7 +559,7 @@ final class AppModel: ObservableObject {
         seatMapWindow?.makeKeyAndOrderFront(nil)
     }
 
-    private var keyWindow: NSWindow?
+    var keyWindow: NSWindow?
     /// The key list in its own window (Help menu > キー一覧, ⌘/).
     func showKeyWindow() {
         if keyWindow == nil {
@@ -515,9 +579,11 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
-        if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
+        refreshMeshFits()
+        if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip
+            || Show.soundClip(of: show.seat) != Show.soundClip(of: old.seat)
             || show.audioVolume != old.audioVolume || show.audioDevice != old.audioDevice
         if show.audioOn != old.audioOn, let a = show.audioOn, a != audioOn, opts.audio == nil { audioOn = a; soundChanged = true }
         if soundChanged { applyAudio() }
@@ -630,6 +696,78 @@ final class AppModel: ObservableObject {
         return peers.filter { $0.seat == n }.count + (show.seat.name == n ? 1 : 0) > 1
     }
 
+    /// The master's seat assignments for other machines (name → seat name), sent in every beacon
+    /// while this Mac is master. A machine named here switches to that seat (Akira 2026-12-04).
+    var seatAssign: [String: String] = [:]
+    /// What this follower last applied (so a seat it picked by hand afterwards is not undone every beacon).
+    private var lastSeatAssign: String?
+
+    /// Whether this Mac's seat was chosen (given with --seat, or picked and remembered); nil when the show
+    /// has one seat. A Mac that only took the first seat as a default says false, so the master can move it.
+    var seatIsChosen: Bool? {
+        guard show.seats.count > 1 else { return nil }
+        if opts.seat != nil { return true }
+        return ShowStore.rememberedSeat(show) == show.seatID
+    }
+
+    /// Master only: one machine to a seat. A machine that has not chosen a seat (it took the first one as
+    /// its default) goes to the first free seat when another machine is already in its seat; a seat chosen
+    /// on purpose (a spare placed beside another machine) is never moved (Akira 2026-12-04).
+    private func autoSeatPeers(_ ps: [Master.Peer]) {
+        guard isMaster, show.seats.count > 1 else { return }
+        var taken: [String: Int] = [show.seat.name: 1]
+        for p in ps where p.seatChosen != false { if let s = p.seat { taken[s, default: 0] += 1 } }
+        let unchosen = ps.filter { $0.seatChosen == false && $0.seat != nil && $0.os != "linux" }.sorted { $0.name < $1.name }
+        for p in unchosen {
+            guard let s = p.seat else { continue }
+            if let a = seatAssign[p.name], show.seats.contains(where: { $0.name == a }) {   // already told: count where it is going
+                taken[a, default: 0] += 1; continue
+            }
+            if taken[s, default: 0] == 0 { taken[s] = 1; continue }
+            if let free = show.seats.first(where: { taken[$0.name, default: 0] == 0 }) {
+                taken[free.name] = 1
+                assignSeat(machine: p.name, seat: free.name, automatic: true)
+            } else { taken[s, default: 0] += 1 }   // every seat is taken: it stays
+        }
+    }
+
+    /// Master only: give another machine a seat. It switches within a second or two.
+    func assignSeat(machine: String, seat: String, automatic: Bool = false) {
+        guard isMaster else { notify(L("他の機器の Seat を変えられるのはマスターの Mac だけ", "Only the master can change another machine's seat")); return }
+        seatAssign[machine] = seat
+        notify(automatic ? L("「\(machine)」は Seat を選んでいなかったので、空いている Seat「\(seat)」に入れました", "“\(machine)” had not chosen a seat: put it in the free seat “\(seat)”")
+                         : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
+    }
+
+    /// What the beacon says the master is editing: [seat name, screen id] while it looks at another seat. Master only.
+    var editingBeacon: [String]? {
+        guard isMaster, isViewingOtherSeat, let id = selectedOutput else { return nil }
+        if let l = selectedLayer, selectedOutputConfig?.layers.contains(where: { $0.id == l }) == true { return [viewSeatName, id, l] }
+        return [viewSeatName, id]
+    }
+    private var lastEditing: [String]?
+
+    /// Follower: the master edits a screen of this Mac's seat: select the same screen here, once per new choice
+    /// (a screen picked by hand afterwards stays until the master picks another).
+    func applyEditing(_ e: [String]) {
+        guard !isMaster, e.count == 2 || e.count == 3, e != lastEditing, e[0] == show.seat.name else { return }
+        guard let o = show.outputs.first(where: { $0.id == e[1] }) else { return }   // the show has not come yet: next beacon
+        lastEditing = e
+        if selectedOutput != e[1] { selectedOutput = e[1] }
+        // The layer the master has selected there (3rd item), when this Mac's show has it.
+        if e.count == 3, o.layers.contains(where: { $0.id == e[2] }), selectedLayer != e[2] {
+            layerPicks = []; selectedLayer = e[2]
+        }
+    }
+
+    /// Follower: the master named this machine in a beacon.
+    func applySeatAssign(_ a: [String: String]) {
+        guard !isMaster, let want = a[opts.name], want != lastSeatAssign else { return }
+        guard let st = show.seats.first(where: { $0.name == want }) else { return }   // the show has not come yet: next beacon
+        lastSeatAssign = want
+        if st.id != show.seatID { switchSeat(st.id, ask: false) }
+    }
+
     /// Makes this Mac another seat: its outputs, layers and sound change to that seat's.
     func switchSeat(_ id: String, ask: Bool = true) {
         guard id != show.seatID, let st = show.seats.first(where: { $0.id == id }) else { return }
@@ -670,6 +808,22 @@ final class AppModel: ObservableObject {
         notify(L("Seat「\(st.name)」を「\(c.name)」に複製", "Duplicated seat “\(st.name)” as “\(c.name)”"))
     }
 
+    /// Master only: a screen (with its layers and adjustments) goes from this Mac's seat to another seat,
+    /// so one show built on one Mac can be shared out: some screens stay, the rest go to the other PC (Akira 2026-12-04).
+    func moveOutput(_ outputID: String, toSeat seatID: String) {
+        guard isMaster else { notify(L("Screen を別の Seat へ移せるのはマスターの Mac だけ", "Only the master can move a screen to another seat")); return }
+        guard seatID != show.seatID, let to = show.seats.firstIndex(where: { $0.id == seatID }),
+              let from = show.seats.firstIndex(where: { $0.id == show.seatID }),
+              let o = show.seats[from].outputs.firstIndex(where: { $0.id == outputID }) else { return }
+        guard show.seats[from].outputs.count > 1 else { notify(L("Seat には Screen が 1 つ以上要ります", "A seat needs at least one screen")); return }
+        var s = show
+        let out = s.seats[from].outputs.remove(at: o)
+        s.seats[to].outputs.append(out)
+        show = s
+        if selectedOutput == outputID { selectedOutput = show.outputs.first?.id }
+        notify(L("Screen「\(out.name)」を Seat「\(s.seats[to].name)」へ移しました（⌘Z で戻せます）", "Moved screen “\(out.name)” to seat “\(s.seats[to].name)” (⌘Z brings it back)"))
+    }
+
     func renameSeat(_ id: String, _ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = show.seats.firstIndex(where: { $0.id == id }), show.seats[i].name != n else { return }
@@ -702,7 +856,7 @@ final class AppModel: ObservableObject {
                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
             w.title = L("素材をまとめる", "Collect Files")
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: CollectView(model: self))
+            w.contentView = NSHostingView(rootView: CollectView(model: self).toggleStyle(CheckLabelToggleStyle()))
             w.center()
             collectWindow = w
         }
@@ -718,7 +872,7 @@ final class AppModel: ObservableObject {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsView(model: self))
+            w.contentView = NSHostingView(rootView: SettingsView(model: self).toggleStyle(CheckLabelToggleStyle()))
             w.center()
             settingsWindow = w
         }
@@ -783,6 +937,30 @@ final class AppModel: ObservableObject {
         if !forget { UserDefaults.standard.set(keep, forKey: "showFile") }
     }
 
+    /// File ▸ Storage Location: use another folder for the app's own files (nil = the standard one).
+    func setDataFolder(_ url: URL?) {
+        saveNow()
+        let old = ShowStore.base, new = url ?? ShowStore.standardBase
+        let same = old.resolvingSymlinksInPath().standardizedFileURL.path == new.resolvingSymlinksInPath().standardizedFileURL.path
+        if !same {
+            if ShowStore.nested(old, new) {
+                notify(L("いまの保存場所の中や外側のフォルダは選べません", "Can't use a folder inside or around the current storage location")); return
+            }
+            do { try ShowStore.copyData(from: old, to: new) }
+            catch { notify(L("保存場所を変えられませんでした: ", "Couldn't change the storage location: ") + error.localizedDescription); return }
+        }
+        if let u = url, u.standardizedFileURL.path != ShowStore.standardBase.standardizedFileURL.path {
+            UserDefaults.standard.set(u.path, forKey: ShowStore.dataFolderKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: ShowStore.dataFolderKey)
+        }
+        if let r = receivedURL { receivedURL = ShowStore.base.appendingPathComponent("received").appendingPathComponent(r.lastPathComponent) }
+        saveNow()
+        updateRepresented()
+        buildMenu()
+        notify(L("保存場所: ", "Storage location: ") + (ShowStore.base.path as NSString).abbreviatingWithTildeInPath)
+    }
+
     private var backedUp: Set<String> = []
     /// Before the first change to a show file in this run, keep a copy of it in
     /// ~/Library/Application Support/SyncPlayer/backups/ (one per file name).
@@ -797,29 +975,93 @@ final class AppModel: ObservableObject {
     }
 
     private func fixSelection() {
-        if selectedOutput == nil || !show.outputs.contains(where: { $0.id == selectedOutput }) {
-            selectedOutput = show.outputs.first?.id
+        if let v = viewSeatID, !show.seats.contains(where: { $0.id == v }) || v == show.seatID { viewSeatID = nil }
+        let pool = viewSeatOutputs
+        if selectedOutput == nil || !pool.contains(where: { $0.id == selectedOutput }) {
+            selectedOutput = pool.first?.id
         }
         let layers = selectedOutputConfig?.layers ?? []
-        if selectedLayer == nil || !layers.contains(where: { $0.id == selectedLayer }) {
+        if let sel = selectedLayer, !layers.contains(where: { $0.id == sel }) {
+            // the selected layer is gone (deleted, other Screen): the front one, unless it was cleared on purpose
+            selectedLayer = layerDeselected ? nil : layers.last?.id
+        } else if selectedLayer == nil && !layerDeselected {
             selectedLayer = layers.last?.id
         }
         // The mesh may have fewer points now (size changed, show or seat changed).
         if let n = nudgeOverlay?.handleCount, selectedHandle >= n { selectedHandle = 0 }
     }
 
+    /// The seat whose screens the Screens list, the Preview, Layers and the properties show and edit; nil = this
+    /// Mac's own seat. Another seat's screens are edited here while this Mac keeps playing its own seat
+    /// ("edit another seat's screens", Akira 2026-12-04): layer edits go through `editOutputs`; what is tied to this
+    /// Mac's own windows (Display, Full Screen, add / delete a screen) goes through `selectedOutputIndex`, nil for another seat.
+    @Published var viewSeatID: String?
+    var viewSeatOutputs: [OutputConfig] {
+        if let v = viewSeatID, v != show.seatID, let s = show.seats.first(where: { $0.id == v }) { return s.outputs }
+        return show.outputs
+    }
+    var isViewingOtherSeat: Bool { if let v = viewSeatID { return v != show.seatID && show.seats.contains { $0.id == v } }; return false }
+    var viewSeatName: String { isViewingOtherSeat ? (show.seats.first { $0.id == viewSeatID }?.name ?? "") : show.seat.name }
+
+    /// The line over the Preview.
+    var previewTitle: String {
+        let name: String = selectedOutputConfig?.name ?? L("Screen がありません", "No screens")
+        guard isViewingOtherSeat else { return "Preview: " + name }
+        let note: String = L("（編集中）", " (editing)")
+        return "Preview: Seat " + viewSeatName + " / " + name + note
+    }
+
+    /// This Mac's clips plus, while another seat's screens are shown, the clips on that seat's layers: the Preview
+    /// needs their pictures (a layer added there showed nothing on the master, Akira 2026-12-05).
+    func syncTransportClips() {
+        var looked: [Clip] = []
+        if isViewingOtherSeat {
+            let ids = Set(viewSeatOutputs.flatMap { $0.layers.map(\.clipID) })
+            looked = show.clips.filter { ids.contains($0.id) }
+        }
+        transport.setClips(show.seatClips, also: looked)
+    }
+
+    /// Look at another seat's screens (nil or this Mac's seat: back to its own).
+    func viewSeat(_ id: String?) {
+        viewSeatID = (id == show.seatID) ? nil : id
+        syncTransportClips()
+        selectedOutput = viewSeatOutputs.first?.id
+        redrawOverlays()
+    }
+
+    /// This Mac's own seat's selected screen (nil while another seat is shown): what Display, Full Screen, add and delete use.
     var selectedOutputIndex: Int? { show.outputs.firstIndex { $0.id == selectedOutput } }
-    var selectedOutputConfig: OutputConfig? { selectedOutputIndex.map { show.outputs[$0] } }
+    /// The shown seat's selected screen, own or another seat's: what editing layers uses (stage 2, Akira 2026-12-04).
+    var editOutputIndex: Int? { viewSeatOutputs.firstIndex { $0.id == selectedOutput } }
+    /// The shown seat's screens; changing them writes to that seat.
+    var editOutputs: [OutputConfig] {
+        get { viewSeatOutputs }
+        set {
+            if isViewingOtherSeat, let i = show.seats.firstIndex(where: { $0.id == viewSeatID }) {
+                var s = show; s.seats[i].outputs = newValue; show = s
+            } else { show.outputs = newValue }
+        }
+    }
+    /// The same for a copy of the show that is changed and put back as one step.
+    func withEdit(_ s: inout Show, _ f: (inout [OutputConfig]) -> Void) {
+        if isViewingOtherSeat, let i = s.seats.firstIndex(where: { $0.id == viewSeatID }) { f(&s.seats[i].outputs) }
+        else { var o = s.outputs; f(&o); s.outputs = o }
+    }
+    var selectedOutputConfig: OutputConfig? { editOutputIndex.map { viewSeatOutputs[$0] } }
+    /// Several layers picked count as nothing selected here: Properties, the Preview's frame and the Slice editor work
+    /// on exactly one layer (Akira 2026-12-05: "when several are picked, show nothing, like no selection").
+    var multipleLayersPicked: Bool { layerPicks.count > 1 }
     var selectedLayerIndex: (o: Int, l: Int)? {
-        guard let o = selectedOutputIndex, let l = show.outputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
+        guard !multipleLayersPicked, let o = editOutputIndex, let l = editOutputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
         else { return nil }
         return (o, l)
     }
-    var selectedLook: DisplaySettings? { selectedLayerIndex.map { show.outputs[$0.o].layers[$0.l].look } }
+    var selectedLook: DisplaySettings? { selectedLayerIndex.map { editOutputs[$0.o].layers[$0.l].look } }
 
     func updateLook(_ s: DisplaySettings) {
-        guard let i = selectedLayerIndex, show.outputs[i.o].layers[i.l].look != s else { return }
-        show.outputs[i.o].layers[i.l].look = s
+        guard let i = selectedLayerIndex, editOutputs[i.o].layers[i.l].look != s else { return }
+        editOutputs[i.o].layers[i.l].look = s
         learned("adjusted")
     }
 
@@ -891,7 +1133,7 @@ final class AppModel: ObservableObject {
         // A show not saved to a file would be lost (and ⌘Z cannot bring it back).
         if showFile == nil && !show.clips.isEmpty && !isPractice,
            !confirm(L("いまのショーはまだ保存していません。練習用のショーに替えますか？", "This show isn't saved. Replace it with the practice show?"),
-                    L("替えると、いまのショー（映像の並びや調整）は戻せません。残すときは「やめる」を押し、上の「保存…」で保存してから開く。", "The current show (clips and adjustments) can't be brought back. To keep it, press Cancel and save it first."),
+                    L("替えると、いまのショー（映像の並びや調整）は戻せません。残すときは「やめる」を押し、上の「別名で保存…」で保存してから開く。", "The current show (clips and adjustments) can't be brought back. To keep it, press Cancel and save it first."),
                     ok: L("替える", "Replace")) { return }
         notify(L("練習用の映像を用意しています…", "Preparing practice clips…"))
         guard let s = Practice.makeShow() else { notify(L("練習用の映像を作れませんでした", "Couldn't make the practice clips")); return }
@@ -914,25 +1156,27 @@ final class AppModel: ObservableObject {
     }
 
     func layerBinding<T: Equatable>(_ kp: WritableKeyPath<Layer, T>, _ def: T) -> Binding<T> {
-        Binding(get: { self.selectedLayerIndex.map { self.show.outputs[$0.o].layers[$0.l][keyPath: kp] } ?? def },
+        Binding(get: { self.selectedLayerIndex.map { self.editOutputs[$0.o].layers[$0.l][keyPath: kp] } ?? def },
                 set: { v in
-                    guard let i = self.selectedLayerIndex, self.show.outputs[i.o].layers[i.l][keyPath: kp] != v else { return }
-                    self.show.outputs[i.o].layers[i.l][keyPath: kp] = v })
+                    guard let i = self.selectedLayerIndex, self.editOutputs[i.o].layers[i.l][keyPath: kp] != v else { return }
+                    self.editOutputs[i.o].layers[i.l][keyPath: kp] = v })
     }
 
     func outputBinding<T: Equatable>(_ kp: WritableKeyPath<OutputConfig, T>, _ def: T) -> Binding<T> {
         Binding(get: { self.selectedOutputConfig?[keyPath: kp] ?? def },
                 set: { v in
-                    guard let o = self.selectedOutputIndex, self.show.outputs[o][keyPath: kp] != v else { return }
-                    self.show.outputs[o][keyPath: kp] = v })
+                    guard let o = self.editOutputIndex, self.editOutputs[o][keyPath: kp] != v else { return }
+                    self.editOutputs[o][keyPath: kp] = v })
     }
 
     func visibleBinding(_ layerID: String) -> Binding<Bool> {
         Binding(get: { self.selectedOutputConfig?.layers.first { $0.id == layerID }?.visible ?? false },
                 set: { v in
-                    guard let o = self.selectedOutputIndex,
-                          let l = self.show.outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
-                    self.show.outputs[o].layers[l].visible = v })
+                    guard let o = self.editOutputIndex,
+                          let l = self.editOutputs[o].layers.firstIndex(where: { $0.id == layerID }) else { return }
+                    self.editOutputs[o].layers[l].visible = v
+                    // Hiding a layer keeps the selection (Akira 2026-12-05; the eye column never changes it).
+                })
     }
 
     // MARK: outputs
@@ -1039,6 +1283,7 @@ final class AppModel: ObservableObject {
         r.layers = { [weak self] in self?.show.outputs.first { $0.id == id }?.layers ?? [] }
         r.blend = { [weak self] in self?.show.outputs.first { $0.id == id }?.blend }
         r.frames = { [weak self] clip in self?.transport.frames[clip] }
+        r.cutOf = { [weak self] l in self?.show.cut(of: l) }
         setupOverlay(w.picture.overlay, outputID: { id }, viewAspect: { [weak w] in w?.viewAspect ?? 16.0 / 9.0 })
         w.onBecomeKey = { [weak self] in
             if self?.selectedOutput != id { self?.selectedOutput = id }
@@ -1049,32 +1294,135 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// A mesh point's offset and handles, for copy and paste in the right-click menu.
+    private var meshClipboard: (dx: Double, dy: Double, tan: [Double])?
+
+    /// The right-click menu in Mesh mode, after Adobe's point menus: what it does is in each title.
+    func makeMeshMenu(point k: Int?) -> NSMenu? {
+        guard let s0 = selectedLook else { return nil }
+        let menu = NSMenu()
+        func add(_ jp: String, _ en: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let i = MenuAction.item(L(jp, en), key: "", run); i.isEnabled = enabled; menu.addItem(i)
+        }
+        func edit(_ f: @escaping (inout DisplaySettings) -> Void) { guard var s = self.selectedLook else { return }; f(&s); self.updateLook(s) }
+        let n = s0.meshPointCount
+        if let k, k < n {
+            add("この点を元の位置に戻す", "Reset This Point") { edit { s in
+                var m = s.meshOffsets; m[k * 2] = 0; m[k * 2 + 1] = 0; s.mesh = m
+                if s.meshTangents != nil { s.meshTan = self.tangentsResettingPoint(s, k) } } }
+            add("この点のハンドルを自動に戻す", "Reset This Point's Handles", enabled: s0.meshTangents != nil) { edit { s in s.meshTan = self.tangentsResettingPoint(s, k) } }
+            menu.addItem(.separator())
+            add("この点をコピー（位置とハンドル）", "Copy Point (position and handles)") {
+                guard let s = self.selectedLook else { return }
+                let m = s.meshOffsets, T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                self.meshClipboard = (m[k * 2], m[k * 2 + 1], Array(T[(k * 4)..<(k * 4 + 4)]))
+            }
+            add("コピーした点を貼り付け", "Paste Point", enabled: meshClipboard != nil) { edit { s in
+                guard let c = self.meshClipboard else { return }
+                var m = s.meshOffsets; m[k * 2] = c.dx; m[k * 2 + 1] = c.dy; s.mesh = m
+                var T = s.meshTangents ?? Warp.autoTangentArray(s, m)
+                for t in 0..<4 { T[k * 4 + t] = c.tan[t] }
+                s.meshTan = T } }
+            menu.addItem(.separator())
+        }
+        add("全部のハンドルを自動に戻す", "Reset All Handles", enabled: s0.meshTangents != nil) { edit { $0.resetMeshTangents() } }
+        add("メッシュ全体を元に戻す", "Reset Whole Mesh") { edit { $0.resetMesh() } }
+        menu.addItem(.separator())
+        // The mesh follows the Slice's outline, and the way back (Akira 2026-12-05); greyed with the reason in the tooltip.
+        let blocker = meshFitBlocker
+        add("メッシュを Slice の形に合わせる", "Fit Mesh to the Slice", enabled: !s0.meshFitOn && blocker == nil) { self.fitMeshToSlice(true) }
+        menu.items.last?.toolTip = s0.meshFitOn ? L("すでに合わせています", "Already fitted") : (blocker ?? L("メッシュの外周の点を Slice の輪郭に並べ、内側の点を等分に並べ直す", "Puts the mesh's edge points on the Slice's outline and respreads the inside points"))
+        add("合わせを解除（合わせる前の点の位置に戻す）", "Release the Fit (back to the points before it)", enabled: s0.meshFitOn) { self.fitMeshToSlice(false) }
+        menu.items.last?.toolTip = s0.meshFitOn ? L("合わせる前の点とハンドルの位置に戻す", "Brings back the points and handles from before the fit") : L("いまは合わせていません", "Not fitted now")
+        menu.addItem(.separator())
+        let sub = NSMenu()
+        for d in 2...8 {
+            let i = MenuAction.item("\(d)×\(d)", key: "") { edit { if $0.meshCols != d || $0.meshRows != d { $0.setMeshSize(d) } } }
+            i.state = (s0.meshCols == d && s0.meshRows == d) ? .on : .off
+            sub.addItem(i)
+        }
+        let parent = NSMenuItem(title: L("格子の分割数（点が戻る）", "Grid Divisions (resets points)"), action: nil, keyEquivalent: "")
+        parent.submenu = sub
+        menu.addItem(parent)
+        menu.addItem(.separator())
+        addLayerItems(to: menu)
+        return menu
+    }
+
+    /// The right-click menu of the selected layer on the preview (the Layers panel's menu, trimmed to what the
+    /// preview can do): clear its properties, hide, duplicate, order, delete (Akira 2026-12-05).
+    func makeLayerMenu() -> NSMenu? {
+        guard selectedLook != nil else { return nil }
+        let menu = NSMenu()
+        addLayerItems(to: menu)
+        return menu
+    }
+
+    private func addLayerItems(to menu: NSMenu) {
+        guard let l = selectedLayerIndex.map({ editOutputs[$0.o].layers[$0.l] }) else { return }
+        func add(_ jp: String, _ en: String, enabled: Bool = true, _ run: @escaping () -> Void) {
+            let i = MenuAction.item(L(jp, en), key: "", run); i.isEnabled = enabled; menu.addItem(i)
+        }
+        func edit(_ f: @escaping (inout DisplaySettings) -> Void) { guard var s = self.selectedLook else { return }; f(&s); self.updateLook(s) }
+        let clear = NSMenu()
+        func addClear(_ jp: String, _ en: String, _ f: @escaping (inout DisplaySettings) -> Void) {
+            clear.addItem(MenuAction.item(L(jp, en), key: "") { edit(f) })
+        }
+        addClear("位置・大きさ・回転", "Position, Size, Rotation") { $0.resetTransform() }
+        addClear("四隅", "Corner Pin") { $0.resetCorners() }
+        addClear("メッシュ", "Mesh") { $0.resetMesh() }
+        addClear("変形すべて（位置・大きさ・回転・四隅・メッシュ）", "All Transform (position, size, rotation, corners, mesh)") { $0.resetTransform(); $0.resetCorners(); $0.resetMesh() }
+        let clearItem = NSMenuItem(title: L("プロパティをクリア", "Clear Properties"), action: nil, keyEquivalent: "")
+        clearItem.submenu = clear
+        menu.addItem(clearItem)
+        menu.addItem(.separator())
+        add(l.visible ? "隠す" : "見せる", l.visible ? "Hide" : "Show") { self.visibleBinding(l.id).wrappedValue.toggle() }
+        add("複製", "Duplicate") { self.duplicateLayer() }
+        add("手前へ", "Bring Forward") { self.moveLayer(1) }
+        add("奥へ", "Send Backward") { self.moveLayer(-1) }
+        menu.addItem(.separator())
+        add("レイヤーを消す…（Footage の映像は残る）", "Delete Layer… (the Footage clip stays)") { self.layerPicks = []; self.removeLayer() }
+    }
+
+    /// The handles with point k back to the automatic curve (the others as they are).
+    private func tangentsResettingPoint(_ s: DisplaySettings, _ k: Int) -> [Double] {
+        let auto = Warp.autoTangentArray(s, s.meshOffsets)
+        var T = s.meshTangents ?? auto
+        for t in 0..<4 { T[k * 4 + t] = auto[k * 4 + t] }
+        return T
+    }
+
     private func setupOverlay(_ ov: EditOverlay, outputID: @escaping () -> String?, viewAspect: @escaping () -> Double, preview: Bool = false) {
         ov.modeOf = { [weak self] in self?.editMode ?? .none }
         ov.selectedOf = { [weak self] in self?.selectedHandle ?? 0 }
-        ov.select = { [weak self] k in self?.selectedHandle = k }
+        ov.select = { [weak self] k in
+            guard let self else { return }
+            self.selectedHandle = k
+            // Bezier mode keeps showing the handles of the last point picked, not of a handle end.
+            if self.editMode == .bezier, k < (self.selectedLook?.meshPointCount ?? 0) { self.bezierAnchor = k }
+        }
+        ov.anchorOf = { [weak self] in self?.bezierAnchor ?? 0 }
+        ov.meshMenu = { [weak self] k in self?.makeMeshMenu(point: k) }
+        ov.layerMenu = { [weak self] in self?.makeLayerMenu() }
         ov.settings = { [weak self] in
             guard let self, let id = outputID(), id == self.selectedOutput else { return nil }
             return self.selectedLook
         }
         ov.aspects = { [weak self] in
             var video = 16.0 / 9.0
-            if let self, let i = self.selectedLayerIndex,
-               let a = self.transport.frames[self.show.outputs[i.o].layers[i.l].clipID]?.aspect, a > 0 { video = a }
+            if let self, let i = self.selectedLayerIndex { video = self.layerAspect(self.editOutputs[i.o].layers[i.l]) }
             return (viewAspect(), video)
         }
         ov.onChange = { [weak self] s in self?.updateLook(s) }
         ov.showLabels = { [weak self] in self?.showLabels ?? false }
         if preview {
-            ov.outline = { [weak self, weak ov] in
-                guard let self, let ov, self.showSelection, let id = outputID(), id == self.selectedOutput,
-                      let i = self.selectedLayerIndex, self.show.outputs[i.o].id == id else { return nil }
-                let a = ov.aspects()
-                return (self.show.outputs[i.o].layers[i.l].look, a.view, a.video)
-            }
+            ov.handTool = { [weak self] in self?.handTool ?? false }
+            // The selected layer always has its frame and points here, so it can be dragged at once
+            // (Akira 2026-12-03; replaces the blue outline). Never on the projectors' windows.
+            ov.alwaysTransform = true
         }
         ov.labels = { [weak self] in
-            guard let self, let id = outputID(), let o = self.show.outputs.first(where: { $0.id == id }) else { return [] }
+            guard let self, let id = outputID(), let o = self.show.seats.flatMap(\.outputs).first(where: { $0.id == id }) else { return [] }
             let va = viewAspect()
             return o.layers.compactMap { l in
                 guard l.visible, let r = self.layerBox(l, viewAspect: va) else { return nil }
@@ -1104,7 +1452,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Show or hide the info text on each output (full-screen ones follow infoOnFull).
-    private func refreshInfo() {
+    func refreshInfo() {
         for w in outputs.values { w.info.isHidden = w.isFull ? !infoOnFull : infoHidden }
         refreshLevels()
     }
@@ -1143,6 +1491,7 @@ final class AppModel: ObservableObject {
     func redrawOverlays() {
         for w in outputs.values { w.picture.overlay.needsDisplay = true }
         preview?.overlay.needsDisplay = true
+        preview?.cutOverlay.needsDisplay = true
     }
 
     func addOutput() {
@@ -1186,37 +1535,121 @@ final class AppModel: ObservableObject {
 
     // MARK: layers
 
-    func addLayer() {
-        guard let o = selectedOutputIndex, let c = show.clips.first else { return }
+    /// A new layer in front, showing the given movie (default: the selected Footage movie, else the first).
+    func addLayer(clip: String? = nil) {
+        guard let o = editOutputIndex,
+              let c = show.clip(clip ?? selectedClip ?? "") ?? show.clips.first else { return }
         let l = Layer(clipID: c.id)
-        show.outputs[o].layers.append(l)
+        editOutputs[o].layers.append(l)
         selectedLayer = l.id
+    }
+
+    /// One new layer per movie, in the Footage list's order (the last one ends up in front and selected).
+    func addLayers(clips ids: Set<String>) {
+        guard let o = editOutputIndex else { return }
+        let order = clipsInListOrder.map(\.id).filter { ids.contains($0) }
+        var last: String?
+        for id in order {
+            let l = Layer(clipID: id)
+            editOutputs[o].layers.append(l)
+            last = l.id
+        }
+        if let last { layerPicks = []; selectedLayer = last }
+        if order.count > 1 { notify(L("\(order.count) 本を新しいレイヤーにしました", "Added \(order.count) layers")) }
     }
 
     /// Deletes the picked layers (or the selected one), asking first.
     func removeLayer() {
-        guard let o = selectedOutputIndex else { return }
-        let oid = show.outputs[o].id
+        guard let o = editOutputIndex else { return }
+        let oid = editOutputs[o].id
         let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
-        let gone = show.outputs[o].layers.filter { ids.contains($0.id) }
+        let gone = editOutputs[o].layers.filter { ids.contains($0.id) }
         guard !gone.isEmpty else { return }
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
             : L("レイヤー \(gone.count) つを消しますか？", "Delete \(gone.count) layers?")
-        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
-              let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
-        show.outputs[o2].layers.removeAll { ids.contains($0.id) }
+        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。Slice もレイヤーと一緒に消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
+              let o2 = editOutputs.firstIndex(where: { $0.id == oid }) else { return }
+        var after = show
+        withEdit(&after) { $0[o2].layers.removeAll { ids.contains($0.id) } }
+        // A deleted layer takes its Cut with it (the Cut is the layer's own; Akira 2026-12-05), so a layer
+        // added from Footage again starts clean. One change, so one ⌘Z brings the layers and their Cuts back.
+        if let k = selectedCut, gone.contains(where: { $0.cut?.id == k }) { selectedCut = nil }
+        show = after
         layerPicks = []
+        rearmLayerKeys()
+        // The loop followed this layer's clip and no layer shows it any more: stop following, keep
+        // the length as a typed one (nothing of the setting is left behind in the show).
+        if let lc = show.loopClip, gone.contains(where: { $0.clipID == lc }),
+           !show.seats.contains(where: { $0.outputs.contains { $0.layers.contains { $0.clipID == lc } } }) {
+            var s = show; s.loopClip = nil; show = s
+        }
+    }
+
+    /// After a delete the selection moves to another row by itself: Delete (and ↑ ↓) must keep working on
+    /// it without another click (Akira 2026-12-04).
+    private func rearmLayerKeys() {
+        guard selectedLayer != nil || !(selectedOutputConfig?.layers.isEmpty ?? true) else { return }
+        deleteTarget = { [weak self] in self?.removeLayer() }
+        arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
+    }
+    private func rearmClipKeys() {
+        guard !show.clips.isEmpty else { return }
+        deleteTarget = { [weak self] in self?.removeSelectedClips() }
+        arrowTarget = { [weak self] d in self?.stepClipRow(d) }
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
-    func duplicateLayer() {
-        guard let i = selectedLayerIndex else { return }
-        var l = show.outputs[i.o].layers[i.l]
-        l.id = UUID().uuidString
-        show.outputs[i.o].layers.insert(l, at: i.l + 1)
-        selectedLayer = l.id
-        layerPicks = []
+    func duplicateLayer() { duplicateLayers(layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks) }
+
+    /// Copies the layers (the picked ones, in front of each original), each with its own Cut and Slice so it can be
+    /// edited on its own; the copies end up picked. Used by the menu and by ⌘C ⌘V (Akira 2026-12-05).
+    func duplicateLayers(_ ids: Set<String>) {
+        guard let o = editOutputIndex else { return }
+        var s = show
+        var made: [String] = []
+        var taken = Set(s.seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
+        func freshCutID() -> String {
+            var n = 1
+            while taken.contains("k\(n)") { n += 1 }
+            taken.insert("k\(n)")
+            return "k\(n)"
+        }
+        withEdit(&s) { outs in
+            var layers: [Layer] = []
+            for old in outs[o].layers {
+                layers.append(old)
+                guard ids.contains(old.id) else { continue }
+                var l = old
+                l.id = UUID().uuidString
+                // The copy has its own copy of the Cut (Akira 2026-12-04).
+                if var k = l.cut { k.id = freshCutID(); l.cut = k }
+                layers.append(l)
+                made.append(l.id)
+            }
+            outs[o].layers = layers
+        }
+        guard !made.isEmpty else { return }
+        show = s
+        layerDeselected = false
+        selectedLayerFolder = nil
+        layerPicks = made.count > 1 ? Set(made) : []
+        selectedLayer = made.last
+    }
+
+    /// ⌘C in the Layers list remembers the picked layers; ⌘V puts copies of them in front of the originals.
+    var copiedLayers: Set<String> = []
+    /// The Layers list was the last list clicked (so ⌘C / ⌘V mean layers there, and text elsewhere).
+    var layerListActive = false
+    func copyLayers() {
+        let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
+        guard !ids.isEmpty else { return }
+        copiedLayers = ids
+    }
+    func pasteLayers() {
+        let have = Set(editOutputs.flatMap { $0.layers.map(\.id) })
+        let ids = copiedLayers.intersection(have)
+        duplicateLayers(ids.isEmpty ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks) : ids)
     }
 
     /// A click on a list row, like Finder: a plain click picks one row, ⌘ adds or takes away a
@@ -1225,7 +1658,16 @@ final class AppModel: ObservableObject {
     func clickLayerRow(_ id: String, order: [String]) {
         guard let r = Self.click(id, focus: selectedLayer, picks: layerPicks, order: order, last: &lastRowClick) else { return }
         rowClicking = true; defer { rowClicking = false }
+        selectedLayerFolder = nil
         selectedLayer = r.focus; layerPicks = r.picks
+    }
+    /// The Layers folder row picked by a click (nil = none). A layer click or selection drops it.
+    @Published var selectedLayerFolder: String?
+    func clickLayerFolderRow(_ id: String) {
+        deselectLayers()
+        selectedLayerFolder = id
+        deleteTarget = { [weak self] in self?.deleteLayerFolder(id); self?.selectedLayerFolder = nil }   // layers stay
+        arrowTarget = nil
     }
     func clickClipRow(_ id: String) {
         guard let r = Self.click(id, focus: selectedClip, picks: clipPicks, order: clipsInListOrder.map(\.id), last: &lastRowClick) else { return }
@@ -1255,19 +1697,158 @@ final class AppModel: ObservableObject {
     /// Move the selected layer toward the front (+1) or back (-1).
     func moveLayer(_ d: Int) {
         guard let i = selectedLayerIndex else { return }
-        let j = i.l + d
-        guard show.outputs[i.o].layers.indices.contains(j) else { return }
-        show.outputs[i.o].layers.swapAt(i.l, j)
+        var cfg = editOutputs[i.o]
+        if cfg.stepLayer(at: i.l, by: d) == .atFolderEdge {
+            // A layer at the edge of its own folder cannot step out of it by the arrows.
+            notify(L("フォルダの端です。出すには右クリックの「フォルダから出す」", "At the edge of its folder. Use right-click “Take Out of Folder” to leave it"))
+            return
+        }
+        if cfg != editOutputs[i.o] { editOutputs[i.o] = cfg }
     }
 
     /// Drag in the layer list. The list shows the layers front first (reversed), so the offsets
     /// are in that order.
     func moveLayers(fromDisplayed src: IndexSet, toDisplayed dst: Int) {
-        guard let o = selectedOutputConfig.flatMap({ c in show.outputs.firstIndex { $0.id == c.id } }) else { return }
-        var shown = Array(show.outputs[o].layers.reversed())
+        guard let o = selectedOutputConfig.flatMap({ c in editOutputs.firstIndex { $0.id == c.id } }) else { return }
+        var shown = Array(editOutputs[o].layers.reversed())
         shown.move(fromOffsets: src, toOffset: dst)
         let layers = Array(shown.reversed())
-        if layers.map(\.id) != show.outputs[o].layers.map(\.id) { show.outputs[o].layers = layers }
+        if layers.map(\.id) != editOutputs[o].layers.map(\.id) { editOutputs[o].layers = layers }
+    }
+
+    /// The Layers row being dragged (set when the grip is grabbed, cleared on drop).
+    @Published var draggingLayer: String?
+
+    /// Drop of a dragged Layers row: it goes above (below = false) or below the row it was dropped
+    /// on, in the shown order (front first).
+    func moveLayer(_ id: String, toRowOf target: String, below: Bool) {
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
+        cfg.dropLayer(id, onto: target, below: below)
+        DnDLog.w("moveLayer \(id) onto \(target) below=\(below) shown=\(cfg.layers.reversed().map(\.id))")
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
+    }
+
+    /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
+    var layerRowFrames: [String: CGRect] = [:]
+    var clipRowFrames: [String: CGRect] = [:]
+    /// The rubber band being dragged from the empty part of Layers / Footage (window coordinates), and which list.
+    struct Band: Equatable { var layers: Bool; var rect: CGRect }
+    @Published var band: Band?
+    private var bandBase: Set<String> = []
+    private var bandStarted = false
+    private var lastBandHit: [String]?
+
+    /// Drag from the empty part of a list: the rows the box touches get picked. ⇧ or ⌘ adds to what was picked.
+    func bandSelect(layers: Bool, rect: CGRect, started: Bool) {
+        if started || !bandStarted {
+            bandStarted = true
+            let flags = NSEvent.modifierFlags
+            let add = flags.contains(.shift) || flags.contains(.command)
+            let cur: Set<String> = layers
+                ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks)
+                : (clipPicks.isEmpty ? Set([selectedClip].compactMap { $0 }) : clipPicks)
+            bandBase = add ? cur : []
+        }
+        // A move event with no button down: the end was missed, so stop here.
+        if NSEvent.pressedMouseButtons & 1 == 0 { bandEnd(); return }
+        armBandEnd()
+        band = Band(layers: layers, rect: rect)
+        applyBandHit(layers: layers, rect: rect)
+    }
+
+    /// The rows the box touches become the picks (the part of `bandSelect` that tests can run without a mouse).
+    func applyBandHit(layers: Bool, rect: CGRect) {
+        layerListActive = layers
+        let frames = layers ? layerRowFrames : clipRowFrames
+        let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
+        let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
+        let ordered = order.filter { hit.contains($0) }
+        // Only when the rows under the box change (every mouse move used to redo the selection and the overlays).
+        if lastBandHit == ordered { return }
+        lastBandHit = ordered
+        if layers {
+            selectedLayerFolder = nil
+            if let f = ordered.first {
+                layerDeselected = false
+                // selectedLayer's didSet clears layerPicks unless a list click is under way (rowClicking): that
+                // made the box pick only one layer while Footage, which has no such rule, picked all (Akira 2026-12-05).
+                rowClicking = true; defer { rowClicking = false }
+                if selectedLayer != f { selectedLayer = f }
+                layerPicks = ordered.count > 1 ? Set(ordered) : []
+            } else { deselectLayers() }
+            deleteTarget = { [weak self] in self?.removeLayer() }
+            arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
+        } else {
+            clipPicks = ordered.count > 1 ? Set(ordered) : []
+            selectedClip = ordered.first
+            deleteTarget = { [weak self] in self?.removeSelectedClips() }
+            arrowTarget = { [weak self] d in self?.stepClipRow(d) }
+        }
+    }
+    private var bandMonitor: Any?
+    private var bandResign: NSObjectProtocol?
+    /// The box must never stay on screen: SwiftUI does not send "ended" when AppKit takes the drag over (a row drag,
+    /// a file drop, the window losing focus), so the mouse-up, Esc and the window losing focus end it here too
+    /// (Akira 2026-12-05: the orange box stayed and the list felt frozen).
+    private func armBandEnd() {
+        guard bandMonitor == nil else { return }
+        bandMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp, .keyDown, .rightMouseDown]) { [weak self] e in
+            if e.type != .keyDown || e.keyCode == 53 { DispatchQueue.main.async { self?.bandEnd() } }
+            return e
+        }
+        bandResign = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.bandEnd()
+        }
+    }
+    func bandEnd() {
+        band = nil; bandStarted = false; lastBandHit = nil
+        if let m = bandMonitor { NSEvent.removeMonitor(m); bandMonitor = nil }
+        if let r = bandResign { NotificationCenter.default.removeObserver(r); bandResign = nil }
+    }
+
+    var eyeDragTarget: Bool?
+    var lastEyeAt = Date.distantPast
+    /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
+    func setLayerVisible(atGlobalY y: CGFloat, to visible: Bool, fallback: String) {
+        let id = layerRowFrames.first { $0.value.minY <= y && y < $0.value.maxY }?.key ?? fallback
+        let b = visibleBinding(id)
+        if b.wrappedValue != visible { b.wrappedValue = visible }
+    }
+
+    /// Layers dragged to just above a folder, outside it.
+    func moveLayersAboveFolder(_ ids: Set<String>, _ fid: String) {
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
+        guard let i0 = shown.firstIndex(where: { $0.folder == fid }) else { return }
+        let moving = shown.filter { ids.contains($0.id) }
+        var rest = shown.filter { !ids.contains($0.id) }
+        let at = min(max(i0 - shown[..<i0].filter { ids.contains($0.id) }.count, 0), rest.count)
+        rest.insert(contentsOf: moving, at: at)
+        editOutputs[o].layers = Array(rest.reversed())
+        moveLayers(ids, toFolder: nil)
+    }
+    /// Layers dragged below the last row: the very back, outside folders.
+    func moveLayersToBack(_ ids: Set<String>) {
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
+        let rest = shown.filter { !ids.contains($0.id) } + shown.filter { ids.contains($0.id) }
+        editOutputs[o].layers = Array(rest.reversed())
+        moveLayers(ids, toFolder: nil)
+    }
+    func moveFolderToBack(_ fid: String) {
+        guard let o = editOutputIndex else { return }
+        let shown = Array(editOutputs[o].layers.reversed())
+        let rest = shown.filter { $0.folder != fid } + shown.filter { $0.folder == fid }
+        editOutputs[o].layers = Array(rest.reversed())
+    }
+
+    /// A dragged folder: all its layers move together to above (or below) the row dropped on.
+    func moveFolder(_ fid: String, toRowOf target: String, below: Bool) {
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
+        cfg.dropFolder(fid, onto: target, below: below)
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
     }
 
     /// number = Layers' # column (only for the view: ascending is the list's own order, kept as nil).
@@ -1307,6 +1888,135 @@ final class AppModel: ObservableObject {
                       length: { self.clipLength($0.clipID) }, name: { $0.name ?? self.clipName($0.clipID) })
     }
 
+    /// Layers as shown: a folder row where its frontmost layer is (its layers follow when it is open);
+    /// folders without layers come first.
+    var layerRows: [LayerRow] {
+        guard let cfg = selectedOutputConfig else { return [] }
+        let shown = layersInListOrder
+        var rows: [LayerRow] = []
+        for f in cfg.layerFolders where !shown.contains(where: { $0.folder == f.id }) { rows.append(.folder(f, count: 0, allHidden: false)) }
+        var seen = Set<String>()
+        for l in shown {
+            guard let fid = l.folder, let f = cfg.layerFolders.first(where: { $0.id == fid }) else { rows.append(.layer(l, inFolder: false)); continue }
+            guard seen.insert(fid).inserted else { continue }
+            let members = shown.filter { $0.folder == fid }
+            rows.append(.folder(f, count: members.count, allHidden: members.allSatisfy { !$0.visible }))
+            if f.open { rows += members.map { .layer($0, inFolder: true) } }
+        }
+        return rows
+    }
+
+    /// The # shown for each Layers row, from the front: 1, 2, …; folders count like layers and number
+    /// their layers 1.1, 1.2, … (key: the layer id, or "folder:<id>"). Independent of open / closed.
+    var layerNumbering: [String: String] {
+        guard let cfg = selectedOutputConfig else { return [:] }
+        let shown = Array(cfg.layers.reversed())
+        var map: [String: String] = [:]
+        var n = 0
+        for f in cfg.layerFolders where !shown.contains(where: { $0.folder == f.id }) { n += 1; map["folder:" + f.id] = "\(n)" }
+        var inFolder: [String: (Int, Int)] = [:]
+        for l in shown {
+            if let fid = l.folder, cfg.layerFolders.contains(where: { $0.id == fid }) {
+                if inFolder[fid] == nil { n += 1; inFolder[fid] = (n, 0); map["folder:" + fid] = "\(n)" }
+                let k = inFolder[fid]!
+                inFolder[fid] = (k.0, k.1 + 1)
+                map[l.id] = "\(k.0).\(k.1 + 1)"
+            } else { n += 1; map[l.id] = "\(n)" }
+        }
+        return map
+    }
+
+    private func editLayerFolders(_ f: (inout OutputConfig) -> Void) {
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
+        f(&cfg)
+        cfg.regroupLayers()
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
+    }
+    /// A new Layers folder; the picked layers (if any) go into it. Returns its id (to type its name).
+    @discardableResult func newLayerFolder(with ids: Set<String> = []) -> String {
+        let f = Folder(name: L("新しいフォルダ", "New Folder"))
+        editLayerFolders { c in
+            c.layerFolders.append(f)
+            for i in c.layers.indices where ids.contains(c.layers[i].id) { c.layers[i].folder = f.id }
+        }
+        return f.id
+    }
+    func renameLayerFolder(_ id: String, _ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return }
+        editLayerFolders { c in if let i = c.layerFolders.firstIndex(where: { $0.id == id }) { c.layerFolders[i].name = n } }
+    }
+    func toggleLayerFolder(_ id: String) {
+        editLayerFolders { c in if let i = c.layerFolders.firstIndex(where: { $0.id == id }) { c.layerFolders[i].open.toggle() } }
+    }
+    /// Deletes the folder; its layers stay where they are, out of any folder.
+    func deleteLayerFolder(_ id: String) {
+        editLayerFolders { c in
+            for i in c.layers.indices where c.layers[i].folder == id { c.layers[i].folder = nil }
+            c.layerFolders.removeAll { $0.id == id }
+        }
+    }
+    /// The folder's eye: shows all its layers (when all are hidden) or hides them all.
+    func toggleLayerFolderVisible(_ id: String) {
+        guard let c = selectedOutputConfig else { return }
+        let on = c.layers.filter { $0.folder == id }.allSatisfy { !$0.visible }
+        editLayerFolders { c in for i in c.layers.indices where c.layers[i].folder == id { c.layers[i].visible = on } }
+        if !on, let sel = selectedLayer, selectedOutputConfig?.layers.first(where: { $0.id == sel })?.folder == id { deselectLayers() }
+    }
+    /// Puts layers into a folder (nil = out of any folder).
+    func moveLayers(_ ids: Set<String>, toFolder f: String?) {
+        guard f == nil || (selectedOutputConfig?.layerFolders.contains { $0.id == f } ?? false) else { return }
+        editLayerFolders { c in for i in c.layers.indices where ids.contains(c.layers[i].id) { c.layers[i].folder = f } }
+    }
+
+    /// Footage as shown: each folder (with its movies when open), then the movies in no folder. Sorting
+    /// applies inside each folder and outside them.
+    var footageRows: [FootageRow] {
+        let sorted = clipsInListOrder
+        var rows: [FootageRow] = []
+        for f in show.footageFolders {
+            let items = sorted.filter { $0.folder == f.id }
+            rows.append(.folder(f, items.count))
+            if f.open { rows += items.map { .clip($0, inFolder: true) } }
+        }
+        rows += sorted.filter { $0.folder == nil }.map { .clip($0, inFolder: false) }
+        return rows
+    }
+
+    /// A new Footage folder; the picked movies (if any) go into it. Returns its id (to type its name).
+    @discardableResult func newFootageFolder(with ids: Set<String> = []) -> String {
+        var s = show
+        let f = Folder(name: L("新しいフォルダ", "New Folder"))
+        s.footageFolders.append(f)
+        for i in s.clips.indices where ids.contains(s.clips[i].id) { s.clips[i].folder = f.id }
+        show = s
+        return f.id
+    }
+    func renameFootageFolder(_ id: String, _ name: String) {
+        guard let i = show.footageFolders.firstIndex(where: { $0.id == id }) else { return }
+        let n = name.trimmingCharacters(in: .whitespaces)
+        if !n.isEmpty && show.footageFolders[i].name != n { show.footageFolders[i].name = n }
+    }
+    func toggleFootageFolder(_ id: String) {
+        guard let i = show.footageFolders.firstIndex(where: { $0.id == id }) else { return }
+        show.footageFolders[i].open.toggle()
+    }
+    /// Deletes the folder; its movies go out to the list (they are not removed from the show).
+    func deleteFootageFolder(_ id: String) {
+        var s = show
+        for i in s.clips.indices where s.clips[i].folder == id { s.clips[i].folder = nil }
+        s.footageFolders.removeAll { $0.id == id }
+        show = s
+    }
+    /// Puts movies into a folder (nil = out of any folder).
+    func moveClips(_ ids: Set<String>, toFolder f: String?) {
+        guard f == nil || show.footageFolders.contains(where: { $0.id == f }) else { return }
+        var s = show
+        for i in s.clips.indices where ids.contains(s.clips[i].id) && s.clips[i].folder != f { s.clips[i].folder = f }
+        if s != show { show = s }
+    }
+
     /// The same for Footage.
     var clipsInListOrder: [Clip] {
         sortedForView(show.clips, clipViewSort, length: { self.clipLength($0.id) }, name: { $0.name })
@@ -1330,6 +2040,15 @@ final class AppModel: ObservableObject {
                          : L("ループの長さ: 「\(clipName(id!))」に合わせる", "Loop length: follows “\(clipName(id!))”"))
     }
 
+    /// Turns "the loop follows this clip" on or off from a menu. Off keeps the current length as a
+    /// typed one.
+    func toggleLoopToClip(_ id: String) {
+        if show.loopClip == id {
+            var s = show; s.loopClip = nil; show = s
+            notify(L("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)"))
+        } else { loopToClip(id) }
+    }
+
     /// Keeps loopLength equal to the followed clip's length once that is known.
     func followLoopClip() {
         guard isMaster, let id = show.loopClip else { return }   // the master's loop is the one used
@@ -1350,12 +2069,16 @@ final class AppModel: ObservableObject {
         let ids = layersInListOrder.map(\.id)
         let k = ids.firstIndex(where: { $0 == selectedLayer }) ?? -1
         selectedLayer = ids[(k + 1) % ids.count]
-        if let c = selectedLayerIndex.flatMap({ show.clip(show.outputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
+        if let c = selectedLayerIndex.flatMap({ show.clip(editOutputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
     }
 
     func arrangeGrid() {
-        guard let o = selectedOutputIndex else { return }
-        show.arrangeGrid(output: o)
+        guard let o = editOutputIndex else { return }
+        var s = show
+        if isViewingOtherSeat, let v = viewSeatID {   // the show's own method works on the seat the copy is "on"
+            let own = s.seatID; s.seatID = v; s.arrangeGrid(output: o); s.seatID = own
+        } else { s.arrangeGrid(output: o) }
+        show = s
         notify(L("レイヤーを格子に並べました", "Layers tiled in a grid"))
     }
 
@@ -1375,9 +2098,8 @@ final class AppModel: ObservableObject {
         guard !urls.isEmpty else { return }
         var s = show
         for u in urls {
-            let c = Clip(id: s.newClipID(), path: u.path)
-            s.clips.append(c)
-            if let o = selectedOutputIndex { s.outputs[o].layers.append(Layer(clipID: c.id)) }
+            let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: cid)) } }
         }
         show = s
         learned("added")
@@ -1387,24 +2109,21 @@ final class AppModel: ObservableObject {
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
     func setLayerClip(_ layerID: String, _ clipID: String) {
         guard show.clip(clipID) != nil else { return }
-        for o in show.outputs.indices {
-            if let l = show.outputs[o].layers.firstIndex(where: { $0.id == layerID }), show.outputs[o].layers[l].clipID != clipID {
-                show.outputs[o].layers[l].clipID = clipID
-                notify(L("レイヤーの映像: \(clipName(clipID))", "Layer clip: \(clipName(clipID))"))
-            }
-        }
+        // Only the source changes; every property stays, the layer's Cut too (Akira 2026-12-05).
+        var s = show
+        guard s.replaceLayerClip(layerID, with: clipID), s != show else { return }
+        show = s
+        let shown = s.seats.flatMap(\.outputs).flatMap(\.layers).first(where: { $0.id == layerID })?.clipID ?? clipID
+        notify(L("レイヤーの映像: \(clipName(shown))", "Layer clip: \(clipName(shown))"))
     }
 
     /// Add movies from files and show the first one on a layer.
     func addClipsForLayer(_ layerID: String) {
         let urls = pickMovies(message: L("このレイヤーに出す映像を選んでください", "Choose the clip for this layer"), multiple: false)
         guard let u = urls.first else { return }
-        let c = Clip(id: show.newClipID(), path: u.path)
         var s = show
-        s.clips.append(c)
-        for o in s.outputs.indices {
-            if let l = s.outputs[o].layers.firstIndex(where: { $0.id == layerID }) { s.outputs[o].layers[l].clipID = c.id }
-        }
+        let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+        s.replaceLayerClip(layerID, with: cid)
         show = s
         learned("added")
         notify(L("映像: \(u.lastPathComponent)", "Clip: \(u.lastPathComponent)"))
@@ -1429,7 +2148,15 @@ final class AppModel: ObservableObject {
     func removeClips(_ given: Set<String>) {
         let ids = given.filter { id in show.clips.contains { $0.id == id } }
         guard !ids.isEmpty else { return }
-        guard show.clips.count > ids.count else { notify(L("映像は 1 つ以上要ります", "At least one clip is needed")); return }
+        guard show.clips.count > ids.count else {
+            // Shown as a window, not a passing toast: this looked like "Delete does nothing" (Akira 2026-12-05).
+            let a = NSAlert()
+            a.messageText = L("ショーから外せません", "Can't remove")
+            a.informativeText = L("ショーには映像が 1 つ以上要ります。残す映像を 1 つ選び外して、それ以外を外してください。", "A show needs at least one clip. Leave one clip out of the selection and remove the others.")
+            a.addButton(withTitle: "OK")
+            a.runModal()
+            return
+        }
         let users = show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { ids.contains($0.clipID) }.count }
         // Where they are used: seat, output and layer number (1 = front), so it is clear what goes.
         var places: [String] = []
@@ -1461,6 +2188,7 @@ final class AppModel: ObservableObject {
         show = s
         clipPicks = []
         if let c = selectedClip, ids.contains(c) { selectedClip = nil }
+        rearmClipKeys()
     }
 
     /// What the footage library shows for the selected clip (like the top of After Effects' Project
@@ -1552,6 +2280,7 @@ final class AppModel: ObservableObject {
         let p = NSOpenPanel()
         p.allowedContentTypes = [ShowStore.fileType, .json]
         p.message = L("ショーのファイル（.syncshow）を開く", "Open a show file (.syncshow)")
+        if let d = panelFolder { p.directoryURL = d }
         guard runPanel(p) == .OK, let u = p.url else { return }
         openShow(at: u)
     }
@@ -1572,15 +2301,56 @@ final class AppModel: ObservableObject {
         let p = NSSavePanel()
         p.allowedContentTypes = [ShowStore.fileType]
         p.nameFieldStringValue = showFile.map { ($0 as NSString).lastPathComponent } ?? "show.syncshow"
+        if let d = panelFolder { p.directoryURL = d }
         p.message = L("ショーを保存（映像は同じフォルダに置くと、ほかの Mac でもそのまま開けます）", "Save the show (keep the clips in the same folder so other Macs can open it as is)")
         guard runPanel(p) == .OK, let u = p.url else { return }
         if ShowStore.write(show, to: u) { showFile = u.path; fileShow = show; notify(L("保存: \(u.lastPathComponent)", "Saved: \(u.lastPathComponent)")) }
         else { notify(L("保存できませんでした", "Couldn't save")) }
     }
 
+    /// A copy of the show in ShowStore.base/backups/ before something that cannot be taken back is done.
+    private func backUpShow(tag: String) {
+        let dir = ShowStore.base.appendingPathComponent("backups", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"
+        _ = ShowStore.write(show, to: dir.appendingPathComponent("\(tag)-\(f.string(from: Date())).syncshow"))
+    }
+
+    /// File ▸ Clear This Show: every layer, Slice, position, scale, corner, seat setting and sound goes;
+    /// the Footage (movies and folders) stays. ⌘Z brings it back; a copy is kept in backups/ too.
+    func clearShow() {
+        guard confirm(L("全 Seat・全 Screen をクリアしますか？", "Clear every seat and screen?"),
+                      L("全 Seat・全 Screen の Layer・Slice・位置・拡大・四隅・音・Seat の設定をすべて消します（Footage の素材は残ります）。⌘Z で元に戻せます（控えも保存します）。", "Every layer, Slice, position, scale, corner, sound and seat setting of all seats and screens is cleared (the Footage stays). ⌘Z brings it back (a copy is also kept)."),
+                      ok: L("すべてクリア", "Clear All"), cancelIsDefault: true) else { return }
+        backUpShow(tag: "before-clear")
+        var s = Show.make(paths: [])
+        s.id = show.id; s.clips = show.clips; s.footageFolders = show.footageFolders
+        show = s     // one undo step through the usual change path
+        viewSeatID = nil
+        selectedLayer = nil; layerPicks = []; selectedCut = nil
+        fixSelection()
+        notify(L("クリアしました（⌘Z で元に戻す）", "Cleared (⌘Z to undo)"))
+    }
+
+    /// File ▸ New Show: an empty show (no footage). The open one is kept as a copy in backups/.
+    func newShow() {
+        guard confirm(L("新規ショーを作りますか？", "Make a new show?"),
+                      L("Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
+                      ok: L("新規ショー", "New Show"), cancelIsDefault: true) else { return }
+        saveNow()
+        backUpShow(tag: "before-new")
+        receivedURL = nil
+        detachShowFile(forget: true)
+        applyShow(Show.make(paths: []))
+        saveNow()
+        notify(L("新規ショーを作りました", "Made a new show"))
+    }
+
     func applyShow(_ s: Show) {
         // Another show or seat (opened, the practice show): undo starts again from here.
         undoing = true; show = s; undoing = false
+        viewSeatID = nil
+        syncTransportClips()
         undoStack.removeAll(); redoStack.removeAll()
         layerViewSort = nil; clipViewSort = nil   // another show: its own order (check 75 N2)
         fixSelection()
@@ -1628,6 +2398,9 @@ final class AppModel: ObservableObject {
             let d = URL(fileURLWithPath: f).deletingLastPathComponent()
             add(d); add(d.appendingPathComponent("movies")); add(d.appendingPathComponent("masks"))
         }
+        // With a chosen storage folder, movies this Mac does not have yet are put in its footage/.
+        let store = ShowStore.customBase == nil ? nil : ShowStore.base.appendingPathComponent("footage", isDirectory: true)
+        if let s = store { add(s) }
         let fm = FileManager.default
         func find(_ p: String) -> String {
             let name = (p as NSString).lastPathComponent
@@ -1635,7 +2408,7 @@ final class AppModel: ObservableObject {
                 let c = d.appendingPathComponent(name).path
                 if fm.fileExists(atPath: c) { return c }
             }
-            return (folders.first ?? ShowStore.base).appendingPathComponent(name).path
+            return (store ?? folders.first ?? ShowStore.base).appendingPathComponent(name).path
         }
         for i in t.clips.indices { t.clips[i].path = find(t.clips[i].path) }
         for k in t.seats.indices {
@@ -1669,7 +2442,7 @@ final class AppModel: ObservableObject {
     private let footage = FootageFetcher()
     private var footageWants: [FootageFetcher.Want] = []
     /// What the fetcher is doing now, for the ping and the window (nil = idle).
-    private var footageStatus: String?
+    var footageStatus: String?
     private var footageWired = false
     /// Different files that are complete and wait for the next loop start (path → since).
     private var pendingSwaps: [String: Double] = [:]
@@ -1718,7 +2491,7 @@ final class AppModel: ObservableObject {
 
     private func reloadFootage(_ paths: Set<String>) {
         transport.reload(paths: paths)
-        transport.setClips(show.seatClips)
+        syncTransportClips()
         applyAudio()
         missingCache = (-10, [])
     }
@@ -1739,6 +2512,8 @@ final class AppModel: ObservableObject {
                                        fileLabel: { [weak self] in self?.show.fileLabel ?? "" },
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
+                    m.assign = { [weak self] in self?.seatAssign ?? [:] }
+                    m.editing = { [weak self] in self?.editingBeacon }
                     m.name = opts.name
                     m.ver = AppModel.version
                     m.onDemote = { [weak self] in
@@ -1773,8 +2548,11 @@ final class AppModel: ObservableObject {
                         return (self.opts.name, AppModel.version, err, self.problemNow(), String(self.show.fileLabel.prefix(200)),
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
+                    f.seatChosen = { [weak self] in self?.seatIsChosen }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
+                    f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
+                    f.onEditing = { [weak self] e in DispatchQueue.main.async { self?.applyEditing(e) } }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
                         return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)
@@ -1816,7 +2594,7 @@ final class AppModel: ObservableObject {
     }
 
     /// Another master took over while this Mac is the exhibition master (shown in the status).
-    private var exhibitTakenOver = false
+    var exhibitTakenOver = false
 
     func setExhibitMaster(_ on: Bool) {
         exhibitMaster = on
@@ -1844,23 +2622,58 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Reopen the app within ~20 s when it ends by itself (crash, force quit). This Mac only.
+    @Published private(set) var relaunchOn = Relaunch.wanted
+    var reopenAfterCrash: Bool {
+        get { relaunchOn }
+        set {
+            UserDefaults.standard.set(newValue, forKey: Relaunch.defaultsKey)
+            if !Relaunch.apply(newValue) { notify(L("落ちたら開き直す設定ができません", "Can't set Reopen After a Crash")) }
+            relaunchOn = Relaunch.wanted
+        }
+    }
+
     func applyAudio() {
-        transport.setAudio(clipID: show.audioClip ?? show.seatClips.first?.id, on: audioOn,
+        transport.setAudio(clipID: Show.soundClip(of: show.seat), on: audioOn,
                            volume: show.audioVolume ?? 1, deviceUID: AudioDevices.resolve(show.audioDevice))
     }
 
+    // The sound controls act on the shown seat (own seat: this Mac plays it; another seat: it is written
+    // to that seat's entry and reaches that seat's PC with the show, Akira 2026-12-05).
+    private var viewSeatIndex: Int? {
+        isViewingOtherSeat ? show.seats.firstIndex { $0.id == viewSeatID } : nil
+    }
+    /// The shown seat's sound switch (another seat: its saved value, off when never set).
+    var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
+    var viewAudioClip: String { Show.soundClip(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) ?? "" }
+    /// The clips the sound menu offers: those on the shown seat's layers.
+    var viewAudioChoices: [Clip] {
+        let ids = Show.layerClipIDs(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat)
+        return ids.compactMap { id in show.clips.first { $0.id == id } }
+    }
+    var viewAudioVolume: Double { (viewSeatIndex.map { show.seats[$0].audioVolume } ?? show.audioVolume) ?? 1 }
+    var viewAudioDevice: String? { viewSeatIndex.map { show.seats[$0].audioDevice } ?? show.audioDevice }
+
     func setAudioVolume(_ v: Double) {
-        show.audioVolume = min(1, max(0, v))
+        let v = min(1, max(0, v))
+        if let i = viewSeatIndex { show.seats[i].audioVolume = v; return }
+        show.audioVolume = v
         applyAudio()
     }
 
     /// uid nil = the system's default output.
     func setAudioDevice(_ uid: String?) {
+        if let i = viewSeatIndex { show.seats[i].audioDevice = uid; return }
         show.audioDevice = uid
         applyAudio()
     }
 
     func setAudio(_ on: Bool) {
+        if let i = viewSeatIndex {
+            show.seats[i].audioOn = on
+            notify(on ? L("Seat \(viewSeatName) の音を出します", "Sound on for Seat \(viewSeatName)") : L("Seat \(viewSeatName) は消音", "Seat \(viewSeatName) muted"))
+            return
+        }
         audioOn = on
         applyAudio()
         if show.audioOn != on { show.audioOn = on }   // kept in this Mac's show
@@ -1868,6 +2681,7 @@ final class AppModel: ObservableObject {
     }
 
     func setAudioClip(_ id: String?) {
+        if let i = viewSeatIndex { show.seats[i].audioClip = id; return }
         show.audioClip = id
         applyAudio()
     }
@@ -1883,7 +2697,7 @@ final class AppModel: ObservableObject {
         message = m; messageUntil = now + seconds
     }
     private let longNotice = 10.0
-    private var longUntil = 0.0
+    var longUntil = 0.0
 
     /// A show opened (or read at start) from 0.3.4 or older whose layers in this seat used position,
     /// scale or rotation: they look different now. Told once per show on this Mac, for 15 s, after
@@ -1942,13 +2756,32 @@ final class AppModel: ObservableObject {
         let pv = PictureView(fps: 30)
         guard let pv else { print("Metal is not available"); exit(1) }
         preview = pv
+        pv.renderer.background = previewBackground
         pv.renderer.layers = { [weak self] in self?.selectedOutputConfig?.layers ?? [] }
         pv.renderer.frames = { [weak self] clip in self?.transport.frames[clip] }
+        pv.renderer.cutOf = { [weak self] l in self?.show.cut(of: l) }
         pv.renderer.blend = { [weak self] in self?.selectedOutputConfig?.blend }
         setupOverlay(pv.overlay, outputID: { [weak self] in self?.selectedOutput },
                      viewAspect: { [weak self] in self?.selectedOutputAspect ?? 16.0 / 9.0 }, preview: true)
+        // The Cut paths of the selected layer on the preview itself.
+        pv.cutOverlay.isOn = { [weak self] in self?.cutPathMode ?? false }
+        pv.cutOverlay.context = { [weak self] in
+            guard let self, let i = self.selectedLayerIndex, self.editOutputs[i.o].id == self.selectedOutput else { return nil }
+            let l = self.editOutputs[i.o].layers[i.l]
+            guard let c = self.show.cut(of: l), !c.shape.isEmpty || !c.more.isEmpty, let clip = self.show.clips.first(where: { $0.id == l.clipID }) else { return nil }
+            return CutPathOverlay.Context(clipID: clip.id, cut: c, look: l.look, viewAspect: self.selectedOutputAspect, videoAspect: self.layerAspect(l))
+        }
+        pv.cutOverlay.edit = { [weak self] clip, cut, change in self?.updateCut(clipID: clip, cutID: cut, change) }
+        pv.cutOverlay.setDelete = { [weak self] f in self?.cutPointDelete = f }
+        pv.cutOverlay.stamp = { [weak self] in self?.cutEditorClickAt = Date() }
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        // Which layer is on top where the pointer is (true = the selected one): the top one is picked
+        // and moved, not the selected one lying under it (Akira 2026-12-03).
+        pv.overlay.topIsSelected = { [weak self] p in
+            guard let self, let l = self.topLayer(at: p) else { return nil }
+            return l.id == self.selectedLayer
+        }
         let box = AspectBox(child: pv)
         previewBox = box
         pv.overlay.panBy = { [weak box] dx, dy in box?.panBy(dx, dy) }
@@ -1968,7 +2801,7 @@ final class AppModel: ObservableObject {
                            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
         win.isReleasedWhenClosed = false
         win.minSize = NSSize(width: 960, height: 600)
-        win.contentView = NSHostingView(rootView: ControlView(model: self, status: status))
+        win.contentView = NSHostingView(rootView: ControlView(model: self, status: status).toggleStyle(CheckLabelToggleStyle()))
         win.title = L("SyncPlayer \(AppModel.version) — 操作", "SyncPlayer \(AppModel.version) — Control")
         control = win
         updateRepresented()
@@ -1989,30 +2822,46 @@ final class AppModel: ObservableObject {
     }
 
     /// The frontmost visible layer of the selected output that shows a picture at window point p
-    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot keeps the selection.
+    /// (0...1, y up). Mesh bends are ignored; crop is respected. Clicking an empty spot deselects everything.
     func pickLayer(at p: SIMD2<Double>) {
-        guard let o = selectedOutputConfig else { return }
-        let view = selectedOutputAspect
-        for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
-            let a = transport.frames[l.clipID]?.aspect ?? 0
-            let video = a > 0 ? a : 16.0 / 9.0
-            let q = Warp.corners(l.look, viewAspect: view, videoAspect: video)
-            let back = Warp.Place(l.look, corners: q, viewAspect: view).unmap(p)
-            guard let uv = Warp.Homography(q).unmap(back.x, back.y), (0...1).contains(uv.x), (0...1).contains(uv.y) else { continue }
-            let s = l.look
-            guard uv.x >= s.cropL, uv.x <= 1 - s.cropR, uv.y >= s.cropB, uv.y <= 1 - s.cropT else { continue }
+        if let l = topLayer(at: p) {
             if selectedLayer != l.id {
                 selectedLayer = l.id
                 notify(L("レイヤー: \(clipName(l.clipID))", "Layer: \(clipName(l.clipID))"))
             }
             return
         }
+        // Nothing under the pointer: deselect everything (Akira 2026-12-03, like Illustrator).
+        if selectedLayer != nil || !layerPicks.isEmpty { deselectLayers() }
+    }
+
+    /// The frontmost visible layer of the selected output that shows a picture at window point p
+    /// (the layers are tried from the top of the stack down, along each one's own bent shape).
+    func topLayer(at p: SIMD2<Double>) -> Layer? {
+        guard let o = selectedOutputConfig else { return nil }
+        let view = selectedOutputAspect
+        for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
+            let video = layerAspect(l)
+            let q = Warp.corners(l.look, viewAspect: view, videoAspect: video)
+            let back = Warp.Place(l.look, corners: q, viewAspect: view).unmap(p)
+            guard let uv = Warp.Homography(q).unmap(back.x, back.y), (0...1).contains(uv.x), (0...1).contains(uv.y) else { continue }
+            let s = l.look
+            guard uv.x >= s.cropL, uv.x <= 1 - s.cropR, uv.y >= s.cropB, uv.y <= 1 - s.cropT else { continue }
+            return l
+        }
+        return nil
     }
 
     /// The selected output's shape (its window), so the preview matches it.
     var selectedOutputAspect: Double {
-        guard let id = selectedOutput, let w = outputs[id] else { return 16.0 / 9.0 }
-        return w.viewAspect
+        guard let id = selectedOutput else { return 16.0 / 9.0 }
+        if let w = outputs[id] { return w.viewAspect }
+        // Another seat's screen has no window here: the shape of the display it is set to.
+        if let o = selectedOutputConfig, NSScreen.screens.indices.contains(o.screen) {
+            let f = NSScreen.screens[o.screen].frame
+            if f.height > 0 { return Double(f.width / f.height) }
+        }
+        return 16.0 / 9.0
     }
 
     func toggleControl() {
@@ -2086,7 +2935,7 @@ final class AppModel: ObservableObject {
     /// `icon`: a small picture of what happens, shown instead of the app's logo (Akira 2026-11-26:
     /// the logo says nothing here). Default: a symbol for the kind of question.
     func confirm(_ title: String, _ detail: String, ok: String, skip: ConfirmKind? = nil,
-                 suppressTitle: String? = nil, icon: NSImage? = nil) -> Bool {
+                 suppressTitle: String? = nil, icon: NSImage? = nil, cancelIsDefault: Bool = false) -> Bool {
         if let k = skip, !asks(k) { return true }
         let skippable = skip != nil
         let a = NSAlert()
@@ -2095,6 +2944,10 @@ final class AppModel: ObservableObject {
         a.informativeText = detail
         a.addButton(withTitle: ok)
         a.addButton(withTitle: L("やめる", "Cancel"))
+        if cancelIsDefault {   // Return picks Cancel; the action needs a click
+            a.buttons[0].keyEquivalent = ""
+            a.buttons[1].keyEquivalent = "\r"
+        }
         if skippable {
             a.showsSuppressionButton = true
             a.suppressionButton?.title = suppressTitle ?? L("次から確かめない（⌘Z で戻せます）", "Don't ask again (⌘Z undoes)")
@@ -2110,7 +2963,7 @@ final class AppModel: ObservableObject {
 
     /// Deletions whose confirm window can be turned off (each on its own; asked by default).
     enum ConfirmKind: String, CaseIterable, Identifiable {
-        case layer, clip, output, seat, quit
+        case layer, clip, output, seat, quit, ident
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -2119,6 +2972,7 @@ final class AppModel: ObservableObject {
             case .output: return L("Screen を消すとき", "Deleting screens")
             case .seat: return L("Seat を消すとき", "Deleting seats")
             case .quit: return L("SyncPlayer を終了するとき（⌘Q・Q）", "Quitting SyncPlayer (⌘Q, Q)")
+            case .ident: return L("全台に名前と番号を出すとき（N）", "Showing names and numbers on every Mac (N)")
             }
         }
     }
@@ -2131,6 +2985,16 @@ final class AppModel: ObservableObject {
     }
     func asksBinding(_ k: ConfirmKind) -> Binding<Bool> {
         Binding(get: { self.asks(k) }, set: { self.setAsks(k, $0) })
+    }
+
+    /// N: on the master with followers listening it overlays every Mac, so turning it on asks first (turning it off never asks).
+    func toggleIdent() {
+        if !showIdent, isMaster, !peers.isEmpty {
+            guard confirm(L("全台の映像に名前と番号が重なります。入れますか？", "Names and numbers will appear on every Mac's picture. Turn on?"),
+                          L("展示中に押すと、お客さんにも見えます。消すときは N をもう一度。", "During a show visitors will see them. Press N again to turn them off."),
+                          ok: L("入れる", "Turn on"), skip: .ident, suppressTitle: L("次から確かめない", "Don't ask again")) else { return }
+        }
+        showIdent.toggle()
     }
 
     /// Set for quits that must not ask (--quit-after).
@@ -2161,9 +3025,9 @@ final class AppModel: ObservableObject {
             notify(L("画像を読めませんでした: \(u.lastPathComponent)", "Couldn't read the image: \(u.lastPathComponent)")); return
         }
         // The show may have changed while the panel was open: find the layer again.
-        guard let o = show.outputs.firstIndex(where: { $0.id == o0 }),
-              let l = show.outputs[o].layers.firstIndex(where: { $0.id == l0 }) else { return }
-        show.outputs[o].layers[l].mask = u.path
+        guard let o = editOutputs.firstIndex(where: { $0.id == o0 }),
+              let l = editOutputs[o].layers.firstIndex(where: { $0.id == l0 }) else { return }
+        editOutputs[o].layers[l].mask = u.path
     }
 
     /// A button under the preview asks the right column to show where it is set (Akira 2026-11-26):
@@ -2180,230 +3044,25 @@ final class AppModel: ObservableObject {
         // Editing shows its controls on the right: bring the right column back if hidden (check 46 L1).
         if editMode != .none { UserDefaults.standard.set(false, forKey: "ui.hideRight") }
         notify(editMode == .corners ? L("四隅の変形: 点をドラッグ、Tab で次、矢印で 1 px", "Corner pin: drag a point, Tab next, arrows 1 px")
-               : editMode == .mesh ? L("曲面メッシュ: 点をドラッグ、Tab で次、矢印で 1 px", "Mesh: drag a point, Tab next, arrows 1 px") : L("変形の編集を終了", "Finished editing the warp"))
+               : editMode == .bezier ? L("Bezier: 点を押すとハンドルが出る。四角いハンドルをドラッグで曲げる", "Bezier: pick a point to show its handles; drag a square handle to bend the curve")
+               : L("変形の編集を終了", "Finished editing the warp"))
     }
 
-    // MARK: keys
+    // MARK: keys (methods in AppModel+Keys.swift; the state they use stays here)
 
     /// What the delete key removes: set when a row of a left list is clicked (seat, output, layer,
     /// clip). Each removal asks first. Cleared after use.
     var deleteTarget: (() -> Void)?
+    /// The Cut outline editor's selected point: Delete / Backspace remove it while that editor was the
+    /// last thing clicked (set by CutShapeEditor; a click anywhere else makes it stale).
+    var cutPointDelete: (() -> Void)?
+    var cutSelectAll: (() -> Void)?
+    var cutEditorClickAt = Date.distantPast
+    var lastClickAt = Date.distantPast
     /// What ↑ ↓ move through, set with deleteTarget when a layer or footage row is clicked and
     /// cleared with it (Akira 2026-11-26: pick a row, then move with the arrow keys).
     var arrowTarget: ((Int) -> Void)?
-
-    /// ↑ ↓ in the layer list: the row above or below becomes the selected one (picks are dropped).
-    func stepLayerRow(_ d: Int) {
-        let order = layersInListOrder.map(\.id)
-        guard let cur = selectedLayer, let i = order.firstIndex(of: cur) else { return }
-        let j = min(max(i + d, 0), order.count - 1)
-        guard j != i else { return }
-        rowClicking = true; defer { rowClicking = false }
-        layerPicks = []
-        selectedLayer = order[j]
-    }
-    /// ↑ ↓ in the footage list.
-    func stepClipRow(_ d: Int) {
-        let order = clipsInListOrder.map(\.id)
-        guard let cur = selectedClip, let i = order.firstIndex(of: cur) else { return }
-        let j = min(max(i + d, 0), order.count - 1)
-        guard j != i else { return }
-        clipPicks = []
-        selectedClip = order[j]
-    }
-
-    private func installKeys() {
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
-            guard let self else { return e }
-            // Only in our own windows, and never while a text field is being typed in.
-            guard let w = NSApp.keyWindow, w === self.control || self.outputs.values.contains(where: { $0.window === w })
-            else { return e }
-            if w.firstResponder is NSText {
-                // esc leaves the field without keeping what was typed (FieldEsc), so space and the
-                // arrows work again.
-                if e.keyCode == 53 { FieldEsc.at = ProcessInfo.processInfo.systemUptime; w.makeFirstResponder(nil); return nil }
-                return e
-            }
-            // After a layer or footage row is clicked, ↑ ↓ move the selection in that list, not the playhead.
-            // Also while E / W editing: the list was clicked after the preview, so the arrows go to the
-            // list (Akira's ↑ ↓ did nothing with W on: they moved a mesh point). A click on the
-            // preview clears this, and then the arrows move the point again.
-            if (e.keyCode == 125 || e.keyCode == 126), let step = self.arrowTarget, w === self.control,
-               !e.modifierFlags.contains(.command) {
-                step(e.keyCode == 125 ? 1 : -1)
-                return nil
-            }
-            // The layer or footage list has the keyboard (clicked) but the row's click did not set
-            // the target: tell the list from its rows (Akira 2026-11-26).
-            if (e.keyCode == 125 || e.keyCode == 126), w === self.control,
-               !e.modifierFlags.contains(.command), let t = w.firstResponder as? NSTableView, let k = ListMark.kind(of: t) {
-                let d = e.keyCode == 125 ? 1 : -1
-                if k == .layers {
-                    if self.selectedLayer == nil { self.selectedLayer = self.layersInListOrder.first?.id } else { self.stepLayerRow(d) }
-                } else {
-                    if self.selectedClip == nil { self.selectedClip = self.clipsInListOrder.first?.id } else { self.stepClipRow(d) }
-                }
-                return nil
-            }
-            if (e.keyCode == 125 || e.keyCode == 126) && w.firstResponder is NSTableView { return e }
-            return self.key(e) ? nil : e
-        }
-        // A click anywhere outside the text field being typed in leaves it. Otherwise a field
-        // clicked once (a name, a number) kept the keys, and space no longer played (Pro, 2026-11-25).
-        clickMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] e in
-            // A click outside the left lists (preview, tabs, output windows) forgets what delete
-            // would remove, so delete never removes something picked long ago (check 39).
-            AppModel.undoHold = false   // a leftover drag's undo hold ends with the next click (check 47 L3)
-            if let self, self.deleteTarget != nil || self.arrowTarget != nil {
-                var v: NSView? = nil
-                if let w = e.window, let cv = w.contentView {
-                    v = cv.hitTest(cv.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow)
-                }
-                var inList = false
-                while let x = v { if x is NSTableView { inList = true; break }; v = x.superview }
-                if !inList || e.window !== self.control { self.deleteTarget = nil; self.arrowTarget = nil }
-            }
-            // A click outside the layer / footage list also takes the keyboard from it (the preview and
-            // the icons take no keys, so the list kept it and ↑ ↓ kept moving rows; check 55 M2).
-            // Any list in the control window (outputs too, check 57 L4).
-            if let c = self?.control, let t = c.firstResponder as? NSTableView {
-                var v: NSView? = nil
-                if e.window === c, let cv = c.contentView { v = cv.hitTest(cv.superview?.convert(e.locationInWindow, from: nil) ?? e.locationInWindow) }
-                var inside = false
-                while let x = v { if x === t { inside = true; break }; v = x.superview }
-                if !inside { c.makeFirstResponder(nil) }
-            }
-            guard let w = e.window, let editor = w.firstResponder as? NSTextView, editor.isFieldEditor,
-                  let field = editor.delegate as? NSView else { return e }
-            let p = field.convert(e.locationInWindow, from: nil)
-            // Leave only if that same field is still being typed in (a click on another field moved there).
-            // The field editor is shared by the window, so compare the field it is editing.
-            if !field.bounds.contains(p) {
-                DispatchQueue.main.async {
-                    if let now = w.firstResponder as? NSTextView, now.isFieldEditor, (now.delegate as? NSView) === field {
-                        w.makeFirstResponder(nil)
-                    }
-                }
-            }
-            return e
-        }
-    }
-    private var clickMonitor: Any?
-
-    /// The overlay to nudge in pixels: the selected output's window, else the preview.
-    private var nudgeOverlay: EditOverlay? {
-        if let id = selectedOutput, let w = outputs[id] { return w.picture.overlay }
-        return preview?.overlay
-    }
-
-    /// One frame of the longest movie (s), 1/30 s until known.
-    private var frameStep: Double {
-        let f = transport.primary?.frameDuration ?? 0
-        return f > 0 ? f : 1.0 / 30
-    }
-
-    func key(_ e: NSEvent) -> Bool {
-        let shift = e.modifierFlags.contains(.shift)
-        let cmd = e.modifierFlags.contains(.command)
-        let editing = editMode != .none
-        let px = shift ? 10.0 : 1.0
-        var s = selectedLook ?? DisplaySettings()
-        let hasLayer = selectedLook != nil
-
-        if cmd {
-            guard let c = e.charactersIgnoringModifiers?.lowercased(), let ch = c.first else { return false }
-            switch ch {
-            case "o": openShow(); return true
-            case "s": saveShowAs(); return true
-            case "e" where shift: showCollectWindow(); return true
-            case "z": if shift { redoShow() } else { undoShow() }; return true
-            case ",": showSettingsWindow(); return true
-            case "y" where shift: AppModel.toggleUI("ui.hideStatus"); return true
-            case "m" where shift: showSeatMapWindow(); return true
-            case "0": AppModel.toggleUI(e.modifierFlags.contains(.option) ? "ui.hideRight" : "ui.hideLeft"); return true
-            default: return false   // ⌘Q, copy / paste and the rest go to the menu
-            }
-        }
-
-        switch e.keyCode {
-        case 51, 117:                                                   // delete, forward delete
-            // Deletes the row last clicked in the left lists (seat, output, layer, clip), asking first.
-            // Only in the control window, and only until something outside the lists is clicked.
-            guard let del = deleteTarget, !shift, NSApp.keyWindow === control else { return false }
-            deleteTarget = nil
-            del()
-            return true
-        case 49: master?.togglePlay(); return true                      // space
-        case 48: nudgeOverlay?.selectNext(shift ? -1 : 1); return true   // tab
-        case 53: if editing { toggleEdit(editMode) }; return true       // esc
-        // Like Premiere / After Effects: ← → one frame (shift: 1 s), ↑ to the start, ↓ to 3 s before
-        // the loop point (to look at the seam). While editing corners they move the point.
-        case 123:                                                       // ←
-            if editing { nudgeOverlay?.nudge(dx: -px, dy: 0) } else { master?.jump(by: shift ? -1 : -frameStep) }
-            return true
-        case 124:                                                       // →
-            if editing { nudgeOverlay?.nudge(dx: px, dy: 0) } else { master?.jump(by: shift ? 1 : frameStep) }
-            return true
-        case 125:                                                       // ↓
-            if editing { nudgeOverlay?.nudge(dx: 0, dy: -px) }
-            else if transport.duration > 3 { master?.jump(to: transport.duration - 3) }
-            return true
-        case 126:                                                       // ↑
-            if editing { nudgeOverlay?.nudge(dx: 0, dy: px) } else { master?.jump(to: 0) }
-            return true
-        default: break
-        }
-
-        guard let c = e.charactersIgnoringModifiers?.lowercased(), let ch = c.first else { return false }
-        switch ch {
-        case "r": master?.jump(to: 0)
-        case "m": toggleRole()
-        case "s": toggleControl()
-        case "i": setInfoShown(!infoShownNow)
-        case "h", "?":
-            showHelp.toggle()
-            defer { objectWillChange.send() }   // the I switch under the preview follows both ways (check 48 L5, 49 L4)
-            if showHelp {
-                helpSaved = (infoHidden, infoOnFull)
-                infoHidden = false; infoOnFull = true
-            } else if let h = helpSaved {
-                (infoHidden, infoOnFull) = h   // back to how it was before H
-
-                helpSaved = nil
-            }
-            refreshInfo()
-        case "f": toggleFullscreen()
-        case "d": moveToNextScreen()
-        case "o": selectNextOutput()
-        case "l": selectNextLayer()
-        case "a": setAudio(!audioOn)
-        case "n": showIdent.toggle()
-        case "t": showLabels.toggle()
-        case "b": showSelection.toggle()
-        case "z": if shift { fitPreviewToLayer() } else { return false }
-        case "q": NSApp.terminate(nil)
-        case "g", "e", "w", "+", "=", "-", "_", "[", "]", "0":
-            guard hasLayer else { notify(L("レイヤーを選んでください", "Select a layer")); return true }
-            switch ch {
-            case "g": s.showGrid.toggle()
-            case "e": toggleEdit(.corners); return true
-            case "w": toggleEdit(.mesh); return true
-            case "+", "=": s.scale *= shift ? 1.1 : 1.01
-            case "-", "_": s.scale /= shift ? 1.1 : 1.01
-            case "[": s.rotation += shift ? 5 : 0.5
-            case "]": s.rotation -= shift ? 5 : 0.5
-            default:
-                switch editMode {
-                case .corners: s.resetCorners()
-                case .mesh: s.resetMesh()
-                case .none: s.resetTransform()
-                }
-            }
-            updateLook(s)
-        default: return false
-        }
-        return true
-    }
+    var clickMonitor: Any?
 
     // MARK: status
 
@@ -2417,10 +3076,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var showPlaying = false
     /// When the show started playing (nil while stopped), for the time played in the status and log
     /// (Akira 2026-11-26: "再生してからの累積時間を debug でも").
-    private var playingSince: Double?
-    private var droppedAtPlay = 0
+    var playingSince: Double?
+    var droppedAtPlay = 0
     private var lowestDraw: Double?
-    private var droppedMinute: (at: Double, base: Int, last: Int) = (0, 0, 0)
+    var droppedMinute: (at: Double, base: Int, last: Int) = (0, 0, 0)
     /// Clear in the status: the counts, and the play-time drop counts with them (check 69 L1).
     func clearCounts() {
         transport.resetCounts()
@@ -2513,7 +3172,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced") }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {
@@ -2559,7 +3218,7 @@ final class AppModel: ObservableObject {
             if editMode != .none { redrawOverlays() }
             // The outline is only on the preview: redraw just that one (the clip's aspect arrives
             // after it loads), not the outputs' overlays (check 61 M4).
-            else if showSelection { preview?.overlay.needsDisplay = true }
+            else { preview?.overlay.needsDisplay = true }
         }
     }
 
@@ -2633,318 +3292,11 @@ final class AppModel: ObservableObject {
         if blocked != netBlocked { netBlocked = blocked }
     }
 
-    // MARK: the check before an exhibition (展示の前の点検)
+    // MARK: the check before an exhibition (methods in AppModel+Exhibit.swift)
 
-    struct CheckItem: Identifiable {
-        let id = UUID()
-        /// true = fine, false = needs doing, nil = could not be checked from the app.
-        let ok: Bool?
-        let text: String
-        let fix: String
-    }
-    @Published private(set) var checks: [CheckItem] = []
-    @Published private(set) var checkedAt: Date?
-    /// Clear the check results (Akira 2026-11-26: a Clear after checking).
-    func clearExhibitCheck() { checks = []; checkedAt = nil }
-
-    func runExhibitCheck() {
-        var c: [CheckItem] = []
-        func add(_ ok: Bool?, _ text: String, _ fix: String) { c.append(CheckItem(ok: ok, text: text, fix: fix)) }
-        add(showFile != nil, L("ショーを保存してある", "The show is saved"), L("上の「保存…」で保存する（再起動のあと、このショーが開く）", "Save with the save button at the top (it opens after a restart)"))
-        add(!show.clips.contains { clipBroken($0.id) }, L("映像が全部開ける", "All clips open"), L("左の Footage で「⚠︎ 開けない」の行を右クリックして「差し替え」", "In Footage, right-click the rows marked ⚠︎ › Replace Footage"))
-        let masks = show.outputs.flatMap { $0.layers.compactMap(\.mask) }
-        add(!masks.contains { !FileManager.default.fileExists(atPath: $0) || GPU.shared?.maskReady($0) == false },
-            L("マスクが全部読める", "All masks are readable"), L("Properties のタブのマスクで画像を選び直す", "Choose the image again under Mask in the Properties tab"))
-        add(show.outputs.contains { $0.fullscreen }, L("全画面の Screen がある", "A screen is full screen"), L("左の Screen で「全画面にする（F）」を入れる", "Turn on Full Screen (F) under Screens"))
-        add(openAtLogin, L("ログインしたら SyncPlayer を開く", "SyncPlayer opens at login"), L("下の「ログインしたら SyncPlayer を開く」を入れる（全台）", "Turn on Open SyncPlayer at Login below (all Macs)"))
-        if isMaster {
-            add(exhibitMaster, L("この Mac は展示のマスター", "This Mac is the exhibition master"), L("マスターの Mac なら「この Mac を展示のマスターにする」を入れる（1 台だけ）", "On the master Mac, turn on Make This Mac the Exhibition Master (one Mac only)"))
-            // Versions are compared among Macs only: Windows and iOS have their own numbers ("-win", "-ios").
-            let macPeers = peers.filter { AppModel.comparesVersion(ver: $0.ver, os: $0.os) }
-            let other = macPeers.filter { $0.ver != AppModel.version }.count
-            add(macPeers.isEmpty ? nil : other == 0,
-                macPeers.isEmpty ? L("フォロワーが見えない（ほかの Mac を開いてから点検すると、版もそろっているか見られる）", "No followers seen (open the other Macs first to also check their versions)")
-                    : other == 0 ? L("フォロワーの Mac \(macPeers.count) 台が同じ版（\(AppModel.version)）", "\(macPeers.count) follower Mac(s) on the same version (\(AppModel.version))")
-                    : L("フォロワーの Mac \(macPeers.count) 台のうち \(other) 台が別の版か古い版（この Mac は \(AppModel.version)）", "\(other) of \(macPeers.count) follower Mac(s) on another or old version (this Mac: \(AppModel.version))"),
-                L("版のちがう Mac に、同じ版の SyncPlayer を入れ直す", "Install the same SyncPlayer version on those Macs"))
-        } else {
-            add(follower?.masterAlive ?? false, L("マスターが見えている", "The master is seen"), L("マスターの Mac を開く。開いているなら同じネットワークか確かめる", "Open the master Mac. If it is open, check the network"))
-            add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { AppModel.comparesVersion(ver: $0, os: nil) ? $0 == AppModel.version : true } ?? false) : nil },
-                L("マスターと同じ版", "Same version as the master"), L("同じ版の SyncPlayer を全台に入れる（版が分からないときはマスターが古い版）", "Install the same version on all Macs (unknown means the master is old)"))
-        }
-        add(!(exhibitTakenOver && exhibitMaster && master == nil), L("展示のマスターは 1 台だけ", "Only one exhibition master"), L("ほかの Mac の「展示のマスター」を切る", "Turn off Exhibition Master on the other Mac"))
-        add(!netBlocked, L("ネットワークに届く", "The network is reachable"), L("システム設定 → プライバシーとセキュリティ → ローカルネットワークで SyncPlayer を入れる", "Turn on SyncPlayer in System Settings → Privacy & Security → Local Network"))
-        add(!infoShownNow && !showIdent && !showLabels, L("動作確認の文字と名前の表示（I・N・T）を消してある", "Info text and names (I, N, T) are off"), L("I・N・T を切る", "Turn off I, N and T"))
-        add(AppModel.pmsetValue("autorestart").map { $0 == "1" }, L("停電のあと電源が戻ると Mac が起動する", "The Mac starts when power returns"),
-            L("ターミナルで sudo pmset -a autorestart 1、またはシステム設定の「停電後に自動的に起動」", "sudo pmset -a autorestart 1 in Terminal, or Start up automatically after a power failure in System Settings"))
-        add(AppModel.plist("/Library/Preferences/com.apple.loginwindow.plist").map { $0["autoLoginUser"] != nil },
-            L("電源を入れると自動でログインする", "It logs in automatically"), L("システム設定 → ユーザとグループ → 自動ログイン", "System Settings → Users & Groups → Automatic login"))
-        let su = AppModel.plist("/Library/Preferences/com.apple.SoftwareUpdate.plist")
-        add(su.flatMap { ($0["AutomaticallyInstallMacOSUpdates"] as? Bool).map { !$0 } }, L("macOS が勝手にアップデートしない", "macOS doesn't update by itself"),
-            L("システム設定 → 一般 → ソフトウェアアップデート → 自動アップデートで「macOS アップデートをインストール」を切る", "System Settings → General → Software Update → Automatic Updates: turn off Install macOS updates"))
-        checks = c
-        checkedAt = Date()
-    }
-
-    private static func plist(_ path: String) -> [String: Any]? {
-        NSDictionary(contentsOfFile: path) as? [String: Any]
-    }
-
-    /// A value from `pmset -g` (nil when it cannot be read).
-    private static func pmsetValue(_ key: String) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
-        p.arguments = ["-g"]
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let text = String(decoding: data, as: UTF8.self)
-        for line in text.split(separator: "\n") {
-            let parts = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
-            if parts.first.map(String.init) == key, parts.count >= 2 { return String(parts[1]) }
-        }
-        return nil
-    }
-
-    /// System Settings at Privacy & Security > Local Network.
-    func openLocalNetworkSettings() {
-        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork") {
-            NSWorkspace.shared.open(u)
-        }
-    }
-
-    /// Whether a machine's version is a Mac version to compare with this one. Windows ("0.1.0-win") and
-    /// iOS ("-ios") number their own versions, so they are left out (Windows check M2). `os` is what the
-    /// ping said; without it the version's ending tells.
-    static func comparesVersion(ver: String, os: String?) -> Bool {
-        if let os { return os == "mac" }
-        return !(ver.contains("-win") || ver.contains("-ios") || ver.contains("-linux"))
-    }
-
-    /// The first thing the detailed status warns about, in a few words (nil when all is well).
-    func problemNow() -> String? {
-        if let mv = follower?.masterVer, AppModel.comparesVersion(ver: mv, os: nil), mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
-        // A master older than v0.3.3 does not send its version: say so rather than look all right.
-        if let f = follower, f.masterAlive, f.masterVer == nil { return L("マスターの版が分からない（古い版かも。全台を同じ版にする）", "Master version unknown (maybe old; use one version on all Macs)") }
-        if master != nil {
-            if let p = peers.first(where: { $0.ver == "?" && AppModel.comparesVersion(ver: $0.ver, os: $0.os) }) { return L("古い版の Mac がある: \(String(p.name.prefix(16)))（全台を同じ版にする）", "A Mac has an old version: \(String(p.name.prefix(16))) (use one version on all Macs)") }
-            if let p = peers.first(where: { AppModel.comparesVersion(ver: $0.ver, os: $0.os) && $0.ver != AppModel.version }) { return L("版がちがう Mac がある: \(String(p.name.prefix(16)))（\(p.ver)）", "A Mac has another version: \(String(p.name.prefix(16))) (\(p.ver))") }
-            if let p = peers.first(where: { $0.warn != nil }) { return L("\(String(p.name.prefix(16))) に注意: \(p.warn!)", "Check \(String(p.name.prefix(16))): \(p.warn!)") }
-        }
-        if exhibitTakenOver && exhibitMaster && master == nil { return L("ほかの Mac がマスター（展示のマスターは 1 台だけ）", "Another Mac is master (only one exhibition master)") }
-        return ownProblem()
-    }
-
-    /// The first problem of this Mac itself (movies, masks, loading, offset, network), without what
-    /// it hears from the others. The Seat Map shows it on the master's own card (check 2 N2).
-    func ownProblem() -> String? {
-        if let s = footageStatus { return s }
-        for (id, n) in transport.orderedNodes where missingFiles().contains(n.url.path) {
-            return L("素材がない: \(String(clipName(id).prefix(30)))", "Clip missing: \(String(clipName(id).prefix(30)))")
-        }
-        for (id, n) in transport.orderedNodes {
-            if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
-                return L("映像が開けない: \(String(clipName(id).prefix(20)))", "Can't open clip: \(String(clipName(id).prefix(20)))")
-            }
-        }
-        for o in show.outputs {
-            for l in o.layers {
-                guard let m = l.mask else { continue }
-                if missingFiles().contains(m) || GPU.shared?.maskReady(m) == false {
-                    return L("マスクが読めない: \(String((m as NSString).lastPathComponent.prefix(20)))", "Can't read mask: \(String((m as NSString).lastPathComponent.prefix(20)))")
-                }
-            }
-        }
-        for (id, n) in transport.orderedNodes {
-            if !n.ready { return L("読み込み中: \(String(clipName(id).prefix(20)))", "Loading: \(String(clipName(id).prefix(20)))") }
-            if transport.frames[id]?.gaveUp == true { return L("コマが届かない: \(String(clipName(id).prefix(20)))", "Frames not arriving: \(String(clipName(id).prefix(20)))") }
-        }
-        if (transport.schedule?.playing ?? false), follower?.stats.ready ?? isMaster,
-           abs(transport.maxError) > 0.02 {
-            return String(format: L("ずれが大きい %.0f ms", "Large error %.0f ms"), abs(transport.maxError) * 1000)
-        }
-        // Last, so it does not hide the problems above; and not for a master on its own (one Mac
-        // practising without a network is fine — the exhibition tab still shows the warning).
-        if netBlocked && !(master != nil && peers.isEmpty) {
-            return L("ネットワークに届かない（ローカルネットワークの許可か、つなぎ方を確かめる）", "Can't reach the network (check Local Network permission or the connection)")
-        }
-        return nil
-    }
-
-    private func roleLine() -> String {
-        String(format: "%@ %@  %@\npos %.3f s  error %+.1f ms  jumps %d",
-               isMaster ? "MASTER" : "follower", opts.name, show.fileLabel, transport.displayTime(),
-               transport.maxError * 1000, transport.resyncCount)
-    }
-
-    private func clockLines() -> String {
-        var s = ""
-        if let c = transport.schedule?.cycle, c > 0 {
-            s += String(format: L("\nループ %.3f s（全員いっしょ、短い映像は最後のコマで待つ）", "\nLoop %.3f s (all together; shorter clips hold their last frame)"), c)
-        } else if transport.schedule != nil {
-            s += L("\nループ: 映像ごとの尺", "\nLoop: each clip's own length")
-        }
-        if let f = follower {
-            let st = f.stats
-            s += String(format: "\nmaster %@  clock %@ offset %+.3f ms  rtt %.3f ms",
-                        f.masterName.map { "\($0) (\(f.masterHost))" } ?? f.masterHost, st.ready ? "ok" : "learning", st.offset * 1000, st.rtt * 1000)
-            if transport.schedule == nil { s += "  (waiting for master)" }
-            if let mf = f.masterFile, mf != show.fileLabel { s += L("\n⚠︎ マスターの映像は \(mf)", "\n⚠︎ the master plays \(mf)") }
-        } else if let m = master {
-            s += m.schedule.playing ? L("\n再生中 — space で停止", "\nPlaying — space to stop") : L("\n停止中 — space で再生", "\nStopped — space to play")
-        }
-        return s
-    }
-
-    /// Text on the output windows.
-    private func outputInfo() -> String {
-        var s = roleLine() + clockLines()
-        if editMode != .none, nudgeOverlay != nil {
-            s += L("\n編集: ", "\nEditing: ") + (editMode == .corners ? L("四隅", "corner pin") : L("曲面メッシュ", "mesh")) + L("  点 ", "  point ") + "\(selectedHandle + 1)/\(nudgeOverlay?.handleCount ?? 0)"
-        }
-        if hostNow() < messageUntil { s += "\n" + message }
-        if showHelp { s += "\n" + AppModel.keyHelp }
-        return s
-    }
-
-    private var missingCache: (at: Double, paths: Set<String>) = (-10, [])
-    /// Movies and mask images not found on disk, checked at most every 2 s (a sleeping disk can be slow to answer).
-    private func missingFiles() -> Set<String> {
-        let now = hostNow()
-        if now - missingCache.at > 2 {
-            let masks = show.outputs.flatMap { $0.layers.compactMap(\.mask) }
-            missingCache = (now, Set((transport.orderedNodes.map(\.node.url.path) + masks)
-                                        .filter { !FileManager.default.fileExists(atPath: $0) }))
-        }
-        return missingCache.paths
-    }
-
-    /// Rows of the detailed status: each clip's state as well, problems coloured and with what to do.
-    private func statusLines() -> [StatusLine] {
-        var out: [StatusLine] = []
-        func add(_ t: String, _ level: Int = 0, _ fix: String? = nil) {
-            out.append(StatusLine(id: out.count, text: t, level: level, fix: fix))
-        }
-        let maxErr = transport.maxError * 1000
-        // An important (long) message first and in orange, so it is seen without scrolling; short ones
-        // at the end as before, so the rows don't jump each time (check 67 L3).
-        let longNow = hostNow() < messageUntil && hostNow() < longUntil
-        if longNow { add(message, 2) }
-        add(String(format: "%@ %@  %@", isMaster ? "MASTER" : "follower", opts.name, show.fileLabel))
-        add(playLoadText, (droppedMinute.last > 300 && playingSince != nil) ? 2 : 0,
-            droppedMinute.last > 300 && playingSince != nil ? L("コマ落ちが多い。素材のプレビューを閉じる、操作の窓を隠す（S）、映像の本数か大きさを減らす", "Many dropped frames. Close the footage preview, hide the control window (S), or use fewer or smaller clips") : nil)
-        add(String(format: "pos %.3f s  error %+.1f ms  jumps %d", transport.displayTime(), maxErr, transport.resyncCount),
-            abs(maxErr) > 40 ? 3 : abs(maxErr) > 8 ? 2 : 0,
-            abs(maxErr) > 8 ? L("ずれが大きい。数秒で戻らないときは、映像の本数か大きさを減らす（目安 1080p 以下、H.264/HEVC）", "Large error. If it doesn't settle in a few seconds, use fewer or smaller clips (about 1080p or less, H.264/HEVC)") : nil)
-        if exhibitTakenOver && exhibitMaster && master == nil {
-            add(L("この Mac は「展示のマスター」ですが、ほかの Mac がマスターです", "This Mac is Exhibition Master, but another Mac is master"), 3,
-                L("「展示のマスター」を入れるのは 1 台だけ。ほかの Mac の設定から外す", "Only one Mac may be Exhibition Master. Turn it off on the other Mac"))
-        }
-        for o in show.outputs {
-            for l in o.layers {
-                guard let m = l.mask else { continue }
-                let name = (m as NSString).lastPathComponent
-                if missingFiles().contains(m) {
-                    add(L("マスク \(name) が見つかりません（\(o.name)）— マスクなしで映っています", "Mask \(name) not found (\(o.name)) — showing without it"), 3,
-                        L("マスク画像の場所が変わっていないか確かめ、レイヤーのマスクを選び直す", "Check whether the mask image moved, and choose it again for the layer"))
-                } else if GPU.shared?.maskReady(m) == false {
-                    add(L("マスク \(name) を読めません（\(o.name)）— マスクなしで映っています", "Can't read mask \(name) (\(o.name)) — showing without it"), 3,
-                        L("PNG か JPEG の白黒画像にして選び直す", "Use a black-and-white PNG or JPEG and choose it again"))
-                }
-            }
-        }
-        if let c = transport.schedule?.cycle, c > 0 {
-            add(String(format: L("ループ %.3f s（全員いっしょ、短い映像は最後のコマで待つ）", "Loop %.3f s (all together; shorter clips hold their last frame)"), c))
-        } else if transport.schedule != nil {
-            add(L("ループ: 映像ごとの尺", "Loop: each clip's own length"))
-        }
-        if let f = follower {
-            let st = f.stats
-            add(String(format: "master %@  clock %@  offset %+.3f ms  rtt %.3f ms",
-                       f.masterName.map { "\($0) (\(f.masterHost))" } ?? f.masterHost, st.ready ? "ok" : "learning",
-                       st.offset * 1000, st.rtt * 1000),
-                st.ready ? (st.rtt > 0.020 ? 2 : 1) : 2,
-                !st.ready ? L("時計を合わせています。数秒で ok になります", "Syncing the clock. It turns ok in a few seconds")
-                    : st.rtt > 0.020 ? L("ネットワークが遅い（rtt 20 ms 超）。有線 LAN か、同じルーターにつなぐ", "Slow network (rtt over 20 ms). Use wired LAN or the same router") : nil)
-            if transport.schedule == nil {
-                add(L("マスター待ち", "Waiting for the master"), 2, L("マスターの Mac で SyncPlayer が開いているか、同じネットワークか、ローカルネットワークの許可を確かめる", "Check that SyncPlayer is open on the master, the network, and Local Network permission"))
-            }
-            if let mf = f.masterFile, mf != show.fileLabel {
-                add(L("マスターの映像は \(mf)", "The master plays \(mf)"), 2, L("マスターと同じショーファイルを開く", "Open the same show file as the master"))
-            }
-        } else if let m = master {
-            add(m.schedule.playing ? L("再生中 — space で停止", "Playing — space to stop") : L("停止中 — space で再生", "Stopped — space to play"), m.schedule.playing ? 1 : 0)
-        }
-        for (id, n) in transport.orderedNodes {
-            let name = clipName(id)
-            if n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path) {
-                add(L("\(name): 開けません", "\(name): can't open"), 3, L("ファイルの場所が変わったか確かめ、Footage の行を右クリックして「差し替え」で選び直す。開けない形式なら H.264/HEVC の mov・mp4 に書き出す", "Check whether the file moved and choose it again with right-click › Replace Footage in Footage. If the format won't open, export H.264/HEVC mov or mp4"))
-            } else if !n.ready {
-                add(L("\(name): 読み込み中", "\(name): loading"))
-            } else {
-                var t = String(format: "%@: %.1f s  error %+.2f ms  avg %+.2f ms  jumps %d  loops %d",
-                               name, n.duration, n.lastError * 1000, n.errorEMA * 1000, n.resyncCount, n.loopCount)
-                var level = 1
-                var fix: String? = nil
-                let avg = abs(n.errorEMA * 1000)
-                if abs(n.lastError) > n.hardLimit { level = 3; fix = L("大きくずれた。続くときは映像を軽くする（解像度を下げる・本数を減らす）", "Large jump. If it continues, lighten the clips (lower resolution, fewer clips)") }
-                else if avg > n.softLimit * 1000 { level = 2; fix = L("少しずれている。jumps が増え続けるなら映像を軽くする", "Slightly off. If jumps keep rising, lighten the clips") }
-                if let f = transport.frames[id] {
-                    t += String(format: "  %dx%d %@  dropped %d",
-                                Int(n.videoSize.width), Int(n.videoSize.height), f.format, f.framesDropped)
-                    let total = f.framesShown + f.framesDropped
-                    if f.gaveUp {
-                        t += L("  コマが届かない", "  frames not arriving"); level = 3
-                        fix = L("この Mac では表示しきれない。解像度を下げるか本数を減らす", "This Mac can't keep up. Lower the resolution or use fewer clips")
-                    } else if f.fellBack {
-                        t += L("  形を下げた", "  fell back"); level = max(level, 2)
-                        fix = fix ?? L("コマの形を下げて表示中。気になるなら解像度を下げる", "Showing frames in a simpler format. Lower the resolution if it matters")
-                    } else if total > 300 && Double(f.framesDropped) / Double(total) > 0.05 {
-                        level = max(level, 2)
-                        fix = fix ?? L("コマが落ちている（5% 超）。ほかのアプリや画面共有を閉じる、映像を軽くする", "Frames dropping (over 5%). Close other apps or screen sharing, or lighten the clips")
-                    }
-                }
-                add(t, level, fix)
-            }
-        }
-        for o in show.outputs {
-            guard let w = outputs[o.id] else { continue }
-            let r = w.picture.renderer.drawRate
-            add(String(format: L("描画 %@ %.0f fps", "Draw %@ %.0f fps"), o.name, r), r > 0 && r < 50 ? 2 : 0,
-                r > 0 && r < 50 ? L("描画が遅い。Screen・レイヤーの数か映像の大きさを減らす", "Drawing is slow. Use fewer screens or layers, or smaller clips") : nil)
-        }
-        if hostNow() < messageUntil && !longNow { add(message) }
-        return out
-    }
-
-    func printLog() {
-        guard let p = transport.primary else { return }
-        let pos = p.position
-        var line = String(format: "%.3f\t%@\t%@\tpos=%.3f\terr_ms=%+.2f\tavg_ms=%+.2f\trate=%.4f\tjumps=%d\tloops=%d\tclips=%d\tmaxerr_ms=%+.2f",
-                          Date().timeIntervalSince1970, opts.name, master != nil ? "M" : "F",
-                          pos.isFinite ? pos : 0, p.lastError * 1000, p.errorEMA * 1000, p.player.rate,
-                          transport.resyncCount, p.loopCount, transport.nodes.count, transport.maxError * 1000)
-        if let st = follower?.stats {
-            line += String(format: "\toffset_ms=%+.3f\trtt_ms=%.3f", st.offset * 1000, st.rtt * 1000)
-        }
-        // Load check: frames shown / skipped over all clips, and the slowest output's draw rate.
-        let fs = Array(transport.frames.values)
-        let rates = outputs.values.map { $0.picture.renderer.drawRate }
-        line += "\tplayed=" + playedText + String(format: "\tdropped_since_play=%d\tdropped_last_min=%d", max(0, droppedTotal - droppedAtPlay), droppedMinute.last)
-        line += String(format: "\tloop_warm=%d\tloop_cold=%d", transport.warmStarts, transport.coldStarts)
-        line += String(format: "\tshown=%d\tdropped=%d\tdraw_fps=%.1f\tformats=%@",
-                       fs.reduce(0) { $0 + $1.framesShown }, fs.reduce(0) { $0 + $1.framesDropped }, rates.min() ?? 0,
-                       Set(fs.map(\.format)).sorted().joined(separator: ","))
-        print(line); fflush(stdout)
-    }
-
-    func willTerminate() {
-        saveNow()
-        transport.stopAll()
-    }
+    @Published var checks: [CheckItem] = []
+    @Published var checkedAt: Date?
+    var missingCache: (at: Double, paths: Set<String>) = (-10, [])
 }
 
 /// A menu item that runs a closure (AppModel is not an NSObject).

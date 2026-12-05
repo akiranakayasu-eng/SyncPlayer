@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 
 /// "1:23.5", "0:01:23" or "83.5" → seconds.
 func parseTime(_ text: String) -> Double? {
@@ -33,9 +34,13 @@ struct ControlView: View {
     @AppStorage("ui.hideLeft") private var hideLeft = false
     @AppStorage("ui.hideRight") private var hideRight = false
     @AppStorage("ui.hideStatus") private var hideStatus = false
+    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 380
+    /// The narrowest right column. The Cut editor's icon row wraps onto more lines and the sliders shrink,
+    /// so Properties stays whole and usable down to here (Akira 2026-12-05).
+    static let inspectorMin: Double = 260
     @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
     /// The panel under the preview: 0 = Debug (Status), 1 = Seat Map; kept per Mac.
-    @AppStorage("ui.bottomTab") private var bottomTab = 0
+    @AppStorage("ui.bottomTab") private var bottomTab = 2
     /// Debug rows: wrap long lines (default) or keep one line with "…" at the end; kept per Mac.
     @AppStorage("ui.debugWrap") private var debugWrap = true
 
@@ -44,6 +49,7 @@ struct ControlView: View {
             TopBar(model: model, status: status)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .panelSurface()
+            if model.isViewingOtherSeat { SeatEditBand(model: model) }
             HStack(spacing: 0) {
                 if !hideLeft {
                     Sidebar(model: model)
@@ -57,10 +63,13 @@ struct ControlView: View {
                 GeometryReader { geo in
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Preview: " + (model.selectedOutputConfig?.name ?? L("Screen がありません", "No screens")))
-                            .font(.caption).foregroundColor(.secondary)
+                        HStack(spacing: 6) {
+                            Text(model.previewTitle).font(.caption).foregroundColor(.secondary)
+                            SeatTag(model: model)
+                        }
                         PreviewView(model: model)
                             .frame(minHeight: 160)
+                            .overlay(Rectangle().stroke(Color(nsColor: UIColors.seatEdit), lineWidth: model.isViewingOtherSeat ? 3 : 0).allowsHitTesting(false))
                         PreviewBar(model: model)
                     }
                     .padding(8)
@@ -72,11 +81,9 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Debug (the per-clip Status) and Seat Map as tabs in one place (Akira 2026-12-01).
                         HStack(spacing: 6) {
-                            BlenderTabs(items: [(0, "Debug"), (1, "Seat Map")], selection: $bottomTab, spread: false)
+                            BlenderTabs(items: [(2, "Screens"), (1, "Seat Map"), (0, "Debug")], selection: $bottomTab, spread: false, reorderKey: "bottom")
                             if bottomTab == 0 {
-                            Text(L("緑はよい、橙は見ておく、赤は直す。→ のあとが対処", "Green OK, orange check, red fix. After → is what to do"))
-                                .font(.caption).foregroundColor(.secondary)
-                                .lineLimit(1).truncationMode(.tail)
+                            DebugLegend()
                             }
                             Spacer(minLength: 4)
                             if bottomTab == 0 {
@@ -92,7 +99,7 @@ struct ControlView: View {
                                 .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
                             }
                         }
-                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else { SeatMapView(model: model, embedded: true) }
+                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else if bottomTab == 1 { SeatMapView(model: model, embedded: true) } else { ScreensPanel(model: model) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     // The preview keeps at least 200 pt (the window is at least 600 tall).
@@ -101,9 +108,13 @@ struct ControlView: View {
                     }
                 }
                 }
+                // Drag the line to widen or narrow the right column (kept per Mac; Akira 2026-12-03).
+                if !hideRight { WidthHandle(width: $inspectorWidth, range: Self.inspectorMin...700, inverted: true).zIndex(1) }
                 // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
                 Inspector(model: model)
-                    .frame(width: hideRight ? 0 : 320)
+                    // Never narrower than the toolbars inside need: a narrower frame centred the content and cut
+                    // its left (the labels) off (Akira 2026-12-05). Anchored at the left edge.
+                    .frame(width: hideRight ? 0 : CGFloat(max(inspectorWidth, Self.inspectorMin)), alignment: .leading)
                     .panelSurface()
                     .opacity(hideRight ? 0 : 1)
                     .allowsHitTesting(!hideRight)
@@ -146,6 +157,53 @@ struct StatusText: View {
     }
 }
 
+/// The note above the rows: the same marks and colors as the rows themselves (Akira 2026-12-03).
+struct DebugLegend: View {
+    private func item(_ level: Int, _ words: String) -> some View {
+        HStack(spacing: 3) {
+            StatusMark(level: level)
+            Text(words)
+        }
+    }
+    var body: some View {
+        HStack(spacing: 8) {
+            item(1, L("よい", "OK"))
+            item(2, L("見ておく", "check"))
+            item(3, L("直す", "fix"))
+            Text(L("→ のあとが対処", "After → is what to do"))
+        }
+        .font(.caption).foregroundColor(.secondary)
+        .lineLimit(1).truncationMode(.tail)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// The mark and color of a row's level (1 good, 2 check, 3 fix, 0 plain).
+struct StatusMark: View {
+    let level: Int
+    var color: Color {
+        switch level {
+        case 1: return Color(nsColor: UIColors.ok)
+        case 2: return Color(nsColor: UIColors.warn)
+        case 3: return Color(nsColor: UIColors.bad)
+        default: return .secondary
+        }
+    }
+    var name: String {
+        switch level {
+        case 1: return "checkmark.circle.fill"
+        case 2: return "exclamationmark.triangle.fill"
+        case 3: return "xmark.octagon.fill"
+        default: return "circle"
+        }
+    }
+    var body: some View {
+        Image(systemName: name).foregroundColor(color)
+            .font(.system(size: 10)).frame(width: 14)
+            .opacity(level == 0 ? 0.35 : 1)
+    }
+}
+
 /// One row: a coloured mark, the line (wrapped by default), and below it what to do when something is wrong.
 struct StatusRow: View {
     let line: StatusLine
@@ -158,20 +216,10 @@ struct StatusRow: View {
         default: return .secondary
         }
     }
-    var mark: String {
-        switch line.level {
-        case 1: return "checkmark.circle.fill"
-        case 2: return "exclamationmark.triangle.fill"
-        case 3: return "xmark.octagon.fill"
-        default: return "circle"
-        }
-    }
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Image(systemName: mark).foregroundColor(color)
-                    .font(.system(size: 10)).frame(width: 14)
-                    .opacity(line.level == 0 ? 0.35 : 1)
+                StatusMark(level: line.level)
                 Text(line.text)
                     .font(.system(size: 11, weight: line.level >= 2 ? .semibold : .regular, design: .monospaced))
                     .foregroundColor(line.level == 3 ? Color(nsColor: UIColors.bad) : .primary)
@@ -244,6 +292,89 @@ func isMaster_help(_ on: Bool) -> String {
     + L("入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")
 }
 
+/// Which seat the control window is editing (Akira 2026-12-05): a badge in the top row, "Seat B" tags on the
+/// panels' titles, an orange band with a way back, and an orange frame on the Preview. Nothing shows while the
+/// show has one seat; on this Mac's own seat only the grey badge "This Mac: Seat A".
+struct EditSeatBadge: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        if model.show.seats.count > 1 {
+            if model.isViewingOtherSeat {
+                Label(L("編集中: Seat ", "Editing: Seat ") + model.viewSeatName, systemImage: "pencil")
+                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+                    .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
+                    .help(L("いま編集している Seat。再生とプロジェクターはこの Mac の Seat のまま", "The seat being edited. Playback and the projectors stay on this Mac's seat"))
+            } else {
+                Text(L("この Mac: Seat ", "This Mac: Seat ") + model.show.seat.name)
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.button)))
+                    .help(L("この Mac が再生している Seat", "The seat this Mac plays"))
+            }
+        }
+    }
+}
+
+/// A small "Seat B" tag for a panel's title while another seat is being edited.
+struct SeatTag: View {
+    @ObservedObject var model: AppModel
+    /// The big one on the Screens row (Akira 2026-12-05: "小さめ、もっと大きくしてよい").
+    var large = false
+    var body: some View {
+        if model.isViewingOtherSeat {
+            Text("Seat " + model.viewSeatName)
+                .font(.system(size: large ? 14 : 10, weight: .bold)).lineLimit(1).fixedSize()
+                .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                .padding(.horizontal, large ? 10 : 6).padding(.vertical, large ? 3 : 1)
+                .background(RoundedRectangle(cornerRadius: large ? 6 : 4).fill(Color(nsColor: UIColors.seatEdit)))
+                .help(L("いま編集している Seat", "The seat being edited"))
+        }
+    }
+}
+
+/// "Back to Seat A": the one button for the way back, on the band and on the Screens row (same look, Akira 2026-12-05).
+struct SeatBackButton: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        Button { model.viewSeat(nil) } label: {
+            // Fixed height, content centred: the same space above and below.
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward")
+                Text(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"))
+            }
+            .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+            .foregroundColor(Color(nsColor: UIColors.seatEdit))
+            .padding(.horizontal, 12)
+            .frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
+            .overlay(RoundedRectangle(cornerRadius: 5).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+        .help(L("この Mac の Seat の編集に戻る", "Go back to editing this Mac's seat"))
+    }
+}
+
+/// The band under the top row while another seat is being edited, with the way back.
+struct SeatEditBand: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "pencil")
+            Text(L("Seat \(model.viewSeatName) を編集中", "Editing Seat \(model.viewSeatName)")).font(.system(size: 13, weight: .bold))
+            Text(L("再生とプロジェクターは、この Mac の Seat \(model.show.seat.name) のまま", "Playback and projectors stay on this Mac's Seat \(model.show.seat.name)"))
+                .font(.system(size: 12)).lineLimit(1).truncationMode(.tail).opacity(0.9)
+            Spacer(minLength: 8)
+            SeatBackButton(model: model)
+        }
+        .foregroundColor(Color(nsColor: UIColors.seatEditText))
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: UIColors.seatEdit))
+    }
+}
+
 struct RoleSwitch: View {
     let isMaster: Bool
     let set: (Bool) -> Void
@@ -271,9 +402,10 @@ struct SelectedLayerHeader: View {
     @ObservedObject var model: AppModel
     var body: some View {
         if let ix = model.selectedLayerIndex {
-            let o = model.show.outputs[ix.o]
+            let o = model.editOutputs[ix.o]
             let l = o.layers[ix.l]
             HStack(spacing: 8) {
+                SeatTag(model: model)
                 Text("\(o.layers.count - ix.l)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
@@ -283,7 +415,7 @@ struct SelectedLayerHeader: View {
                     Text(l.name ?? model.clipName(l.clipID))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)"))
+                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.hasCut(l) ? " ・ ✂" : ""))
                         .font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
@@ -299,6 +431,16 @@ struct SelectedLayerHeader: View {
 }
 
 extension View {
+    /// A name being typed inside a list row: system text colour on the system text background, so it reads on
+    /// Light and Dark, also on the orange selected row (whose text colour would otherwise reach the field; Akira 2026-12-05).
+    func renameFieldStyle() -> some View {
+        self.textFieldStyle(.plain)
+            .foregroundColor(Color(nsColor: .textColor))
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+
     /// A list row chosen by a click and shown in light blue, also when the list is not focused
     /// (macOS greys out the built-in selection then; Akira 2026-11-25 asked for light blue).
     func selectedRow(_ on: Bool, select: @escaping () -> Void) -> some View {
@@ -328,6 +470,7 @@ struct StatusBadge: View {
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
+        .modifier(WarnIf(text: status.tone == 2 ? status.headlineFull : nil))
         .help(L("\(status.headlineFull)\n（この Mac がいま何をしているか。緑はそろって再生中、灰色は停止中、橙は確かめること。映像ごとの数字は真ん中の下の「詳しい状態」。「マスター待ち」が続くときは、同じネットワークにつながっているか、マスターの Mac で SyncPlayer が開いているか、初めて開いたときのローカルネットワークの許可を確かめる）", "\(status.headlineFull)\n(What this Mac is doing. Green: playing in sync, grey: stopped, orange: needs a look. Per-clip numbers are in Status below the preview. If it keeps waiting for the master, check the network, that SyncPlayer is open on the master, and the Local Network permission.)"))
     }
 }
@@ -393,47 +536,54 @@ struct TopBar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                // The seat at the far left; the state and the master switch in the middle (Akira 2026-11-26).
-                SeatChip(model: model)
-                ControlChip(model: model)
-                Spacer(minLength: 8)
-                StatusBadge(status: status)
-                RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
-                .help(isMaster_help(model.isMaster))
-                Spacer(minLength: 8)
-                // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
-                // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
-                HStack(spacing: 6) {
-                    Button { model.setAudio(!model.audioOn) } label: {
-                        Image(systemName: model.audioOn ? "speaker.wave.2.fill" : "speaker.slash")
-                            .foregroundColor(model.audioOn ? .primary : .secondary)
-                            .frame(width: 18)
-                    }
+                // The master switch at the far left, the state to its right; seats are in the Seat Map
+                // (Akira 2026-12-03): the tab under the preview, or ⇧⌘M.
+                // Open / Save / Collect at the far left (Akira 2026-12-03).
+                Button { model.newShow() } label: { Image(systemName: "doc.badge.plus") }
                     .buttonStyle(BlenderButtonStyle())
-                    .help(model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
-                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(.secondary)
-                    Picker("", selection: Binding(get: { model.show.audioClip ?? model.show.seatClips.first?.id ?? "" },
-                                                  set: { model.setAudioClip($0) })) {
-                        ForEach(model.show.clips) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 160)
-                    .disabled(!model.audioOn)
-                    .help(L("音声のもと: どの映像の音をこの Mac から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this Mac plays (when sound is on)"))
-                    AudioOutputControls(model: model)
-                }
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
-                Divider().frame(height: 18)
+                    .help(L("新規ショー（⌘N）: Footage もない空のショーを作る。いまのショーは控えを保存する", "New Show (⌘N): an empty show with no Footage; the current show is kept as a copy"))
                 Button { model.openShow() } label: { Image(systemName: "folder") }
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
                 Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
                     .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
+                    .help(L("別名で保存…（⌘S）。変更は開いているショーに自動で書き込まれます", "Save As… (⌘S). Changes are written to the open show automatically"))
                 Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
+                Button { model.clearShow() } label: { Image(systemName: "eraser") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("プロパティのクリア: ショー全体をクリア。全 Seat・全 Screen の Layer・Slice・設定・音をすべて消す（Footage は残る。⌘Z で戻せる）。この Screen だけではありません", "Clear Properties: clear the whole show: every layer, Slice, setting and sound of ALL seats and screens (Footage stays; ⌘Z undoes). Not just this screen"))
+                Divider().frame(height: 18)
+                RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
+                .help(isMaster_help(model.isMaster))
+                StatusBadge(status: status)
+                ControlChip(model: model)
+                EditSeatBadge(model: model)
+                Spacer(minLength: 8)
+                // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
+                // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
+                HStack(spacing: 6) {
+                    Button { model.setAudio(!model.viewAudioOn) } label: {
+                        Image(systemName: model.viewAudioOn ? "speaker.wave.2.fill" : "speaker.slash")
+                            .foregroundColor(model.viewAudioOn ? .primary : .secondary)
+                            .frame(width: 18)
+                    }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
+                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                    Picker("", selection: Binding(get: { model.viewAudioClip },
+                                                  set: { model.setAudioClip($0) })) {
+                        ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
+                    }
+                    .labelsHidden()
+                    .frame(maxWidth: 160)
+                    .disabled(!model.viewAudioOn)
+                    .help(L("音声のもと: どの映像の音をこの Mac から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this Mac plays (when sound is on)"))
+                    AudioOutputControls(model: model)
+                }
+                .padding(.horizontal, 6).padding(.vertical, 2)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : Color.secondary.opacity(0.35), lineWidth: model.isViewingOtherSeat ? 1.5 : 1))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
@@ -581,7 +731,7 @@ struct TopBar: View {
                                                             if !v { s.loopClip = nil }   // each clip's own length: nothing to follow (check 67 M1)
                                                             model.show = s
                                                         }))
-                    .toggleStyle(.checkbox)
+                    .toggleStyle(CheckLabelToggleStyle())
                     .fixedSize()
                     .help(L("入れると、すべての Mac の映像が同じ長さ（左の / のあとの時刻。押すと打てる）で頭へ戻る。短い映像は最後のコマで待つ。切ると映像ごとに自分の長さでループする（マスターの設定が使われる）", "On: every clip on every Mac goes back to the start at one length (the time after / at the left; click to type). Shorter clips hold their last frame. Off: each clip loops at its own length (the master's setting is used)"))
             }
@@ -593,80 +743,6 @@ struct TopBar: View {
 
 /// Seats (a Mac and its projectors), opened from the seat chip in the top bar: set up once, so not
 /// always on screen (Akira 2026-11-25, left column plan 1). The one marked is this Mac.
-struct SeatsPanel: View {
-    @ObservedObject var model: AppModel
-    @State private var selectedSeat: String?
-    @State private var renamingSeat: String?
-    @State private var renameText = ""
-    @FocusState private var renameFocused: Bool
-
-    private func finishSeatRename(_ id: String) {
-        renamingSeat = nil
-        model.renameSeat(id, renameText)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-        SectionTitle("Seats", help: "seats")
-        List {
-            ForEach(Array(model.show.seats.enumerated()), id: \.element.id) { k, st in
-                HStack(spacing: 6) {
-                    SeatBadge(index: k, on: st.id == model.show.seatID)
-                    if renamingSeat == st.id {
-                        TextField("", text: $renameText)
-                            .focused($renameFocused)
-                            .onSubmit { finishSeatRename(st.id) }
-                            .onExitCommand { renamingSeat = nil }
-                            .onChange(of: renameFocused) { f in if !f && renamingSeat == st.id { if FieldEsc.recent { renamingSeat = nil } else { finishSeatRename(st.id) } } }
-                            .onAppear { renameFocused = true }
-                    } else {
-                        Text(st.name).lineLimit(1).truncationMode(.middle)
-                            .onTapGesture(count: 2) { renameText = st.name; renamingSeat = st.id }
-                            .simultaneousGesture(TapGesture().onEnded { selectedSeat = st.id })
-                            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    }
-                    Spacer(minLength: 4)
-                    if st.id == model.show.seatID {
-                        Text(L("この Mac", "This Mac")).font(.caption2.bold())
-                            .padding(.horizontal, 6).padding(.vertical, 1)
-                            .background(Capsule().fill(Color.accentColor)).foregroundColor(.white)
-                    } else {
-                        let who = model.peers.filter { $0.seat == st.name }.map(\.name)
-                        Text(who.isEmpty ? (model.isMaster ? L("空き", "free") : "") : who.joined(separator: ", "))
-                            .font(.caption).foregroundColor(who.count > 1 ? .orange : .secondary).lineLimit(1)
-                    }
-                }
-                .selectedRow((selectedSeat ?? model.show.seatID) == st.id) { selectedSeat = st.id }
-                .contextMenu {
-                    Button(L("名前を変える", "Rename")) { renameText = st.name; renamingSeat = st.id }
-                    Button(L("複製", "Duplicate")) { model.duplicateSeat(st.id) }
-                    Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(st.id) }
-                        .disabled(st.id == model.show.seatID)
-                    Divider()
-                    Button(L("Seat を消す…", "Delete Seat…"), role: .destructive) { model.deleteSeat(st.id) }
-                        .disabled(model.show.seats.count < 2)
-                }
-            }
-        }
-        .frame(height: CGFloat(min(max(model.show.seats.count, 2), 8)) * 28 + 12)
-        .scrollContentBackground(.hidden)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-        let sel: Seat = selectedSeat.flatMap { id in model.show.seats.first { $0.id == id } } ?? model.show.seat
-        ListBar {
-            IconButton("plus", L("Seat を足す（Mac をもう 1 台使うとき）", "Add a seat (for another Mac)")) { model.addSeat() }
-            IconButton("plus.square.on.square", L("選んだ Seat を複製（Screen とレイヤーごと）", "Duplicate the selected seat (with its screens and layers)")) { model.duplicateSeat(sel.id) }
-            IconButton("minus", L("選んだ Seat を消す", "Delete the selected seat")) { model.deleteSeat(sel.id) }
-                .disabled(model.show.seats.count < 2)
-            Divider().frame(height: 14)
-            IconButton("arrow.left.arrow.right", L("この Mac を選んだ Seat にする（Screen・レイヤー・音がその Seat のものになる）", "Make this Mac the selected seat (its screens, layers and sound)")) { model.switchSeat(sel.id) }
-                .disabled(sel.id == model.show.seatID)
-        }
-        }
-        .padding(10)
-        .frame(width: 320)
-    }
-}
-
 struct Sidebar: View {
     @ObservedObject var model: AppModel
     // List heights set by dragging the line under each list (0 = as tall as its rows; kept per Mac).
@@ -676,6 +752,8 @@ struct Sidebar: View {
     @State private var clipPreviewSound = false
     /// The footage details close by clicking the name line, like a folded section (Akira 2026-11-26).
     @AppStorage("ui.fold.clipDetails") private var clipDetailsOpen = true
+    /// The selected footage's details are three tabs (Akira 2026-12-04): 0 Preview, 1 Info, 2 Cuts.
+    @AppStorage("ui.clipDetailTab") private var clipDetailTab = 0
     /// The footage preview's size: 100 % is the old fixed height (200 pt), the start is half
     /// (Akira 2026-11-30). Kept per Mac.
     @AppStorage("ui.clipPreviewScale") private var clipPreviewScale = 0.5
@@ -685,14 +763,23 @@ struct Sidebar: View {
 
     @State private var renamingOutput: String?
     @State private var renamingLayer: String?
+    /// The layer whose "Replace Clip" popover is open, and the clip under the pointer in it (small silent preview).
+    @State private var replaceFor: String?
+    @State private var replaceHover: String?
+    @State private var folderRenaming: String?
+    @State private var folderText = ""
+    /// The Layers row a layer is being dragged over (drawn with a blue line).
+    @State private var layerDropTarget: String?
+    @State private var layerDropBelow = false
+    @State private var layerRowH: CGFloat = 24
 
     private func finishLayerRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingLayer = nil
-        for o in model.show.outputs.indices {
-            if let i = model.show.outputs[o].layers.firstIndex(where: { $0.id == id }) {
+        for o in model.editOutputs.indices {
+            if let i = model.editOutputs[o].layers.firstIndex(where: { $0.id == id }) {
                 let v: String? = t.isEmpty ? nil : t
-                if model.show.outputs[o].layers[i].name != v { model.show.outputs[o].layers[i].name = v }
+                if model.editOutputs[o].layers[i].name != v { model.editOutputs[o].layers[i].name = v }
             }
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
@@ -703,83 +790,27 @@ struct Sidebar: View {
     private func finishRename(_ id: String) {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingOutput = nil
-        if !t.isEmpty, let i = model.show.outputs.firstIndex(where: { $0.id == id }), model.show.outputs[i].name != t {
-            model.show.outputs[i].name = t
+        if !t.isEmpty, let i = model.editOutputs.firstIndex(where: { $0.id == id }), model.editOutputs[i].name != t {
+            model.editOutputs[i].name = t
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
 
 
-    @ViewBuilder private var outputSection: some View {
-        FoldSection("Screens" + (model.show.seats.count > 1 ? " — " + model.show.seat.name : ""), key: "outputs", help: "outputs") {
-        List {
-            ForEach(model.show.outputs) { o in
-                HStack {
-                    // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
-                    if renamingOutput == o.id {
-                        TextField("", text: $renameText)
-                            .focused($renameFocused)
-                            .onSubmit { finishRename(o.id) }
-                            .onExitCommand { renamingOutput = nil }
-                            .onChange(of: renameFocused) { f in if !f && renamingOutput == o.id { if FieldEsc.recent { renamingOutput = nil } else { finishRename(o.id) } } }
-                            .onAppear { renameFocused = true }
-                    } else {
-                        Text(o.name)
-                            .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                            .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
-                            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    }
-                    Spacer()
-                    Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
-                }
-                .tag(Optional(o.id))
-                // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-                .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
-                .contextMenu {
-                    Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                    Divider()
-                    Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
-                        .disabled(model.show.outputs.count < 2)
-                }
-            }
-        }
-        .frame(height: listHeight(model.show.outputs.count, max: 8))
-        .scrollContentBackground(.hidden)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-        ListBar {
-            IconButton("plus", L("Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) { model.addOutput() }
-            IconButton("minus", L("選んだ Screen を消す", "Delete the selected screen")) { model.removeOutput() }
-        }
-        if model.selectedOutputConfig != nil {
-            Picker("", selection: model.outputBinding(\.screen, 0)) {
-                ForEach(screenChoices, id: \.self) { i in
-                    Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)
-                }
-            }
-            .labelsHidden()
-            .help(model.screenNames.joined(separator: "\n"))
-            Toggle(L("全画面にする（F）", "Full Screen (F)"), isOn: model.outputBinding(\.fullscreen, false))
-                .help(L("このディスプレイいっぱいに出す。操作の窓とカーソルはそのディスプレイから消える", "Fill this display. The control window and pointer leave that display"))
-        }
-        }
-    }
-
     // MARK: picking rows and the right-click menus
 
-    /// 1 = frontmost (like After Effects).
-    private func layerNumber(_ id: String) -> Int {
-        let layers = model.selectedOutputConfig?.layers ?? []
-        return layers.count - (layers.firstIndex { $0.id == id } ?? 0)
-    }
-
+    // No # column: the numbers are not shown (Akira 2026-12-04). The order is still front-to-back.
     private func clickLayer(_ id: String) {
+        if Date().timeIntervalSince(model.lastEyeAt) < 0.4 { return }   // a press on the eye column does not select the row
         let order = model.layersInListOrder.map(\.id)
+        model.layerListActive = true
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
         model.arrowTarget = { [weak m = model] d in m?.stepLayerRow(d) }
     }
 
     private func clickClip(_ id: String) {
+        model.layerListActive = false
         model.clickClipRow(id)
         model.deleteTarget = { [weak m = model] in m?.removeSelectedClips() }
         model.arrowTarget = { [weak m = model] d in m?.stepClipRow(d) }
@@ -793,24 +824,42 @@ struct Sidebar: View {
         if !model.clipPicks.contains(id) { model.clipPicks = []; model.selectedClip = id }
     }
 
+    /// The layer's row is the selected one (or one of the picked ones).
+    private func layerRowSelected(_ id: String) -> Bool {
+        model.layerPicks.isEmpty ? model.selectedLayer == id : model.layerPicks.contains(id)
+    }
+
     @ViewBuilder private func layerMenu(_ l: Layer) -> some View {
         let many = model.layerPicks.contains(l.id) && model.layerPicks.count > 1
-        if !many {
-            Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
-            Menu(L("映像を替える", "Replace Clip")) {
-                ForEach(model.show.clips) { c in
-                    Button { model.setLayerClip(l.id, c.id) } label: {
-                        if c.id == l.clipID { Label(c.name, systemImage: "checkmark") } else { Text(c.name) }
-                    }
+        if l.folder != nil {
+            Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
+        }
+        if let folders = model.selectedOutputConfig?.layerFolders, !folders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(folders) { f in
+                    Button(f.name) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: f.id) }
                 }
                 Divider()
-                Button(L("ファイルから選ぶ…", "Choose a File…")) { model.addClipsForLayer(l.id) }
+                Button(L("フォルダから出す", "Take Out of Folder")) { layerTarget(l.id); model.moveLayers(model.layerPicks.isEmpty ? [l.id] : model.layerPicks, toFolder: nil) }
             }
+        }
+        if !many {
+            Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
+            Button(L("このレイヤーだけ映像を替える…", "Replace Clip in This Layer Only…")) { layerTarget(l.id); replaceFor = l.id }   // select the layer first, so Properties shows the layer that is being changed
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(l.clipID) }
-                .disabled(!model.isMaster)
+            Button { model.toggleLoopToClip(l.clipID) } label: {
+                let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
+                if model.show.loopClip == l.clipID { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
+                .disabled(!model.isMaster && model.show.loopClip != l.clipID)   // turning it off always works
             Button(l.visible ? L("隠す", "Hide") : L("見せる", "Show")) { model.visibleBinding(l.id).wrappedValue.toggle() }
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
+            // The mesh follows the Cut's outline (the same switch as Corner Pin & Mesh); greyed with no outline to follow.
+            Button { layerTarget(l.id); model.setMeshFit(!l.look.meshFitOn) } label: {
+                let t = L("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape")
+                if l.look.meshFitOn { Label(t, systemImage: "checkmark") } else { Text(t) }
+            }
+            .disabled(!l.look.meshFitOn && !(model.show.cut(of: l).map { !$0.closedPaths.isEmpty && !$0.invert } ?? false))
             Divider()
             Button(L("手前へ", "Bring Forward")) { layerTarget(l.id); model.moveLayer(1) }
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
@@ -821,22 +870,395 @@ struct Sidebar: View {
         }
     }
 
+    /// "Replace Clip": the clip list, and beside it a small silent preview of the clip under the pointer.
+    @ViewBuilder private func replacePopover(_ l: Layer) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(model.show.clips) { c in
+                        Button {
+                            replaceFor = nil; replaceHover = nil
+                            model.setLayerClip(l.id, c.id)
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "checkmark").opacity(c.id == l.clipID ? 1 : 0)
+                                Text(c.name).lineLimit(1)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.vertical, 3).padding(.horizontal, 6)
+                            .background(replaceHover == c.id ? Color.accentColor.opacity(0.25) : Color.clear)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .onHover { h in if h { replaceHover = c.id } else if replaceHover == c.id { replaceHover = nil } }
+                    }
+                    Divider().padding(.vertical, 2)
+                    Button(L("ファイルから選ぶ…", "Choose a File…")) { replaceFor = nil; replaceHover = nil; model.addClipsForLayer(l.id) }
+                        .buttonStyle(.plain).padding(.horizontal, 6)
+                }
+            }
+            .frame(width: 200, height: min(CGFloat(model.show.clips.count) * 24 + 40, 320))
+            ZStack {
+                Color.black
+                if let id = replaceHover, let c = model.show.clip(id) {
+                    ClipPreview(path: c.path, sound: false).id(c.path)
+                } else {
+                    Text(L("映像に重ねると、ここに小さく再生", "Point at a clip to preview it here")).font(.caption).foregroundColor(.secondary)
+                }
+            }
+            .frame(width: 224, height: 126)
+        }
+        .padding(10)
+    }
+
+    /// One layer's row of the Layers list.
+    @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
+                    HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
+                        // The layer's place from the front, kept with it when the view is sorted.
+                        // An eye, like Adobe's layer panels (Akira 2026-11-25).
+                        let vis = model.visibleBinding(l.id)
+                        // Press to toggle; keep pressed and drag over other rows to give them the same state
+                        // (like After Effects' eye column; Akira 2026-12-05).
+                        Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
+                            .foregroundColor(vis.wrappedValue ? .primary : .secondary)
+                            .frame(width: 18, height: 22)
+                            .contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
+                                .onChanged { g in
+                                    model.lastEyeAt = Date()
+                                    if model.eyeDragTarget == nil { model.eyeDragTarget = !vis.wrappedValue }
+                                    model.setLayerVisible(atGlobalY: g.location.y, to: model.eyeDragTarget ?? true, fallback: l.id)
+                                }
+                                .onEnded { _ in model.lastEyeAt = Date(); model.eyeDragTarget = nil })
+                            .help(vis.wrappedValue ? L("見えている（押すと隠す。押したまま縦になぞると、通った行も同じに切り替わる）", "Visible (click to hide; drag down or up to set the rows you pass over the same)") : L("隠している（押すと見せる。押したまま縦になぞると、通った行も同じに切り替わる）", "Hidden (click to show; drag down or up to set the rows you pass over the same)"))
+                        // Inside a folder the name is indented; the eye stays in the one column at the left edge.
+                        if inFolder { Color.clear.frame(width: 16, height: 1) }
+                        // The layer's own name: double-click to type it (empty = the movie's name).
+                        if renamingLayer == l.id {
+                            TextField(model.clipName(l.clipID), text: $renameText)
+                                .renameFieldStyle()
+                                .focused($renameFocused)
+                                .onSubmit { finishLayerRename(l.id) }
+                                .onExitCommand { renamingLayer = nil }
+                                .onChange(of: renameFocused) { f in if !f && renamingLayer == l.id { if FieldEsc.recent { renamingLayer = nil } else { finishLayerRename(l.id) } } }
+                                .onAppear { renameFocused = true }
+                        } else {
+                            Text(l.name ?? model.clipName(l.clipID))
+                                .lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                // An open hand over the Name, where the row can be grabbed.
+                                .background(model.layerViewSort == nil ? CursorArea(cursor: .openHand).allowsHitTesting(false) : nil)
+                                .onDrag {
+                                    model.draggingLayer = l.id
+                                    return NSItemProvider(object: (LayerDrag.prefix + l.id) as NSString)
+                                }
+                                .onTapGesture(count: 2) { renameText = l.name ?? ""; renamingLayer = l.id }
+                                .simultaneousGesture(TapGesture().onEnded { clickLayer(l.id) })
+                                .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
+                        }
+                        Spacer(minLength: 2)
+                        // A layer that shows a Cut says so (the picture is only that part of the movie).
+                        if let k = model.show.cut(of: l) {
+                            // On the selected (orange) row the text takes the row's own light colour: the accent
+                            // colour would be orange on orange.
+                            Text("✂").font(.caption).help(L("このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)"))
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        // A named layer also shows its movie (the movie is changed from the right-click menu).
+                        if l.name != nil {
+                            Text(model.clipName(l.clipID)).font(.caption)
+                                .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .secondary)
+                                .lineLimit(1).truncationMode(.middle)
+                        }
+                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID, selected: layerRowSelected(l.id))
+                    }
+                    .tag(Optional(l.id))
+                    .background(ListMark(kind: .layers))
+                    .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
+                    .contextMenu { layerMenu(l) }
+                    .popover(isPresented: Binding(get: { replaceFor == l.id }, set: { if !$0 { replaceFor = nil; replaceHover = nil } }), arrowEdge: .trailing) { replacePopover(l) }
+                    // Dragging to reorder starts from the Name only (Akira 2026-12-05); the eye column only toggles.
+                    // Drop on the row: the upper half puts the dragged layer above it, the lower half below
+                    // it, with a blue line where it will go. A movie dragged from Footage onto a row
+                    // shows there as before. The row is grabbed by the grip at its left.
+                    .background(GeometryReader { g in Color.clear.onAppear { layerRowH = g.size.height }.onChange(of: g.size.height) { layerRowH = $0 }.preference(key: LayerRowFramesKey.self, value: [l.id: g.frame(in: .global)]) })
+                    .overlay(alignment: layerDropBelow ? .bottom : .top) {
+                        if layerDropTarget == l.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
+                    }
+                    .onDrop(of: [.utf8PlainText], delegate: LayerRowDrop(model: model, rowID: l.id, rowHeight: layerRowH,
+                                                                          target: $layerDropTarget, below: $layerDropBelow))
+                    .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
+                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
+    }
+
+    /// A Layers folder's row: open / close, an eye for all its layers, the name, the layer count.
+    @ViewBuilder private func layerFolderRow(_ f: Folder, count: Int, allHidden: Bool) -> some View {
+        HStack(spacing: 8) {
+            Button { model.toggleLayerFolderVisible(f.id) } label: {
+                Image(systemName: allHidden && count > 0 ? "eye.slash" : "eye")
+                    .foregroundColor(allHidden && count > 0 ? .secondary : .primary).frame(width: 18)
+            }
+            .buttonStyle(.borderless)
+            .help(L("フォルダの中のレイヤーを、まとめて見せる・隠す（それぞれの目はそのまま残る）", "Show or hide all the layers in this folder at once (each layer's own eye stays)"))
+            Button { model.toggleLayerFolder(f.id) } label: {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                    .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 18, height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .help(f.open ? L("閉じる", "Close") : L("開く", "Open"))
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .renameFieldStyle()
+                    .onSubmit { model.renameLayerFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 2)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onDrag {   // the whole folder row is grabbed: the folder moves with its layers
+            model.draggingLayer = "folder:" + f.id
+            return NSItemProvider(object: (LayerDrag.prefix + "folder:" + f.id) as NSString)
+        }
+        .foregroundColor(model.selectedLayerFolder == f.id ? Color(nsColor: UIColors.selectText) : nil)
+        .listRowBackground(
+            RoundedRectangle(cornerRadius: 5)
+                .fill(model.selectedLayerFolder == f.id ? Color(nsColor: UIColors.select) : Color.clear)
+                .padding(.horizontal, 4))
+        // A click picks the folder (highlighted; Delete takes the folder away, its layers stay); the
+        // arrow at the left opens and closes it.
+        .simultaneousGesture(TapGesture().onEnded { if folderRenaming != f.id { model.clickLayerFolderRow(f.id) } })
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { model.clickLayerFolderRow(f.id); folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleLayerFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中のレイヤーは外に出る）", "Delete Folder (layers move out)"), role: .destructive) { model.deleteLayerFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、レイヤーの行をドラッグして入れる。フォルダの中のレイヤーは重ね順でひとかたまり。右クリックで消す（レイヤーは残る）", "Folder: click to open or close, double-click to rename, drag layer rows onto it. Its layers stay together in the stack. Right-click to delete (layers stay)"))
+        // The upper part of the row puts the dragged layer (or folder) just above this folder, outside it
+        // (a blue line shows it); the rest of the row puts it inside.
+        .overlay(alignment: .top) {
+            if layerDropTarget == "folder:" + f.id && model.draggingLayer != nil { Rectangle().fill(Color.accentColor).frame(height: 3).padding(.horizontal, -10) }
+        }
+        .onDrop(of: [.utf8PlainText], delegate: FolderRowDrop(model: model, folderID: f.id, target: $layerDropTarget))
+    }
+
+    /// A movie (or the picked ones) dropped on a folder, a movie or the list.
+    private func dropClips(_ items: [String], into folder: String?) -> Bool {
+        var ids = Set(items.compactMap { $0.hasPrefix(ClipDrag.prefix) ? String($0.dropFirst(ClipDrag.prefix.count)) : nil })
+        guard !ids.isEmpty else { return false }
+        if ids.count == 1, let one = ids.first, model.clipPicks.contains(one) { ids = model.clipPicks }
+        model.moveClips(ids, toFolder: folder)
+        return true
+    }
+
+    /// A Footage folder's row: open / close, the name (double-click to rename), the movie count.
+    @ViewBuilder private func footageFolderRow(_ f: Folder, count: Int) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundColor(.secondary)
+                .rotationEffect(.degrees(f.open ? 90 : 0)).frame(width: 10)
+            Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary)
+            if folderRenaming == f.id {
+                TextField(f.name, text: $folderText)
+                    .renameFieldStyle()
+                    .onSubmit { model.renameFootageFolder(f.id, folderText); folderRenaming = nil }
+                    .onExitCommand { folderRenaming = nil }
+            } else {
+                Text(f.name).lineLimit(1).truncationMode(.middle)
+                    .onTapGesture(count: 2) { folderText = f.name; folderRenaming = f.id }
+            }
+            Spacer(minLength: 4)
+            Text("\(count)").font(.caption).foregroundColor(.secondary)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if folderRenaming != f.id { model.toggleFootageFolder(f.id) } }
+        .contextMenu {
+            Button(L("名前を変える", "Rename")) { folderText = f.name; folderRenaming = f.id }
+            Button(f.open ? L("閉じる", "Close") : L("開く", "Open")) { model.toggleFootageFolder(f.id) }
+            Divider()
+            Button(L("フォルダを消す（中の映像は外に出る）", "Delete Folder (clips move out)"), role: .destructive) { model.deleteFootageFolder(f.id) }
+        }
+        .help(L("フォルダ: 押すと開閉、ダブルクリックで名前、映像をドラッグして入れる。右クリックで消す（中身はショーに残る）", "Folder: click to open or close, double-click to rename, drag clips onto it. Right-click to delete (clips stay in the show)"))
+        .dropDestination(for: String.self) { items, _ in dropClips(items, into: f.id) }
+    }
+
     @ViewBuilder private func clipMenu(_ c: Clip) -> some View {
         let many = model.clipPicks.contains(c.id) && model.clipPicks.count > 1
+        if many {
+            Button(L("選んだ \(model.clipPicks.count) 本を新しいレイヤーに出す", "Add \(model.clipPicks.count) Clips as New Layers")) { model.addLayers(clips: model.clipPicks) }
+        }
         if !many {
-            Button(L("差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
+            Button(L("この素材を差し替える…（使っている全レイヤー・設定はそのまま）", "Replace Footage… (every layer that uses it; settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
             if let lid = model.selectedLayer {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
-            Button(L("この映像の音を出す", "Play This Clip's Sound")) { model.setAudioClip(c.id) }
-            Button(L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")) { model.loopToClip(c.id) }
-                .disabled(!model.isMaster)
+            Button(L("新しいレイヤーに出す", "Add as New Layer")) { clipTarget(c.id); model.addLayers(clips: [c.id]) }
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(c.id) }
             Divider()
+        }
+        if !model.show.footageFolders.isEmpty {
+            Menu(L("フォルダへ入れる", "Move to Folder")) {
+                ForEach(model.show.footageFolders) { f in
+                    Button(f.name) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: f.id) }
+                }
+                Divider()
+                Button(L("フォルダから出す", "Take Out of Folder")) { clipTarget(c.id); model.moveClips(model.clipPicks.isEmpty ? [c.id] : model.clipPicks, toFolder: nil) }
+            }
         }
         Button(many ? L("映像 \(model.clipPicks.count) 本をショーから外す…", "Remove \(model.clipPicks.count) Clips from Show…") : L("ショーから外す…", "Remove from Show…"), role: .destructive) {
             clipTarget(c.id); model.removeSelectedClips()
         }
+    }
+
+    private var layersHeader: some View {
+        ColumnHeader(numberWidth: nil, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+                     help: "", sortable: false)
+    }
+
+    private var clipsHeader: some View {
+                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
+                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
+                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
+                             colKey: "clips")
+    }
+
+    @ViewBuilder private var layersSection: some View {
+            FoldSection("Layers", key: "layers", help: "layers", seatTag: model) {
+            // Column names: click Name or Duration to sort what the list shows, like Finder's list
+            // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
+            layersHeader
+            ScrollViewReader { proxy in
+            List {
+                // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
+                // the order, like the tracks in Premiere.
+                ForEach(model.layerRows) { row in
+                    switch row {
+                    case .folder(let f, let n, let hidden): layerFolderRow(f, count: n, allHidden: hidden)
+                    case .layer(let l, let inFolder): layerRowView(l, inFolder: inFolder)
+                    }
+                }
+                // The end of the list: drop here to put a layer at the very back, outside any folder.
+                // A click on the empty part clears the selection (Akira 2026-12-05).
+                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12), rows: model.layerRows.count)).contentShape(Rectangle()).listRowSeparator(.hidden)
+                    .onTapGesture { model.deselectLayers() }
+                    // Drag from the empty part: a box that picks the rows it touches (⇧ / ⌘ add to the picked ones).
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                        .onChanged { g in model.bandSelect(layers: true, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                        .onEnded { _ in model.bandEnd() })
+                    .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
+            }
+            .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
+            .overlay(BandBox(model: model, layers: true))
+            .frame(height: listH(hLayers, model.layerRows.count, max: 12))
+            .scrollContentBackground(.hidden)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
+            // Keep the row picked with ↑ ↓ in view.
+            .onChange(of: model.selectedLayer) { id in if let id { proxy.scrollTo(id) } }
+            }
+            // One row of small icon buttons under the list, like the + − bar under macOS lists.
+            ListBar {
+                IconButton("plus", L("レイヤーを足す", "Add a layer")) { model.addLayer() }
+                IconButton("folder.badge.plus", L("フォルダを作る（選んだレイヤーはその中へ）。レイヤーの行をドラッグして入れる。Footage のフォルダとは別", "New folder (picked layers go in). Drag layer rows onto it. Separate from the Footage folders")) {
+                    let picks = model.layerPicks.isEmpty ? Set([model.selectedLayer].compactMap { $0 }) : model.layerPicks
+                    folderRenaming = model.newLayerFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                }
+                IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
+                Divider().frame(height: 14)
+                IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
+                IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
+                Divider().frame(height: 14)
+                IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
+            }
+
+            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
+            // The selected layer's movie, as under Footage (Akira 2026-11-26).
+            if let i = model.selectedLayerIndex, model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) != nil {
+                clipDetails(model.editOutputs[i.o].layers[i.l].clipID)
+            }
+            }
+    }
+
+    @ViewBuilder private func clipRow(_ c: Clip, inFolder: Bool) -> some View {
+                        HStack(spacing: 4) {
+                            if model.clipBroken(c.id) {
+                                Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
+                                    .warningHelp("can't open")
+                            }
+                            Text(c.name).lineLimit(1).truncationMode(.middle)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .draggable(ClipDrag.prefix + c.id)   // dragging starts from the Name only (Akira 2026-12-05)
+                            LengthText(seconds: model.clipLength(c.id), loop: false,   // the loop mark is shown on Layers only (Akira 2026-12-05)
+                                   selected: model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id), colKey: "clips")
+                            // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
+                        }
+                        .padding(.leading, inFolder ? 16 : 0)
+                        .tag(Optional(c.id))
+                        .background(ListMark(kind: .clips))
+                        .background(GeometryReader { g in Color.clear.preference(key: ClipRowFramesKey.self, value: [c.id: g.frame(in: .global)]) })
+                        .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
+                        .contextMenu { clipMenu(c) }
+                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる。フォルダへドラッグして入れる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several. Drag onto a folder to put it in"))
+                        // Dropped on a movie: it goes where that movie is (its folder, or out of folders).
+                        .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
+    }
+
+    @ViewBuilder private var footageSection: some View {
+                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
+                VStack(alignment: .leading, spacing: 6) {
+                // What Footage is: the show's store of all movies (the same for every Seat and Screen).
+                // What is played, and every edit, is in Layers (Akira 2026-12-04).
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(L("Footage（全素材の置き場）", "Footage (all the show's movies)")).font(.caption.bold())
+                    Text(L("ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。", "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers."))
+                        .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
+                // remove act on the selected movie, like the layer buttons.
+                clipsHeader
+                ScrollViewReader { proxy in
+                List {
+                    ForEach(model.footageRows) { row in
+                    switch row {
+                    case .folder(let f, let n):
+                        footageFolderRow(f, count: n)
+                    case .clip(let c, let inFolder):
+                        clipRow(c, inFolder: inFolder)
+                    }
+                    }
+                    // A click on the empty part clears the selection (Akira 2026-12-05).
+                    Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hClips, model.footageRows.count, max: 6), rows: model.footageRows.count)).contentShape(Rectangle()).listRowSeparator(.hidden)
+                        .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
+                        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                            .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                            .onEnded { _ in model.bandEnd() })
+                }
+                // Dropped on the empty part of the list: out of any folder.
+                .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
+                .onPreferenceChange(ClipRowFramesKey.self) { model.clipRowFrames = $0 }
+                .overlay(BandBox(model: model, layers: false))
+                .frame(height: listH(hClips, model.footageRows.count, max: 6))
+                .scrollContentBackground(.hidden)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
+                .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
+                }
+                ListBar {
+                    IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
+                    IconButton("folder.badge.plus", L("フォルダを作る（選んだ映像はその中へ）。映像をドラッグして入れる。Layers のフォルダとは別", "New folder (picked clips go in). Drag clips onto it. Separate from the Layers folders")) {
+                        let picks = model.clipPicks.isEmpty ? Set([model.selectedClip].compactMap { $0 }) : model.clipPicks
+                        folderRenaming = model.newFootageFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
+                    }
+                    HelpButton(anchor: "clips")
+                }
+                HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
+                if let id = model.selectedClip, model.clipPicks.count < 2 { clipDetails(id) }
+                }
     }
 
     var body: some View {
@@ -847,139 +1269,15 @@ struct Sidebar: View {
             // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
             // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
             // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Screens"),
+            BlenderTabs(items: [(0, "Layers"),
                                 (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab)
+                        selection: $leftTab, reorderKey: "left")
             .padding(.bottom, 2)
-            .help(L("Footage: \(model.show.clips.count) 本", "Footage: \(model.show.clips.count) clips"))
+            .help(L("Footage（全素材の置き場）: \(model.show.clips.count) 本。再生の配置と編集は Layers", "Footage (all movies): \(model.show.clips.count) clips. What plays, and editing, is in Layers"))
             if leftTab == 0 {
-            outputSection
-            ThinLine()
-            FoldSection("Layers", key: "layers", help: "layers") {
-            // Column names: click Name or Duration to sort what the list shows, like Finder's list
-            // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
-            ColumnHeader(numberWidth: 16, gapForEye: true, spacing: 8, sort: $model.layerViewSort, nameKey: .layerName,
-                         help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 重なり順に戻る）。重なり順は変わらない。# は押すたびに番号の昇順（1 が上、元の表示）と降順が切り替わる",
-                                 "Sorts what the list shows (ascending, descending, then front-to-back again). The front and back don't change. # switches between ascending (1 on top) and descending"))
-            ScrollViewReader { proxy in
-            List {
-                // Numbered from the front (1 = frontmost, like After Effects). Drag a row to change
-                // the order, like the tracks in Premiere.
-                ForEach(model.layersInListOrder, id: \.id) { l in
-                    HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
-                        // The layer's place from the front, kept with it when the view is sorted.
-                        Text("\(layerNumber(l.id))").font(.system(size: 11, design: .monospaced)).foregroundColor(.secondary)
-                            .frame(minWidth: 16, alignment: .trailing)
-                        // An eye, like Adobe's layer panels (Akira 2026-11-25).
-                        let vis = model.visibleBinding(l.id)
-                        Button { vis.wrappedValue.toggle() } label: {
-                            Image(systemName: vis.wrappedValue ? "eye" : "eye.slash")
-                                .foregroundColor(vis.wrappedValue ? .primary : .secondary)
-                                .frame(width: 18)
-                        }
-                        .buttonStyle(.borderless)
-                        .help(vis.wrappedValue ? L("見えている（押すと隠す）", "Visible (click to hide)") : L("隠している（押すと見せる）", "Hidden (click to show)"))
-                        // The layer's own name: double-click to type it (empty = the movie's name).
-                        if renamingLayer == l.id {
-                            TextField(model.clipName(l.clipID), text: $renameText)
-                                .focused($renameFocused)
-                                .onSubmit { finishLayerRename(l.id) }
-                                .onExitCommand { renamingLayer = nil }
-                                .onChange(of: renameFocused) { f in if !f && renamingLayer == l.id { if FieldEsc.recent { renamingLayer = nil } else { finishLayerRename(l.id) } } }
-                                .onAppear { renameFocused = true }
-                        } else {
-                            Text(l.name ?? model.clipName(l.clipID))
-                                .lineLimit(1).truncationMode(.middle)
-                                .onTapGesture(count: 2) { renameText = l.name ?? ""; renamingLayer = l.id }
-                                .simultaneousGesture(TapGesture().onEnded { clickLayer(l.id) })
-                                .help(L("ダブルクリックで名前を付ける（空にすると映像の名前に戻る）", "Double-click to name (empty = the clip's name)"))
-                        }
-                        Spacer(minLength: 2)
-                        // A named layer also shows its movie (the movie is changed from the right-click menu).
-                        if l.name != nil {
-                            Text(model.clipName(l.clipID)).font(.caption).foregroundColor(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                        }
-                        LengthText(seconds: model.clipLength(l.clipID), loop: model.show.loopClip == l.clipID)
-                    }
-                    .tag(Optional(l.id))
-                    .background(ListMark(kind: .layers))
-                    .selectedRow(model.layerPicks.isEmpty ? model.selectedLayer == l.id : model.layerPicks.contains(l.id)) { clickLayer(l.id) }
-                    .contextMenu { layerMenu(l) }
-                    // Drop a movie from the movie list below onto a layer to show it there.
-                    .dropDestination(for: String.self) { ids, _ in
-                        guard let id = ids.first, id.hasPrefix(ClipDrag.prefix) else { return false }
-                        model.setLayerClip(l.id, String(id.dropFirst(ClipDrag.prefix.count)))
-                        return true
-                    }
-                    .help(model.layerViewSort == nil ? L("ドラッグで順番を入れ替える（上が手前）", "Drag to reorder (top = front)")
-                          : L("表示を並べ替えている間はドラッグで入れ替えられない（# の昇順に戻すと入れ替えられる）", "No dragging while the view is sorted (switch # back to ascending)"))
-                }
-                .onMove(perform: model.layerViewSort == nil ? { model.moveLayers(fromDisplayed: $0, toDisplayed: $1) } : nil)
-            }
-            .frame(height: listH(hLayers, model.selectedOutputConfig?.layers.count ?? 0, max: 12))
-            .scrollContentBackground(.hidden)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-            // Keep the row picked with ↑ ↓ in view.
-            .onChange(of: model.selectedLayer) { id in if let id { proxy.scrollTo(id) } }
-            }
-            // One row of small icon buttons under the list, like the + − bar under macOS lists.
-            ListBar {
-                IconButton("plus", L("レイヤーを足す", "Add a layer")) { model.addLayer() }
-                IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
-                Divider().frame(height: 14)
-                IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
-                IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
-                Divider().frame(height: 14)
-                IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
-            }
-
-            HeightHandle(height: $hLayers, auto: listHeight(model.selectedOutputConfig?.layers.count ?? 0, max: 12))
-            // The selected layer's movie, as under Footage (Akira 2026-11-26).
-            if let i = model.selectedLayerIndex, model.show.clip(model.show.outputs[i.o].layers[i.l].clipID) != nil {
-                clipDetails(model.show.outputs[i.o].layers[i.l].clipID)
-            }
-            }
+            layersSection
             } else {
-                // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
-                VStack(alignment: .leading, spacing: 6) {
-                // One line per movie (the list was 2 lines a movie and made the column long). Replace and
-                // remove act on the selected movie, like the layer buttons.
-                ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
-                             help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
-                                     "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"))
-                ScrollViewReader { proxy in
-                List {
-                    ForEach(model.clipsInListOrder) { c in
-                        HStack(spacing: 4) {
-                            if model.clipBroken(c.id) {
-                                Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
-                            }
-                            Text(c.name).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 4)
-                            LengthText(seconds: model.clipLength(c.id), loop: model.show.loopClip == c.id)
-                            // Replace and remove are in the right-click menu (Akira 2026-11-25, instead of icons).
-                        }
-                        .tag(Optional(c.id))
-                        .background(ListMark(kind: .clips))
-                        .selectedRow(model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) { clickClip(c.id) }
-                        .contextMenu { clipMenu(c) }
-                        .help(L("\(c.name)\n右クリックで、選んだレイヤーに出す・差し替え・外すなど。⌘・⇧ クリックで複数選べる", "\(c.name)\nRight-click to use it in the selected layer, replace, remove and more. ⌘ / ⇧ click to pick several"))
-                        .draggable(ClipDrag.prefix + c.id)
-                    }
-                }
-                .frame(height: listH(hClips, model.show.clips.count, max: 6))
-                .scrollContentBackground(.hidden)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-                .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
-                }
-                ListBar {
-                    IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
-                    HelpButton(anchor: "clips")
-                }
-                HeightHandle(height: $hClips, auto: listHeight(model.show.clips.count, max: 6))
-                if let id = model.selectedClip { clipDetails(id) }
-                }
+            footageSection
             }
         }
         .padding(8)
@@ -1009,47 +1307,52 @@ struct Sidebar: View {
                 .onTapGesture { withAnimation(.easeInOut(duration: 0.15)) { clipDetailsOpen.toggle() } }
                 .help(clipDetailsOpen ? L("見出しを押すと閉じる（プレビューと情報）", "Click the title to close (preview and info)") : L("見出しを押すと開く", "Click the title to open"))
                 if clipDetailsOpen {
-                Group {
-                    if model.showPlaying { ClipStill(path: c.path) }
-                    else { ClipPreview(path: c.path, sound: clipPreviewSound) }
-                }
-                    .id(c.path + (model.showPlaying ? "#still" : ""))   // a new player for each clip, so the last one stops
-                    // A fixed height: the player fits the picture inside (black bars), so tall
-                    // movies and a wide column never push its controls out (check 61 M3).
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 200 * min(max(clipPreviewScale, 0.3), 1))
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
-                SliderRow(label: "Size", value: $clipPreviewScale, range: 0.3...1, defaultValue: 0.5, unit: ValueText.percent,
-                          help: L("プレビューの大きさ（最大は 100 %、既定は 50 %）。数字をクリックで入力、ダブルクリックか ↺ で 50 % に戻す", "Preview size (max 100 %, default 50 %). Click the number to type; double-click the name or ↺ for 50 %"))
-                HStack(spacing: 6) {
-                    Toggle(isOn: $clipPreviewSound) { Image(systemName: clipPreviewSound ? "speaker.wave.2" : "speaker.slash") }
-                        .toggleStyle(.button).controlSize(.small)
-                        .help(L("プレビューの音（既定は切。入れると展示のスピーカーからも出る）", "Preview sound (off by default; when on it plays through the show's speakers)"))
-                    Spacer()
-                    IconButton("folder", L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(id) }
-                }
-                if let info {
-                    Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 1) {
-                        ForEach(Array(info.rows.enumerated()), id: \.offset) { _, r in
-                            GridRow {
-                                Text(r.0).foregroundColor(.secondary)
-                                Text(r.1).monospacedDigit().textSelection(.enabled)
+                BlenderTabs(items: [(0, "Preview"), (1, "Info")], selection: $clipDetailTab, reorderKey: "clipdetail")
+                switch clipDetailTab {
+                case 1:
+                    if let info {
+                        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 1) {
+                            ForEach(Array(info.rows.enumerated()), id: \.offset) { _, r in
+                                GridRow {
+                                    Text(r.0).foregroundColor(.secondary)
+                                    Text(r.1).monospacedDigit().textSelection(.enabled)
+                                }
                             }
                         }
+                        .font(.caption)
+                    } else {
+                        Text(L("読み込み中…", "Reading…")).font(.caption).foregroundColor(.secondary)
                     }
-                    .font(.caption)
-                } else {
-                    Text(L("読み込み中…", "Reading…")).font(.caption).foregroundColor(.secondary)
+                    // The source's folder, shortened; the full path on hover; a click opens it in Finder.
+                    Button { model.revealClip(id) } label: {
+                        Text(c.path).font(.caption2).foregroundColor(.secondary)
+                            .lineLimit(1).truncationMode(.head)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.plain)
+                    .help(c.path)
+                default:
+                    Group {
+                        if model.showPlaying { ClipStill(path: c.path) }
+                        else { ClipPreview(path: c.path, sound: clipPreviewSound) }
+                    }
+                        .id(c.path + (model.showPlaying ? "#still" : ""))   // a new player for each clip, so the last one stops
+                        // A fixed height: the player fits the picture inside (black bars), so tall
+                        // movies and a wide column never push its controls out (check 61 M3).
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 200 * min(max(clipPreviewScale, 0.3), 1))
+                        .background(Color.black)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                    SliderRow(label: "Size", value: $clipPreviewScale, range: 0.3...1, defaultValue: 0.5, unit: ValueText.percent,
+                              help: L("プレビューの大きさ（最大は 100 %、既定は 50 %）。数字をクリックで入力、ダブルクリックか ↺ で 50 % に戻す", "Preview size (max 100 %, default 50 %). Click the number to type; double-click the name or ↺ for 50 %"))
+                    HStack(spacing: 6) {
+                        Toggle(isOn: $clipPreviewSound) { Image(systemName: clipPreviewSound ? "speaker.wave.2" : "speaker.slash") }
+                            .toggleStyle(.button).controlSize(.small)
+                            .help(L("プレビューの音（既定は切。入れると展示のスピーカーからも出る）", "Preview sound (off by default; when on it plays through the show's speakers)"))
+                        Spacer()
+                        IconButton("folder", L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(id) }
+                    }
                 }
-                // The source's folder, shortened; the full path on hover; a click opens it in Finder.
-                Button { model.revealClip(id) } label: {
-                    Text(c.path).font(.caption2).foregroundColor(.secondary)
-                        .lineLimit(1).truncationMode(.head)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.plain)
-                .help(c.path)
                 }
             }
             .padding(6)
@@ -1065,9 +1368,8 @@ struct Sidebar: View {
     }
 
     /// A list just tall enough for its rows (up to max rows; more scroll inside the list).
-    private func listHeight(_ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat {
-        CGFloat(Swift.min(Swift.max(rows, 2), m)) * row + 12
-    }
+    private func listHeight(_ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat { ListLayout.height(rows: rows, max: m, row: row) }
+    private func emptyRowHeight(listHeight h: CGFloat, rows: Int) -> CGFloat { ListLayout.emptyRow(listHeight: h, rows: rows) }
 
     private var screenChoices: [Int] {
         let n = max(model.screenNames.count, (model.selectedOutputConfig?.screen ?? 0) + 1)
@@ -1081,6 +1383,7 @@ struct TransportButton: View {
     let help: String
     var big = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
     init(_ icon: String, _ help: String, big: Bool = false, action: @escaping () -> Void) {
         self.icon = icon; self.help = help; self.big = big; self.action = action
     }
@@ -1092,7 +1395,8 @@ struct TransportButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(BlenderButtonStyle())
-        .help(help)
+        // Dimmed on a follower: say why (the group's own help does not reach a child that has its own).
+        .help(isEnabled ? help : L("マスターの Mac で操作します", "Use the master Mac to control playback"))
     }
 }
 
@@ -1100,6 +1404,8 @@ struct TransportButton: View {
 struct WidthHandle: View {
     @Binding var width: Double
     let range: ClosedRange<Double>
+    /// The column is on the right of the line: dragging left makes it wider.
+    var inverted = false
     @State private var start: Double?
     @State private var hover = false
     var body: some View {
@@ -1111,16 +1417,22 @@ struct WidthHandle: View {
             .padding(.horizontal, 4)
             .contentShape(Rectangle())
             .onHover { hover = $0 }
+            // The cursor rect alone was reset by the neighbouring list / preview, so the arrow showed until
+            // a drag started. Set it on every pointer move over the line as well (Akira 2026-12-03).
+            .onContinuousHover { phase in
+                if case .active = phase { NSCursor.resizeLeftRight.set() }
+            }
             .background(CursorArea(cursor: .resizeLeftRight).allowsHitTesting(false))
             // Measured on the screen, not on the line itself: the line moves while dragged, which made it jitter (Akira 2026-11-26).
             .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { g in
                     NSCursor.resizeLeftRight.set()
                     if start == nil { start = width }
-                    width = min(max((start ?? width) + g.translation.width, range.lowerBound), range.upperBound)
+                    let w = min(max(((start ?? width) + (inverted ? -g.translation.width : g.translation.width)).rounded(), range.lowerBound), range.upperBound)
+                    if w != width { width = w }   // no rewrite (and re-layout) when nothing changed
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
-            .help(L("ドラッグして左の欄の幅を変える", "Drag to change the width of the left column"))
+            .help(L("ドラッグして欄の幅を変える", "Drag to change the width of the column"))
     }
 }
 
@@ -1151,7 +1463,8 @@ struct HeightHandle: View {
                     NSCursor.resizeUpDown.set()
                     if start == nil { start = shown ?? (height > 0 ? height : Double(auto)) }
                     let d = below ? -g.translation.height : g.translation.height
-                    height = min(max((start ?? height) + d, range.lowerBound), range.upperBound)
+                    let h = min(max(((start ?? height) + d).rounded(), range.lowerBound), range.upperBound)
+                    if h != height { height = h }
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
             .onTapGesture(count: 2) { height = 0 }
@@ -1162,6 +1475,149 @@ struct HeightHandle: View {
 
 /// A movie dragged from the movie list (a plain string, so other text drops are told apart).
 enum ClipDrag { static let prefix = "syncplayer-clip:" }
+/// A Layers row being dragged to change the front-to-back order.
+enum LayerDrag { static let prefix = "syncplayer-layer:" }
+
+/// Each Layers row's frame in the window, so the eye column can tell which rows a drag passes over.
+struct LayerRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+struct ClipRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+/// The box drawn while dragging from the empty part of Layers / Footage.
+struct BandBox: View {
+    @ObservedObject var model: AppModel
+    let layers: Bool
+    var body: some View {
+        GeometryReader { g in
+            if let b = model.band, b.layers == layers {
+                let o = g.frame(in: .global)
+                Rectangle().fill(Color.accentColor.opacity(0.15))
+                    .overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
+                    .frame(width: b.rect.width, height: b.rect.height)
+                    .position(x: b.rect.midX - o.minX, y: b.rect.midY - o.minY)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A drop on a Layers folder's row: upper third = above the folder (outside it), else into it.
+struct FolderRowDrop: DropDelegate {
+    let model: AppModel
+    let folderID: String
+    @Binding var target: String?
+    private func top(_ info: DropInfo) -> Bool { info.location.y < 8 }
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        target = top(info) ? "folder:" + folderID : nil
+        return DropProposal(operation: .move)
+    }
+    func dropExited(info: DropInfo) { if target == "folder:" + folderID { target = nil } }
+    func performDrop(info: DropInfo) -> Bool {
+        let above = top(info)
+        target = nil
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        let f = folderID
+        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+            let id = String(text.dropFirst(LayerDrag.prefix.count))
+            DispatchQueue.main.async {
+                model.draggingLayer = nil
+                if id.hasPrefix("folder:") {   // a folder onto a folder: above that folder
+                    if let first = model.selectedOutputConfig?.layers.last(where: { $0.folder == f }) {
+                        model.moveFolder(String(id.dropFirst(7)), toRowOf: first.id, below: false)
+                    }
+                    return
+                }
+                let ids = model.layerPicks.contains(id) ? model.layerPicks : [id]
+                if above { model.moveLayersAboveFolder(ids, f) } else { model.moveLayers(ids, toFolder: f) }
+            }
+        }
+        return true
+    }
+}
+
+/// The empty strip at the end of the Layers list: a layer dropped here goes to the very back, outside folders.
+struct LayersEndDrop: DropDelegate {
+    let model: AppModel
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.utf8PlainText]) }
+    func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+    func performDrop(info: DropInfo) -> Bool {
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { model.draggingLayer = nil; return false }
+        _ = item.loadObject(ofClass: NSString.self) { obj, _ in
+            guard let text = obj as? String, text.hasPrefix(LayerDrag.prefix) else { return }
+            let id = String(text.dropFirst(LayerDrag.prefix.count))
+            DispatchQueue.main.async {
+                model.draggingLayer = nil
+                if id.hasPrefix("folder:") { model.moveFolderToBack(String(id.dropFirst(7))) }
+                else { model.moveLayersToBack(model.layerPicks.contains(id) ? model.layerPicks : [id]) }
+            }
+        }
+        return true
+    }
+}
+
+/// A trace of the Layers drag and drop, written to ~/Library/Logs/SyncPlayer-dnd.log while the
+/// reorder is being tracked down (Akira 2026-12-03: it never worked on the real Mac).
+enum DnDLog {
+    private static let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/SyncPlayer-dnd.log")
+    static func w(_ s: String) {
+        let line = "\(Date().timeIntervalSince1970) \(s)\n"
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? Data(line.utf8).write(to: url) }
+    }
+}
+
+/// Drop on a Layers row: shows the blue line above or below it (by the half of the row the pointer is
+/// in) and moves the dragged layer there; a movie from Footage replaces the row's movie.
+struct LayerRowDrop: DropDelegate {
+    let model: AppModel
+    let rowID: String
+    let rowHeight: CGFloat
+    @Binding var target: String?
+    @Binding var below: Bool
+
+    func validateDrop(info: DropInfo) -> Bool {
+        let ok = info.hasItemsConforming(to: [.utf8PlainText])
+        DnDLog.w("validateDrop row=\(rowID) ok=\(ok)")
+        return ok
+    }
+    func dropEntered(info: DropInfo) { DnDLog.w("dropEntered row=\(rowID) y=\(info.location.y) h=\(rowHeight)"); target = rowID; below = info.location.y > rowHeight / 2 }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        target = rowID; below = info.location.y > rowHeight / 2
+        return DropProposal(operation: model.draggingLayer != nil && model.layerViewSort != nil ? .forbidden : .move)
+    }
+    func dropExited(info: DropInfo) { if target == rowID { target = nil } }
+    func performDrop(info: DropInfo) -> Bool {
+        let isBelow = info.location.y > rowHeight / 2
+        target = nil
+        DnDLog.w("performDrop row=\(rowID) below=\(isBelow) providers=\(info.itemProviders(for: [.utf8PlainText]).count)")
+        guard let item = info.itemProviders(for: [.utf8PlainText]).first else { DnDLog.w("performDrop: no provider"); model.draggingLayer = nil; return false }
+        let row = rowID
+        _ = item.loadObject(ofClass: NSString.self) { obj, err in
+            DnDLog.w("loadObject text=\(String(describing: obj)) err=\(String(describing: err))")
+            guard let text = obj as? String else { return }
+            DispatchQueue.main.async {
+                DnDLog.w("drop on main sort=\(String(describing: model.layerViewSort)) text=\(text)")
+                model.draggingLayer = nil
+                if text.hasPrefix(ClipDrag.prefix) {
+                    model.setLayerClip(row, String(text.dropFirst(ClipDrag.prefix.count)))
+                } else if text.hasPrefix(LayerDrag.prefix), model.layerViewSort == nil {
+                    let id = String(text.dropFirst(LayerDrag.prefix.count))
+                    if id.hasPrefix("folder:") { model.moveFolder(String(id.dropFirst(7)), toRowOf: row, below: isBelow) }
+                    else { model.moveLayer(id, toRowOf: row, below: isBelow) }
+                }
+            }
+        }
+        return true
+    }
+}
 
 /// The row of small buttons under a list.
 struct ListBar<Content: View>: View {
@@ -1309,6 +1765,8 @@ struct ControlChip: View {
 /// with their keys (G grid, N names, I info, E corners, W mesh, F full screen).
 struct PreviewBar: View {
     @ObservedObject var model: AppModel
+    @State private var bgOpen = false
+    @State private var zoomOpen = false
     private static let zooms: [Double] = [0.25, 0.5, 1, 2, 4]
 
     private var zoomText: String {
@@ -1317,21 +1775,32 @@ struct PreviewBar: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
-            Menu {
-                Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
-                Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer() }
-                    .disabled(model.selectedLook == nil)
-                Divider()
-                ForEach(PreviewBar.zooms, id: \.self) { z in
-                    Button("\(Int(z * 100)) %") { model.setPreviewZoom(z) }
-                        .disabled(z > (model.previewBox?.maxZoom ?? 4) + 0.001)
+        BarFlow(spacing: 2) {
+            // A button with a popover (like the background button), not a Menu: a borderless Menu draws its
+            // text itself and it sat higher than the icons beside it (Akira 2026-12-04).
+            Button { zoomOpen.toggle() } label: {
+                HStack(spacing: 3) {
+                    Text(zoomText).font(.system(size: 12).monospacedDigit())
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
-            } label: {
-                Text(zoomText).font(.caption.monospacedDigit())
+                .foregroundColor(Color(nsColor: UIColors.select))
+                .frame(minWidth: 52, minHeight: 18)
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .buttonStyle(BlenderButtonStyle(selected: zoomOpen))
+            .popover(isPresented: $zoomOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Button(L("全体（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil); zoomOpen = false }
+                    Button(L("選んだレイヤーに合わせる（⇧Z）", "Fit Selected Layer (⇧Z)")) { model.fitPreviewToLayer(); zoomOpen = false }
+                        .disabled(model.selectedLook == nil)
+                    Divider()
+                    ForEach(PreviewBar.zooms, id: \.self) { z in
+                        Button("\(Int(z * 100)) %") { model.setPreviewZoom(z); zoomOpen = false }
+                            .disabled(z > (model.previewBox?.maxZoom ?? 4) + 0.001)
+                    }
+                }
+                .buttonStyle(.plain)
+                .padding(10).frame(minWidth: 190, alignment: .leading)
+            }
             .help(L("拡大率。ホイールで拡大・縮小、ドラッグかホイールのボタンを押したままのドラッグで動かす。100 % は Screen の画素そのまま", "Zoom. The wheel zooms; drag (or drag with the wheel button) to move. 100 % is the screen's own pixels"))
             BarIcon("arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", on: model.previewZoom == nil,
                     L("全体を表示（画面に合わせる）", "Fit")) { model.setPreviewZoom(nil) }
@@ -1339,40 +1808,106 @@ struct PreviewBar: View {
                 model.fitPreviewToLayer()
             }
             .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarSep()
             BarIcon("grid", on: model.selectedLook?.showGrid == true, L("確認用の格子（G）", "Grid (G)")) {
                 model.lookBinding(\.showGrid, false).wrappedValue.toggle()
                 model.reveal("warp")
             }
             .disabled(model.selectedLook == nil)
-            BarIcon("square.dashed", on: model.showSelection, L("選んだレイヤーの枠（B）。プレビューだけに出る", "Selected layer outline (B). Preview only")) {
-                model.showSelection.toggle()
+            // A button with a popover, not a Menu: a Menu's label is drawn by AppKit and a drawn swatch
+            // (a rectangle with an edge) can be left blank there, so the button looked missing (Akira
+            // 2026-12-03, the fourth time he asked). The popover shows each colour as a swatch.
+            Button { bgOpen.toggle() } label: {
+                BackgroundSwatch(mode: model.previewBackground)
+                    .frame(width: 20, height: 18)
             }
+            .buttonStyle(BlenderButtonStyle(selected: bgOpen))
+            .help(L("背景色（黒・白・透明グリッド）。プレビューの絵の外側と透明な所の色。Screen には出ない", "Background colour (black, white, transparency grid): behind and around the picture in the preview. Not shown on the Screens"))
+            .popover(isPresented: $bgOpen, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L("プレビューの背景色", "Preview background")).font(.caption.bold()).foregroundColor(.secondary)
+                    ForEach([(0, L("黒", "Black")), (1, L("白", "White")), (2, L("透明グリッド", "Transparency grid"))], id: \.0) { m in
+                        Button { model.previewBackground = m.0; bgOpen = false } label: {
+                            HStack(spacing: 8) {
+                                BackgroundSwatch(mode: m.0).frame(width: 18, height: 18)
+                                Text(m.1)
+                                Spacer(minLength: 8)
+                                if model.previewBackground == m.0 { Image(systemName: "checkmark") }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10).frame(minWidth: 170)
+            }
+            BarIcon("cursorarrow", on: !model.handTool, L("選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) {
+                model.handTool = false
+            }
+            BarIcon("hand.raised", on: model.handTool, L("手のひらツール（P）。左ドラッグでプレビューを動かす。ダブルクリックで全体表示", "Hand tool (P). Left drag pans the preview. Double-click: fit the whole picture")) {
+                model.handTool.toggle()
+            }
+            // Double-click = Fit (the two single clicks cancel out, so the tool stays as it was; Akira 2026-12-05).
+            .simultaneousGesture(TapGesture(count: 2).onEnded { model.setPreviewZoom(nil) })
             BarIcon("tag", on: model.showLabels, L("レイヤー名とファイル名（T）", "Layer and file names (T)")) {
                 model.showLabels.toggle()
             }
             BarIcon("number.square", on: model.showIdent, L("Mac 名とディスプレイの番号（N）", "Mac names and display numbers (N)")) {
-                model.showIdent.toggle()
+                model.toggleIdent()
                 model.reveal("thisMac")
             }
             BarIcon("info.circle", on: model.infoShownNow, L("動作確認の文字（I）", "Info text (I)")) {
                 model.setInfoShown(!model.infoShownNow)
                 model.reveal("thisMac")
             }
-            Divider().frame(height: 14)
-            BarIcon("perspective", on: model.editMode == .corners, L("四隅を動かす（E）", "Corner pin (E)")) { model.toggleEdit(.corners) }
+            BarSep()
+            BarIcon("perspective", on: model.editMode == .corners, L("変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅", "Transform (E). Drag inside to move, outside a corner to rotate, a corner point to pin")) { model.toggleEdit(.corners) }
                 .disabled(model.selectedLook == nil)
-            BarIcon("squareshape.split.3x3", on: model.editMode == .mesh, L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
+            BarIcon("squareshape.split.3x3", on: model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
-            Divider().frame(height: 14)
+            BarIcon("scissors", on: model.cutPathMode, L("Slice のパス。選んだレイヤーの Slice のパス（閉じた形は白、開いた線は黄）がこの絵の上に出て、点やハンドルをドラッグで動かせる（Shift で複数選択、Delete で点を消す）。新しいパスは Slice の編集窓でペンで描く", "Slice paths. The selected layer's Slice paths (closed shapes white, open lines yellow) show on this picture; drag points and handles (Shift picks several, Delete removes points). Draw new paths with the pen in the Slice editor")) {
+                model.cutPathMode.toggle()
+            }
+            .disabled(!model.selectedLayerHasCutPath)
+            BarSep()
             BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
                 model.toggleFullscreen()
             }
             .disabled(model.selectedOutputConfig == nil)
-            Spacer(minLength: 0)
         }
         .padding(.top, 2)
     }
+}
+
+/// The preview bar wraps onto a second line when the preview is narrow, so no button is hidden
+/// (Akira 2026-12-03: the background button vanished at a narrow width).
+struct BarFlow: Layout {
+    var spacing: CGFloat = 2
+    var lineSpacing: CGFloat = 2
+    private func place(_ subviews: Subviews, width: CGFloat) -> (pts: [CGPoint], size: CGSize) {
+        var pts: [CGPoint] = [], x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, maxW: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > width { x = 0; y += rowH + lineSpacing; rowH = 0 }
+            pts.append(CGPoint(x: x, y: y))
+            x += sz.width + spacing; rowH = max(rowH, sz.height); maxW = max(maxW, x - spacing)
+        }
+        return (pts, CGSize(width: maxW, height: y + rowH))
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        place(subviews, width: proposal.width ?? .infinity).size
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let r = place(subviews, width: bounds.width)
+        for (v, pt) in zip(subviews, r.pts) {
+            v.place(at: CGPoint(x: bounds.minX + pt.x, y: bounds.minY + pt.y), proposal: .unspecified)
+        }
+    }
+}
+
+/// A thin vertical line between groups of bar buttons.
+struct BarSep: View {
+    var body: some View { Rectangle().fill(Color(nsColor: .separatorColor)).frame(width: 1, height: 14).padding(.horizontal, 2) }
 }
 
 /// A small icon switch under the preview: highlighted while on.
@@ -1392,6 +1927,31 @@ struct BarIcon: View {
         }
         .buttonStyle(BlenderButtonStyle(selected: on))
         .help(help)
+    }
+}
+
+/// The preview bar's background button: a square of what is in use (black, white, transparency
+/// grid), as large as the glyphs beside it. Black and white get an orange edge so they do not
+/// melt into the bar (Akira 2026-12-03).
+struct BackgroundSwatch: View {
+    let mode: Int
+    var body: some View {
+        let edge: Color = mode <= 1 ? .orange : Color.secondary
+        ZStack {
+            if mode == 2 {
+                Canvas { ctx, size in
+                    let cell = size.width / 3
+                    ctx.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(white: 0.8)))
+                    for j in 0..<3 { for i in 0..<3 where (i + j) % 2 == 1 {
+                        ctx.fill(Path(CGRect(x: CGFloat(i) * cell, y: CGFloat(j) * cell, width: cell, height: cell)), with: .color(Color(white: 0.55)))
+                    } }
+                }
+            } else {
+                Rectangle().fill(mode == 1 ? Color.white : Color.black)
+            }
+        }
+        .frame(width: 14, height: 14)
+        .overlay(Rectangle().stroke(edge, lineWidth: mode <= 1 ? 1.5 : 1))
     }
 }
 
@@ -1575,7 +2135,7 @@ struct FoldLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(title).font(.system(size: 12, weight: .semibold))
-            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red) }
+            if warn { Text(L("⚠︎ 読めない", "⚠︎ can't read")).font(.caption).foregroundColor(.red).warningHelp("can't read mask") }
             Spacer()
             if let h = help { HelpButton(anchor: h, shown: hover) }
         }
@@ -1612,11 +2172,13 @@ struct ListMark: NSViewRepresentable {
 struct FoldSection<Content: View>: View {
     let title: String
     var help: String?
+    /// Shows the "Seat B" tag in the title bar while another seat is being edited.
+    var seatTag: AppModel?
     @AppStorage private var open: Bool
     @State private var hover = false
     @ViewBuilder let content: () -> Content
-    init(_ title: String, key: String, help: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title; self.help = help; self.content = content
+    init(_ title: String, key: String, help: String? = nil, seatTag: AppModel? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.help = help; self.seatTag = seatTag; self.content = content
         _open = AppStorage(wrappedValue: true, "ui.fold." + key)
     }
     var body: some View {
@@ -1628,6 +2190,7 @@ struct FoldSection<Content: View>: View {
                     .frame(width: 10)
                 Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 if let h = help { HelpButton(anchor: h, shown: hover) }
+                if let m = seatTag { SeatTag(model: m) }
                 Spacer(minLength: 0)
             }
             .headerBar()
@@ -1729,16 +2292,19 @@ struct Inspector: View {
     /// touched once while setting up.
     @State private var tab = 0
     @AppStorage("learn.reboot") private var rebootChecked = false
+    /// The Connected Macs table's column widths (drag the line at the right of a column name).
+    @AppStorage("ui.cols.macs") private var macsCols = ""
     @State private var openPlace = true
     @State private var openCrop = false
     @State private var openMask = false
     @State private var openBlend = false
     @State private var openWarp = false
+    @State private var openCut = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // Properties at the left, Guide at the right; English names (Akira 2026-11-26).
-            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab)
+            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab, reorderKey: "inspector")
                 .padding(10)
                 .onAppear { if model.showFile == nil { tab = 3 } }
             ScrollViewReader { proxy in
@@ -1750,7 +2316,10 @@ struct Inspector: View {
                     default:
                         // The selected thing's settings, like After Effects' Properties (Akira 2026-11-26):
                         // the layer first (touched most), then the Screen it is on.
-                        if model.selectedLayerIndex == nil {
+                        if model.multipleLayersPicked {
+                            Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
+                                .foregroundColor(.secondary)
+                        } else if model.selectedLayerIndex == nil {
                             Text(L("左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できる", "Select a layer at the left to adjust its transform, crop, mask and corner pin here"))
                                 .foregroundColor(.secondary)
                         } else {
@@ -1790,7 +2359,7 @@ struct Inspector: View {
 
     /// The selected layer's mask is set but missing or unreadable.
     private var maskBroken: Bool {
-        guard let p = model.selectedLayerIndex.flatMap({ model.show.outputs[$0.o].layers[$0.l].mask }) else { return false }
+        guard let p = model.selectedLayerIndex.flatMap({ model.editOutputs[$0.o].layers[$0.l].mask }) else { return false }
         return !FileManager.default.fileExists(atPath: p) || GPU.shared?.maskReady(p) == false
     }
 
@@ -1814,7 +2383,7 @@ struct Inspector: View {
         StepLine(done: model.learnedSet.contains("added"), text: L("左の Footage の ＋ か、右クリックの「差し替え」で自分の映像を入れる", "Add your clips with + or right-click › Replace Footage in Footage"))
         StepLine(done: model.learnedSet.contains("adjusted"), text: L("Properties のタブで位置・大きさ・四隅などを変える（⌘Z で戻せる）", "Change position, scale, corners in the Properties tab (⌘Z undoes)"))
         StepLine(done: model.learnedSet.contains("mask"), text: L("自分のマスク画像を使う（なくてもよい）", "Use your own mask image (optional)"))
-        StepLine(done: model.showFile != nil, text: L("上の「保存…」でショーを保存する", "Save the show with the save button at the top"))
+        StepLine(done: model.showFile != nil, text: L("上の「別名で保存…」でショーを保存する", "Save the show with Save As… at the top"))
 
         StepHeader(title: "3. Sync several Macs", anchor: "step3")
         StepLine(done: model.learnedSet.contains("ident"), text: L("N で Mac の名前とディスプレイの番号を出す", "Press N to show Mac names and display numbers"))
@@ -1822,7 +2391,7 @@ struct Inspector: View {
 
         StepHeader(title: "4. Set up the exhibition", anchor: "step4")
         StepLine(done: model.openAtLogin, text: L("Setup のタブで「ログインしたら開く」を入れる（全台）", "In Setup, turn on Open at Login (all Macs)"))
-        StepLine(done: model.exhibitMaster, text: L("「展示のマスター」を 1 台だけに入れる（マスターの Mac で ✓）", "Turn on Exhibition Master on one Mac only (✓ on the master)"))
+        StepLine(done: model.exhibitMaster, text: L("「起動したらマスターで始める」を 1 台だけに入れる（マスターの Mac で ✓）", "Turn on \"Start as master at launch\" on one Mac only (✓ on the master)"))
         Toggle(L("電源を切って入れ直し、同じ状態に戻るのを見た", "Restarted and saw it come back the same"), isOn: $rebootChecked)
             .font(.callout)
 
@@ -1876,24 +2445,27 @@ struct Inspector: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 3) {
                     GridRow {
-                        Text(L("名前", "Name")).foregroundColor(.secondary)
-                        Text(L("Seat", "Seat")).foregroundColor(.secondary)
-                        Text(L("ずれ", "Error")).foregroundColor(.secondary)
-                        Text(L("版・注意", "Version / Notes")).foregroundColor(.secondary)
+                        ForEach(Array([L("名前", "Name"), "Seat", L("ずれ", "Error"), L("版・注意", "Version / Notes")].enumerated()), id: \.offset) { i, t in
+                            ColumnTitle(title: t, index: i, count: 4, spec: $macsCols, padding: 0)
+                        }
                     }
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, p in
                         GridRow {
-                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle)
+                            Text((p.master == true ? "♛ " : "") + p.name).lineLimit(1).truncationMode(.middle).columnWidth(macsCols, 0)
                             let clash = model.seatClash(p.seat)
                             Text(p.seat.map { clash ? "⚠︎ " + $0 : $0 } ?? "—").lineLimit(1)
                                 .foregroundColor(clash ? .orange : .primary)
+                                .modifier(WarnIf(text: clash ? "same seat" : nil))
                                 .help(clash ? L("同じ Seat の Mac がほかにもあります。どちらかの Seat を変えてください", "Another Mac is the same seat. Change the seat on one of them") : "")
+                                .columnWidth(macsCols, 1)
                             Text(p.err.map { String(format: "%.1f ms", abs($0)) } ?? "—")
-                                .font(.system(size: 11, design: .monospaced))
+                                .font(.system(size: 11, design: .monospaced)).columnWidth(macsCols, 2)
                             let other = (p.os == nil || p.os == "mac") && p.ver != AppModel.version   // Windows and iOS have their own version numbers
                             Text(other ? (p.ver == "?" ? L("⚠︎ 古い版", "⚠︎ old version") : L("⚠︎ 版 \(p.ver)", "⚠︎ version \(p.ver)")) : (p.warn.map { "⚠︎ " + $0 } ?? "OK"))
                                 .foregroundColor(other || p.warn != nil ? .orange : .secondary)
                                 .lineLimit(2).help(p.warn ?? p.ver)
+                                .modifier(WarnIf(text: other ? (p.ver == "?" ? "old version" : "another version \(p.ver)") : p.warn))
+                                .columnWidth(macsCols, 3)
                         }
                     }
                 }
@@ -1917,7 +2489,7 @@ struct Inspector: View {
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
             GridRow { Text(L("役", "Role")).foregroundColor(.secondary); Text(model.isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) }
-            GridRow { Text(L("展示のマスター", "Exhibition master")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
+            GridRow { Text(L("起動したらマスターで始める", "Start as master at launch")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
             GridRow { Text(L("操作の窓なしで開始", "Start without control window")).foregroundColor(.secondary); Text(model.startHidden ? L("はい", "Yes") : L("いいえ", "No")) }
             GridRow { Text(L("ログインで開く", "Open at login")).foregroundColor(.secondary); Text(model.openAtLogin ? L("はい", "Yes") : L("いいえ", "No")) }
             GridRow { Text(L("ショー", "Show")).foregroundColor(.secondary)
@@ -1931,10 +2503,13 @@ struct Inspector: View {
         Toggle(L("ログインしたら SyncPlayer を開く", "Open SyncPlayer at Login"), isOn: Binding(get: { model.openAtLogin }, set: { model.openAtLogin = $0 }))
         Text(L("全台で入れる。再起動のあとログインするだけで、前と同じ全画面・音・マスクに戻る。", "Turn on for all Macs. After a restart, logging in brings back the same full screen, sound and masks."))
             .font(.caption).foregroundColor(.secondary)
+        Toggle(L("落ちたら 20 秒ほどで開き直す", "Reopen After a Crash (within ~20 s)"), isOn: Binding(get: { model.reopenAfterCrash }, set: { model.reopenAfterCrash = $0 }))
+        Text(L("全台で入れる。クラッシュや強制終了で止まっても、自動で開き直して前と同じ状態に戻る。⌘Q・Q・再起動・シャットダウンでは開き直さない。強制終了で止めたいときは、先にこのスイッチを切る。", "Turn on for all Macs. After a crash or a force quit the app reopens by itself and returns to the same state. ⌘Q, Q, a restart and a shut down do not reopen it. To stop a force quit from coming back, turn this off first."))
+            .font(.caption).foregroundColor(.secondary)
         Toggle(L("起動したとき操作の窓を出さない", "Start Without the Control Window"), isOn: $model.startHidden)
         Text(L("展示でフォロワーだけをする Mac に入れる。開くと前回のショーを、この Mac の Seat・全画面のまま開いて追従し、操作の窓は出ない。操作の窓は S で出し入れできる。", "For Macs that only follow in an exhibition. It opens the last show in this Mac's seat and full screen and follows the master, with no control window. S shows and hides the control window."))
             .font(.caption).foregroundColor(.secondary)
-        Toggle(L("この Mac を展示のマスターにする", "Make This Mac the Exhibition Master"), isOn: Binding(get: { model.exhibitMaster }, set: { model.setExhibitMaster($0) }))
+        Toggle(L("起動したらマスターで始める（展示用・1 台だけ）", "Start as master at launch (exhibition, one Mac only)"), isOn: Binding(get: { model.exhibitMaster }, set: { model.setExhibitMaster($0) }))
         Text(L("全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生する。ほかの Mac は何もしなくてもフォロワーになり、どちらが先に開いても数秒でそろう。マスターを開き直すと、全台が頭から始め直す（2〜3 秒止まる）。", "One Mac only. It becomes master now, and from then on starts as master and plays 3 s after opening. The other Macs become followers by themselves and sync within seconds in any order. Reopening the master restarts all Macs from the top (2–3 s pause)."))
             .font(.caption).foregroundColor(.secondary)
         }
@@ -1943,10 +2518,10 @@ struct Inspector: View {
         FoldSection("Checks and Troubleshooting", key: "trouble", help: "trouble") {
         if model.netBlocked {
             Text(L("⚠︎ この Mac からネットワークに届いていない。ローカルネットワークの許可が切れているか、ネットワークにつながっていない。", "⚠︎ This Mac can't reach the network. Local Network permission is off, or it isn't connected."))
-                .font(.caption).foregroundColor(.orange)
+                .font(.caption).foregroundColor(.orange).warningHelp("can't reach the network")
             Button(L("ローカルネットワークの設定を開く", "Open Local Network Settings")) { model.openLocalNetworkSettings() }
         }
-        Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: $model.showIdent)
+        Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: Binding(get: { model.showIdent }, set: { on in if on != model.showIdent { model.toggleIdent() } }))
         Text(L("どの Mac のどのディスプレイかを確かめる。マスターで入れると全台に出る。", "Find which Mac and display is which. On the master it shows on all Macs.")).font(.caption).foregroundColor(.secondary)
         Toggle(L("動作確認の文字を出す（I）", "Show Info Text (I)"), isOn: Binding(get: { model.infoShownNow }, set: { model.setInfoShown($0) }))
         Text(L("Screen の窓に、ずれなどの数字を出す。展示中は消しておく。", "Shows sync numbers on the screens. Turn off during the exhibition.")).font(.caption).foregroundColor(.secondary)
@@ -1997,6 +2572,17 @@ struct Inspector: View {
         }
         SliderRow(label: L("不透明度", "Opacity"), value: model.layerBinding(\.opacity, 1), range: 0...1, defaultValue: 1, unit: ValueText.percent)
 
+        // The Cut of the layer's footage (moved here from the Footage panel's tab; Akira 2026-12-04).
+        ThinLine()
+        DisclosureGroup(isExpanded: $openCut) {
+            if let i = model.selectedLayerIndex, let clip = model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) {
+                CutsSection(model: model, layerID: model.editOutputs[i.o].layers[i.l].id, clipID: clip.id, path: clip.path)
+                    .padding(.top, 4)
+            } else {
+                Text(L("このレイヤーには映像がありません", "This layer has no footage")).font(.caption).foregroundColor(.secondary)
+            }
+        } label: { FoldLabel(title: "Slice", isOpen: $openCut) }
+
         ThinLine()
         DisclosureGroup(isExpanded: $openPlace) {
             VStack(alignment: .leading, spacing: 6) {
@@ -2005,7 +2591,7 @@ struct Inspector: View {
                 SliderRow(label: L("縦の位置", "Position Y"), value: model.lookBinding(\.posY, 0), range: -1...1, defaultValue: 0, unit: ValueText.signedPercent,
                           help: L("Screen の高さに対する割合。＋で上へ", "Fraction of the Screen's height. + is up"))
                 SliderRow(label: L("大きさ", "Scale"), value: model.lookBinding(\.scale, 1), range: 0.1...4, defaultValue: 1, unit: ValueText.percent,
-                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく", "Scales the layer about the middle of its corners"))
+                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく（Screen に映る大きさが変わる）。Slice の編集窓の「表示 ％」は編集窓の見え方だけで、これとは別", "Scales the layer about the middle of its corners (changes its size on the Screens). The Slice editor's \"View %\" only changes how that window is viewed and is separate from this"))
                 SliderRow(label: L("回転", "Rotation"), value: model.lookBinding(\.rotation, 0), range: -180...180, defaultValue: 0, unit: ValueText.degrees)
                 Button(L("位置・大きさ・回転を戻す（0）", "Reset Transform (0)")) {
                     guard var s = model.selectedLook else { return }
@@ -2038,9 +2624,9 @@ struct Inspector: View {
                 HStack {
                     Button(L("画像を選ぶ…", "Choose Image…")) { model.pickMask() }
                     Button(L("外す", "Remove")) { model.layerBinding(\.mask, nil as String?).wrappedValue = nil }
-                        .disabled(model.selectedLayerIndex.map { model.show.outputs[$0.o].layers[$0.l].mask == nil } ?? true)
+                        .disabled(model.selectedLayerIndex.map { model.editOutputs[$0.o].layers[$0.l].mask == nil } ?? true)
                 }
-                let maskPath = model.selectedLayerIndex.flatMap { model.show.outputs[$0.o].layers[$0.l].mask }
+                let maskPath = model.selectedLayerIndex.flatMap { model.editOutputs[$0.o].layers[$0.l].mask }
                 let maskOK = maskPath.map { FileManager.default.fileExists(atPath: $0) && GPU.shared?.maskReady($0) != false } ?? true
                 Text(maskPath.map { ($0 as NSString).lastPathComponent + (maskOK ? "" : L("（見つからない・読めない）", " (missing or unreadable)")) } ?? L("なし", "None"))
                     .font(.caption).foregroundColor(maskOK ? .secondary : .red)
@@ -2056,13 +2642,23 @@ struct Inspector: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Button(model.editMode == .corners ? L("四隅の編集を終える", "Done") : L("四隅を動かす（E）", "Corner Pin (E)")) { model.toggleEdit(.corners) }
-                    Button(model.editMode == .mesh ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.mesh) }
+                    Button(model.editMode == .bezier ? L("曲面の編集を終える", "Done") : L("曲面メッシュ（W）", "Mesh (W)")) { model.toggleEdit(.bezier) }
                 }
                 Stepper(L("メッシュの点 \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)", "Mesh Points \(model.selectedLook?.meshCols ?? 4)×\(model.selectedLook?.meshRows ?? 4)"),
                         onIncrement: { meshSize(+1) }, onDecrement: { meshSize(-1) })
                 HStack {
                     Button(L("四隅を戻す", "Reset Corners")) { guard var s = model.selectedLook else { return }; s.resetCorners(); model.updateLook(s) }
+                    Button(L("ハンドルを戻す", "Reset Handles")) { guard var s = model.selectedLook else { return }; s.resetMeshTangents(); model.updateLook(s) }
                     Button(L("メッシュを戻す", "Reset Mesh")) { guard var s = model.selectedLook else { return }; s.resetMesh(); model.updateLook(s) }
+                }
+                Toggle(L("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape"),
+                       isOn: Binding(get: { model.selectedLook?.meshFitOn ?? false }, set: { model.setMeshFit($0) }))
+                    .disabled(model.selectedLayerShapeCut == nil && !(model.selectedLook?.meshFitOn ?? false))
+                    .help(L("形（多角形・ベジェ）を描いた Slice のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Slice has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
+                if let look = model.selectedLook, look.meshFitOn, let cut = model.selectedLayerShapeCut,
+                   MeshFit.trouble(cut, nodes: look.meshFit, cols: look.meshCols, rows: look.meshRows) > 0 {
+                    Text(L("⚠︎ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Slice を 2 つのレイヤーに分けると直ります。", "⚠︎ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers."))
+                        .font(.caption).foregroundColor(.orange)
                 }
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
                 Text(L("レイヤーの 4 つの角と曲面の点を、Screen の上で動かす。点はプレビューか Screen の窓でドラッグ。Tab で次の点、矢印で 1 px（shift で 10 px）。", "Moves the layer's corners and mesh points on the Screen. Drag points in the preview or a screen. Tab: next point, arrows: 1 px (shift: 10 px)."))
@@ -2135,14 +2731,22 @@ struct SettingsView: View {
 struct LengthText: View {
     let seconds: Double
     let loop: Bool
+    /// On a selected (orange) row: the row's own light text colour, not grey.
+    var selected = false
+    /// Which list's Duration column width it follows (the header's line moves it).
+    var colKey = "layers"
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     var body: some View {
+        let w = colKey == "layers" ? layersW : clipsW
         HStack(spacing: 2) {
-            if loop { Image(systemName: "repeat").font(.system(size: 9)) }
+            if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundColor(.secondary)
-        .help(loop ? L("長さ（ループはこの長さ）", "Duration (the loop follows it)") : L("長さ", "Duration"))
+        .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
+        .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
+        .foregroundColor(loop ? Color(red: 0.42, green: 0.85, blue: 1.0) : selected ? Color(nsColor: UIColors.selectText) : .secondary)
+        .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
     }
 }
 
@@ -2158,9 +2762,20 @@ struct ColumnHeader: View {
     @Binding var sort: AppModel.ListSort?
     let nameKey: AppModel.SortKey
     let help: String
+    /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
+    var colKey = "layers"
+    static let durationDefault: CGFloat = 64
+    @AppStorage("ui.col.layers.duration") private var layersW = 0.0
+    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
+    private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
+    private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
+    /// false: plain column names (Layers: the order is the stack, set by dragging rows).
+    var sortable = true
     var body: some View {
         HStack(spacing: spacing) {
-            if let w = numberWidth {
+            if let w = numberWidth, !sortable {
+                Text("#").frame(width: w, alignment: .trailing).foregroundColor(.secondary)
+            } else if let w = numberWidth {
                 // # ascending (1 on top) is the list's own order (nil), so a press turns it round
                 // from there, and from any other column goes back to it.
                 let up: Bool? = sort == nil ? true : (sort?.key == .number ? false : nil)
@@ -2180,16 +2795,23 @@ struct ColumnHeader: View {
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).
             head("Name", nameKey, alignment: .leading)
-            head("Duration", .length, alignment: .trailing)
+            // The line between Name and Duration: drag it left to widen Duration (inverted), ↔ pointer.
+            ColumnGrip(current: { durationW }, set: setDuration, inverted: true)
+                .padding(.horizontal, -4)
+            head("Duration", .length, alignment: .leading)
+                .frame(width: durationW)
         }
         .font(.system(size: 10, weight: .semibold))
         // Lined up with the rows' text inside the list's inset.
         .padding(.horizontal, 10)
         .padding(.bottom, -2)
     }
-    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> some View {
+    private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> AnyView {
+        if !sortable {
+            return AnyView(Text(title).foregroundColor(.secondary).frame(maxWidth: .infinity, alignment: alignment))
+        }
         let up: Bool? = sort?.key == key ? sort?.ascending : nil
-        return Button { sort = AppModel.nextSort(sort, key) } label: {
+        return AnyView(Button { sort = AppModel.nextSort(sort, key) } label: {
             HStack(spacing: 2) {
                 Text(title)
                 if let up { Image(systemName: up ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)) }
@@ -2199,7 +2821,7 @@ struct ColumnHeader: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(help))
     }
 }
 
@@ -2211,26 +2833,40 @@ struct AudioOutputControls: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Slider(value: Binding(get: { model.show.audioVolume ?? 1 }, set: { model.setAudioVolume($0) }), in: 0...1)
+            Slider(value: Binding(get: { model.viewAudioVolume }, set: { model.setAudioVolume($0) }), in: 0...1)
                 .frame(width: 70)
-                .disabled(!model.audioOn)
+                .disabled(!model.viewAudioOn)
                 .help(L("音量（この Mac の Seat）", "Volume (this Mac's seat)"))
             Menu {
                 Button { model.setAudioDevice(nil) } label: {
-                    Label(L("システムの出力", "System output"), systemImage: model.show.audioDevice == nil ? "checkmark" : "speaker")
+                    Label(L("システムの出力", "System output"), systemImage: model.viewAudioDevice == nil ? "checkmark" : "speaker")
                 }
                 Divider()
                 ForEach(devices) { d in
                     Button { model.setAudioDevice(d.id) } label: {
-                        Label(d.name, systemImage: model.show.audioDevice == d.id ? "checkmark" : "speaker")
+                        Label(d.name, systemImage: model.viewAudioDevice == d.id ? "checkmark" : "speaker")
                     }
                 }
             } label: { Image(systemName: "hifispeaker") }
             .menuStyle(.borderlessButton)
             .frame(width: 30)
-            .disabled(!model.audioOn)
+            .disabled(!model.viewAudioOn)
             .onAppear { devices = AudioDevices.outputs() }
             .help(L("音の出力先（スピーカー・HDMI・Bluetooth など）。一覧はこの画面を開いたときのもの", "Sound output (speakers, HDMI, Bluetooth...). The list is from when this window opened"))
         }
+    }
+}
+
+
+/// Sizes of the Layers / Footage lists. The empty row at the end of a list is where a click clears the selection
+/// and a drag draws the picking box, so it must always be in view.
+enum ListLayout {
+    /// Tall enough for the rows (up to `max`; more scroll) plus one empty row.
+    static func height(rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat {
+        CGFloat(Swift.min(Swift.max(rows, 2), m) + 1) * row + 12
+    }
+    /// The empty row fills what the rows leave (a list dragged taller than its rows included), 28 pt at least.
+    static func emptyRow(listHeight h: CGFloat, rows: Int, row: CGFloat = 28) -> CGFloat {
+        Swift.max(row, h - CGFloat(rows) * row - 14)
     }
 }

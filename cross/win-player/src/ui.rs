@@ -28,6 +28,11 @@ pub struct Control {
     renderer: egui_wgpu::Renderer,
     edit: Edit,
     stills: crate::thumbs::Thumbs,
+    /// The Cut editor's picture, following the playing position.
+    live: crate::thumbs::Live,
+    /// "Replace Clip": the movie under the pointer, played small and silent (Mac #168), and since when.
+    hover_live: crate::thumbs::Live,
+    hover_since: Option<(String, Instant)>,
     visible: bool,
     last_paint: Instant,
     next_paint: Instant,
@@ -37,6 +42,8 @@ pub struct Control {
     preview: Option<(u64, egui::TextureId)>,
     /// When the window was last used (the Mac rests it while playing after 10 s without use).
     last_use: Instant,
+    /// The pointer while something is dragged (grab.rs).
+    hand: Option<winit::window::CustomCursor>,
 }
 
 
@@ -76,7 +83,8 @@ impl Control {
             Some(gpu.device.limits().max_texture_dimension_2d as usize));
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now })
+        let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -90,6 +98,8 @@ impl Control {
     pub fn focused(&self) -> bool { self.window.has_focus() }
 
     pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
+    /// Nothing chosen (an empty spot in the preview was pressed).
+    pub fn deselect_layer(&mut self) { self.edit.deselect(); }
 
     /// How wide the zoomed preview is shown, in pixels (0 = fitted).
     pub fn preview_px(&self) -> u32 { self.edit.preview_px }
@@ -114,6 +124,20 @@ impl Control {
     /// Delete was pressed in this window: the row last pressed in the left lists goes (asked).
     pub fn delete_row(&mut self) {
         self.edit.delete_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// Ctrl+A: all the points of the Cut's outline, when that was pressed last.
+    pub fn select_all(&mut self) {
+        self.edit.select_all_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// Ctrl+C / Ctrl+V (Mac #210): with Layers pressed last, the picked layers are copied and then duplicated.
+    pub fn copy_layers(&mut self, paste: bool) {
+        if paste { self.edit.paste_wanted = true } else { self.edit.copy_wanted = true }
         self.wake();
         self.next_paint = self.last_use;
     }
@@ -153,7 +177,8 @@ impl Control {
     }
 
     /// The layer chosen in the list.
-    pub fn chosen_layer_id(&self) -> Option<String> { self.edit.chosen_id().map(String::from) }
+    /// Several layers picked: nothing chosen for the preview's frame and handles (Mac #223).
+    pub fn chosen_layer_id(&self) -> Option<String> { if self.edit.many_layers() { Some(String::new()) } else { self.edit.chosen_id().map(String::from) } }
 
     pub fn wake(&mut self) { self.last_use = Instant::now(); }
 
@@ -185,6 +210,19 @@ impl Control {
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
+        // the Cut editor's picture: at its own playing position, or the show's (Mac #149)
+        let at = self.edit.cuts.shown_position(view.position);
+        view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|id| (c.id.clone(), id)));
+        // "Replace Clip" (Mac #168): the movie under the pointer plays small from its start, silent;
+        // the menu names it again on every frame it is drawn, so it stops when the menu closes
+        let hover = self.edit.replace_hover.take();
+        if self.hover_since.as_ref().map(|(id, _)| id) != hover.as_ref() { self.hover_since = hover.clone().map(|id| (id, Instant::now())); }
+        view.replace_still = self.hover_since.as_ref().and_then(|(id, since)| {
+            let c = view.clips.iter().find(|c| &c.id == id)?;
+            let at = since.elapsed().as_secs_f64() + 0.02;
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            self.hover_live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|t| (id.clone(), t))
+        });
         let view = &*view;
         let mut edit = std::mem::take(&mut self.edit);
         let theme = prefs.theme;
@@ -204,7 +242,10 @@ impl Control {
             self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
         }
 
+        let grabbing = full.platform_output.cursor_icon == egui::CursorIcon::Grabbing;
         self.input.handle_platform_output(&self.window, full.platform_output);
+        // egui-winit has just set Windows' four-way arrow for this; put the closed hand over it.
+        if let (true, Some(hand)) = (grabbing, &self.hand) { self.window.set_cursor(hand.clone()); }
         let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(self.pace);
         self.next_paint = self.last_paint + delay.min(self.pace).max(FASTEST);
 

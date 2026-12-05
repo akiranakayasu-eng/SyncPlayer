@@ -59,8 +59,10 @@ struct ClipPreview: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ v: AVPlayerView, coordinator: Coordinator) {
-        v.player = nil
+        // Not inside SwiftUI's own update: taking the player away makes AVKit re-aim the keyboard focus,
+        // which started a nested layout pass and aborted the app (crash report 2026-12-04 20:39). Later, on the next turn.
         coordinator.stop()
+        DispatchQueue.main.async { v.player = nil }
     }
 }
 

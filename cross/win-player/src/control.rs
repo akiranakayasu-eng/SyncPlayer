@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 /// What came of a file dialog (None / empty: it was cancelled).
 pub enum Picked {
     Show(Option<Result<Loaded, String>>),
+    /// The open show read again for another seat.
+    Seat(Result<Loaded, String>),
     SaveAs(Option<PathBuf>),
     /// Movies to add, or to put in place of a clip.
     Movies(Vec<PathBuf>, Option<String>),
@@ -33,10 +35,13 @@ pub fn load_prefs() -> Prefs {
     let v = memory::ui_prefs();
     let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
-    Prefs { japanese: b("japanese", windows_is_japanese()), theme: n("theme"), hide_left: b("hideLeft", false),
-        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"),
+    Prefs { japanese: b("japanese", windows_is_japanese()), preview_bg: n("previewBg"), theme: n("theme"), hide_left: b("hideLeft", false),
+        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
-        seat_list: b("seatList", false), seat_tab: n("seatTab").min(1),
+        seat_list: b("seatList", false), seat_tab: n("seatTab").min(1), debug_wrap: b("debugWrap", true),
+        seat_cols: crate::cols::read(&v["seatCols"]),
+        layer_col: v["layerDurationW"].as_f64().unwrap_or(0.0).clamp(0.0, 600.0) as f32, clip_col: v["clipDurationW"].as_f64().unwrap_or(0.0).clamp(0.0, 600.0) as f32,
+        peer_cols: crate::cols::read(&v["macsCols"]),
         rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
         skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
         exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false),
@@ -49,8 +54,8 @@ pub fn load_prefs() -> Prefs {
 }
 
 pub fn save_prefs(p: &Prefs) {
-    memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab,"restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+    memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "layerDurationW": p.layer_col, "clipDurationW": p.clip_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
@@ -213,24 +218,29 @@ impl App {
         let now = self.host();
         let peers = self.peers(now);
         let (headline, tone) = self.headline(now, peers.len());
+        let mut outputs = self.shown_outputs().to_vec();
+        crate::folders::decorate_outputs(&self.doc, &mut outputs);
+        let mut clips: Vec<crate::panels::ClipView> = self.clip_views.iter().map(|(_, v)| v.clone()).collect();
+        let footage_folders = crate::folders::decorate_clips(&self.doc, &mut clips);
         View {
             seats: self.seats.clone(), seat_index: self.seats.iter().position(|s| s == &self.seat_name).unwrap_or(0),
             headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local,
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
-            outputs: self.outputs.clone(),
-            clips: self.clip_views.iter().map(|(_, v)| v.clone()).collect(),
-            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, editing: self.edit_drawing(),
+            outputs, clips, footage_folders,
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
+            map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
+            view_seat: self.other.as_ref().map(|o| (o.seat_id.clone(), o.seat_name.clone())),
             show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
-            screen_px: self.screens.get(self.screen_index()).and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), outline: self.chosen_outline(),
-            labels: if self.show_labels { self.screens.get(self.screen_index()).map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
+            screen_px: self.chosen_screen().and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), hand: self.hand,
+            labels: if self.show_labels { self.chosen_screen().map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
             show_name: self.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
             screen: self.screen_index(),
@@ -287,6 +297,14 @@ impl App {
                 let clip = if v { self.loop_clip.clone() } else { None };
                 self.change(Change::Loop { together: v, length: self.loop_fixed, clip });
             }
+            Action::ToggleLoopToClip(id) => {
+                // off keeps the length as a typed one (AppModel.swift toggleLoopToClip)
+                if self.loop_clip.as_ref() == Some(&id) {
+                    self.change(Change::Loop { together: self.loop_together, length: self.loop_fixed, clip: None });
+                    let t = self.tr("ループの長さ: この映像に合わせるのをやめた（今の長さのまま）", "Loop length: no longer follows this clip (length kept)");
+                    self.notify(t);
+                } else { self.apply(Action::LoopToClip(Some(id))); }
+            }
             Action::LoopToClip(id) => {
                 // AppModel.swift loopToClip (:1296)
                 let length = id.as_ref().map(|i| self.clip_length(i)).unwrap_or(0.0);
@@ -299,13 +317,16 @@ impl App {
                 self.notify(t);
             }
 
-            Action::SwitchSeat(name) => self.open_in_background(Some(self.path.clone()), Some(name)),
+            Action::SwitchSeat(name) => self.go_to_seat(name),
+            Action::ViewSeat(id) => self.view_seat(id),
             Action::OpenShow => self.open_in_background(None, None),
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
+            Action::ClearShow => self.clear_show(),
+            Action::NewShow => self.new_show(),
             Action::Settings => self.want_settings = true,
             Action::DontAsk(kind) => { kind.set_asked(&mut self.prefs, false); save_prefs(&self.prefs); }
             Action::QuitNow => self.quit = true,
@@ -316,6 +337,7 @@ impl App {
             Action::ClearCheck => self.checks = None,
             Action::OpenPractice => self.open_practice(),
             Action::OpenUrl(url) => crate::guide::open_url(url),
+            Action::Notify(text) => self.notify(text),
             Action::SawReboot(on) => {
                 let bit = crate::guide::Done::Rebooted.bit();
                 if on { self.prefs.learned |= bit } else { self.prefs.learned &= !bit }
@@ -324,10 +346,7 @@ impl App {
             Action::ForgetDone => { self.prefs.learned = 0; save_prefs(&self.prefs); }
             Action::ChoseSeat(name) => {
                 self.choose_seat = false;
-                if let Some(name) = name {
-                    if !self.args.local { crate::memory::remember(&self.path, &name); }
-                    if name != self.seat_name { self.open_in_background(Some(self.path.clone()), Some(name)); }
-                }
+                if let Some(name) = name { self.go_to_seat(name); }
             }
             Action::Reveal(clip) => self.reveal(&clip),
             Action::LayerFromFile(layer) => self.layer_file_dialog(layer),
@@ -343,7 +362,18 @@ impl App {
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
             Action::EditMode(m) => self.set_edit_mode(m),
-            Action::ChoosePoint(k) => { self.handle = k; self.dirty = true; }
+            Action::ChoosePoint(k) => self.choose_point(k),
+            Action::MeshOp(op) => self.mesh_op(op),
+            Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
+            Action::DragLayer(x, y, shift) => self.drag_layer((x, y), shift),
+            Action::ReleaseLayer => self.gesture = None,
+            Action::CutPathMode => self.toggle_cut_paths(),
+            Action::CutGrab(target, shift) => self.cut_grab(target, shift),
+            Action::CutDragTo(x, y) => self.cut_drag_to((x, y)),
+            Action::CutRelease => self.cut_drag = None,
+            Action::CutDelete => self.cut_delete(),
+            Action::ToggleHand => self.toggle_hand(),
+            Action::SelectTool => self.select_tool(),
             Action::MovePoint(k, d) => { self.handle = k; self.move_point(k, d); }
             Action::ChooseMask(layer) => self.mask_dialog(layer),
             // The Screen window draws the chosen layer's points: another choice moves them.
@@ -360,8 +390,20 @@ impl App {
                     _ => None,
                 };
                 let before = self.doc.clone();
+                let moved = match &c {
+                    Change::MoveScreen { screen, seat } => {
+                        let seats = || before["seats"].as_array().into_iter().flatten();
+                        let name = seats().flat_map(|s| s["outputs"].as_array().into_iter().flatten()).find(|o| o["id"] == screen.as_str()).and_then(|o| o["name"].as_str()).unwrap_or("Screen");
+                        let to = seats().find(|s| s["id"] == seat.as_str()).and_then(|s| s["name"].as_str()).unwrap_or("?");
+                        Some(if self.prefs.japanese { format!("Screen「{name}」を Seat「{to}」へ移しました（Ctrl+Z で戻せます）") }
+                            else { format!("Moved screen “{name}” to seat “{to}” (Ctrl+Z brings it back)") })
+                    }
+                    _ => None,
+                };
+                // Hiding a layer keeps the choice: the eye column never changes it (Mac #176, Akira 2026-12-05).
                 self.change(c);
                 if let Some(t) = told { if self.doc != before { self.notify(t); } }
+                if let Some(t) = moved { if self.doc != before { self.notify(t); } }
             }
             Action::AddClips => self.movies_dialog(None),
             Action::ReplaceClip(id) => self.movies_dialog(Some(id)),
@@ -384,6 +426,13 @@ impl App {
             if let Some(f) = folder { d = d.set_directory(f); }
             d
         }
+    }
+
+    /// The open show read again for another seat, on its own thread.
+    pub fn read_seat(&mut self, seat: String) {
+        self.save_now();
+        let (path, w, h) = (self.path.clone(), self.args.w, self.args.h);
+        self.pick(move || Picked::Seat(Loaded::read(&path, Some(&seat), w, h)));
     }
 
     /// `path` None: ask with the file dialog. The movies are read on the same thread.
@@ -476,9 +525,18 @@ impl App {
                 let name = l.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
                 let text = format!("{}: {name}  seat {}", self.tr("開いた", "Opened"), l.seat_name);
                 self.save_now();
-                self.take_show(l);
+                self.take_show(l, true);
                 self.notify(text);
             }
+            // Another seat of the open show: remembered now that it can be shown.
+            Some(Picked::Seat(Ok(l))) => if self.switch.finished() {
+                if !self.args.local { crate::memory::remember(&l.path, &l.seat_id, &l.seat_name); }
+                let text = format!("seat {}", l.seat_name);
+                self.save_now();
+                self.take_show(l, false);
+                self.notify(text);
+            },
+            Some(Picked::Seat(Err(e))) => { self.switch.finished(); let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             // A show that can't be read leaves the one that is open as it is.
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),

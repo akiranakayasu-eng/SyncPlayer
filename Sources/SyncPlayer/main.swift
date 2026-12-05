@@ -5,6 +5,7 @@ import AppKit
 // Options: --name A  --seat NAME  --fullscreen  --screen 1 (first output)  --audio | --mute
 //          --broadcast 192.168.1.255  --to 192.168.1.23 (extra master->follower address, repeatable)
 //          --log  --log-interval 0.1  --autoplay 2 (master starts by itself)  --quit-after 60
+//          --multi (a test copy beside a running SyncPlayer; the default is one per Mac)
 //          --hide-control (start without the control window; S shows it)
 //          --switch-after 30 (test: switch master <-> follower after 30 s)
 //          --bgra (test: ask for BGRA frames instead of YUV, to compare the GPU load)
@@ -58,13 +59,14 @@ struct Options {
             case "--help", "-h":
                 // Print the options and stop, before any window opens or the show is saved
                 // (2026-11-25: --help used to start the app and rewrite current.syncshow).
-                print("usage: SyncPlayer [movies…] [--show file] [--master|--follower] [--name n] [--fullscreen] [--screen i] [--audio|--mute] [--broadcast a] [--to host] [--log] [--log-interval s] [--autoplay s] [--quit-after s] [--select-clip n] [--hide-control] [--switch-after s] [--seat name] [--control off|local|lan] [--control-port 9310] [--control-key k] [--bgra] [--frames 420v|422v|x422|BGRA]")
+                print("usage: SyncPlayer [movies…] [--show file] [--master|--follower] [--name n] [--fullscreen] [--screen i] [--audio|--mute] [--broadcast a] [--to host] [--log] [--log-interval s] [--autoplay s] [--quit-after s] [--select-clip n] [--hide-control] [--multi] [--switch-after s] [--seat name] [--control off|local|lan] [--control-port 9310] [--control-key k] [--bgra] [--frames 420v|422v|x422|BGRA]")
                 exit(0)
             case "--log-interval": log = true; logInterval = Double(next()) ?? 1
             case "--autoplay": autoplay = Double(next()) ?? 2
             case "--quit-after": quitAfter = Double(next())
             case "--select-clip": selectClip = Int(next())
             case "--hide-control": hideControl = true
+            case "--multi": break   // handled at launch (main.swift), before the app starts
             case "--preset": preset = next()
             case "--seat": seat = next()
             case "--switch-after": switchAfter = Double(next())
@@ -90,7 +92,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     init(opts: Options) { model = AppModel(opts: opts) }
     private var started = false
-    func applicationDidFinishLaunching(_ n: Notification) { model.start(); model.applyControlPort(); started = true }
+    private var termSource: DispatchSourceSignal?
+    func applicationDidFinishLaunching(_ n: Notification) {
+        model.start(); model.applyControlPort(); started = true
+        // SIGTERM (`kill <pid>` from this Mac, used when a test build is swapped) quits without the
+        // confirmation, through the normal terminate path so the show and settings are saved.
+        // Nothing from the network can send a signal; ⌘Q and the menu still ask.
+        signal(SIGTERM, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        src.setEventHandler { [weak self] in self?.model.quitWithoutAsking = true; NSApp.terminate(nil) }
+        src.resume()
+        termSource = src
+    }
     /// A .syncshow double-clicked in Finder (or dropped on the app): open it. At launch it is
     /// read instead of the last show.
     func application(_ sender: NSApplication, open urls: [URL]) {
@@ -110,6 +123,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 let opts = Options(CommandLine.arguments)
+// One SyncPlayer per Mac: a second one brings the running one to the front and quits. A test copy
+// that should run beside it starts with --multi (or SYNCPLAYER_MULTI=1); --quit-after runs are tests too.
+if !CommandLine.arguments.contains("--multi"), ProcessInfo.processInfo.environment["SYNCPLAYER_MULTI"] == nil,
+   opts.quitAfter == nil, let id = Bundle.main.bundleIdentifier {
+    let me = ProcessInfo.processInfo.processIdentifier
+    if let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0.processIdentifier != me && !$0.isTerminated }) {
+        other.activate(options: [.activateAllWindows])
+        print("SyncPlayer is already running (pid \(other.processIdentifier)); brought it to the front. Use --multi for a test copy.")
+        fflush(stdout)
+        exit(0)
+    }
+}
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
 let delegate = AppDelegate(opts: opts)

@@ -14,22 +14,23 @@ pub struct Ui2 {
     pub modifiers: Modifiers,
     /// The window's height (the right column scrolls: what is below it is not drawn).
     pub height: f32,
+    pub width: f32,
     /// Everything asked for since `take`.
     asked: Vec<Action>,
     shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 pub fn sample_view() -> View {
-    let layer = |number, name: &str, length| LayerView { number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
-        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mask_ok: true, id: format!("l{number}"), clip_id: format!("c{number}") };
-    let clip = |id: &str, name: &str, length| ClipView { id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)) };
+    let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+        pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
+    let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
-        clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, editing: None, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, outline: vec![], labels: vec![], peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
+        footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -39,8 +40,8 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, seat_list: false, seat_tab: 0, rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
-        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], layer_col: 0.0, clip_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
         u
@@ -48,7 +49,7 @@ impl Ui2 {
 
     pub fn frame(&mut self, events: Vec<Event>) {
         self.time += 0.05;
-        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(1280.0, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
+        let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(self.width, self.height))), time: Some(self.time), events: [Event::ModifiersChanged(self.modifiers)].into_iter().chain(events).collect(), focused: true, ..Default::default() };
         let (view, prefs, edit) = (&self.view, &mut self.prefs, &mut self.edit);
         let mut out = vec![];
         let full = self.ctx.run_ui(raw, |ui| { out.clear(); draw(ui, view, prefs, edit, &mut out) });
@@ -68,6 +69,33 @@ impl Ui2 {
         let mut out = vec![];
         for c in &self.shapes { walk(&c.shape, lo, hi, &mut out); }
         out
+    }
+
+    /// The middles of the drawn squares of this side.
+    pub fn squares(&self, side: f32) -> Vec<Pos2> { self.squares_edged(side, egui::Color32::BLACK) }
+
+    /// The centres of the squares `side` wide drawn with an edge of `edge`.
+    pub fn squares_edged(&self, side: f32, edge: egui::Color32) -> Vec<Pos2> {
+        fn walk(s: &Shape, side: f32, edge: egui::Color32, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Rect(r) if (r.rect.width() - side).abs() < 0.1 && (r.rect.height() - side).abs() < 0.1 && r.stroke.color == edge => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, side, edge, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, side, edge, &mut out); }
+        out
+    }
+
+    /// The first piece of text reading `word` is inside what is drawn (not cut off).
+    pub fn uncut(&self, word: &str) -> bool {
+        self.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && c.clip_rect.contains_rect(t.galley.rect.translate(t.pos.to_vec2()).shrink(1.0))))
+    }
+
+    /// The left edge of the first piece of text reading `word`.
+    pub fn left_of(&self, word: &str) -> f32 {
+        self.shapes.iter().find_map(|c| match &c.shape { Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.left()), _ => None }).unwrap_or_else(|| panic!("'{word}' is not shown"))
     }
 
     pub fn take(&mut self) -> Vec<Action> { std::mem::take(&mut self.asked) }
@@ -93,12 +121,35 @@ impl Ui2 {
     /// The loop's menu caret: the one beside the time, under the sound source's.
     pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
 
+    /// Every text drawn right of `x` (for a failing look-up's message).
+    pub fn texts_right_of(&self, x: f32) -> Vec<String> {
+        fn walk(s: &Shape, x: f32, out: &mut Vec<String>) {
+            match s {
+                Shape::Text(t) if t.pos.x + t.galley.rect.center().x > x => out.push(t.galley.text().to_string()),
+                Shape::Vec(v) => for s in v { walk(s, x, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, x, &mut out); }
+        out
+    }
+
     pub fn find(&self, word: &str) -> Pos2 {
         *self.find_all(word).first().unwrap_or_else(|| panic!("'{word}' is not shown"))
     }
 
     fn button(pos: Pos2, pressed: bool) -> Event {
         Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }
+    }
+
+    pub fn right_click(&mut self, at: Pos2) {
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+        self.frame(vec![Event::PointerMoved(at)]);
+        self.frame(vec![button(true)]);
+        self.frame(vec![button(false)]);
+        self.frame(vec![]);
+        self.frame(vec![]);
     }
 
     pub fn click(&mut self, at: Pos2) {
@@ -219,7 +270,7 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.view.outputs.push(two);
     u.view.displays.truncate(2);
     u.time_passes();
-    let wall = in_list(&u, "2  Wall");
+    let wall = below(&u, "2  Wall");
     u.click(wall);
     assert!(u.take().contains(&Action::SelectScreen("o2".into())));
     // + under the Screens: both displays are taken, so the main one
@@ -238,17 +289,46 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert!(edits(&u.take()).is_empty(), "it asks first");
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
-    let full = in_list(&u, "Full Screen (F)");
+    let full = below(&u, "Full Screen (F)");
     u.click(full);
     assert_eq!(u.take(), vec![Action::SetFull(true)]);
     u.view.screen = 1;
     u.time_passes();
-    let chooser = in_list(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    let chooser = below(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
     u.click(chooser);
     u.frame(vec![]);
     let first = u.find("Display 1 (1920×1080)");
     u.click(first);
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
+}
+
+/// Mac #209/#222: New Show (leftmost) and Clear Properties (eraser, after Collect) are in the top row only, each
+/// asks first; Clear says it is every seat and screen, and Enter answers Cancel in both.
+#[test]
+fn new_show_and_clear_show_ask_first() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let new = u.find_all(I_NEW_SHOW);
+    let open = u.find(I_OPEN);
+    let clear = u.find_all(I_CLEAR_SHOW);
+    let collect = u.find(I_PACKAGE);
+    assert_eq!((new.len(), clear.len()), (1, 1), "only in the top row: {new:?} {clear:?}");
+    assert!(new[0].x < open.x && clear[0].x > collect.x, "New Show leftmost, Clear right of Collect");
+    for (at, then) in [(clear[0], Action::ClearShow), (new[0], Action::NewShow)] {
+        u.edit.question = None;
+        u.click(at);
+        assert!(u.take().is_empty(), "nothing before the answer");
+        let q = u.edit.question.as_ref().unwrap();
+        assert_eq!(q.then, then);
+        assert!(q.cancel_first, "Enter is Cancel");
+    }
+    let q = crate::settings::clear_show(&u.prefs);
+    assert_eq!((q.title.as_str(), q.ok.as_str()), ("Clear every seat and screen?", "Clear All"));
+    // Enter on the open question cancels it
+    u.edit.question = Some(q);
+    u.frame(vec![egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    assert!(u.edit.question.is_none() && !u.take().contains(&Action::ClearShow), "Enter answered Cancel");
 }
 
 #[test]
@@ -305,6 +385,44 @@ fn a_follower_cannot_move_the_time() {
     assert!(u.take().is_empty());
 }
 
+/// Mac #210: Ctrl+C then Ctrl+V duplicates the layers picked in Layers (one step, the copies picked);
+/// only after Layers was pressed last.
+#[test]
+fn ctrl_c_and_ctrl_v_duplicate_the_picked_layers() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // nothing pressed in Layers yet: nothing
+    (u.edit.copy_wanted, u.edit.paste_wanted) = (true, true);
+    u.frame(vec![]);
+    assert!(edits(&u.take()).is_empty());
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    u.take();
+    u.edit.copy_wanted = true;
+    u.frame(vec![]);
+    u.edit.paste_wanted = true;
+    u.frame(vec![]);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::DuplicateLayer { .. }]));
+    // two picked: both, as one step (a fresh window: the copy above is not in this test's view)
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    let b = in_list(&u, "bravo.mp4");
+    u.modifiers = Modifiers::COMMAND;
+    u.click(b);
+    u.modifiers = Modifiers::NONE;
+    u.take();
+    u.edit.copy_wanted = true;
+    u.frame(vec![]);
+    u.edit.paste_wanted = true;
+    u.frame(vec![]);
+    let done = edits(&u.take());
+    assert!(matches!(done.as_slice(), [Change::DuplicateLayers { pairs }] if pairs.len() == 2), "{done:?}");
+}
+
 /// The names in the Layers list, top to bottom (the rows left of the preview).
 fn layer_names(u: &Ui2) -> Vec<&'static str> {
     let mut found: Vec<(f32, &'static str)> = ["alpha.mp4", "bravo.mp4", "charlie.mp4"].into_iter()
@@ -315,28 +433,35 @@ fn layer_names(u: &Ui2) -> Vec<&'static str> {
 
 #[test]
 fn a_column_header_sorts_only_what_the_list_shows() {
+    // Footage: its headings sort the view, and nothing is asked of the player
     let mut u = Ui2::new();
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
     let name = u.find("Name");
     u.click(name);
-    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
     let up = u.find(&format!("Name {I_CARET_UP}"));
     u.click(up);
     assert_eq!(layer_names(&u), ["charlie.mp4", "bravo.mp4", "alpha.mp4"]);
-    let down = u.find(&format!("Name {I_CARET_DOWN}"));
-    u.click(down);
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
     let length = u.find("Duration");
     u.click(length);
     assert_eq!(layer_names(&u), ["bravo.mp4", "charlie.mp4", "alpha.mp4"]);
-    // nothing was asked of the player: the show is as it was
     assert!(u.take().is_empty());
     // another show: its own order again
     u.view.serial = 1;
     u.frame(vec![]);
-    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    u.frame(vec![]);
+    assert_eq!(layer_names(&u), ["alpha.mp4", "bravo.mp4", "charlie.mp4"]);
+    // Layers: front first, whatever heading is pressed
+    let mut u = Ui2::new();
+    for head in ["Name", "Duration"] {
+        let at = u.find(head);
+        u.click(at);
+        u.frame(vec![]);
+        assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"], "{head}");
+    }
 }
-
 #[test]
 fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
     let mut u = Ui2::new();
@@ -415,28 +540,36 @@ fn double(u: &mut Ui2, at: Pos2) {
     u.frame(vec![]);
 }
 
-/// Opens the seats' list from the seat chip.
-fn open_seats(u: &mut Ui2) {
+/// The Seat Map as the tab under the preview, this PC in seat B, listed (A and B).
+fn open_seats(master: bool) -> Ui2 {
+    use crate::seatmap::{MapView, SeatInfo};
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    (u.prefs.bottom_tab, u.prefs.status_height, u.prefs.seat_list) = (1, 480, true);
+    let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1 }).collect();
+    u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), listed: false, japanese: false, status: vec![] });
     u.time_passes();
-    let chip = u.find(&format!("B  {I_CARET_DOWN}"));
-    u.click(chip);
-    u.frame(vec![]);
-    let item = u.find("Seats… (add, rename, delete)");
-    u.click(item);
     u.time_passes();
+    u
+}
+
+/// Seat A's row in the list: its name, in the middle column of the window.
+fn seat_a(u: &Ui2) -> Pos2 {
+    *u.find_all("A").iter().filter(|p| p.y > 300.0 && p.x > 250.0 && p.x < 980.0).next().expect("seat A's row")
 }
 
 #[test]
-fn seats_are_listed_added_renamed_switched_and_deleted() {
-    let mut u = Ui2::new();
-    open_seats(&mut u);
-    let add = u.find("Add");
+fn seats_are_added_renamed_switched_and_deleted_in_the_seat_map() {
+    let mut u = open_seats(true);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the + Seat button");
     u.click(add);
     assert!(matches!(edits(&u.take()).as_slice(), [Change::AddSeat { .. }]));
-    // pick A: switching and deleting both ask first
+    // the right-click menu of seat A: switching asks first
     u.time_passes();
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
-    u.click(a);
+    let a = seat_a(&u);
+    u.frame(vec![Event::PointerMoved(a)]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: true, modifiers: Modifiers::NONE }]);
+    u.frame(vec![Event::PointerButton { pos: a, button: PointerButton::Secondary, pressed: false, modifiers: Modifiers::NONE }]);
     u.time_passes();
     let switch = u.find("Make This PC This Seat");
     u.click(switch);
@@ -445,14 +578,9 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     let ok = u.find("Switch");
     u.click(ok);
     assert_eq!(u.take(), vec![Action::SwitchSeat("A".into())]);
-    open_seats(&mut u);
-    let delete = u.find("Delete…");
-    u.click(delete);
-    u.take();
-    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveSeat { seat: "s0".into() }]);
-    // double click renames; a name another seat has is refused
-    open_seats(&mut u);
-    let a = *u.find_all("A").iter().filter(|p| p.x > 450.0 && p.x < 830.0).last().expect("seat A's row");
+    // double click renames
+    u.time_passes();
+    let a = seat_a(&u);
     double(&mut u, a);
     u.take();
     u.frame(vec![]);
@@ -460,6 +588,19 @@ fn seats_are_listed_added_renamed_switched_and_deleted() {
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::RenameSeat { seat: "s0".into(), name: "Wall".into() }]);
 }
+
+#[test]
+fn a_follower_sees_why_it_cannot_edit_seats_and_can_become_master() {
+    let mut u = open_seats(false);
+    let add = *u.find_all(&format!("{} Seat", "\u{e3d4}")).first().expect("the button stays, to be found");
+    u.click(add);
+    assert!(u.take().is_empty(), "it does nothing on a follower");
+    u.time_passes();
+    let become_master = u.find(&format!("{} Make master", "\u{e614}"));
+    u.click(become_master);
+    assert_eq!(u.take(), vec![Action::SetMaster(true)]);
+}
+
 
 #[test]
 fn rows_are_picked_with_ctrl_and_shift_and_go_together() {
@@ -518,6 +659,13 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
     u.frame(vec![]);
     let zoomed = u.edit.zoom.level.expect("zoomed in");
     assert!(zoomed > 0.2, "{zoomed}");
+    // without the hand tool a plain drag does not move the picture; with it, it does
+    u.drag(middle, middle + egui::vec2(60.0, 20.0));
+    // (it drags the layer instead: PR #34)
+    assert!(u.take().iter().all(|a| matches!(a, Action::PressLayer(..) | Action::DragLayer(..) | Action::ReleaseLayer)));
+    assert!(u.edit.zoom.pan.x < 1.0, "{:?}", u.edit.zoom.pan);
+    u.view.hand = true;
+    u.frame(vec![]);
     u.drag(middle, middle + egui::vec2(60.0, 20.0));
     assert!(u.take().is_empty());
     assert!(u.edit.zoom.pan.x > 40.0, "{:?}", u.edit.zoom.pan);
@@ -540,7 +688,7 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
 fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
     let mut u = Ui2::new();
     assert!(u.find_all("\u{e3e8}").is_empty(), "only under the pointer");
-    let layers = in_list(&u, "Layers");
+    let layers = u.find_all("Layers").into_iter().filter(|p| p.x < 250.0).nth(1).expect("the Layers heading");
     u.frame(vec![Event::PointerMoved(layers)]);
     u.frame(vec![]);
     let mark = u.find("\u{e3e8}");
@@ -599,10 +747,11 @@ fn a_property_goes_back_by_its_mark_or_a_double_click_on_its_name() {
     u.time_passes();
     // marks of rows at their first value do nothing; scale's goes back to 100 %
     let marks = resets(&u);
-    u.click(marks[2]);
+    // opacity, position x and y, then scale
+    u.click(marks[3]);
     assert_eq!(edits(&u.take()), vec![Change::Number { layer: "l1".into(), field: Field::Scale, value: 1.0 }]);
     u.time_passes();
-    u.click(marks[0]);
+    u.click(marks[1]);
     assert!(edits(&u.take()).is_empty(), "already at its first value");
     u.time_passes();
     let name = *u.find_all("Rotation").iter().find(|p| p.x > 900.0).expect("the rotation's name");
@@ -672,6 +821,198 @@ fn delete_takes_the_row_pressed_last() {
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
 }
 
+/// The show as it is after that layer is gone.
+fn gone(u: &mut Ui2, id: &str) {
+    u.view.outputs[0].layers.retain(|l| l.id != id);
+    for (k, l) in u.view.outputs[0].layers.iter_mut().enumerate() { l.number = k + 1; }
+    u.time_passes();
+}
+
+/// Mac #119: the row chosen by itself after a delete takes the next Delete and ↑ ↓ without a press.
+#[test]
+fn delete_goes_on_with_the_row_chosen_after_a_delete() {
+    let mut u = Ui2::new();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
+    gone(&mut u, "l2");
+    assert!(u.edit.list_takes_arrows(), "↑ ↓ are still the list's");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l1".into() }]);
+    gone(&mut u, "l1");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l3".into() }]);
+    // none left: Delete asks nothing
+    gone(&mut u, "l3");
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none());
+}
+
+#[test]
+fn a_cancelled_delete_keeps_the_row_and_a_delete_by_button_arms_the_list() {
+    let mut u = Ui2::new();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(answer(&mut u, "Cancel").is_empty());
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"), "still chosen");
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveLayer { layer: "l2".into() }]);
+    // the − button, with the preview pressed last: the list takes Delete afterwards
+    gone(&mut u, "l2");
+    u.click(pos2(640.0, 300.0));
+    assert!(!u.edit.list_takes_arrows());
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    u.take();
+    assert_eq!(answer(&mut u, "Delete").len(), 1);
+    assert!(u.edit.list_takes_arrows());
+    // not asked: the same
+    ConfirmKind::Layer.set_asked(&mut u.prefs, false);
+    gone(&mut u, "l1");
+    u.click(pos2(640.0, 300.0));
+    u.take();
+    u.time_passes();
+    let minus = layers_bar(&u, I_MINUS);
+    u.click(minus);
+    assert_eq!(edits(&u.take()), vec![Change::RemoveLayer { layer: "l3".into() }]);
+    assert!(u.edit.list_takes_arrows());
+}
+
+#[test]
+fn the_footage_list_keeps_the_keys_after_a_delete() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    let row = in_list(&u, "alpha.mp4");
+    u.click(row);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(answer(&mut u, "Remove"), vec![Change::RemoveClip { clip: "c2".into() }]);
+    u.view.clips.retain(|c| c.id != "c2");
+    u.time_passes();
+    assert!(u.edit.list_takes_arrows());
+    // no footage row is chosen by itself (as on the Mac): Delete takes nothing
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.take().is_empty() && u.edit.question.is_none());
+}
+
+/// Mac #146: every eye of Layers stands in one column, in a folder or not, the folder's own too.
+#[test]
+fn the_eyes_stand_in_one_column() {
+    let u = with_a_folder();
+    let eyes: Vec<_> = u.find_all(I_EYE).into_iter().chain(u.find_all(I_EYE_OFF)).filter(|p| p.x < 250.0).collect();
+    assert!(eyes.len() >= 4, "{eyes:?}");
+    for p in &eyes { assert!((p.x - eyes[0].x).abs() < 1.0, "{eyes:?}"); }
+    // and the eye comes before the name: a layer in the folder has its name further right than one outside
+    let (inner, outer) = (in_list(&u, "alpha.mp4"), in_list(&u, "bravo.mp4"));
+    assert!(inner.x > outer.x + 8.0, "{inner:?} {outer:?}");
+}
+
+/// Mac #140: Layers shows no # column and no numbers; the rows stay front first.
+#[test]
+fn layers_show_no_number_column() {
+    let mut u = Ui2::new();
+    assert!(u.find_all("#").is_empty(), "no # heading");
+    for name in ["bravo.mp4", "alpha.mp4", "charlie.mp4"] {
+        let y = in_list(&u, name).y;
+        for n in ["1", "2", "3"] { assert!(!u.find_all(n).into_iter().any(|p| p.x < 60.0 && (p.y - y).abs() < 6.0), "{n} beside {name}"); }
+    }
+    assert_eq!(layer_names(&u), ["bravo.mp4", "alpha.mp4", "charlie.mp4"]);
+    // the whole row chooses, the place where the number was too (between the eye and the name)
+    u.time_passes();
+    let row = in_list(&u, "alpha.mp4");
+    let eye = u.find_all(I_EYE).into_iter().find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the eye");
+    u.click(pos2(eye.x + 14.0, row.y));
+    u.time_passes();
+    assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
+}
+
+/// The clips of the layers asked for, and whether the last one is the chosen layer.
+fn added(u: &Ui2, asked: &[Change]) -> (Vec<String>, bool) {
+    match asked {
+        [Change::AddLayers { screen, layers }] => {
+            assert_eq!(screen, "o1");
+            (layers.iter().map(|l| l.0.clone()).collect(), layers.last().is_some_and(|l| u.edit.chosen_id() == Some(l.1.as_str())))
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Mac #122: a clip, or every picked one, as new layers from the Footage menu; + takes the chosen clip.
+#[test]
+fn footage_becomes_new_layers() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    let at = in_list(&u, "bravo.mp4");
+    u.right_click(at);
+    u.take();
+    let item = u.find("Add as New Layer");
+    u.click(item);
+    let asked = u.take();
+    assert_eq!(added(&u, &edits(&asked)), (vec!["c1".into()], true));
+    assert!(!asked.iter().any(|a| matches!(a, Action::Notice(_))), "one layer says nothing");
+    // two picked: made in the list's order, so the last of the list is in front and chosen
+    u.time_passes();
+    let first = in_list(&u, "charlie.mp4");
+    u.click(first);
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    let second = in_list(&u, "alpha.mp4");
+    u.click(second);
+    u.modifiers = Modifiers::NONE;
+    u.time_passes();
+    u.take();
+    u.right_click(second);
+    u.take();
+    assert!(u.find_all("Add as New Layer").is_empty());
+    let item = u.find("Add 2 Clips as New Layers");
+    u.click(item);
+    let asked = u.take();
+    assert_eq!(added(&u, &edits(&asked)), (vec!["c2".into(), "c3".into()], true), "{asked:?}");
+    assert!(asked.contains(&Action::Notice("Added 2 layers".into())), "{asked:?}");
+    // the + of Layers takes the clip chosen in Footage
+    u.time_passes();
+    let row = in_list(&u, "charlie.mp4");
+    u.click(row);
+    u.prefs.left_tab = 0;
+    u.time_passes();
+    u.take();
+    let plus = layers_bar(&u, I_PLUS);
+    u.click(plus);
+    match edits(&u.take()).as_slice() {
+        [Change::AddLayer { clip, .. }] => assert_eq!(clip, "c3"),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Mac #128 / #140: no numbers beside the folders either, and the followed Duration has the loop mark.
+#[test]
+fn the_number_column_follows_the_folders_and_the_loop_is_marked() {
+    let mut u = with_a_folder();
+    let beside = |u: &Ui2, n: &str, name: &str| u.find_all(n).into_iter().any(|p| p.x < 50.0 + 20.0 && (p.y - in_list(u, name).y).abs() < 6.0);
+    for (n, name) in [("1", "bravo.mp4"), ("2", "Group"), ("2.1", "alpha.mp4"), ("2.2", "charlie.mp4")] { assert!(!beside(&u, n, name), "{n} {name}"); }
+    // the loop mark stands in the row of the clip the loop follows, the chosen row too
+    assert!(u.find_all(I_REPEAT).iter().all(|p| p.x > 250.0));
+    u.view.loop_clip = Some("c1".into());
+    u.time_passes();
+    assert!(u.find_all(I_REPEAT).iter().any(|p| p.x < 250.0 && (p.y - in_list(&u, "bravo.mp4").y).abs() < 6.0));
+}
+
 #[test]
 fn setup_has_the_exhibition_switches() {
     let mut u = Ui2::new();
@@ -714,7 +1055,8 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
     let plus = layers_bar(&u, I_PLUS);
     u.click(plus);
     match edits(&u.take()).as_slice() {
-        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c1", false)),
+        // nothing is chosen in Footage: the show's first clip
+        [Change::AddLayer { screen, clip, id }] => assert_eq!((screen.as_str(), clip.as_str(), id.is_empty()), ("o1", "c2", false)),
         other => panic!("{other:?}"),
     }
 }
@@ -723,9 +1065,8 @@ fn the_eye_and_the_layer_buttons_ask_for_their_changes() {
 fn dragging_a_property_changes_the_chosen_layer() {
     let mut u = Ui2::new();
     for round in 0..2 {
-        // opacity shows "100 %" below the scale's "100 %"
-        // the lower "100" of the right column is the opacity (the upper one is the scale)
-        let at = *u.find_all("100").iter().filter(|p| p.x > 900.0).last().expect("the opacity field");
+        // the upper "100" of the right column is the opacity (under it, the scale)
+        let at = *u.find_all("100").iter().find(|p| p.x > 900.0).expect("the opacity field");
         u.drag(at, at - egui::vec2(60.0, 0.0));
         let c = edits(&u.take());
         assert!(!c.is_empty(), "round {round}");
@@ -752,11 +1093,37 @@ fn removing_a_clip_is_asked_first() {
     u.click(plus);
     assert_eq!(u.take(), vec![Action::AddClips]);
 }
-/// The list bars: the first is the Screens', the second the Layers'.
-fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 0) }
-fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { bar(u, glyph, 1) }
-fn bar(u: &Ui2, glyph: &str, k: usize) -> Pos2 { u.find_all(glyph).into_iter().filter(|p| p.x < 250.0).nth(k).unwrap_or_else(|| panic!("no list bar {k}")) }
+/// The list bars: the Layers' is in the left column, the Screens' in the tab under the preview.
+fn screens_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("no Screens bar")) }
+fn layers_bar(u: &Ui2, glyph: &str) -> Pos2 { u.find_all(glyph).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("no Layers bar")) }
 fn in_list(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x < 250.0).unwrap_or_else(|| panic!("{name} is not in the list")) }
+/// In the Screens tab under the preview.
+fn below(u: &Ui2, name: &str) -> Pos2 { u.find_all(name).into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).unwrap_or_else(|| panic!("{name} is not under the preview")) }
+
+#[test]
+fn a_screens_menu_moves_it_to_another_seat() {
+    let mut u = Ui2::new();
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name) = ("o2".into(), "Wall".into());
+    u.view.outputs.push(two);
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    right_click(&mut u, wall);
+    let menu = u.find("Move to Seat");
+    u.click(menu);
+    u.time_passes();
+    let other = u.find("Seat「A」");
+    assert!(u.find_all("Seat「B」").is_empty(), "not the seat it is in");
+    u.take();
+    u.click(other);
+    assert_eq!(edits(&u.take()), vec![Change::MoveScreen { screen: "o2".into(), seat: "s0".into() }]);
+    // a follower has no such item
+    u.view.is_master = false;
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    right_click(&mut u, wall);
+    assert!(u.find_all("Move to Seat").is_empty() && !u.find_all("Delete Screen").is_empty());
+}
 
 #[test]
 fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
@@ -764,20 +1131,20 @@ fn a_layer_dragged_in_the_list_asks_for_its_new_place() {
     // rows: bravo (l1), alpha (l2), charlie (l3)
     let (from, below) = (in_list(&u, "bravo.mp4"), in_list(&u, "charlie.mp4"));
     u.drag(from, below + egui::vec2(0.0, 12.0));
-    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l1".into(), number: 3 }]);
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l1".into(), target: "l3".into(), below: true }]);
     let (from, top) = (in_list(&u, "charlie.mp4"), in_list(&u, "bravo.mp4"));
     u.drag(from, top - egui::vec2(0.0, 6.0));
-    assert_eq!(edits(&u.take()), vec![Change::PlaceLayer { layer: "l3".into(), number: 1 }]);
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l3".into(), target: "l1".into(), below: false }]);
     // dropped where it was: nothing
     let at = in_list(&u, "alpha.mp4");
     u.drag(at, at + egui::vec2(40.0, 0.0));
     assert!(edits(&u.take()).is_empty());
-    // while the view is sorted there is no dragging
+    // the headings do not sort the Layers (and there is no grip: the row itself is grabbed)
     let name = u.find("Name");
     u.click(name);
-    let (from, to) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
-    u.drag(from, to + egui::vec2(0.0, 12.0));
-    assert!(edits(&u.take()).is_empty());
+    u.frame(vec![]);
+    assert!(in_list(&u, "bravo.mp4").y < in_list(&u, "alpha.mp4").y && in_list(&u, "alpha.mp4").y < in_list(&u, "charlie.mp4").y);
+    assert!(u.find_all("\u{e2f0}").is_empty(), "no grip in the rows");
 }
 
 #[test]
@@ -800,7 +1167,7 @@ fn a_double_click_renames_a_layer_and_a_screen() {
     u.frame(vec![key(egui::Key::Escape, false)]);
     assert!(edits(&u.take()).is_empty());
     u.time_passes();
-    let screen = in_list(&u, "1  Screen 1");
+    let screen = below(&u, "1  Screen 1");
     double(&mut u, screen);
     u.take();
     u.type_and_enter("Wall");
@@ -812,7 +1179,7 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     let mut u = Ui2::new();
     u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
     u.view.editing = Some(crate::editing::Drawing { mode: crate::handles::Mode::Corners, lines: vec![],
-        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0 });
+        points: vec![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)], chosen: 0, knobs_from: None, always: false });
     u.frame(vec![]);
     u.frame(vec![]);
     // the picture's corners: find them from what is drawn (the circles, in order)
@@ -824,4 +1191,952 @@ fn the_points_in_the_preview_are_taken_and_moved() {
     assert!(asked.contains(&Action::ChoosePoint(2)), "{asked:?}");
     let moved = asked.iter().filter_map(|a| if let Action::MovePoint(2, d) = a { Some(*d) } else { None }).fold((0.0, 0.0), |s, d| (s.0 + d.0, s.1 + d.1));
     assert!(moved.0 < -0.02 && moved.1 < -0.02, "left and down: {moved:?}");
+    // with ⇧ or ⌥ held the same drag scales the whole layer instead of moving the point
+    for held in [Modifiers::SHIFT, Modifiers::ALT] {
+        u.time_passes();
+        u.modifiers = held;
+        u.take();
+        u.drag(top_right, top_right + egui::vec2(-50.0, 30.0));
+        let asked = u.take();
+        assert!(asked.iter().any(|a| matches!(a, Action::PressLayer(_, _, _, true))), "{asked:?}");
+        assert!(asked.iter().any(|a| matches!(a, Action::DragLayer(..))), "{asked:?}");
+        assert!(asked.contains(&Action::ReleaseLayer));
+        assert!(!asked.iter().any(|a| matches!(a, Action::MovePoint(..) | Action::PickLayer(..))), "{asked:?}");
+        // a press without a drag changes nothing and picks nothing
+        u.time_passes();
+        u.take();
+        u.click(top_right);
+        let asked = u.take();
+        assert!(!asked.iter().any(|a| matches!(a, Action::MovePoint(..) | Action::DragLayer(..) | Action::PickLayer(..))), "{asked:?}");
+    }
+}
+#[test]
+fn choosing_nothing_does_not_fall_back_to_the_front_layer() {
+    let v = sample_view();
+    let mut e = Edit::default();
+    assert!(e.chosen_layer(&v).is_some(), "the front layer by default");
+    e.deselect();
+    assert!(e.chosen_layer(&v).is_none());
+    let id = v.shown().unwrap().layers[0].id.clone();
+    e.choose(id.clone());
+    assert_eq!(e.chosen_layer(&v).map(|l| l.id.clone()), Some(id));
+}
+
+#[test]
+fn the_debug_text_is_copied_whole_with_what_to_do() {
+    let lines = vec![StatusLine { text: "pos 1.0 s".into(), level: 0, fix: None }, StatusLine { text: "missing movie a.mp4".into(), level: 3, fix: Some("put it next to the show".into()) }];
+    assert_eq!(status_text("Playing", &lines), "Playing\npos 1.0 s\nmissing movie a.mp4\n  → put it next to the show");
+    assert_eq!(status_text("", &lines[..1]), "pos 1.0 s");
+}
+
+/// A press on a tab's name opens it, and a drag along the bar reorders (it once did neither the first).
+#[test]
+fn a_press_on_a_tab_opens_it() {
+    let mut u = Ui2::new();
+    u.height = 900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.find("Footage"); u.click(at);
+    assert_eq!(u.prefs.left_tab, 1);
+    let at = u.find("Debug"); u.click(at);
+    assert_eq!(u.prefs.bottom_tab, 2);
+    let at = u.find("Setup"); u.click(at);
+    assert_eq!(u.prefs.right_tab, 1);
+}
+/// With little room between the columns the preview's bar takes a second row that is still shown, and the Seat
+/// Map's counts do not run under its buttons.
+#[test]
+fn narrow_bars_wrap_and_stay_on_screen() {
+    let mut u = open_seats(true);
+    (u.width, u.height) = (760.0, 900.0);
+    u.prefs.right_tab = 0;
+    for _ in 0..3 { u.frame(vec![]); }
+    let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{e1d0}"), u.find("Seat Map"));
+    assert!(full.y > fit.y + 10.0, "the bar did not wrap: {fit:?} {full:?}");
+    assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
+    // one line: the numbers without their names, and "+" at its end
+    // (the Layers list has a "+" too)
+    let online = u.find("0/2");
+    let adds = u.find_all(I_PLUS);
+    assert!(adds.iter().any(|add| (add.y - online.y).abs() < 8.0 && add.x > online.x + 30.0), "{adds:?} {online:?}");
+    assert!(u.find_all("Max error").is_empty());
+}
+/// The line at the right of a column name drags the column; a double press makes it automatic again.
+#[test]
+fn the_seat_list_columns_are_dragged_and_reset() {
+    let mut u = open_seats(true);
+    (u.prefs.seat_list, u.prefs.right_tab, u.height) = (true, 0, 900.0);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols, [0.0; 7]);
+    // the handle of "Machine" ends one grid gap before "Kind"
+    let (kind, y) = (u.left_of("Kind"), u.find("Kind").y);
+    let from = Pos2::new(kind - 14.0 - 4.0, y);
+    u.drag(from, from + egui::vec2(60.0, 0.0));
+    for _ in 0..3 { u.frame(vec![]); }
+    let wide = u.prefs.seat_cols[1];
+    assert!(wide > 40.0 && u.left_of("Kind") > kind + 40.0, "not widened: {wide} {} {kind}", u.left_of("Kind"));
+    let at = Pos2::new(u.left_of("Kind") - 18.0, y);
+    u.time_passes();
+    u.click(at);
+    u.click(at);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(u.prefs.seat_cols[1], 0.0);
+    assert!((u.left_of("Kind") - kind).abs() < 2.0);
+}
+
+/// The Layers rows' menu item for the loop: a switch with a check mark (toggleLoopToClip).
+#[test]
+fn a_rows_loop_item_is_a_switch() {
+    // the last one: not the master, and it can still be turned off
+    for (followed, master) in [(None, true), (Some("c2"), true), (Some("c2"), false)] {
+        let mut u = Ui2::new();
+        u.view.is_master = master;
+        u.view.loop_clip = followed.map(String::from);
+        u.frame(vec![]);
+        let at = u.find("alpha.mp4"); // layer 2 (clip c2)
+        u.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+        u.frame(vec![]);
+        u.frame(vec![]);
+        let words = if followed.is_some() { format!("{I_CHECK} Loop to This Clip's Length") } else { "Loop to This Clip's Length".to_string() };
+        u.take();
+        let item = u.find(&words);
+        u.click(item);
+        assert_eq!(u.take(), vec![Action::ToggleLoopToClip("c2".into())]);
+    }
+}
+
+/// A movie's details have Preview and Info; its Cut is a section of the layer's Properties, between
+/// Opacity and the transform, closed at first (Mac #123). A drag changes the tabs' order.
+#[test]
+fn the_cut_of_a_layer_is_in_its_properties() {
+    let mut u = Ui2::new();
+    u.height = 1400.0;
+    u.prefs.clip_tab = 2; // kept from the version with a Cuts tab
+    for _ in 0..3 { u.frame(vec![]); }
+    assert!(u.find_all("Cuts").is_empty() && u.find_all("Preview").len() == 1);
+    assert_eq!(u.prefs.clip_tab, 0, "falls back to Preview");
+    let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|p| p.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Slice"), right(&u, "Transform"));
+    assert!(opacity.y < cut.y && cut.y < transform.y);
+    assert!(off_the_bar(&u, I_SCISSORS).is_empty(), "closed at first");
+    u.click(cut);
+    u.frame(vec![]);
+    assert!(!off_the_bar(&u, I_SCISSORS).is_empty(), "the Cut's own row is there");
+    assert!(u.prefs.folded.iter().any(|f| f == "cut:open"), "{:?}", u.prefs.folded);
+    // + makes the Cut of the layer's movie
+    u.take();
+    let plus = *u.find_all(I_PLUS).iter().find(|p| p.x > 900.0).expect("+");
+    u.click(plus);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddCut { layer, .. }] if layer == "l1"));
+    let (info, preview) = (u.find("Info"), u.find("Preview"));
+    u.time_passes();
+    u.drag(info, preview - egui::vec2(20.0, 0.0));
+    assert!(u.find("Info").x < u.find("Preview").x, "{}", u.prefs.tab_order);
+    assert_eq!((u.prefs.clip_tab, u.prefs.tab_order.as_str()), (0, "clipdetail:1,0"));
+}
+
+/// The Cut editor's buttons for playing and for the view, and zoom and pan over the picture (Mac #121).
+#[test]
+fn the_cut_editor_plays_zooms_and_pans() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.3, 0.3), p(0.7, 0.3), p(0.7, 0.7), p(0.3, 0.7)] }];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
+    u.edit.folded.remove("cut");
+    for _ in 0..3 { u.frame(vec![]); }
+    let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|q| q.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
+    // Mac #149: the window plays by itself; nothing is sent, the show does not play
+    let play = right(&u, I_PLAY);
+    u.take();
+    u.view.position = 3.0;
+    u.click(play);
+    assert!(u.take().is_empty());
+    assert!(u.edit.cuts.own_playing && u.edit.cuts.own_at == Some(3.0));
+    // stopped: it stays where it stopped, while the show goes on
+    u.time_passes();
+    let pause = right(&u, I_PAUSE);
+    u.click(pause);
+    assert!(!u.edit.cuts.own_playing);
+    let stopped = u.edit.cuts.shown_position(9.0);
+    assert!(stopped >= 3.0 && stopped < 9.0, "{stopped}");
+    // back to the start of the window's own playback (no button follows the show any more)
+    u.time_passes();
+    let back = u.find_all(I_SKIP_BACK).into_iter().filter(|q| q.x > 900.0 && q.y > 100.0).next().expect("back to the start");
+    u.click(back);
+    assert!(u.edit.cuts.own_at.is_some_and(|t| t < 0.1) && !u.edit.cuts.own_playing);
+    assert!(u.find_all("\u{e2e2}").is_empty(), "no link button");
+    assert!(u.take().is_empty());
+    // Mac #185: the window's position is typed (Return sets) or dragged on its bar; nothing is sent
+    u.time_passes();
+    // (the row starts at the panel's left edge, so it is not looked for by x)
+    // (the number and its " s" are drawn as two texts)
+    let seconds = *u.find_all("0.02").last().unwrap_or_else(|| panic!("the window's position in seconds; shown: {:?}", u.texts_right_of(900.0)));
+    u.click(seconds);
+    u.frame(vec![]);
+    u.type_and_enter("4");
+    assert!(u.edit.cuts.own_at.is_some_and(|t| (t - 4.0).abs() < 1e-6), "{:?}", u.edit.cuts.own_at);
+    assert!(u.take().is_empty(), "the show is not moved");
+    assert!(!u.find_all(&crate::timefmt::time_string(10.0)).is_empty(), "the movie's length beside the bar");
+    let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
+    let before = points(&u);
+    let wide = before[1].x - before[0].x;
+    u.time_passes();
+    // no magnifier buttons now (Mac): the zoom is shown as in the preview
+    u.edit.cuts.zoom = 1.5;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("View 150 %").is_empty(), "the view zoom is shown");
+    let after = points(&u);
+    assert!((after[1].x - after[0].x - wide * 1.5).abs() < 0.5, "{after:?}");
+    // Ctrl and a drag move the view: the points go with it, the Cut is not changed
+    u.modifiers = Modifiers::COMMAND;
+    u.time_passes();
+    u.take();
+    let from = after[0] + egui::vec2(20.0, 20.0);
+    // (zoomed with no pan the picture's top left sits at the window's: it can only go left and up)
+    u.drag(from, from + egui::vec2(-15.0, -10.0));
+    let moved = points(&u);
+    assert!((moved[0].x - after[0].x + 15.0).abs() < 0.5 && (moved[0].y - after[0].y + 10.0).abs() < 0.5, "{moved:?} {after:?}");
+    assert!(edits(&u.take()).is_empty());
+    // Mac #144: a mouse wheel zooms about the pointer, with no key held
+    let wheel = |unit, y: f32, modifiers| Event::MouseWheel { unit, delta: egui::vec2(0.0, y), modifiers, phase: egui::TouchPhase::Move, source: egui::MouseWheelSource::Wheel };
+    u.time_passes();
+    let level = u.edit.cuts.zoomed();
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![wheel(egui::MouseWheelUnit::Line, 1.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
+    // a touchpad's two-finger scroll moves the zoomed view, and does not zoom
+    let (level, pan) = (u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, -30.0, Modifiers::NONE)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.pan.y < pan.y && u.edit.cuts.zoomed() == level, "{:?} {pan:?}", u.edit.cuts.pan);
+    // with Ctrl the touchpad zooms
+    u.modifiers = Modifiers::COMMAND;
+    u.frame(vec![wheel(egui::MouseWheelUnit::Point, 60.0, Modifiers::COMMAND)]);
+    for _ in 0..5 { u.frame(vec![]); }
+    assert!(u.edit.cuts.zoomed() > level, "{} {level}", u.edit.cuts.zoomed());
+    u.modifiers = Modifiers::NONE;
+    // the wheel pressed in and dragged moves the view; the Cut is not changed
+    u.time_passes();
+    u.take();
+    let pan = u.edit.cuts.pan;
+    let middle = |at, pressed| Event::PointerButton { pos: at, button: egui::PointerButton::Middle, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(from)]);
+    u.frame(vec![middle(from, true)]);
+    for k in 1..=10 { u.frame(vec![Event::PointerMoved(from + egui::vec2(-2.0, -1.0) * k as f32)]); }
+    u.frame(vec![middle(from + egui::vec2(-20.0, -10.0), false)]);
+    u.frame(vec![]);
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
+    // reset shows all of it again
+    u.time_passes();
+    let reset = u.find_all(I_RESET).into_iter().filter(|q| q.x > 900.0 && (q.y - right(&u, cuts::I_HAND).y).abs() < 30.0).next().expect("reset the view");
+    u.click(reset);
+    assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO);
+    // the hand: a left drag moves the view and changes nothing; a double press shows all again
+    u.edit.cuts.zoom = 2.0;
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    u.click(hand);
+    assert!(u.edit.cuts.hand);
+    u.time_passes();
+    u.take();
+    let pan = u.edit.cuts.pan;
+    let on = points(&u)[0] + egui::vec2(5.0, 5.0);
+    u.drag(on, on + egui::vec2(-12.0, -6.0));
+    assert!(u.edit.cuts.pan.x < pan.x && u.edit.cuts.pan.y < pan.y, "{:?} {pan:?}", u.edit.cuts.pan);
+    assert!(edits(&u.take()).is_empty());
+    u.time_passes();
+    let hand = right(&u, cuts::I_HAND);
+    double(&mut u, hand);
+    assert!(u.edit.cuts.zoomed() == 1.0 && u.edit.cuts.pan == egui::Vec2::ZERO && u.edit.cuts.hand, "{} {:?}", u.edit.cuts.zoomed(), u.edit.cuts.pan);
+    u.edit.cuts.hand = false;
+    // the background switch is the preview's setting
+    let bg = u.prefs.preview_bg;
+    u.edit.cuts.next_background = true;
+    u.frame(vec![]);
+    assert_eq!(u.prefs.preview_bg, (bg + 1) % 3);
+    // a follower plays the window too, and sends nothing
+    u.view.is_master = false;
+    u.time_passes();
+    u.take();
+    let play = right(&u, I_PLAY);
+    u.click(play);
+    assert!(u.take().is_empty() && u.edit.cuts.own_playing);
+}
+
+/// The layer menu (fit / release, Mac #227) and Corner Pin and Mesh (a switch) make the mesh follow the Slice's shape.
+#[test]
+fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    u.height = 2000.0;
+    u.time_passes();
+    let words = "Mesh Follows the Slice's Shape";
+    // the menu: "Fit Mesh to the Slice" while not fitted, "Release the Fit" while fitted (Mac #227)
+    let ask = |u: &mut Ui2| {
+        u.time_passes();
+        let row = in_list(u, "bravo.mp4");
+        u.right_click(row);
+        u.take();
+        let on = u.view.outputs[0].layers[0].mesh_fit_on;
+        let label = if on { "Release the Fit (back to the points before it)" } else { "Fit Mesh to the Slice" };
+        let item = *u.find_all(label).iter().find(|q| q.x < 700.0).expect("the menu's item");
+        assert!(item.y > u.find("Duplicate").y && item.y < u.find("Bring Forward").y);
+        u.click(item);
+        let got = edits(&u.take());
+        for pressed in [true, false] { u.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]); }
+        got
+    };
+    let on = vec![Change::MeshFit { layer: "l1".into(), on: true }];
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let mut cut = Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![] };
+    // no Cut, no outline, swapped inside out: nothing to follow
+    assert!(ask(&mut u).is_empty());
+    u.view.outputs[0].layers[0].cut = Some("k1".into());
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert!(ask(&mut u).is_empty());
+    cut.shape = vec![p(0.1, 0.1), p(0.9, 0.1), p(0.5, 0.9)];
+    cut.invert = true;
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert!(ask(&mut u).is_empty());
+    cut.invert = false;
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![cut.clone()];
+    assert_eq!(ask(&mut u), on);
+    // on: ticked, and can be turned off even with nothing left to follow
+    u.view.outputs[0].layers[0].mesh_fit_on = true;
+    u.view.outputs[0].layers[0].cut = None;
+    assert_eq!(ask(&mut u), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
+    // the same switch in Properties
+    u.time_passes();
+    let switch = *u.find_all(words).iter().find(|q| q.x > 900.0).expect("the switch");
+    u.click(switch);
+    assert_eq!(edits(&u.take()), vec![Change::MeshFit { layer: "l1".into(), on: false }]);
+    assert!(u.find_all("notch is too deep").is_empty());
+}
+/// Where `word` is drawn, leaving out the preview's tool bar (its "Cut paths" button is scissors too):
+/// the bar is the row of the grid button.
+fn off_the_bar(u: &Ui2, word: &str) -> Vec<Pos2> {
+    let bar = u.find_all("\u{e296}");
+    u.find_all(word).into_iter().filter(|q| !bar.iter().any(|b| (b.y - q.y).abs() < 4.0)).collect()
+}
+
+/// A layer with a Cut is marked with the scissors only: its row and its header have one name.
+#[test]
+fn a_layer_with_a_cut_is_only_marked() {
+    let mut u = Ui2::new();
+    u.view.clips.iter_mut().find(|c| c.id == "c1").unwrap().cuts = vec![crate::show::Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 0.5, h: 1.0, invert: false, open: false, more: vec![], shape: vec![] }];
+    u.view.outputs[0].layers[0].cut = Some("k1".into());
+    u.height = 900.0;
+    (u.edit.layer, u.prefs.right_tab) = (Some("l1".into()), 0);
+    for _ in 0..3 { u.frame(vec![]); }
+    assert_eq!(off_the_bar(&u, I_SCISSORS).len(), 1, "the mark in the row, and no name beside it");
+    assert!(u.find_all(&format!("{I_SCISSORS} face")).is_empty() && u.find_all("face").is_empty());
+    assert!(!u.find_all(&format!("·  {I_SCISSORS}")).is_empty(), "the header of the chosen layer");
+    // the pointer on the row's mark says what it is
+    let mark = u.find(I_SCISSORS);
+    u.frame(vec![Event::PointerMoved(mark)]);
+    for _ in 0..3 { u.time_passes(); }
+    assert!(!u.find_all("This layer shows a Slice (a part of the movie)").is_empty(), "no words on hover");
+}
+
+/// The line between Name and Duration (Layers and Footage, each its own width) and the lines of
+/// Setup's table of machines are dragged; a double press makes the column automatic again.
+#[test]
+fn the_list_and_table_columns_are_dragged() {
+    let mut u = Ui2::new();
+    u.height = 1600.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let gap = u.ctx.global_style().spacing.item_spacing.x;
+    let grip = |u: &Ui2| egui::pos2(u.left_of("Duration") - gap - 4.0, u.find("Duration").y);
+    let from = grip(&u);
+    u.drag(from, from - egui::vec2(30.0, 0.0));
+    let wide = u.prefs.layer_col;
+    assert!(wide > 70.0 && u.prefs.clip_col == 0.0, "{wide}");
+    u.frame(vec![]);
+    assert!((grip(&u).x - (from.x - 30.0)).abs() < 8.0, "the line goes with the pointer: {:?} from {from:?}", grip(&u));
+    u.time_passes();
+    let at = grip(&u);
+    u.click(at);
+    u.click(at);
+    assert_eq!(u.prefs.layer_col, 0.0);
+
+    u.prefs.right_tab = 1;
+    u.view.peers = vec![crate::seatmap::PeerRow { name: "MacBook Air".into(), seat: Some("B".into()), clash: false, err: Some(0.4), note: "OK".into(), bad: false }];
+    for _ in 0..3 { u.time_passes(); }
+    // the line at the right of "Seat": just before the next column's name
+    let from = egui::pos2(u.left_of("Error") - 8.0 - 4.0, u.find("Version / Notes").y);
+    u.drag(from, from + egui::vec2(30.0, 0.0));
+    assert!(u.prefs.peer_cols[1] > 50.0 && u.prefs.peer_cols[0] == 0.0, "{:?}", u.prefs.peer_cols);
+}
+
+/// alpha (l2) and charlie (l3) sit in the Layers folder "Group"; bravo (l1) is in front of it.
+fn with_a_folder() -> Ui2 {
+    let mut u = Ui2::new();
+    let o = &mut u.view.outputs[0];
+    o.folders = vec![crate::folders::FolderView { id: "f".into(), name: "Group".into(), open: true }];
+    (o.layers[1].folder, o.layers[2].folder) = (Some("f".into()), Some("f".into()));
+    u.frame(vec![]);
+    u.frame(vec![]);
+    u
+}
+fn right_click(u: &mut Ui2, at: Pos2) {
+    let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE };
+    u.frame(vec![Event::PointerMoved(at)]);
+    u.frame(vec![button(true)]);
+    u.frame(vec![button(false)]);
+    u.frame(vec![]);
+}
+
+#[test]
+fn only_the_arrow_opens_a_layers_folder_and_a_press_picks_it() {
+    let mut u = with_a_folder();
+    let arrow = u.find_all(I_CARET_DOWN).into_iter().find(|p| p.x < 60.0 && (p.y - in_list(&u, "Group").y).abs() < 6.0).expect("the folder's arrow");
+    u.click(arrow);
+    assert_eq!(edits(&u.take()), vec![Change::FolderToggle { screen: Some("o1".into()), folder: "f".into() }]);
+    u.time_passes();
+    let name = in_list(&u, "Group");
+    u.click(name);
+    assert!(edits(&u.take()).is_empty(), "a press on the row does not open or close it");
+    assert_eq!(u.edit.folder_chosen(), Some("f"));
+    assert!(u.edit.chosen_layer(&u.view).is_none(), "no layer stays chosen");
+    assert!(!u.edit.list_takes_arrows());
+    // Delete takes the folder alone, without asking
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(u.edit.question.is_none());
+    assert_eq!(edits(&u.take()), vec![Change::FolderDelete { screen: Some("o1".into()), folder: "f".into() }]);
+    // a layer chosen after the folder takes Delete back
+    u.time_passes();
+    let name = in_list(&u, "Group");
+    u.click(name);
+    u.time_passes();
+    let row = in_list(&u, "bravo.mp4");
+    u.click(row);
+    assert_eq!(u.edit.folder_chosen(), None);
+    u.take();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert!(edits(&u.take()).is_empty() && u.edit.question.is_some(), "the layer is asked about");
+}
+
+#[test]
+fn a_layers_folder_is_dragged_with_its_layers() {
+    let mut u = with_a_folder();
+    let (from, top) = (in_list(&u, "Group"), in_list(&u, "bravo.mp4"));
+    u.drag(from, top - egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::DropFolder { folder: "f".into(), target: "l1".into(), below: false }]);
+    // onto its own layers: nothing
+    u.time_passes();
+    let (from, own) = (in_list(&u, "Group"), in_list(&u, "charlie.mp4"));
+    u.drag(from, own);
+    assert!(edits(&u.take()).is_empty());
+    // a layer dragged onto a layer of the folder goes there; onto the folder's row, into it
+    u.time_passes();
+    let (from, to) = (in_list(&u, "bravo.mp4"), in_list(&u, "alpha.mp4"));
+    u.drag(from, to + egui::vec2(0.0, 6.0));
+    assert_eq!(edits(&u.take()), vec![Change::DropLayer { layer: "l1".into(), target: "l2".into(), below: true }]);
+    u.time_passes();
+    let (from, to) = (in_list(&u, "bravo.mp4"), in_list(&u, "Group"));
+    u.drag(from, to);
+    assert_eq!(edits(&u.take()), vec![Change::FolderMove { screen: Some("o1".into()), items: vec!["l1".into()], folder: Some("f".into()) }]);
+    // let go outside the left column: nothing moves
+    u.time_passes();
+    let from = in_list(&u, "bravo.mp4");
+    u.drag(from, from + egui::vec2(500.0, 60.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
+fn a_row_in_a_folder_is_dragged_out_of_it() {
+    let mut u = with_a_folder();
+    let out = |layers: &str, above: Option<&str>| vec![Change::DropOut { screen: "o1".into(), layers: vec![layers.into()], above: above.map(String::from) }];
+    // the top of the folder's row: just above the folder; the rest of the row: into it (nothing, being in it)
+    let (from, folder) = (in_list(&u, "charlie.mp4"), in_list(&u, "Group"));
+    u.drag(from, folder - egui::vec2(0.0, 7.0));
+    assert_eq!(edits(&u.take()), out("l3", Some("f")));
+    // the strip under the last row: to the back
+    u.time_passes();
+    let (from, last) = (in_list(&u, "alpha.mp4"), in_list(&u, "charlie.mp4"));
+    u.drag(from, last + egui::vec2(0.0, 17.0));
+    assert_eq!(edits(&u.take()), out("l2", None));
+    // a folder dragged there goes to the back with its layers (already there: nothing)
+    u.time_passes();
+    let (from, last) = (in_list(&u, "Group"), in_list(&u, "charlie.mp4"));
+    u.drag(from, last + egui::vec2(0.0, 17.0));
+    assert!(edits(&u.take()).is_empty());
+}
+
+#[test]
+fn taking_a_layer_out_of_its_folder_is_first_in_its_menu() {
+    let mut u = with_a_folder();
+    let row = in_list(&u, "alpha.mp4");
+    right_click(&mut u, row);
+    let out_of = u.find("Take Out of Folder");
+    assert!(out_of.y < u.find("Rename").y);
+    u.click(out_of);
+    assert_eq!(edits(&u.take()), vec![Change::FolderMove { screen: Some("o1".into()), items: vec!["l2".into()], folder: None }]);
+    // a layer in no folder has no such item on top
+    u.time_passes();
+    let row = in_list(&u, "bravo.mp4");
+    right_click(&mut u, row);
+    assert!(u.find_all("Take Out of Folder").is_empty());
+}
+
+/// The Cut's outline editor: inside drags the shape, a box and Shift pick points, Delete and
+/// Ctrl+A act on them (not on the footage row behind).
+#[test]
+fn the_cut_outline_is_edited_with_several_points() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.edit.folded.remove("cut");
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // the point markers, top left first
+    let points = |u: &Ui2| {
+        let mut m = u.squares(8.0);
+        m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+        m
+    };
+    let m = points(&u);
+    assert_eq!(m.len(), 4, "{m:?}");
+    let (tl, tr, bl) = (m[0], m[1], m[2]);
+    let middle = tl + (m[3] - tl) * 0.5;
+    let shape = |u: &mut Ui2| u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.shape) } else { None }).last();
+    u.take();
+    // a plain click inside does nothing; a drag moves every point alike
+    u.click(middle);
+    assert!(shape(&mut u).is_none());
+    u.time_passes();
+    u.drag(middle, middle + egui::vec2((tr.x - tl.x) / 6.0, 0.0));
+    let moved = shape(&mut u).expect("the shape moved");
+    assert!(moved.iter().zip(&cut.shape).all(|(a, b)| (a.x - b.x - 0.1).abs() < 0.01 && (a.y - b.y).abs() < 0.01), "{moved:?}");
+    // a box with the arrow (the tool for an outline that is there) picks the two top points
+    u.time_passes();
+    u.drag(tl + egui::vec2(-12.0, -12.0), tr + egui::vec2(12.0, 12.0));
+    assert!(shape(&mut u).is_none());
+    assert_eq!(u.edit.cuts.picks.iter().copied().collect::<Vec<_>>(), [0, 1]);
+    // Shift-click adds one and takes it away again
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    u.click(bl);
+    assert_eq!(u.edit.cuts.picks.len(), 3);
+    u.time_passes();
+    u.click(bl);
+    assert_eq!(u.edit.cuts.picks.len(), 2);
+    u.modifiers = Modifiers::NONE;
+    // one of them dragged takes both
+    u.time_passes();
+    u.take();
+    u.drag(tl, tl + egui::vec2(0.0, (bl.y - tl.y) / 6.0));
+    let moved = shape(&mut u).expect("both moved");
+    assert!(moved[0].y > 0.25 && moved[1].y > 0.25 && moved[2].y == 0.8 && moved[3].y == 0.8, "{moved:?}");
+    // Delete takes the picked points; the footage is not asked about
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(0), "two of four: no outline left");
+    assert!(u.edit.question.is_none());
+    // Ctrl+A picks every point
+    u.time_passes();
+    u.click(tl);
+    u.edit.select_all_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    // a click on the line adds a point there (away from the handles of the picked points' box)
+    u.time_passes();
+    u.take();
+    u.click(tl + (tr - tl) * 0.3);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(5));
+    // with the pen a click on a point deletes it
+    u.edit.cuts.tool = cuts::Tool::Pen;
+    u.time_passes();
+    u.take();
+    u.click(tr);
+    assert_eq!(shape(&mut u).map(|s| s.len()), Some(3));
+}
+
+/// Mac #129: two or more picked points get a box; its handles scale them and the corners turn them.
+#[test]
+fn the_picked_points_of_a_cut_are_scaled_and_turned_by_their_box() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
+    u.edit.folded.remove("cut");
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    assert_eq!(m.len(), 4, "no box before points are picked: {m:?}");
+    let (tl, br) = (m[0], m[3]);
+    let shape = |u: &mut Ui2| u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.shape) } else { None }).last();
+    u.edit.cuts.tool = cuts::Tool::Move;
+    u.edit.cuts.select_all(4);
+    u.time_passes();
+    assert_eq!(u.squares_edged(8.0, egui::Color32::from_rgb(0, 220, 230)).len(), 8, "the box's handles");
+    // the bottom right handle: half way to the top left
+    u.take();
+    u.drag(br, tl + (br - tl) * 0.5);
+    let s = shape(&mut u).expect("scaled");
+    assert!((s[0].x - 0.2).abs() < 0.01 && (s[2].x - 0.5).abs() < 0.01 && (s[2].y - 0.5).abs() < 0.01, "{s:?}");
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    // just outside that corner: a turn
+    u.time_passes();
+    u.take();
+    let middle = tl + (br - tl) * 0.5;
+    let from = br + egui::vec2(10.0, 10.0);
+    u.drag(from, middle + egui::vec2(-(from.y - middle.y), from.x - middle.x));
+    let r = shape(&mut u).expect("turned");
+    // a quarter turn on screen: the top left goes to the top right; the wide picture's height ends at its edge
+    let tall = (br.x - tl.x) / (br.y - tl.y);
+    assert!((r[0].x - (0.5 + 0.3 / tall as f64)).abs() < 0.02 && r[0].y == 0.0 && (r[1].x - r[0].x).abs() < 0.01 && r[1].y == 1.0, "{r:?} {tall}");
+}
+
+/// The outline's right-click menu and the add-a-point button (CutsView.swift).
+#[test]
+fn the_cut_outline_has_the_menu_and_the_add_point_button() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.edit.folded.remove("cut");
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    let (tl, tr) = (m[0], m[1]);
+    let shape = |asked: &[Action]| asked.iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(cut.clone()) } else { None }).last();
+    // opens the menu at the spot and presses the item reading these words
+    let pick = |u: &mut Ui2, at: Pos2, words: &str| {
+        u.time_passes();
+        u.right_click(at);
+        u.take();
+        let item = u.find(words);
+        u.click(item);
+        u.take()
+    };
+    let middle_of_top = tl + (tr - tl) * 0.5;
+    assert_eq!(shape(&pick(&mut u, middle_of_top, "Add a Point Here")).map(|c| c.shape.len()), Some(5));
+    // not on a line: the item does nothing
+    assert!(shape(&pick(&mut u, tl + egui::vec2(-12.0, -12.0), "Add a Point Here")).is_none());
+    for pressed in [true, false] { u.frame(vec![Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: Modifiers::NONE }]); }
+    assert_eq!(shape(&pick(&mut u, tr, "Delete This Point")).map(|c| c.shape.len()), Some(3));
+    let curved = shape(&pick(&mut u, tr, "Switch This Point Between Corner and Curve")).expect("switched");
+    assert!(curved.shape[1].out.is_some() && curved.shape[0].out.is_none());
+    pick(&mut u, middle_of_top, "Select All Points");
+    assert_eq!(u.edit.cuts.picks.len(), 4);
+    assert_eq!(shape(&pick(&mut u, middle_of_top, "Swap Inside and Outside")).map(|c| c.invert), Some(true));
+    let asked = pick(&mut u, middle_of_top, "Delete Every Path");
+    assert_eq!(shape(&asked).map(|c| c.shape.len()), Some(0));
+    assert!(asked.iter().any(|a| matches!(a, Action::Notify(_))));
+    // the button: after the picked point, in the middle of the next line
+    u.time_passes();
+    u.click(tl);
+    u.take();
+    let button = u.find("\u{e3d6}");
+    u.click(button);
+    let added = shape(&u.take()).expect("added");
+    assert_eq!(added.shape.len(), 5);
+    assert!((added.shape[1].x - 0.5).abs() < 1e-6 && (added.shape[1].y - 0.2).abs() < 1e-6, "{added:?}");
+}
+
+/// Mac #150: Footage is the show's store of movies: a heading and a line say so, and its rows' menu
+/// has no sound or loop items (those are the Layers rows').
+#[test]
+fn footage_is_the_store_and_its_menu_has_no_sound_or_loop() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    for _ in 0..3 { u.frame(vec![]); }
+    assert!(!u.find_all("Footage (every movie)").is_empty());
+    assert!(!u.find_all("Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.").is_empty());
+    let at = in_list(&u, "alpha.mp4");
+    u.frame(vec![Event::PointerMoved(at)]);
+    for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Reveal Source in Explorer").is_empty(), "the menu is open");
+    assert!(u.find_all("Play This Clip's Sound").is_empty());
+    assert!(u.find_all("Loop to This Clip's Length").is_empty());
+    // no loop mark in its rows, whichever movie the loop follows (Mac #161): the Layers rows have it
+    for id in u.view.clips.iter().map(|c| c.id.clone()).collect::<Vec<_>>() {
+        u.view.loop_clip = Some(id);
+        u.time_passes();
+        assert!(u.find_all(I_REPEAT).iter().all(|q| q.x > 250.0), "{:?}", u.view.loop_clip);
+    }
+}
+
+/// Mac #152: a right click on the preview chooses the layer under it and opens the layer's menu:
+/// clear properties, hide, duplicate, forward / backward, delete (the movie stays in Footage).
+#[test]
+fn a_right_click_on_the_preview_has_the_layers_menu() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    u.take();
+    let middle = pos2(640.0, 300.0);
+    u.frame(vec![Event::PointerMoved(middle)]);
+    for pressed in [true, false] { u.frame(vec![Event::PointerButton { pos: middle, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE }]); }
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))), "the layer under the pointer is chosen");
+    for words in ["Clear Properties", "Hide", "Duplicate", "Bring Forward", "Send Backward", "Delete Layer… (the movie stays in Footage)"] {
+        assert!(!u.find_all(words).is_empty(), "{words}");
+    }
+    let chosen = u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).expect("a chosen layer");
+    let clear = u.find("Clear Properties");
+    u.frame(vec![Event::PointerMoved(clear)]);
+    for _ in 0..3 { u.frame(vec![]); }
+    let all = u.find("All Transforms");
+    u.click(all);
+    let asked = edits(&u.take());
+    assert_eq!(asked, vec![Change::ResetTransform { layer: chosen.clone() }, Change::Corners { layer: chosen.clone(), corners: None }, Change::Mesh { layer: chosen, mesh: vec![] }]);
+}
+
+/// Mac #154: the right column is at least as wide as its rows of tools, so Properties is not cut at
+/// the left, and the left of its words is inside the column.
+#[test]
+fn the_right_column_is_wide_enough_for_properties() {
+    let mut u = Ui2::new();
+    for _ in 0..3 { u.frame(vec![]); }
+    let start = u.width - RIGHT_START;
+    for word in ["Properties", "Setup", "Guide"] {
+        let at = u.find(word);
+        assert!(at.x > start, "{word} at {at:?}, the column starts at {start}");
+    }
+    assert!(!u.find_all("Scale").is_empty() || !u.find_all("Transform").is_empty(), "Properties shows the layer");
+}
+/// Closed paths (Mac #158): the pen draws an open path, its first point closes it, a click
+/// elsewhere then starts another path; a point of another path makes that one edited.
+#[test]
+fn the_pen_closes_a_path_on_its_first_point_and_draws_another() {
+    use crate::show::{Cut, CutPoint};
+    let mut u = Ui2::new();
+    let p = |x, y| CutPoint { x, y, out: None, inn: None };
+    let cut = Cut { id: "k1".into(), name: "Cut".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] };
+    u.height = 1400.0;
+    u.view.clips[0].cuts = vec![cut.clone()];
+    u.view.clips[0].cut_uses = vec![0];
+    u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
+    u.edit.clip = Some(u.view.clips[0].id.clone());
+    u.edit.folded.remove("cut");
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut m = u.squares(8.0);
+    m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap());
+    assert_eq!(m.len(), 4, "{m:?}");
+    // the picture's place: the square's corners are at 0.2 and 0.8
+    let (tl, br) = (m[0], m[3]);
+    let size = (br - tl) / 0.6;
+    let origin = tl - size * 0.2;
+    let at = |x: f32, y: f32| origin + egui::vec2(x * size.x, y * size.y);
+    // what the editor asked for becomes the show (as the player does)
+    let keep = |u: &mut Ui2| -> Cut {
+        let c = u.take().into_iter().filter_map(|a| if let Action::Edit(Change::SetCut { cut, .. }) = a { Some(*cut) } else { None }).last().expect("the Cut changed");
+        u.view.clips[0].cuts = vec![c.clone()];
+        u.time_passes();
+        c
+    };
+    u.edit.cuts.tool = cuts::Tool::Pen;
+    u.take();
+    // the square is closed: the pen starts another path, open
+    u.click(at(0.05, 0.05));
+    let c = keep(&mut u);
+    assert_eq!((c.shape.len(), c.more.len(), c.more[0].open), (4, 1, true), "{c:?}");
+    assert_eq!(u.edit.cuts.ap, 1);
+    u.click(at(0.15, 0.05));
+    keep(&mut u);
+    u.click(at(0.05, 0.15));
+    let c = keep(&mut u);
+    assert_eq!((c.more[0].points.len(), c.more[0].open, c.closed_paths().len()), (3, true, 1), "the open path does not cut");
+    // its first point closes it
+    u.click(at(0.05, 0.05));
+    let c = keep(&mut u);
+    assert_eq!((c.more[0].points.len(), c.more[0].open, c.closed_paths().len()), (3, false, 2), "{c:?}");
+    // a click elsewhere with the pen: a third path
+    u.click(at(0.93, 0.93));
+    let c = keep(&mut u);
+    assert_eq!((c.path_count(), u.edit.cuts.ap), (3, 2));
+    // a point of the square (another path) with the arrow: the square is edited, the others stay
+    u.edit.cuts.tool = cuts::Tool::Move;
+    u.drag(at(0.2, 0.2), at(0.25, 0.25));
+    let c = keep(&mut u);
+    assert_eq!(u.edit.cuts.ap, 0);
+    assert!((c.shape[0].x - 0.25).abs() < 0.02, "{c:?}");
+    assert_eq!(c.more.len(), 2);
+    assert_eq!(c.more[0].points.len(), 3);
+}
+/// Mac #167: the Cut's paths on the preview. A press on a point takes it (Shift adds), a drag
+/// sends where it goes, a press on the line adds a point there, Delete takes the picked ones;
+/// presses elsewhere are the preview's own (choosing a layer).
+#[test]
+fn the_cut_paths_on_the_preview_take_their_points_and_lines() {
+    use crate::editing::{CutOverlay, CutTarget};
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    let square = [(0.3f32, 0.3f32), (0.7, 0.3), (0.7, 0.7), (0.3, 0.7)];
+    let mut line: Vec<(f32, f32)> = square.to_vec();
+    line.push(square[0]);
+    let sides = (0..4).flat_map(|s| (1..24).map(move |k| {
+        let t = k as f32 / 24.0;
+        let (a, b) = (square[s], square[(s + 1) % 4]);
+        (0usize, s, t as f64, (a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t))
+    })).collect();
+    u.view.cut_overlay = Some(CutOverlay { paths: vec![(line, false)], points: square.iter().enumerate().map(|(i, q)| (0, i, *q, false)).collect(), handles: vec![], sides });
+    u.view.cut_path_on = true;
+    u.time_passes();
+    u.take();
+    let mut m = u.squares(7.0);
+    assert_eq!(m.len(), 4, "{m:?}");
+    // y up: the first point (0.3, 0.3) is the bottom left one on the screen
+    m.sort_by(|a, b| (b.y, a.x).partial_cmp(&(a.y, b.x)).unwrap());
+    let first = m[0];
+    u.drag(first, first + egui::vec2(20.0, -10.0));
+    let asked = u.take();
+    assert_eq!(asked.first(), Some(&Action::CutGrab(CutTarget::Point(0, 0), false)), "{asked:?}");
+    assert!(asked.iter().any(|a| matches!(a, Action::CutDragTo(..))));
+    assert_eq!(asked.last(), Some(&Action::CutRelease));
+    assert!(!asked.iter().any(|a| matches!(a, Action::PressLayer(..) | Action::PickLayer(..))), "the layer is not moved too");
+    // Shift adds a point
+    u.modifiers = Modifiers::SHIFT;
+    u.time_passes();
+    u.click(m[1]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::CutGrab(CutTarget::Point(0, _), true))));
+    u.modifiers = Modifiers::NONE;
+    // on the line between two points: a point is added there
+    u.time_passes();
+    u.click(m[0] + (m[1] - m[0]) * 0.5);
+    assert!(u.take().iter().any(|a| matches!(a, Action::CutGrab(CutTarget::Side(0, _, _), false))));
+    // Delete takes the picked points
+    u.edit.delete_wanted = true;
+    u.time_passes();
+    assert!(u.take().contains(&Action::CutDelete));
+    // elsewhere the preview is as always
+    u.time_passes();
+    let inside = m[0] + (m[3] - m[0]) * 0.5;
+    u.click(inside);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))));
+}
+
+/// Which seat is being edited, plainly (Mac #188, Akira chose plan 2 on 2026-12-05): a badge in the top
+/// row, an orange band with the way back, "Seat B" tags on the panels, and nothing with one seat.
+#[test]
+fn the_seat_being_edited_is_shown_with_a_way_back() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    assert!(!u.find_all("This PC: Seat B").is_empty(), "this PC's own seat, in grey");
+    assert!(u.find_all("Editing Seat A").is_empty());
+    u.view.view_seat = Some(("s0".into(), "A".into()));
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("\u{e3b4} Editing: Seat A").is_empty(), "the badge");
+    assert!(!u.find_all("Editing Seat A").is_empty(), "the band");
+    assert!(u.find_all("Seat A").len() >= 2, "the tags on the Preview and Layers titles");
+    u.take();
+    // one way back, the same button on the band and on the Screens row; no other wording (Mac #219)
+    assert_eq!(u.find_all("\u{e08a}  Back to Seat B").len(), 2, "the band and the Screens row");
+    assert!(u.find_all("Back to this PC's seat").is_empty());
+    let back = u.find("\u{e08a}  Back to Seat B");
+    u.click(back);
+    assert!(u.take().iter().any(|a| matches!(a, Action::ViewSeat(None))), "back to this PC's seat");
+    // one seat: nothing
+    u.view.view_seat = None;
+    u.view.seat_rows.truncate(1);
+    u.frame(vec![]);
+    assert!(u.find_all("This PC: Seat B").is_empty() && u.find_all("Editing Seat A").is_empty());
+}
+
+/// A drag from the empty part under the Layers rows draws a box that picks the rows it touches; Ctrl (or
+/// Shift) adds to what was picked (Mac #192).
+#[test]
+fn a_box_from_under_the_rows_picks_the_layers_it_touches() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    let at = |u: &Ui2, w: &str| *u.find_all(w).iter().find(|q| q.x < 400.0).unwrap_or_else(|| panic!("{w} in Layers"));
+    let rows: Vec<Pos2> = ["bravo.mp4", "alpha.mp4", "charlie.mp4"].iter().map(|w| at(&u, w)).collect();
+    let (top, low) = (rows.iter().map(|q| q.y).fold(f32::MAX, f32::min), rows.iter().map(|q| q.y).fold(f32::MIN, f32::max));
+    let x = rows[0].x;
+    // from under the last row up to the first: all three
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, top));
+    assert_eq!(u.edit.layer_picks.picks.len(), 3, "{:?}", u.edit.layer_picks);
+    // only the last row: that one alone
+    u.time_passes();
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, low));
+    assert!(u.edit.layer_picks.picks.is_empty() && u.edit.layer.is_some(), "{:?}", u.edit.layer_picks);
+    let last = u.edit.layer.clone();
+    // with Ctrl the box adds the rows it touches to what was picked
+    u.time_passes();
+    u.modifiers = Modifiers::COMMAND;
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, (top + low) / 2.0));
+    u.modifiers = Modifiers::NONE;
+    assert_eq!(u.edit.layer_picks.picks.len(), 2, "{:?}", u.edit.layer_picks);
+    assert!(last.is_some_and(|l| u.edit.layer_picks.picks.contains(&l)));
+}
+
+/// Mac #221/#223: a box keeps every row it touches picked; with two or more layers picked nothing is chosen for
+/// one-layer work (Properties says how many, the preview's frame and switches wait), and two or more movies picked
+/// in Footage show no details. One picked again: all back.
+#[test]
+fn several_picks_mean_nothing_to_adjust() {
+    let mut u = Ui2::new();
+    u.prefs.right_tab = 0;
+    u.frame(vec![]);
+    let at = |u: &Ui2, w: &str| *u.find_all(w).iter().find(|q| q.x < 400.0).unwrap_or_else(|| panic!("{w} in Layers"));
+    let rows: Vec<Pos2> = ["bravo.mp4", "alpha.mp4", "charlie.mp4"].iter().map(|w| at(&u, w)).collect();
+    let (top, low) = (rows.iter().map(|q| q.y).fold(f32::MAX, f32::min), rows.iter().map(|q| q.y).fold(f32::MIN, f32::max));
+    let mid = rows.iter().map(|q| q.y).find(|y| *y > top && *y < low).unwrap();
+    // a box over the lower two of three: both stay picked, frames later too
+    u.drag(pos2(rows[0].x, low + 20.0), pos2(rows[0].x + 5.0, mid));
+    u.time_passes();
+    u.frame(vec![]);
+    assert_eq!(u.edit.layer_picks.picks.len(), 2, "{:?}", u.edit.layer_picks);
+    assert!(u.edit.many_layers() && u.edit.one_layer(&u.view).is_none());
+    assert!(!u.find_all("2 layers are selected. Select just one to adjust it").is_empty(), "Properties says how many");
+    assert!(u.find_all("Opacity").is_empty(), "no properties of one layer");
+    // one picked again: the properties are back
+    let first = u.edit.layer.clone().unwrap();
+    u.edit.choose(first);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Opacity").is_empty());
+    // Footage: two movies picked, no details; one, details
+    u.prefs.left_tab = 1;
+    u.prefs.clip_tab = 1; // the Info tab of the details
+    u.edit.clip = Some("c1".into());
+    u.edit.clip_picks = Picked { focus: Some("c1".into()), picks: ["c1".to_string(), "c2".to_string()].into_iter().collect() };
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.find_all("Frame rate").is_empty(), "no details with two movies picked");
+    u.edit.clip_picks = Picked::default();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Frame rate").is_empty(), "details with one");
 }

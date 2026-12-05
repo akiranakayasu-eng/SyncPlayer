@@ -6,18 +6,24 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 
 ## Transport
 - UDP, one JSON object per datagram (UTF-8). Unknown fields are ignored; absent optional fields are omitted (not `null`).
-- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS).
+- **Beacon** (port 47800): master → everyone. Sent every 0.2 s to the subnet broadcast address, to 127.0.0.1, and to each `--to` address (unicast, for networks that drop broadcast and for iOS). A Mac master whose broadcast address is the default 255.255.255.255 also sends it to the directed broadcast address of each up wired, Wi-Fi and bridge interface (`en*`, `bridge*`), re-read every 5 s, because 255.255.255.255 leaves by the default route only; with `--broadcast` given, only the named addresses are used.
 - **Clock** (port 47801): follower ⇄ master, unicast. The follower sends pings from any free port to the master's address (the beacon's source address) on 47801; the master replies to the ping's source.
 - Times are seconds (f64) on each machine's own monotonic host clock (Mac: `CMClockGetHostTimeClock`). Machines never compare wall clocks except `since`.
 
 ## Messages (field `k`)
 | k | from | fields |
 |---|---|---|
-| `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver` |
-| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
+| `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver`, `sa` (seat assignments: machine name → seat name; the named machine switches to that seat), `se` (`[seat name, screen id]` or `[seat name, screen id, layer id]` the master is editing while it looks at another seat; the machine of that seat selects that screen and layer) |
+| `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
 | `q` pong | master | `id`, `t1` (echoed), `t2` (master receive time), `t3` (master send time) |
 
 Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorHost` (master host seconds), `anchorMedia` (media seconds at anchorHost), `cycle` (optional common loop length in s).
+
+## Finding a master without broadcast (added 2026-12-05, still protocol 1)
+- iPhones and iPads cannot send or hear broadcast without an entitlement Apple grants on request. So every master (Mac, iOS) also announces itself by Bonjour: service type `_syncplayer._udp`, port = the clock port (47801), name `SyncPlayer <first 8 characters of mid>`.
+- The iOS app browses for it, and while it hears no master it sends a ping (`id` 0, `name`, `ver`, `os` "ios") to each master found, once a second. Pongs with `id` 0 are dropped.
+- A master sends its beacon by unicast to every device whose pings say `os` "ios" (or, from an older iOS app, whose `ver` ends with "-ios"), on the beacon port of the ping's source address, until that device has been silent for 10 s. Others keep hearing the broadcast.
+- `--to` still works and is still needed across networks (Tailscale).
 
 ## Clock sync (follower)
 `rtt = (t4 − t1) − (t3 − t2)`, `offset = ((t2 − t1) + (t3 − t4)) / 2` with t4 = follower receive time. Drop samples with rtt < 0 or ≥ 0.5 s. Keep the last 120 samples; offset = mean of the offsets of the 5 shortest-rtt samples. Ready after 8 samples. Ping every 0.1 s until 40 samples, then every 0.5 s. A pong whose `id` is not above the id at the time this master was adopted belongs to an earlier master: drop it.
@@ -34,6 +40,13 @@ Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorH
 
 ## Show file
 `.syncshow` JSON, version 3 (see `Show.swift`); movie and mask paths may be relative to the show file (a "Collect Files" folder). Followers only read it.
+
+### Slices (called Cuts until 2026-12-05; added 2026-12-03; Mac, Windows and iOS 0.3.0 (no crop, feather or warp there yet), not yet the Pi box; still protocol 1)
+`clips[].cuts` (optional, array): `{ "id", "name", "x", "y", "w", "h", "shape"?, "invert"? }`. The rectangle `x,y,w,h` is a fraction of the movie frame (0,0 = top left). `shape` (optional, at least 3 points, closed): `{ "x", "y", "ox"?, "oy"?, "ix"?, "iy"? }` in fractions of the cut's own rectangle; `ox,oy` / `ix,iy` are the Bezier handles out of / into the point (absolute, same space; absent = straight side). A layer with `cutID` shows only that cut, fitted like a movie of the cut's aspect (movie aspect × w / h): the picture is that rectangle, the outline is its mask (inside shows; `invert` swaps), and the layer's own crop / feather / warp apply to the cut's picture. One decoder per movie as before. Followers that do not know cuts show the whole movie.
+
+**Closed paths (2026-12-04, still protocol 1).** A cut can hold several paths. The first stays in `shape` (as before); further paths are `paths` (optional array of `{ "points": [same point objects as shape], "open"?: true }`). `open: true` on a path (`"open": true` on the cut itself for the first path, since `shape` is a plain array) marks a line that is still being drawn: **only closed paths cut** (a closed path has at least 3 points and no `open` flag). A layer shows what is inside **any** closed path (their union); `invert` swaps inside and outside of that union. A file without `paths` and `open` is one closed path, as before. Older versions read only `shape`, so they show the first path (an open first path with 3+ points looks closed to them). The mesh fit follows the first closed path; "fit the frame to the shape" uses the box around all closed paths.
+
+**A Slice belongs to its layer (2026-12-05, still protocol 1).** The Slice is no longer stored on the movie: a layer has an optional `cut` object (the same fields as an entry of `clips[].cuts` above, with `id` unique in the whole show) and shows only that Slice; `clips[].cuts` and the layer's `cutID` are **no longer written**. A layer with no `cut` shows the whole movie. Opening an older show moves each Slice onto the layers that pointed at it by `cutID` (each layer gets its own copy and a new unique `id`, a `cutID` that points at nothing is dropped, and the movies' `cuts` are emptied), so nothing looks different. Versions from before this change read neither `cut` nor the missing `cuts`, so they show the whole movie. The JSON keys keep the old word "cut" for compatibility; only the screen text says "Slice" (Akira 2026-12-05). Deleting a layer deletes its Slice; a layer added from Footage starts without one; Replace Clip keeps the layer's Slice.
 
 ## Show sharing (added 2026-12-01, still protocol 1)
 The master hands its show (seats, screens, layers; not the footage) to every follower, so a seat added on the master appears on every follower without copying files. Decided by Akira 2026-12-01.
@@ -53,6 +66,7 @@ The master hands the movies and mask images of its open show to every follower, 
 - **Busy**: at most 4 footage downloads at once; more get `503` with `Retry-After: 5` (`/show` and `/devices` keep answering). A connection with no progress for 10 s is closed; there is no limit on the total time of a download.
 - **Follower**: compare the list with the files it has (by name, then size, then SHA-256). Download a missing or different file to `<name>.part`, continue it with `Range: bytes=<size of .part>-` after a break, check size and SHA-256 when complete, then rename it to `<name>` (never leave a half file under the real name). Fetch one file at a time, a little after the show arrives, never while hashing is incomplete for that file. Report progress or a failure in the ping's `warn`.
 - **Mac follower** (as built): fetches only the files of a show it received from the master, into the folder where that show's footage is looked up; a missing file is put in place and opened at once; a file that is there with another size or SHA-256 is downloaded beside it as `<name>.part` and put in place at the next loop start (at once when stopped, at the latest after the loop length + 5 s, at least 30 s). The master's file wins over the Mac's own file of that name. Lists again every 3 s (5 s after a failure or `503`).
+- **iOS follower** (0.3.0, as built): the same as the Mac follower, with the shared code (`FootageFetch.swift`): only for a show received from the master; a movie it does not have goes to `Documents/footage/`; a different one is put in place when paused or right after the loop starts again. An iOS master offers its show's movies the same way.
 - The master only offers files of its open show, by exact name from that list (no paths, no folder listing).
 
 ## Device list (added 2026-12-01, still protocol 1)

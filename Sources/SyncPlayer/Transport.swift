@@ -8,6 +8,10 @@ final class Transport {
     private(set) var frames: [String: FrameSource] = [:]
     private var paths: [String: String] = [:]
     private(set) var order: [String] = []
+    /// Clips opened only to be looked at (the Preview of another seat's screens): they follow the clock like the
+    /// others but are not in `order` and not counted in the errors below.
+    private var extra: Set<String> = []
+    private var counted: [SyncNode] { nodes.filter { !extra.contains($0.key) }.map(\.value) }
 
     var schedule: Schedule? {
         didSet { for n in nodes.values { n.schedule = schedule } }
@@ -16,13 +20,15 @@ final class Transport {
     var clockOffset: () -> Double? = { 0 }
 
     /// Make the nodes match the clips. Unchanged clips keep playing.
-    func setClips(_ clips: [Clip]) {
-        let want = Dictionary(clips.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
+    func setClips(_ clips: [Clip], also looked: [Clip] = []) {
+        let all = clips + looked.filter { l in !clips.contains { $0.id == l.id } }
+        extra = Set(all.map(\.id)).subtracting(clips.map(\.id))
+        let want = Dictionary(all.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
         for (id, n) in nodes where want[id] != paths[id] {
             n.stop()
             nodes[id] = nil; frames[id] = nil; paths[id] = nil
         }
-        for c in clips where nodes[c.id] == nil {
+        for c in all where nodes[c.id] == nil {
             let n = SyncNode(url: URL(fileURLWithPath: c.path), muted: true)
             n.clockOffset = { [weak self] in self?.clockOffset() }
             n.schedule = schedule
@@ -90,15 +96,17 @@ final class Transport {
 
     /// Largest current error among the clips that are playing (s).
     var maxError: Double {
-        nodes.values.filter(\.ready).map(\.lastError).max { abs($0) < abs($1) } ?? 0
+        counted.filter(\.ready).map(\.lastError).max { abs($0) < abs($1) } ?? 0
     }
-    var resyncCount: Int { nodes.values.map(\.resyncCount).reduce(0, +) }
+    var resyncCount: Int { counted.map(\.resyncCount).reduce(0, +) }
     /// Loop starts over all clips that used the early-read player, and ones that did not (check 71 L1).
-    var warmStarts: Int { nodes.values.map(\.warmStarts).reduce(0, +) }
-    var coldStarts: Int { nodes.values.map(\.coldStarts).reduce(0, +) }
+    var warmStarts: Int { counted.map(\.warmStarts).reduce(0, +) }
+    var coldStarts: Int { counted.map(\.coldStarts).reduce(0, +) }
     /// Counters (jumps, loops, dropped frames) back to 0; nothing about playback changes.
     func resetCounts() {
         nodes.values.forEach { $0.resetCounts() }
         frames.values.forEach { $0.resetCounts() }
     }
 }
+
+extension Transport: MasterClock {}

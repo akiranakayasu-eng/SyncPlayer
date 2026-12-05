@@ -52,6 +52,10 @@ pub struct Message {
     pub warn: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seat: Option<String>,
+    /// Ping: the seat was chosen (remembered, or given at launch); false = only the first seat taken
+    /// as a default, so the master may move this machine. Absent for a show with one seat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sc: Option<bool>,
     /// Device kind on pings: "mac" / "win" / "ios" / "linux" (Mac master's Seat Map shows it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub os: Option<String>,
@@ -61,6 +65,14 @@ pub struct Message {
     /// Beacon: the TCP port that answers `GET /devices` (docs/protocol.md "Device list").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dv: Option<u16>,
+    /// Beacon: seats the master gave to machines (machine name → seat name); a machine named here
+    /// switches to that seat (Seat Map, 2026-12-04).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sa: Option<std::collections::BTreeMap<String, String>>,
+    /// Beacon: `[seat name, screen id]` the master is editing while it looks at another seat; the
+    /// machine of that seat selects that screen too (Mac #190, 2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub se: Option<Vec<String>>,
 }
 
 impl Message {

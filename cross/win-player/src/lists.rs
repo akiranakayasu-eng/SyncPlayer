@@ -1,11 +1,9 @@
-//! Sorting what the Layers and Footage lists show (Mac v0.3.8: AppModel.swift `ListSort`,
-//! `nextSort`, `sortedForView`). Only the view changes: the show, and so what is in front, stays.
+//! Sorting what the Footage list shows (Mac v0.3.8: AppModel.swift `ListSort`, `nextSort`,
+//! `sortedForView`). Only the view changes: the show stays. Layers is not sorted.
 use std::cmp::Ordering;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Key {
-    /// Layers' # column (ascending is the list's own order).
-    Number,
     Name,
     Length,
 }
@@ -19,11 +17,6 @@ pub fn next(now: Option<Sort>, key: Key) -> Option<Sort> {
         Some(s) if s.key == key => s.ascending.then_some(Sort { key, ascending: false }),
         _ => Some(Sort { key, ascending: true }),
     }
-}
-
-/// # switches between ascending (the list's own order) and descending.
-pub fn next_number(now: Option<Sort>) -> Option<Sort> {
-    now.is_none().then_some(Sort { key: Key::Number, ascending: false })
 }
 
 /// Names as Finder orders them: letters without case, runs of digits as numbers ("clip2" < "clip10").
@@ -59,10 +52,6 @@ pub fn natural(a: &str, b: &str) -> Ordering {
 pub fn order<T>(items: &[T], sort: Option<Sort>, name: impl Fn(&T) -> &str, length: impl Fn(&T) -> f64) -> Vec<usize> {
     let mut ix: Vec<usize> = (0..items.len()).collect();
     let Some(s) = sort else { return ix };
-    if s.key == Key::Number {
-        if !s.ascending { ix.reverse(); }
-        return ix;
-    }
     ix.sort_by(|&a, &b| {
         let by_length = if s.key == Key::Length { length(&items[a]).total_cmp(&length(&items[b])) } else { Ordering::Equal };
         let o = by_length.then_with(|| natural(name(&items[a]), name(&items[b])));
@@ -88,15 +77,13 @@ mod tests {
         assert_eq!(two, Some(Sort { key: Key::Name, ascending: false }));
         assert_eq!(next(two, Key::Name), None);
         assert_eq!(next(two, Key::Length), Some(Sort { key: Key::Length, ascending: true }));
-        assert_eq!(next_number(next_number(None)), None);
     }
     #[test]
-    fn sorting_the_view_by_name_length_and_number() {
+    fn sorting_the_view_by_name_and_length() {
         let items = [("bravo", 4.0), ("alpha", 10.0), ("charlie", 7.0)];
         let by = |s| order(&items, s, |i| i.0, |i| i.1);
         assert_eq!(by(None), vec![0, 1, 2]);
         assert_eq!(by(Some(Sort { key: Key::Name, ascending: true })), vec![1, 0, 2]);
         assert_eq!(by(Some(Sort { key: Key::Length, ascending: false })), vec![1, 2, 0]);
-        assert_eq!(by(Some(Sort { key: Key::Number, ascending: false })), vec![2, 1, 0]);
     }
 }

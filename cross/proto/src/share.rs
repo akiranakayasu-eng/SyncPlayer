@@ -1,6 +1,8 @@
 //! Show sharing (docs/protocol.md, "Show sharing"): the master serves its open show on TCP 47802
 //! (`GET /show`), and announces `sh` {id, rev, size, port} in its beacon; a follower whose copy has
-//! another `rev` fetches it. Only std is used (no HTTP or hash crates), so every OS port can copy it.
+//! another `rev` fetches it. The same server answers `GET /devices` and, for the footage of the show,
+//! `GET /footage…` (serve_footage.rs). Only std is used (no HTTP or hash crates), so every OS port can copy it.
+use crate::serve_footage::{self, Catalog};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -85,6 +87,7 @@ pub fn shareable(show_json: &str) -> Option<Vec<u8>> {
 pub struct ShowServer {
     current: Arc<Mutex<Option<(String, Vec<u8>)>>>, // (show id, bytes)
     devices: Arc<Mutex<Option<Vec<u8>>>>,           // the device list's JSON
+    footage: Arc<Catalog>,
     stop: Arc<AtomicBool>,
     pub port: u16,
 }
@@ -98,16 +101,17 @@ impl ShowServer {
         let devices: Arc<Mutex<Option<Vec<u8>>>> = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
         let busy = Arc::new(AtomicUsize::new(0));
-        let (cur, dev, st) = (current.clone(), devices.clone(), stop.clone());
+        let footage: Arc<Catalog> = Arc::default();
+        let (cur, dev, foot, st) = (current.clone(), devices.clone(), footage.clone(), stop.clone());
         std::thread::spawn(move || {
             while !st.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((sock, _)) => {
-                        if busy.load(Ordering::SeqCst) >= 4 { continue; } // drop: at most 4 at once
+                        if busy.load(Ordering::SeqCst) >= MAX_CONNECTIONS { continue; } // drop
                         busy.fetch_add(1, Ordering::SeqCst);
-                        let (cur, dev, busy) = (cur.clone(), dev.clone(), busy.clone());
+                        let (cur, dev, foot, busy) = (cur.clone(), dev.clone(), foot.clone(), busy.clone());
                         std::thread::spawn(move || {
-                            let _ = answer(sock, &cur, &dev);
+                            let _ = answer(sock, &cur, &dev, &foot);
                             busy.fetch_sub(1, Ordering::SeqCst);
                         });
                     }
@@ -115,7 +119,7 @@ impl ShowServer {
                 }
             }
         });
-        Ok(ShowServer { current, devices, stop, port })
+        Ok(ShowServer { current, devices, footage, stop, port })
     }
 
     /// Sets the show to serve (the saved .syncshow text) and returns what the beacon should say,
@@ -129,6 +133,9 @@ impl ShowServer {
 
     pub fn clear(&self) { *self.current.lock().unwrap() = None; }
 
+    /// The footage on offer: (file name, file on this machine) of every movie and mask of the open show.
+    pub fn set_footage(&self, files: Vec<(String, std::path::PathBuf)>) { self.footage.set(files); }
+
     /// Sets the device list `GET /devices` answers (cut to 200 rows).
     pub fn set_devices(&self, list: &DeviceList) {
         let mut l = list.clone();
@@ -138,7 +145,10 @@ impl ShowServer {
 }
 
 impl Drop for ShowServer {
-    fn drop(&mut self) { self.stop.store(true, Ordering::SeqCst); }
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        self.footage.stop.store(true, Ordering::SeqCst);
+    }
 }
 
 /// Time left until `end`, or a TimedOut error once it has passed (a socket timeout of 0 is refused).
@@ -170,16 +180,25 @@ fn write_by(sock: &mut TcpStream, end: Instant, mut data: &[u8]) -> std::io::Res
     Ok(())
 }
 
-/// The whole connection must be over within CONN_SECS (docs/protocol.md: the master closes after 3 s).
+/// A `/show` or `/devices` connection must be over within CONN_SECS (docs/protocol.md: the master
+/// closes after 3 s); footage takes as long as it takes (serve_footage.rs).
 const CONN_SECS: u64 = 3;
+/// Connections at once: 4 may be footage downloads, and the rest still answers.
+const MAX_CONNECTIONS: usize = 8;
 
-fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>) -> std::io::Result<()> {
+fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mutex<Option<Vec<u8>>>, footage: &Catalog) -> std::io::Result<()> {
     let end = Instant::now() + Duration::from_secs(CONN_SECS);
     sock.set_nonblocking(false)?;
     let mut req = Vec::new();
     let ended = |r: &[u8]| r.windows(4).any(|w| w == b"\r\n\r\n") || r.windows(2).any(|w| w == b"\n\n");
     read_until(&mut sock, end, &mut req, 4096, ended)?;
     let line = String::from_utf8_lossy(&req);
+    let mut first = line.lines().next().unwrap_or("").split_whitespace();
+    if let (Some(m @ ("GET" | "HEAD")), Some(target)) = (first.next(), first.next()) {
+        if target == "/footage" || target.starts_with("/footage/") || target.starts_with("/footage?") {
+            return serve_footage::answer(&mut sock, m, target, &line, footage);
+        }
+    }
     let is = |path: &str| line.starts_with(&format!("GET {path} ")) || line.starts_with(&format!("GET {path}\r")) || line.starts_with(&format!("GET {path}\n"));
     let body = if is("/show") { cur.lock().unwrap().as_ref().map(|(_, b)| b.clone()) }
         else if is("/devices") { dev.lock().unwrap().clone() } else { None };
@@ -196,7 +215,7 @@ fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mut
 }
 
 /// `GET path` from addr; the body (at most `max` bytes).
-fn get(addr: SocketAddr, path: &str, max: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn get(addr: SocketAddr, path: &str, max: usize) -> Result<Vec<u8>, String> {
     // One deadline for the whole fetch (as the Mac and iOS do), so a slow master cannot stall it.
     let end = Instant::now() + Duration::from_secs(5);
     let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
@@ -234,46 +253,88 @@ fn parse_response(all: &[u8]) -> Result<&[u8], String> {
 
 /// SHA-256 (FIPS 180-4), small and dependency-free.
 pub fn sha256(data: &[u8]) -> [u8; 32] {
-    const K: [u32; 64] = [
-        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
-        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
-        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
-        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
-        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
-        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
-        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
-        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
-    ];
-    let mut h: [u32; 8] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
-    let mut msg = data.to_vec();
-    let bits = (data.len() as u64).wrapping_mul(8);
-    msg.push(0x80);
-    while msg.len() % 64 != 56 { msg.push(0); }
-    msg.extend_from_slice(&bits.to_be_bytes());
-    for block in msg.chunks(64) {
-        let mut w = [0u32; 64];
-        for i in 0..16 { w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]); }
-        for i in 16..64 {
-            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
-            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
-            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
-        }
-        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
-        for i in 0..64 {
-            let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
-            let ch = (e & f) ^ (!e & g);
-            let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
-            let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
-            let maj = (a & b) ^ (a & c) ^ (b & c);
-            let t2 = s0.wrapping_add(maj);
-            hh = g; g = f; f = e; e = d.wrapping_add(t1); d = c; c = b; b = a; a = t1.wrapping_add(t2);
-        }
-        for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) { *x = x.wrapping_add(y); }
-    }
-    let mut out = [0u8; 32];
-    for (i, x) in h.iter().enumerate() { out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes()); }
-    out
+    let mut s = Sha256::new();
+    s.update(data);
+    s.finish()
 }
+
+/// SHA-256 over pieces (a movie is hashed while it is read, never held whole in memory).
+pub struct Sha256 { h: [u32; 8], buf: [u8; 64], used: usize, total: u64 }
+
+const K256: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+fn compress(h: &mut [u32; 8], block: &[u8]) {
+    let mut w = [0u32; 64];
+    for i in 0..16 { w[i] = u32::from_be_bytes([block[4 * i], block[4 * i + 1], block[4 * i + 2], block[4 * i + 3]]); }
+    for i in 16..64 {
+        let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+        let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+        w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = *h;
+    for i in 0..64 {
+        let s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+        let ch = (e & f) ^ (!e & g);
+        let t1 = hh.wrapping_add(s1).wrapping_add(ch).wrapping_add(K256[i]).wrapping_add(w[i]);
+        let s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+        let maj = (a & b) ^ (a & c) ^ (b & c);
+        let t2 = s0.wrapping_add(maj);
+        hh = g; g = f; f = e; e = d.wrapping_add(t1); d = c; c = b; b = a; a = t1.wrapping_add(t2);
+    }
+    for (x, y) in h.iter_mut().zip([a, b, c, d, e, f, g, hh]) { *x = x.wrapping_add(y); }
+}
+
+impl Sha256 {
+    pub fn new() -> Sha256 {
+        Sha256 { h: [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19], buf: [0; 64], used: 0, total: 0 }
+    }
+
+    pub fn update(&mut self, mut data: &[u8]) {
+        self.total = self.total.wrapping_add(data.len() as u64);
+        if self.used > 0 {
+            let n = (64 - self.used).min(data.len());
+            self.buf[self.used..self.used + n].copy_from_slice(&data[..n]);
+            self.used += n;
+            data = &data[n..];
+            if self.used < 64 { return; }
+            let block = self.buf;
+            compress(&mut self.h, &block);
+            self.used = 0;
+        }
+        let mut blocks = data.chunks_exact(64);
+        for b in &mut blocks { compress(&mut self.h, b); }
+        let rest = blocks.remainder();
+        self.buf[..rest.len()].copy_from_slice(rest);
+        self.used = rest.len();
+    }
+
+    pub fn finish(mut self) -> [u8; 32] {
+        let bits = self.total.wrapping_mul(8);
+        let mut pad = vec![0x80u8];
+        while (self.used + pad.len()) % 64 != 56 { pad.push(0); }
+        pad.extend_from_slice(&bits.to_be_bytes());
+        let total = self.total;
+        self.update(&pad);
+        self.total = total;
+        let mut out = [0u8; 32];
+        for (i, x) in self.h.iter().enumerate() { out[4 * i..4 * i + 4].copy_from_slice(&x.to_be_bytes()); }
+        out
+    }
+}
+
+impl Default for Sha256 { fn default() -> Self { Sha256::new() } }
+
+/// 64 lower-case hex characters.
+pub fn hex(b: &[u8]) -> String { b.iter().map(|x| format!("{x:02x}")).collect() }
 
 #[cfg(test)]
 mod tests {
@@ -287,6 +348,14 @@ mod tests {
         let long = vec![b'a'; 1000];
         assert_eq!(hex(sha256(&long)), "41edece42d63e8d9bf515a9ba6932e1c20cbc9f5a5d134645adb5db1b9737ea3");
         assert_eq!(rev_of(b"abc"), "ba7816bf8f01cfea");
+        // in pieces of every awkward size, the same as at once
+        let data: Vec<u8> = (0..1000u32).map(|i| (i * 7 + 3) as u8).collect();
+        for step in [1usize, 3, 55, 56, 57, 63, 64, 65, 200] {
+            let mut s = Sha256::new();
+            for c in data.chunks(step) { s.update(c); }
+            assert_eq!(s.finish(), sha256(&data), "step {step}");
+        }
+        assert_eq!(super::hex(&sha256(b"abc")), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]

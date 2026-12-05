@@ -2,7 +2,7 @@ import SwiftUI
 
 /// View ▸ Seat Map (⇧⌘M): every seat of the show at a glance, with the machine in it, whether it is
 /// heard and following, its offset, version, role and kind (Mac / Windows / iOS) (Akira 2026-11-28,
-/// chosen on the card: its own window). Read only: seats and screens are changed in the control window.
+/// chosen on the card: its own window). Seats are added, copied, renamed, deleted and switched here (Akira 2026-12-03); screens and layers are in the control window.
 /// On the master it shows every follower; on a follower only this Mac (the master alone hears all).
 /// It stays open into the show on the control Mac's own display, never above an output, and is
 /// closed only when it sits on a display with a full-screen output (regression 28). Opened over such a
@@ -12,8 +12,18 @@ struct SeatMapView: View {
     /// Inside the control window (under the preview, as a tab): no tabs of its own and no minimum size.
     var embedded = false
     @AppStorage("ui.seatMap.list") private var asList = false
+    @State private var panelWidth: CGFloat = 1000
     /// 0 = Seat Map, 1 = Debug (the per-clip Status); kept per Mac.
     @AppStorage("ui.seatMap.tab") private var tab = 0
+    /// The seat whose name is being typed (double-click the name), and the text.
+    @State private var renamingSeat: String?
+    @State private var renameText = ""
+    /// The row selected in the list (highlighted); the right-click menu works on the row clicked.
+    @State private var selectedSeat: String?
+    /// The list's column widths ("w0,w1,…"; 0 or empty = as wide as its words), set by dragging the
+    /// line between the column names; double-click the line to put one back (Akira 2026-12-04).
+    @AppStorage("ui.seatMap.cols") private var colSpec = ""
+    @FocusState private var renameFocused: Bool
 
     /// One machine as the map shows it.
     struct Device: Identifiable {
@@ -29,6 +39,8 @@ struct SeatMapView: View {
         var seat: String?
         /// Something to look at: another version, more than 1 ms off, a problem, two in one seat.
         var issue: String?
+        /// Another machine is in the same seat (shown by its own mark even when `issue` is something else).
+        var clash = false
     }
 
     private static let errLimit = 1.0   // ms, above this the card turns orange
@@ -54,8 +66,6 @@ struct SeatMapView: View {
     /// Every machine: this Mac first, then the followers the master hears.
     private func devices(ownErr: Double?) -> [Device] {
         let show = model.show
-        let one = show.seats.count <= 1
-        let firstSeat = show.seats.first?.name
         var out: [Device] = []
         var me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
                         err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
@@ -72,13 +82,14 @@ struct SeatMapView: View {
         /// Another machine: a version that differs (Macs only: Windows and iOS have their own numbers, the
         /// protocol number must match, not this one), its own problem, or an offset over the limit.
         func other(_ i: DeviceInfo) -> Device {
-            // A follower in a one-seat show does not name its seat: it is that seat.
-            let seat = i.seat ?? (one ? firstSeat : nil)
+            // A machine that names no seat has not chosen one: it is listed apart as "no seat chosen" and is not
+            // put in Seat A by default (Akira 2026-12-03: the Pi box landed in Seat A beside the Pro).
+            let seat = i.seat
             var d = Device(name: i.name, os: i.os, master: i.master == true, thisMac: false, err: i.err.map { abs($0) },
                            ver: i.ver, warn: i.warn, seat: seat, issue: nil)
             let isMac = i.os == nil || i.os == "mac"
             if i.ver == "?" { d.issue = L("古い版", "old version") }
-            else if isMac && i.ver != AppModel.version { d.issue = L("版 \(i.ver)", "version \(i.ver)") }
+            else if isMac && i.ver != AppModel.version { d.issue = L("版 \(i.ver)", "another version \(i.ver)") }
             else if let w = i.warn { d.issue = w }
             else if let e = d.err, e > Self.errLimit { d.issue = String(format: L("ずれ %.1f ms", "%.1f ms off"), e) }
             return d
@@ -98,8 +109,9 @@ struct SeatMapView: View {
         // Two machines in one seat.
         let named = out.compactMap(\.seat)
         for i in out.indices {
-            if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1, out[i].issue == nil {
-                out[i].issue = L("同じ Seat が 2 台", "two in one seat")
+            if let s = out[i].seat, show.seats.count > 1, named.filter({ $0 == s }).count > 1 {
+                out[i].clash = true
+                if out[i].issue == nil { out[i].issue = L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)") }
             }
         }
         for i in out.indices { out[i].id = i }
@@ -114,6 +126,23 @@ struct SeatMapView: View {
             VStack(alignment: .leading, spacing: 0) {
                 header(devs)
                 Divider()
+                // A follower cannot change the show's seats (the master's show replaces its own): say it
+                // here, where the buttons are, and offer the switch (Akira 2026-12-03: the buttons seemed dead).
+                if !model.isMaster {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill").foregroundColor(.orange)
+                        Text(L("この Mac はフォロワーです。Seat の追加・複製・名前・削除は、マスターにして行います。",
+                               "This Mac is a follower. Add, copy, rename and delete seats as the master."))
+                            .font(.caption)
+                        Spacer(minLength: 8)
+                        Button { model.setRoleByHand(master: true) } label: {
+                            Label(L("マスターにする", "Make master"), systemImage: "crown.fill").font(.caption.weight(.semibold))
+                        }
+                        .buttonStyle(BlenderButtonStyle())
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.15))
+                }
                 if !model.isMaster && model.masterDevices == nil {
                     Text(L("この Mac だけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の Seat はマスターの Mac の Seat Map で見る。",
                            "Showing this Mac only: no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every seat."))
@@ -122,7 +151,7 @@ struct SeatMapView: View {
                 }
                 // Seat Map / Debug as tabs (Akira 2026-12-01): Debug is the control window's Status (per clip).
                 if !embedded {
-                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false)
+                BlenderTabs(items: [(0, "Seat Map"), (1, "Debug")], selection: $tab, spread: false, reorderKey: "seatwin")
                     .padding(.horizontal, 14).padding(.vertical, 8)
                 }
                 if tab == 1 && !embedded {
@@ -133,12 +162,18 @@ struct SeatMapView: View {
                     .padding(.horizontal, 14).padding(.bottom, 12)
                 } else {
                 ScrollView {
-                    if asList { list(devs) } else { cards(devs) }
+                    if asList {
+                        // Narrow panel: the table keeps its columns (header and rows share them) and scrolls sideways.
+                        ScrollView(.horizontal) { list(devs).fixedSize(horizontal: true, vertical: false) }
+                    } else { cards(devs) }
                     loose(devs)
                 }
                 }
             }
         }
+        .background(GeometryReader { g in
+            Color.clear.onAppear { panelWidth = g.size.width }.onChange(of: g.size.width) { panelWidth = $0 }
+        })
         .frame(minWidth: embedded ? 0 : 460, minHeight: embedded ? 0 : 300)
         .background(Color(nsColor: UIColors.base))
     }
@@ -152,32 +187,52 @@ struct SeatMapView: View {
         let known = Set(seats.map(\.name))
         // A machine without a seat counts too (its dot is orange, check 2 N3).
         let issues = devs.filter { $0.issue != nil || $0.seat == nil || !known.contains($0.seat!) }.count
-        return HStack(spacing: 16) {
-            stat("Seats", "\(seats.count)")
+        // Compact by the panel's measured width (not ViewThatFits: with it the cards / list buttons did not
+        // respond, Akira 2026-12-04).
+        return headerRow(devs, seats: seats, filled: filled, errs: errs, issues: issues, compact: panelWidth < 560)
+            .padding(.horizontal, 14).padding(.vertical, 8)
+    }
+
+    /// One line, never wrapped: if the full row does not fit, the compact one drops the stat names and
+    /// the "Seat" word of the add button (Akira 2026-12-04: the header broke into two lines when narrow).
+    private func headerRow(_ devs: [Device], seats: [Seat], filled: Int, errs: [Double], issues: Int, compact: Bool) -> some View {
+        HStack(spacing: compact ? 10 : 16) {
+            stat("Seats", "\(seats.count)", compact: compact)
             // A follower without the master's list hears only itself: the other seats are not "offline", they are unknown.
             let heard = model.isMaster || model.masterDevices != nil
-            stat("Online", heard ? "\(filled)/\(seats.count)" : "—", bad: heard && filled < seats.count)
+            stat("Online", heard ? "\(filled)/\(seats.count)" : "—", bad: heard && filled < seats.count, compact: compact)
             stat("Max error", errs.max().map { String(format: "%.1f ms", $0) } ?? "—",
-                 bad: (errs.max() ?? 0) > Self.errLimit)
+                 bad: (errs.max() ?? 0) > Self.errLimit, compact: compact)
             if issues > 0 {
                 Label("\(issues)", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundColor(.orange).font(.callout.weight(.semibold))
+                    .foregroundColor(.orange).font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
                     .help(L("確かめることがある機器の数", "Machines that need a look"))
             }
             Spacer()
+            // Seats are added, copied, renamed, deleted and switched here (Akira 2026-12-03). The master
+            // alone edits the show's seats; on a follower the buttons say so.
+            Button { masterDo { model.addSeat() } } label: {
+                Group {
+                    if compact { Image(systemName: "plus") } else { Label("Seat", systemImage: "plus") }
+                }.font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
+            }
+            .buttonStyle(BlenderButtonStyle())
+            .disabled(!model.isMaster)
+            .help(model.isMaster ? L("Seat を足す（Mac をもう 1 台使うとき）", "Add a seat (for another Mac)")
+                                 : L("マスターにすると使える", "Available when this Mac is the master"))
             BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
                 .help(L("札で並べる / 一覧で並べる", "Cards / List"))
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
     }
 
-    private func stat(_ title: String, _ value: String, bad: Bool = false) -> some View {
+    private func stat(_ title: String, _ value: String, bad: Bool = false, compact: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Text(title).foregroundColor(.secondary)
+            if !compact { Text(title).foregroundColor(.secondary) }
             Text(value).font(.system(.callout, design: .monospaced).weight(.semibold))
                 .foregroundColor(bad ? .orange : .primary)
         }
-        .font(.callout)
+        .font(.callout).lineLimit(1).fixedSize()
+        .help(title)
     }
 
     // MARK: cards
@@ -187,8 +242,50 @@ struct SeatMapView: View {
             ForEach(Array(model.show.seats.enumerated()), id: \.element.id) { i, seat in
                 card(index: i, seat: seat, devs: devs.filter { $0.seat == seat.name })
             }
+            if model.isMaster { addCard }
         }
         .padding(14)
+    }
+
+    /// The dashed card at the end of the cards: add a seat.
+    private var addCard: some View {
+        Button { masterDo { model.addSeat() } } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "plus").font(.title2.weight(.semibold))
+                Text(L("Seat を足す", "Add seat")).font(.caption)
+            }
+            .foregroundColor(.secondary)
+            .frame(maxWidth: .infinity, minHeight: 90)
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [5, 4])))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(L("Seat を足す（Mac をもう 1 台使うとき）", "Add a seat (for another Mac)"))
+    }
+
+    private func finishRename(_ id: String) {
+        renamingSeat = nil
+        model.renameSeat(id, renameText)
+    }
+
+    /// Adding, copying, renaming and deleting seats change the show, which the master owns: on a
+    /// follower the buttons stay (so they can be found) and say where to do it.
+    private func masterDo(_ f: () -> Void) {
+        if model.isMaster { f() }
+        else { model.notify(L("Seat の追加・複製・名前・削除はマスターの Mac で行う", "Add, copy, rename and delete seats on the master Mac"), seconds: 4) }
+    }
+
+    /// The seat's actions: the ⋯ menu and the right-click menu share it.
+    @ViewBuilder private func seatMenu(_ seat: Seat) -> some View {
+        Button(L("名前を変える", "Rename")) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
+            .disabled(!model.isMaster)
+        Button(L("複製", "Duplicate")) { masterDo { model.duplicateSeat(seat.id) } }
+            .disabled(!model.isMaster)
+        Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(seat.id) }
+            .disabled(seat.id == model.show.seatID)
+        Divider()
+        Button(L("Seat を消す…", "Delete Seat…"), role: .destructive) { masterDo { model.deleteSeat(seat.id) } }
+            .disabled(!model.isMaster || model.show.seats.count < 2)
     }
 
     private func card(index: Int, seat: Seat, devs: [Device]) -> some View {
@@ -199,10 +296,27 @@ struct SeatMapView: View {
         let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
+                if renamingSeat == seat.id {
+                    TextField("", text: $renameText)
+                        .font(.headline)
+                        .focused($renameFocused)
+                        .onSubmit { finishRename(seat.id) }
+                        .onExitCommand { renamingSeat = nil }
+                        .onChange(of: renameFocused) { f in if !f && renamingSeat == seat.id { if FieldEsc.recent { renamingSeat = nil } else { finishRename(seat.id) } } }
+                        .onAppear { renameFocused = true }
+                } else {
+                    Text(seat.name).font(.headline).lineLimit(1)
+                        .onTapGesture(count: 2) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
+                        .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+                }
                 if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
-                Text(seat.name).font(.headline).lineLimit(1)
                 Spacer()
                 Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
+                IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
+                    .disabled(!model.isMaster || model.show.seats.count < 2)
+                Menu { seatMenu(seat) } label: { Image(systemName: "ellipsis") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("Seat の操作", "Seat actions"))
             }
             screens(seat, on: !empty)
             if empty {
@@ -218,6 +332,7 @@ struct SeatMapView: View {
                         dot(d.issue != nil ? .orange : .green)
                         Image(systemName: kindSymbol(d.os)).help(kindName(d.os))
                         Text(d.name + (d.thisMac ? L("（この Mac）", " (this Mac)") : "")).lineLimit(1).truncationMode(.middle)
+                        assignMenu(d)
                     }
                     .font(.caption)
                     HStack(spacing: 10) {
@@ -226,10 +341,18 @@ struct SeatMapView: View {
                         Text("Layers \(layers)")
                     }
                     .font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                    if d.clash, d.issue != nil, d.issue != L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)") {
+                        Text("⚠︎ " + L("同じ Seat に 2 台（予備機なら問題なし）", "two in one seat (fine for a spare)")).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                            .warningHelp("same seat")
+                    }
                     if let s = d.issue {
                         Text("⚠︎ " + s).font(.caption2).foregroundColor(.orange).lineLimit(2)
+                            .warningHelp(s).help(L("押すと、何が起きたかと直し方が出る", "Click to see what happened and how to fix it"))
                     }
                 }
+            }
+            if seat.id != model.show.seatID {
+                IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする（Screen・レイヤー・音がこの Seat のものになる）", "Make this Mac this seat (its screens, layers and sound)")) { model.switchSeat(seat.id) }
             }
         }
         .padding(10)
@@ -240,6 +363,7 @@ struct SeatMapView: View {
                 .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && (model.isMaster || model.masterDevices != nil) ? [5, 4] : []))
         )
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .contextMenu { seatMenu(seat) }
     }
 
     /// The seat's screens as small 16:9 boxes (S1, S2 …), hatched when no machine is in the seat.
@@ -267,43 +391,115 @@ struct SeatMapView: View {
 
     // MARK: list
 
-    private func list(_ devs: [Device]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-            GridRow {
-                ForEach(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"], id: \.self) {
-                    Text($0).foregroundColor(.secondary)
+    /// A list cell with the seat's menu on right-click (Akira 2026-12-03: also in the list).
+    /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
+    /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
+    @ViewBuilder private func assignMenu(_ d: Device) -> some View {
+        if model.isMaster, !d.thisMac, d.os != "linux", model.show.seats.count > 1 {
+            Menu {
+                ForEach(model.show.seats) { st in
+                    Button(L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”")) { model.assignSeat(machine: d.name, seat: st.name) }
+                        .disabled(st.name == d.seat)
                 }
+            } label: { Image(systemName: "arrow.left.arrow.right") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+        }
+    }
+
+    private func menu<V: View>(_ v: V, _ seat: Seat, col: Int? = nil) -> some View {
+        // No gaps between the cells (the grid spacing is 0, the cells carry the padding), so the selected row is
+        // one continuous band (Akira 2026-12-03).
+        // maxHeight too: a cell shorter than its row (text beside the ⇄ / trash buttons) is stretched to the
+        // row's height, so the band has no gaps above or below it.
+        v.padding(.horizontal, 7).padding(.vertical, 3)
+            .lineLimit(1)
+            .frame(width: col.flatMap { ColumnSpec.width(colSpec, $0) }, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
+            .contentShape(Rectangle())
+            .onTapGesture { selectedSeat = seat.id }
+            .contextMenu { seatMenu(seat) }
+    }
+
+    /// The row's two icon buttons, as on the card: make this Mac the seat, delete the seat.
+    private func rowActions(_ seat: Seat) -> some View {
+        menu(HStack(spacing: 4) {
+            IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
+                .disabled(seat.id == model.show.seatID)
+            IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
+                .disabled(!model.isMaster || model.show.seats.count < 2)
+        }, seat)
+        .frame(width: Self.actionsWidth)
+    }
+
+    static let actionsWidth: CGFloat = 70
+
+    /// The Seat column: the name (double-click to rename in place) and the crown at its right.
+    @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool, clash: Bool = false) -> some View {
+        if renamingSeat == seat.id {
+            TextField("", text: $renameText)
+                .focused($renameFocused)
+                .onSubmit { finishRename(seat.id) }
+                .onExitCommand { renamingSeat = nil }
+                .onChange(of: renameFocused) { f in if !f && renamingSeat == seat.id { if FieldEsc.recent { renamingSeat = nil } else { finishRename(seat.id) } } }
+                .onAppear { renameFocused = true }
+                .padding(.horizontal, 7).padding(.vertical, 3)
+        } else {
+            menu(HStack(spacing: 4) {
+                // Icons keep their place at the right of the name and never shrink; the name shortens first.
+                Text(seat.name).foregroundColor(dim ? .secondary : .primary).lineLimit(1).truncationMode(.tail)
+                if crown { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).fixedSize().layoutPriority(1) }
+                if clash {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundColor(.orange).font(.system(size: 10))
+                        .fixedSize().layoutPriority(1)
+                        .warningHelp("same seat")
+                        .help(L("同じ Seat に 2 台。押すと説明", "Two in one seat. Click for details"))
+                }
+            }, seat, col: 0)
+            .onTapGesture(count: 2) { selectedSeat = seat.id; masterDo { renameText = seat.name; renamingSeat = seat.id } }
+            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+        }
+    }
+
+    private func list(_ devs: [Device]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(Array(["Seat", L("機器", "Machine"), L("種類", "Kind"), "Role", "Error", "Version", "Screens"].enumerated()), id: \.offset) { i, t in
+                    ColumnTitle(title: t, index: i, count: 7, spec: $colSpec, fill: true)
+                }
+                // The buttons' column: same width as the rows' cells, so nothing shifts.
+                Color.clear.frame(width: Self.actionsWidth, height: 1)
             }
             Divider().gridCellUnsizedAxes(.horizontal)
             ForEach(model.show.seats) { seat in
                 let ds = devs.filter { $0.seat == seat.name }
                 if ds.isEmpty {
                     GridRow {
-                        Text(seat.name).foregroundColor(.secondary)
-                        HStack(spacing: 5) { dot(.gray); Text("—") }
-                        Text("—"); Text("—"); Text("—"); Text("—")
-                        Text("\(seat.outputs.count)")
+                        seatNameCell(seat, crown: false, dim: true)
+                        menu(HStack(spacing: 5) { dot(.gray); Text("—") }, seat, col: 1)
+                        menu(Text("—"), seat, col: 2); menu(Text("—"), seat, col: 3); menu(Text("—"), seat, col: 4); menu(Text("—"), seat, col: 5)
+                        menu(Text("\(seat.outputs.count)"), seat, col: 6)
+                        rowActions(seat)
                     }
                     .foregroundColor(.secondary)
                 }
                 ForEach(ds) { d in
                     GridRow {
-                        HStack(spacing: 4) {
-                            if d.master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)) }
-                            Text(seat.name)
-                        }
-                        HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle) }
-                        Text(kindName(d.os))
-                        Text(d.master ? "Master" : "Follower")
-                        Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
-                            .font(.system(size: 11, design: .monospaced))
-                        Text(d.issue.map { "⚠︎ " + $0 } ?? d.ver).foregroundColor(d.issue != nil ? .orange : .primary).lineLimit(1)
-                        Text("\(seat.outputs.count)")
+                        seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
+                        menu(HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }, seat, col: 1)
+                        menu(Text(kindName(d.os)), seat, col: 2)
+                        menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
+                        menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
+                            .font(.system(size: 11, design: .monospaced)), seat, col: 4)
+                        menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat, col: 5)
+                        menu(Text("\(seat.outputs.count)"), seat, col: 6)
+                        if ds.first?.id == d.id { rowActions(seat) } else { menu(Color.clear.frame(width: 1, height: 1), seat).frame(width: Self.actionsWidth) }
                     }
                 }
             }
         }
-        .font(.caption)
+        .font(.caption).lineLimit(1)
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -321,10 +517,11 @@ struct SeatMapView: View {
                         dot(.orange)
                         Image(systemName: kindSymbol(d.os))
                         Text(d.name).lineLimit(1)
+                        assignMenu(d)
                         Text(d.seat.map { L("Seat「\($0)」は展示に無い", "seat \"\($0)\" is not in this show") }
-                             ?? L("Seat を言っていない（古い版か、別の展示）", "says no seat (old version or another show)"))
+                             ?? L("Seat 未選択（Seat を言っていない。古い版か、別の展示も）", "no seat chosen (names no seat: an old version or another show)"))
                             .foregroundColor(.secondary)
-                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1) }
+                        if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) }
                     }
                     .font(.caption)
                 }

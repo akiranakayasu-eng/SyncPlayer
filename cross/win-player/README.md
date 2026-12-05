@@ -29,7 +29,7 @@ win-player <show.syncshow> [--seat B] [--size 1920x1080] [--name NAME] [--local]
   then `audio_err_ms,audio_delay_ms,audio_jumps`, empty while nothing is heard).
 - Only one follower per PC can listen on UDP 47800: close `follow.exe` first.
 - First run: Windows Firewall asks to allow the app; press Allow (private networks). This covers
-  UDP 47800/47801 and, when this PC is the master, TCP 47802 (show sharing and the device list): if
+  UDP 47800/47801 and, when this PC is the master, TCP 47802 (show and footage sharing, device list): if
   it is not allowed, followers keep their own shows and see only themselves. If it was
   cancelled, the Block rule is tied to the exe's path; copying the exe to another folder (e.g.
   `dist\`, ignored by git) asks again.
@@ -185,13 +185,42 @@ names). Differences: the offered name ends in "-まとめ" (beside the show), "S
 **A zip or folder made here has not been opened on a Mac yet.**
 
 ## Show sharing (docs/protocol.md; added 2026-12-01)
-As the master this PC serves its open show (not the movies) on TCP 47802; a follower fetches it when
+As the master this PC serves its open show (the movies apart: next section but one) on TCP 47802; a follower fetches it when
 it changes, so a seat added on the master appears on the followers. The copy is kept in
 `%APPDATA%\SyncPlayer\received`, movies and masks are looked up by file name in the folder of this
 PC's own show, the own show file is never written, and the next start opens the own show again.
 The seat stays when the show is the same one. Checked on real machines 2026-12-02: two Windows
 PCs, and NAKA-MOUSE ↔ Pro (Mac 0.3.8-dev, 1c1dcc3) both ways, iPad 0.2.2 receiving too. A connection
 is closed 3 s after it opens, however slowly the other side reads or writes.
+
+## Footage sharing, follower side (docs/protocol.md "Footage sharing"; added 2026-12-02)
+While this PC follows a master whose show it has received, it asks the master (TCP 47802) for the
+list of movies and masks and fetches what it lacks or has another copy of (`getfootage.rs`; the
+list and the download are in `cross/proto/src/footage.rs`, which Mac, iOS and the Pi box may copy).
+- Fetched files are kept in `%APPDATA%\SyncPlayer\footage` and looked for first, then next to this
+  PC's own show. A file already there (same size and SHA-256) is never fetched again.
+- A file comes to `<name>.part` (a break is continued with `Range`), is checked for size and
+  SHA-256, and only then becomes `<name>.new`. Nothing is half written under the real name.
+- A movie this PC lacks is put in place at once and the show is read again. A newer copy of a movie
+  that is playing is fetched at no more than 8 MB/s and swapped at the next loop point (the movie's
+  player stops, the file is renamed, the show is read again; about a second of stall on that movie
+  only, the other clips go on). A file that Windows still holds is tried again at the next loop point.
+- The ping's status says `素材が壊れている: name` (hash mismatch) or `容量不足: name` (size + 1 GB
+  must fit); a name the master does not offer shows as `素材がない` as before. The status text shows
+  the progress. Nothing is deleted because the master does not list it.
+- Not yet checked against a Mac master with footage, or between two PCs.
+
+## Footage sharing, master side (added 2026-12-04)
+As the master this PC lists the movies and masks of its open show (`GET /footage`) and sends each
+(`GET /footage/<name>`, `HEAD`, one `Range`), on the same TCP 47802 (`cross/proto/src/serve_footage.rs`).
+- Only those files, by file name; no paths and no folder listing. Of two files with one name, the
+  first. A file that is not there yet is looked for next to the show and listed once it arrives.
+- SHA-256 is computed in the background, with a pause after each megabyte; until then the row has no
+  hash and the follower waits. A file changed on disk is hashed again.
+- At most 4 file downloads at once (one more: 503, `Retry-After: 5`); the list, the show and the
+  device list still answer. A transfer with no progress for 10 s is closed; no limit on the total.
+- Checked on NAKA-MOUSE (2026-12-04) with a master and a follower on the one PC. Not yet checked with
+  a Mac follower or two PCs.
 
 **No key (read before an exhibition).** Anyone on the same network can send a beacon that names
 another show, and every follower will switch to it (it cannot reach files outside the footage

@@ -1,5 +1,7 @@
 # SyncPlayer
 
+日本語 | [English](#english)
+
 10 台ほどの Mac で映像を同期再生するソフト（常設の展示や公演向け）。各 Mac が手元のファイルを再生し、LAN の UDP だけで時間を合わせる。どの Mac もマスターにもフォロワーにもなれる。
 
 v0.3 から、1 台で複数の映像を重ねて出せる。版ごとの違いは [版の履歴](CHANGELOG.md) にある。
@@ -8,6 +10,12 @@ v0.3 から、1 台で複数の映像を重ねて出せる。版ごとの違い�
 - **Screen**: ディスプレイごとの窓。ノート PC 1 台から、つないだ外部ディスプレイの数だけ（MacBook Air の M1・M2 は外部 1 枚）。全画面にも窓にもできる。
 - **レイヤー**: Screen の中に映像を重ねて並べる。レイヤーごとに位置・大きさ・回転、切り取りとぼかし、マスク、四隅、曲面メッシュ、不透明度をかける。エッジブレンドは Screen ごと（その Screen のすべてのレイヤーに効く）。「4 分割などに並べる」で格子に並べられる。
 - **ショー**: 上の全部を 1 つの `.syncshow` ファイルに保存する。ダブルクリックで開ける。
+
+v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.md)）:
+
+- **Slice**（映像の一部を、別の映像のように使う。以前は「Cut」と呼んでいた）: レイヤーが 1 つずつ持つ。四角か、描いた多角形・ベジェの形で切り抜く。Properties の「Slice」の行で足す・消す。
+- **Seat**（展示の中の 1 台ぶんの役割）: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めた。別の Seat の Screen を、マスターのまま編集できる（編集中は緑の帯と「戻る」ボタンが出る）。
+- **新規ショー／いまのショーをクリア**（ファイルメニュー）、**保存場所の指定**、Layers・Footage の空白からドラッグして四角く選ぶ操作。
 
 ## しくみ
 
@@ -50,7 +58,7 @@ Mac 版のマスターに合わせて映像を出す Windows 版（`cross/win-pl
 
 1. [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) から `SyncPlayer-<版>-Windows.zip` をダウンロードし、右クリック →「すべて展開」。中の `SyncPlayer.exe` `ffmpeg.exe` `ffprobe.exe` は同じフォルダに置いたままにする。
 2. `SyncPlayer.exe` をダブルクリック。初めてのときだけ「Windows によって PC が保護されました」と出る（署名をしていないため）。**「詳細情報」→「実行」**を押す。zip が開けないときは zip の「プロパティ」で「許可する」にチェックしてから展開し直す。
-3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーの配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
+3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーと素材の配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
 4. 開く `.syncshow` を選ぶ。次からは前のショーを自動で開く。
 5. ノートン（Avast 系）などが、同梱の `ffmpeg.exe` `ffprobe.exe` や `SyncPlayer.exe` を「脅威」「詳しく調査が必要」と止めることがある（署名のない exe は評判がまだ無く、ふるまい検査の誤検知になりやすい。zip は GitHub Actions で公開ソースから組み立てている）。止められたら次のとおり。
    - zip の SHA256 を Releases の `.sha256` と照らし合わせて、本物か確かめる: PowerShell で `Get-FileHash .\SyncPlayer-0.2.0-Windows.zip`（版は読み替える）。
@@ -94,13 +102,14 @@ swift build -c release
 | O / L | 次の Screen／次のレイヤーを選ぶ |
 | ⌘O / ⌘S | ショーを開く／保存 |
 | ⌘Z / ⇧⌘Z | 1 つ前に戻す／やり直す（文字の欄では、その欄の取り消し） |
+| ⌘C / ⌘V | Layers で選んだレイヤーを複製（元の手前に重なる）。文字の欄では文字のコピー／貼り付け |
 | N | この Mac の名前・ディスプレイの番号・Screen の名前を、Screen のまん中に大きく出す／消す（設営のとき、どのディスプレイがどれかを見分ける）。マスターで押すと全台に出る（そのあいだフォロワー側では消せない。展示中にマスターで押すと全台の映像に重なるので注意） |
 | I / H | 情報の表示／キー一覧（全画面の Screen では、情報は標準で隠れている） |
 | F / D | 全画面／次のディスプレイへ |
 | A | この Mac で音を出す／消す（ショーに保存され、次の起動でも同じ。決めていなければ `--master` を付けて起動した台だけ音を出す。`--audio` / `--mute` はその起動だけ上書き） |
 | G | 確認用の格子 |
-| E / W | 選んだレイヤーの四隅の変形／曲面メッシュの編集（点をドラッグ、Tab で次の点、矢印で 1 px、shift で 10 px、esc で終える。編集中にほかのレイヤーを押すと、同じ編集のまま切り替わる） |
-| B | 選んだレイヤーの枠をプレビューに出す／消す（既定は出す。プロジェクターには出ない） |
+| E | 選んだレイヤーの変形（素材の中をドラッグで移動、角の外で回転、角の点で四隅。⇧ か ⌥ を押しながら角の点をドラッグで、縦横比を保って全体を拡大縮小。Tab で次の点、矢印で 1 px、shift で 10 px、esc で終える。編集中にほかのレイヤーを押すと、同じ編集のまま切り替わる） |
+| W / B | 曲面メッシュ＋Bezier の編集（W と B は同じ。押した点のハンドルが出る。0 でハンドルを自動に戻す） |
 | + − / [ ] | 選んだレイヤーの大きさ／回転（shift で大きく） |
 | 0 | 戻す（編集中はその変形、ほかは位置・大きさ・回転） |
 | ⌘O / ⌘S | 展示のファイルを開く／別名で保存 |
@@ -157,5 +166,133 @@ swift build -c release
 - 知らせに認証はない。閉じた LAN（公演や展示の専用ネットワーク）で使う前提で、同じネットワークの誰でも再生を操作できる。
 
 ## ライセンス
+
+MIT
+
+---
+
+## English
+
+**SyncPlayer** plays video in sync on about 10 Macs (for permanent exhibitions and live shows). Each Mac plays its own local copy of the files, and only UDP on the LAN is used to align time. Any Mac can be the master or a follower. A Windows follower player is also available.
+
+Since v0.3, one Mac can output several videos layered together. See the [CHANGELOG](CHANGELOG.md) for differences between versions (the changelog is currently in Japanese, with English summaries for recent versions).
+
+- **Footage (clips):** the video files used in a show. Add as many as you like.
+- **Screen:** one window per display. From a single laptop up to as many external displays as are connected (an M1/M2 MacBook Air supports one external display). Each can be fullscreen or windowed.
+- **Layers:** videos stacked inside a Screen. Each layer has position, size, rotation, crop and feather, mask, four-corner warp, curved mesh and opacity. Edge blending is set per Screen (it affects all layers in that Screen). "Arrange in a grid" tiles layers (for example 2x2).
+- **Show:** everything above is saved in a single `.syncshow` file that opens by double-click.
+
+Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
+
+- **Slice** (use part of a video as if it were a separate video; formerly called "Cut"): each layer owns one. Cut out with a rectangle or a drawn polygon / Bezier shape; add or remove it on the "Slice" row in Properties.
+- **Seat** (one machine's role in an installation): adding, duplicating, renaming and deleting Seats is gathered in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
+- **New Show / Clear This Show** (File menu), **choosing where data is stored**, and box selection by dragging from the empty area of Layers and Footage.
+
+### How it works
+
+1. **Clock alignment:** a follower sends round-trip queries to the master and, from the 5 fastest round trips within roughly the last minute, computes "master clock minus own clock" (the same idea as NTP).
+2. **Scheduled start:** every 0.2 s the master announces "at time T on the master clock, play from P seconds". Each Mac converts that to its own clock and schedules playback with `AVPlayer.setRate(_:time:atHostTime:)`.
+3. **Drift correction:** playback runs on the host clock (`AVPlayer.sourceClock`). Every 0.05 s the current and expected positions are compared; if the average error exceeds 4 ms (or a single sample exceeds 40 ms) playback is rescheduled. Changing the playback rate is avoided because AVPlayer stalls for about 10 ms.
+4. **Looping:** two players alternate and the next loop is scheduled exactly at the seam, so playback does not stall.
+   By default everything loops together: all videos on all Macs jump back to the start at the same moment, at the length of the longest video (or a length you set). Shorter videos hold on their last frame. Videos that differ by a single frame still restart together. When switched off, each video loops by its own length.
+   The longest length is determined automatically from the lengths reported by followers. If the Mac with the longest video is unheard for 5 minutes, it shrinks to the remaining Macs' length. For exhibitions, it is safest to type a fixed number of seconds into "Length" in the control window.
+5. **Switching roles:** pressing M makes this Mac the master and continues the current playback. The previous master hears the new master's announcements and automatically becomes a follower (the newer master wins).
+6. **Display:** frames are handed to the GPU in YUV (8-bit; 4:2:2 for ProRes 422, 4:4:4 for ProRes 4444, otherwise 4:2:0, with fallback to a simpler format on Macs that cannot receive it) and drawn with Metal. The color matrix follows the video's tags (if untagged: BT.601 below 720 lines, otherwise BT.709; HDR brightness is not matched). Corner, mesh, position, size and rotation are applied on a fine triangle grid, while crop, feather, edge blend and the test grid are computed per pixel. Sync timing is not touched.
+
+### Download and use (macOS)
+
+1. Download `SyncPlayer-<version>-macOS.zip` from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) and double-click to unzip. Move the resulting `SyncPlayer <version>.app` to Applications and trash the previous version (macOS 13 or later; Apple silicon and Intel).
+2. The first launch is blocked by macOS because the app is not notarized by Apple (older versions). On macOS 15 or later: double-click, press "Done", open System Settings -> Privacy & Security, press "Open Anyway" next to the SyncPlayer message and enter your password. See the Japanese section above for the exact steps on each macOS version.
+3. Keep **all Macs on the same version** (a Mac on v0.2 does not understand the shared loop). Versions are compared including the build (e.g. "0.3 (77a15b9)"); mixing a Release build with a locally built one shows "version mismatch". Builds up to v0.3.2 do not send their version and show as "old version".
+4. Put video files in the same folder as the show file: the show then opens on another Mac as is (if the footage is missing at its original location, the folder next to the show is searched).
+5. Loop settings (loop together / length) come from the master's show; keep them identical on all Macs.
+
+**Samples:** `SyncPlayer-<version>-samples.zip` (from v0.3.3) is a separate download containing 10 sample videos with sound (1280x720, 30 fps, 20 s; the picture change and sound happen at the same instant so you can judge sync between Macs by eye and ear), a round-mask sample, 10 short Runway videos with clear sound, and 7 ready-to-open shows. Use the folder as is, without renaming; copy the whole folder to every Mac when testing with several. The videos can be regenerated with `tools/make-samples.sh` (ffmpeg).
+
+### Windows version
+
+A Windows player (`cross/win-player`) follows a Mac master. It is distributed unsigned.
+
+1. Download `SyncPlayer-<version>-Windows.zip` from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest), right-click -> Extract All. Keep `SyncPlayer.exe`, `ffmpeg.exe` and `ffprobe.exe` in the same folder.
+2. Double-click `SyncPlayer.exe`. The first time, Windows shows "Windows protected your PC" (because the app is unsigned): choose **More info -> Run anyway**. If the zip will not open, tick "Unblock" in the zip's Properties and extract again.
+3. Allow the firewall prompt for "Private networks". UDP 47800/47801 (time sync) and, for a master, TCP 47802 (show and footage distribution / device list) are used. Without this, followers cannot find the master.
+4. Choose a `.syncshow`; later launches reopen the previous show.
+5. Some antivirus products (e.g. Norton/Avast family) may block the bundled `ffmpeg.exe`, `ffprobe.exe` or `SyncPlayer.exe` as a threat or "needs investigation" (unsigned executables have no reputation yet; false positives are common). The zip is built by GitHub Actions from public source. If blocked: verify the zip's SHA256 against the `.sha256` file in Releases (`Get-FileHash .\SyncPlayer-0.2.0-Windows.zip` in PowerShell), restore the file from the antivirus history and add the extracted `SyncPlayer` folder to its exclusions. Code signing needs a certificate, which has not been purchased yet.
+
+**Warning: there is no authentication or encryption.** Use only on a closed, dedicated LAN (not connected to the internet, with no unrelated devices). Do not use it on campus or public networks. See `cross/win-player/README.md` for details. The Windows player speaks the same protocol version as the Mac app (`docs/protocol.md`), so keep all machines on matching versions.
+
+### Command line
+
+To build it yourself, run `tools/make-app.sh` to create `build/SyncPlayer <version> <commit>.app` (`UNIVERSAL=1` also builds for Intel). Distribution zips are built by the GitHub Actions release workflow. On launch the app starts as a follower (press M to become master) and opens the previous show (the first time, a footage picker appears).
+
+```
+swift build -c release
+.build/release/SyncPlayer --master   movie.mov
+.build/release/SyncPlayer --follower movie.mov
+.build/release/SyncPlayer --show exhibition.syncshow
+```
+
+Passing a video swaps only the footage while keeping the previous show's layout (when the number of videos matches); a launch with a video argument does not write to the show file (for testing). Test video (60 fps, 20 s, with frame numbers): `tools/make-test-video.sh` (needs ffmpeg with drawtext; `DUR=150 tools/make-test-video.sh` changes the length).
+
+Options: `--show FILE`, `--name NAME`, `--seat NAME`, `--fullscreen`, `--screen 1`, `--audio` / `--mute`, `--to 192.168.1.23` (add a destination for the master's announcements on LANs where broadcast does not pass; repeatable), `--broadcast 192.168.1.255`, `--log` (one line per interval: offset, resync count, displayed/dropped frames, render fps), `--log-interval 0.1`, `--autoplay 2`, `--quit-after 60`, `--select-clip 1` (test), `--switch-after 30` (test: switch role after 30 s), `--bgra` (test: legacy BGRA frames), `--frames 420v` (test: force one frame format: `420v`, `422v`, `x422`, `BGRA`).
+
+### Keys
+
+| Key | Action |
+|---|---|
+| space | Play / stop (master) |
+| R | Go to start (master) |
+| Up / Down | Start / 3 s before the end (master) |
+| Left / Right | Step one frame back / forward while paused (shift: 1 s; master) |
+| Cmd+/ | Key list |
+| M | Master <-> follower |
+| S | Show / hide the control window (also over fullscreen Screens) |
+| Cmd+, | Settings (appearance, language, whether to show the check window) |
+| O / L | Select next Screen / next layer |
+| Cmd+O / Cmd+S | Open / save show |
+| Cmd+Z / Shift+Cmd+Z | Undo / redo |
+| N | Show this Mac's name, display number and Screen name large in the middle of the Screen (to identify displays during setup). Pressed on the master it appears on all Macs and followers cannot clear it, so be careful during an exhibition. |
+| I / H | Info overlay / key list (info is hidden by default on fullscreen Screens) |
+| F / D | Fullscreen / move to next display |
+| A | Sound on/off for this Mac (saved in the show; if undecided, only a Mac started with `--master` plays sound) |
+| G | Test grid |
+| E | Transform the selected layer (drag inside to move, outside a corner to rotate, a corner point for the four-corner warp; hold Shift or Option while dragging a corner point to scale the whole layer with its aspect kept. Tab: next point, arrows: 1 px, shift: 10 px, esc: finish) |
+| W / B | Curved mesh + Bezier editing (W and B are the same; the picked point shows its handles; 0 resets the handles) |
+| + - / [ ] | Scale / rotate the selected layer (shift: larger steps) |
+| 0 | Reset (the warp while editing, otherwise position/size/rotation) |
+| Shift+Cmd+E | Collect media |
+| Shift+Cmd+M | Seat Map (all Seats and devices) |
+| Q (Cmd+Q) | Quit |
+
+**Exhibition use:** a fullscreen Screen shows only video; the mouse pointer is hidden over it (except while editing corners/mesh) and status text appears only after pressing I. Fullscreen Screens sit above the control window, the menu bar and the Dock; use S to bring the control window forward.
+
+**Restoring state after restart (unattended exhibitions):** in the Setup tab, set per Mac: "Open SyncPlayer at login" (a macOS login item; with automatic login enabled the app opens as soon as the Mac is powered on) and "Make this Mac the exhibition master" (turn on for **exactly one** Mac; it then starts as master and auto-plays 3 s after launch. This setting is stored per Mac, not in the show file). All other Macs need nothing: they start as followers and follow the master. Install SyncPlayer in Applications before enabling login launch.
+
+Startup order: if followers start first they wait paused and join within seconds once the master starts; if the master starts first it begins playing after 3 s and late followers jump in at the current position; if only the master restarts during an exhibition, followers keep playing on the old schedule and then all Macs realign to the master. Enabling "exhibition master" on two Macs makes the later one win and every Mac restarts from the beginning.
+
+One-time macOS setup for exhibition Macs: automatic login (not available with FileVault), automatic start after power failure (desktop Macs), turn off automatic software-update installation, silence notifications (Focus mode). There is no auto-restart on crash yet: reopen SyncPlayer by double-click and the previous state returns. The screen does not dim or sleep while playing or while a fullscreen Screen exists. Put footage on the internal disk (external disks may not be mounted at login).
+
+**Masks:** overlay a black-and-white image on a layer (white visible, black hidden, gray half; "invert" reverses). The image covers the whole video frame (before crop) and moves/deforms with the layer; use the same aspect ratio as the video (PNG, JPEG, ...). Put it in the show's folder to carry it between Macs. Redrawn images reload in about 2 s. Transparent areas count as black. EXIF orientation is ignored. A missing or unreadable mask shows no mask and a red warning.
+
+**Audio:** whether to play sound (A key) and which video's sound is saved per Seat in the show.
+
+**Writing show files by hand:** layer coordinates such as `corners` use 0 at the lower left and 1 at the upper right of the Screen (y points up).
+
+**Control window:** the top row shows a status badge (green = playing in sync, gray = stopped, orange = needs attention, with a warning mark and short reason), this Mac's role, sound, open/save, transport buttons, a click-to-type time and loop length (After Effects style: "200" = 2 s; drag left/right to change, shift for fine steps), a position slider and "loop together". The left side has Screens (Screens and layers) and Footage tabs; the center holds the preview and detailed status; the right side has Properties / Setup / Guide tabs (Guide is a 4-step checklist: run on one Mac -> build screens -> sync several Macs -> exhibition setup). "Open practice show" generates 4 numbered videos and a round-mask sample and opens them. Window color (Light/Dark) and language (English/Japanese) are set under "This Mac". Settings are stored per Mac in `~/Library/Application Support/SyncPlayer/`.
+
+**Ports:** UDP 47800 (announcements) and 47801 (clock). Only one master per Mac.
+
+### Known limitations
+
+- Display refresh timing cannot be aligned, so up to one frame of difference remains.
+- Footage with little inter-frame compression is recommended (ProRes, or H.264 with every frame a keyframe); slow seeks can miss the scheduled start. HAP is not supported.
+- Displays are remembered by index; if the connection order changes, a Screen may appear on a different display.
+- When the master and the footage name differ, a note appears in the follower's detailed status; it does not affect playback.
+- A second master window on the same Mac is not possible (one port).
+- On LANs where broadcast does not pass, give every Mac the same `--to` list (all IPs) so announcements reach everyone whichever Mac becomes master.
+- Clock drift rate is not estimated: round-trip-short samples from the last 60 s are averaged, so Macs with differing clock rates diverge slowly and are corrected by rescheduling once the error exceeds 4 ms.
+- Announcements are unauthenticated. Use a closed LAN dedicated to the show; anyone on the same network can control playback.
+
+### License
 
 MIT

@@ -49,14 +49,38 @@ impl App {
     pub fn set_doc(&mut self, doc: Value) -> bool {
         // This PC's seat by id: renamed, it goes on under its new name; removed, the first one.
         let seats = doc["seats"].as_array();
-        let name = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["name"].as_str()).map(String::from);
-        match Loaded::build(self.path.clone(), doc, name.as_deref(), self.args.w, self.args.h) {
+        let id = seats.and_then(|a| a.iter().find(|s| s["id"] == self.seat_id.as_str()).or_else(|| a.first())).and_then(|s| s["id"].as_str()).map(String::from);
+        // the seat looked at stays while it is there (Mac #173)
+        let view = self.other.as_ref().map(|o| o.seat_id.clone());
+        match Loaded::build_viewing(self.path.clone(), doc, id.as_deref(), view.as_deref(), self.args.w, self.args.h) {
             Ok(l) => {
                 self.update_show(l);
                 self.store.due = Some(Instant::now() + AFTER);
                 true
             }
             Err(e) => { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); self.notify(t); false }
+        }
+    }
+
+    /// Shows and edits another seat's Screens here (None or this PC's seat: its own again), while
+    /// this PC goes on playing its own seat (Mac #148/#173). Nothing is written.
+    pub fn view_seat(&mut self, id: Option<String>) {
+        let id = id.filter(|i| *i != self.seat_id);
+        if id == self.other.as_ref().map(|o| o.seat_id.clone()) { return; }
+        let own = self.seat_id.clone();
+        match Loaded::build_viewing(self.path.clone(), self.doc.clone(), Some(&own), id.as_deref(), self.args.w, self.args.h) {
+            Ok(l) => {
+                self.update_show(l);
+                self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+                (self.handle, self.handle_drag, self.cut_path_on, self.cut_drag) = (0, None, false, None);
+                self.cut_picks.clear();
+                let t = match &self.other {
+                    Some(o) => if self.prefs.japanese { format!("Seat「{}」の Screen を編集します（再生はこの PC の Seat のまま）", o.seat_name) } else { format!("Editing seat \"{}\"'s screens (this PC keeps playing its own seat)", o.seat_name) },
+                    None => self.tr("この PC の Seat に戻りました", "Back to this PC's seat"),
+                };
+                self.notify(t);
+            }
+            Err(e) => { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); self.notify(t); }
         }
     }
 
@@ -93,9 +117,10 @@ impl App {
         let mut doc = self.doc.clone();
         if let Ok(mut disk) = edit::read(&path) {
             if edit::normalize(&mut disk).is_ok() && disk["id"] == doc["id"] {
-                let mine = edit::for_file(&doc, &self.seat_name);
-                if edit::for_file(&self.store.base, &self.seat_name) != edit::for_file(&disk, &self.seat_name) && disk != mine {
-                    doc = edit::merge_from_disk(&self.store.base, &doc, &disk, &self.seat_name);
+                // by id: this PC's seat may have another name here or in the file
+                let mine = edit::for_file(&doc, &self.seat_id);
+                if edit::for_file(&self.store.base, &self.seat_id) != edit::for_file(&disk, &self.seat_id) && disk != mine {
+                    doc = edit::merge_from_disk(&self.store.base, &doc, &disk, &self.seat_id);
                 }
             }
         }
@@ -106,7 +131,7 @@ impl App {
                 Err(e) => { let t = format!("{}: {e}", self.tr("控えを作れないので書いていません", "Not written: no backup could be made")); return self.notify(t); }
             }
         }
-        match edit::write(&path, &edit::for_file(&doc, &self.seat_name)) {
+        match edit::write(&path, &edit::for_file(&doc, &self.seat_id)) {
             Ok(()) => {
                 if doc != self.doc { let d = doc.clone(); self.set_doc(d); self.store.due = None; }
                 self.store.base = doc;
@@ -128,18 +153,72 @@ impl App {
             }
         }
         let name = to.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        match edit::write(&to, &edit::for_file(&doc, &self.seat_name)) {
+        match edit::write(&to, &edit::for_file(&doc, &self.seat_id)) {
             Ok(()) => {
                 self.path = to;
                 self.store.base = doc.clone();
                 self.set_doc(doc);
                 self.store.due = None;
                 self.store.backed_up.insert(self.path.clone()); // just made here
-                if !self.args.local { crate::memory::remember(&self.path, &self.seat_name); }
+                if !self.args.local {
+                    crate::memory::remember_show(&self.path);
+                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_id, &self.seat_name); }
+                }
                 let t = format!("{}: {name}", self.tr("保存", "Saved"));
                 self.notify(t);
             }
             Err(e) => { let t = format!("{}: {e}", self.tr("保存できませんでした", "Could not save")); self.notify(t); }
+        }
+    }
+
+    /// A copy of the show in use, in %APPDATA%\SyncPlayer\backups, before something that cannot be taken
+    /// back (Mac #209 backUpShow): `tag`-<seconds>.syncshow.
+    fn keep_copy(&self, tag: &str) -> Result<PathBuf, String> {
+        let dir = backups_folder().unwrap_or_else(|| std::env::temp_dir().join("SyncPlayer").join("backups"));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let to = dir.join(format!("{tag}-{secs}.syncshow"));
+        edit::write(&to, &self.doc)?;
+        Ok(to)
+    }
+
+    /// Clear This Show (Mac #209): layers, Slices, seat settings and sounds go, the Footage stays; one undo step.
+    pub fn clear_show(&mut self) {
+        if let Err(e) = self.keep_copy("before-clear") { let t = format!("{}: {e}", self.tr("控えを作れないのでクリアしていません", "Not cleared: no copy could be kept")); return self.notify(t); }
+        self.view_seat(None);
+        let seat = self.seat_id.clone();
+        self.change(Change::ClearShow { seat });
+        self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+        let t = self.tr("クリアしました（Ctrl+Z で元に戻す）", "Cleared (Ctrl+Z to undo)");
+        self.notify(t);
+    }
+
+    /// New Show (Mac #209): an empty show in its own file (%APPDATA%\SyncPlayer\shows); the show in use is
+    /// written, kept as a copy, and its file is left as it is. Undo starts again from here.
+    pub fn new_show(&mut self) {
+        self.save_now();
+        if let Err(e) = self.keep_copy("before-new") { let t = format!("{}: {e}", self.tr("控えを作れないので新規にしていません", "No new show: no copy could be kept")); return self.notify(t); }
+        self.view_seat(None);
+        let doc = edit::emptied(&self.doc, &self.seat_id, false);
+        let dir = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("shows")).unwrap_or_else(|| std::env::temp_dir().join("SyncPlayer").join("shows"));
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let to = dir.join(format!("new-{secs}.syncshow"));
+        match std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display())).and_then(|_| edit::write(&to, &doc)) {
+            Ok(()) => {
+                self.path = to;
+                self.store.restart(doc.clone());
+                self.store.backed_up.insert(self.path.clone()); // made here
+                self.set_doc(doc);
+                self.store.due = None;
+                self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+                if !self.args.local {
+                    crate::memory::remember_show(&self.path);
+                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_id, &self.seat_name); }
+                }
+                let t = self.tr("新規ショーを作りました", "Made a new show");
+                self.notify(t);
+            }
+            Err(e) => { let t = format!("{}: {e}", self.tr("新規ショーを作れませんでした", "Could not make a new show")); self.notify(t); }
         }
     }
 
@@ -153,7 +232,7 @@ impl App {
             match replace {
                 Some(clip) => self.change(Change::ReplaceClip { clip, path: paths[0].clone() }),
                 None => {
-                    let screen = self.screens.get(self.screen_index()).map(|s| s.id.clone()).unwrap_or_default();
+                    let screen = self.chosen_screen().map(|s| s.id.clone()).unwrap_or_default();
                     self.change(Change::AddClips { screen, paths })
                 }
             }

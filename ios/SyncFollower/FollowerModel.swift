@@ -2,13 +2,24 @@ import Foundation
 import AVFoundation
 import UIKit
 
-/// iOS follower, stage 2: follows a Mac SyncPlayer master (protocol 1, docs/protocol.md), opens a
-/// .syncshow from Documents, is one seat of it (chosen and remembered per show), and plays that seat's
-/// first Screen: its layers (order, visible, opacity) and sound. No warp / crop / mask / blend yet.
+/// iOS player: follows a SyncPlayer master (protocol 1, docs/protocol.md) or is the master itself (Master
+/// button, 0.3.0), opens a .syncshow from Documents, is one seat of it (chosen and remembered per show), and
+/// plays that seat's first Screen: its layers (order, visible, opacity) and sound. No warp / crop / mask / blend yet.
 final class FollowerModel: ObservableObject {
-    static let version = "0.2.2-ios"
+    static let version = "0.3.0-ios"
 
-    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double }
+    /// What the shared Master needs from this player: the seat's clips and the schedule it plays by.
+    final class Clock: MasterClock {
+        var schedule: Schedule?
+        var clockOffset: () -> Double? = { 0 }
+        var clips: () -> [ClipNode] = { [] }
+        var longest: Double { clips().map(\.duration).max() ?? 0 }
+        var duration: Double { (schedule?.cycle ?? 0) > 0 ? schedule!.cycle! : longest }
+        func timeline(atLocal h: Double) -> Double? { schedule?.timeline(local: h, offset: clockOffset() ?? 0) }
+        func currentPosition() -> Double { timeline(atLocal: hostNow()) ?? 0 }
+    }
+
+    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double; var cut: ShowFile.Cut? = nil }
 
     @Published var status = "Waiting for a master…"
     @Published var detail = ""
@@ -22,6 +33,21 @@ final class FollowerModel: ObservableObject {
     @Published var layers: [LayerView] = []
     /// One line per layer for the info panel (front first), so the seat's content is visible.
     @Published var layerInfo: [String] = []
+    /// This device is the master (Master button): it keeps the schedule, the others follow it.
+    @Published var isMaster = false
+    @Published var masterPlaying = false
+
+    private var master: Master?
+    private let masterClock = Clock()
+    private let finder = MasterFinder()
+    private var amMaster = false            // guarded by lock (read on the network queue)
+    private var nextHello = 0.0
+    // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
+    private let footage = FootageFetcher()
+    private var footageWants: [FootageFetcher.Want] = []
+    private var footageStatus: String?
+    /// Different movies that are complete and wait for the loop to start again (or a pause).
+    private var pendingSwaps = Set<String>()
 
     private var show: ShowFile?
     private var nodes: [ClipNode] = []
@@ -60,6 +86,10 @@ final class FollowerModel: ObservableObject {
     private var devGotAt = 0.0
     private var lastLog = 0.0
 
+    /// The seat the master last gave this iPad (so a seat chosen by hand afterwards stays).
+    private var lastAssign: String?
+    /// Whether the seat was chosen (false: only the default); sent in pings.
+    private var seatIsChosen = true
     var seatName: String { seats.first(where: { $0.id == seatID })?.name ?? "test" }
 
     init() {
@@ -73,6 +103,17 @@ final class FollowerModel: ObservableObject {
             guard let self, let m = Message.decode(data), m.k == "b" else { return }
             let host = UDPSocket.hostString(from), now = hostNow()
             self.lock.lock()
+            if self.amMaster {
+                self.lock.unlock()
+                // A newer master (on Wi-Fi the master's own listener may not get unicast beacons): step down.
+                if let mid = m.mid, let since = m.since {
+                    DispatchQueue.main.async {
+                        guard let me = self.master, mid != me.id, since > me.since || (since == me.since && mid > me.id) else { return }
+                        self.stopMaster(status: "Another master took over")
+                    }
+                }
+                return
+            }
             // only the master being followed decides where pings go (a dropped beacon must not redirect them)
             let followed = self.f.onBeacon(m, from: host, now: now)
             if followed { self.masterAddr = UDPSocket.withPort(from, Ports.clock) }
@@ -80,7 +121,12 @@ final class FollowerModel: ObservableObject {
             if followed {
                 let sh = m.sh, dv = m.dv, mid = m.mid ?? host
                 DispatchQueue.main.async {
-                    if let sh { self.heardShow(sh, host: host) }
+                    if let sh {
+                        self.heardShow(sh, host: host)
+                        if self.haveRev == sh.rev, !self.footageWants.isEmpty, self.master == nil {
+                            self.footage.update(host: host, port: sh.port, wants: self.footageWants)
+                        }
+                    }
                     self.heardDevices(port: dv, host: host, mid: mid)
                 }
             }
@@ -93,6 +139,9 @@ final class FollowerModel: ObservableObject {
         beaconSock.start(queue: queue)
         clockSock.start(queue: queue)
         myIPs = Self.localIPs().joined(separator: "  ")
+        footage.onStatus = { [weak self] st in self?.footageStatus = st }
+        footage.onFile = { [weak self] _ in self?.reloadSeat() }
+        footage.onReplace = { [weak self] path in self?.pendingSwaps.insert(path) }
         refreshShows()
         if let u = UserDefaults.standard.string(forKey: "lastShow"), FileManager.default.fileExists(atPath: u) {
             openShow(URL(fileURLWithPath: u))
@@ -128,6 +177,7 @@ final class FollowerModel: ObservableObject {
         guard let url = Bundle.main.url(forResource: "test", withExtension: "mp4") else { return }
         let n = ClipNode(id: "test", url: url, muted: true)
         setNodes([n]); layers = [LayerView(id: "test", player: n.player, opacity: 1)]
+        shareShow()
     }
 
     func openShow(_ url: URL) {
@@ -137,26 +187,33 @@ final class FollowerModel: ObservableObject {
         // Opened by hand while following: keep it until the master's show changes again.
         if let r = lastHeardRev { skipRev = (r, .infinity) }
         haveRev = nil
+        footageWants = []; footage.stop(); pendingSwaps = []
         use(sh)
     }
 
     private func use(_ sh: ShowFile) {
         show = sh; showTitle = sh.title; seats = sh.seats
         var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
+        // A seat counts as chosen when it was remembered or given at launch; the first seat taken as a default
+        // is not remembered, so the master may move this iPad off a seat another machine already has.
+        let wasChosen = UserDefaults.standard.string(forKey: "seat") != nil || remembered[sh.id].map { id in sh.seats.contains { $0.id == id } } == true
         // Launch argument `-seat B` (devicectl ... process launch ... -seat B) wins over the remembered seat.
         let asked = UserDefaults.standard.string(forKey: "seat").flatMap { n in sh.seats.first { $0.name == n }?.id }
         let sid = asked ?? remembered[sh.id].flatMap { id in sh.seats.contains { $0.id == id } ? id : nil } ?? sh.seats[0].id
-        remembered[sh.id] = sid
-        UserDefaults.standard.set(remembered, forKey: "seats")
-        chooseSeat(sid)
+        if wasChosen { remembered[sh.id] = sid; UserDefaults.standard.set(remembered, forKey: "seats") }
+        chooseSeat(sid, chosen: wasChosen)
     }
 
-    func chooseSeat(_ id: String) {
+    /// `chosen`: false for the default seat taken when a show arrives (not remembered, reported as unchosen).
+    func chooseSeat(_ id: String, chosen: Bool = true) {
         guard let sh = show, let seat = sh.seats.first(where: { $0.id == id }) else { return }
         seatID = id
-        var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
-        remembered[sh.id] = id
-        UserDefaults.standard.set(remembered, forKey: "seats")
+        seatIsChosen = chosen
+        if chosen {
+            var remembered = (UserDefaults.standard.dictionary(forKey: "seats") as? [String: String]) ?? [:]
+            remembered[sh.id] = id
+            UserDefaults.standard.set(remembered, forKey: "seats")
+        }
         let out = seat.outputs.first
         let used = (out?.layers ?? []).map(\.clipID)
         var ids: [String] = []
@@ -172,14 +229,89 @@ final class FollowerModel: ObservableObject {
         }
         setNodes(made)
         layers = (out?.layers ?? []).filter(\.visible).compactMap { l in
-            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity) }
+            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity, cut: l.cut) }
         }
         let all = out?.layers ?? []
         layerInfo = all.enumerated().reversed().map { i, l in
             let nm = l.name ?? sh.clips.first { $0.id == l.clipID }.map { ($0.path as NSString).lastPathComponent } ?? l.clipID
-            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.visible ? "" : "  (hidden)")
+            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.cut == nil ? "" : "  Slice") + (l.visible ? "" : "  (hidden)")
         }
         if !missing.isEmpty { status = "Missing movies: " + missing.joined(separator: ", ") }
+        shareShow()
+    }
+
+    /// A movie arrived or was replaced: build the seat's players again.
+    private func reloadSeat() {
+        guard show != nil, !seatID.isEmpty else { return }
+        chooseSeat(seatID, chosen: seatIsChosen)
+    }
+
+    /// Put replaced movies in place when it does not cut the picture: paused, or right after the loop starts.
+    private func trySwaps(playing: Bool, atLoopStart: Bool) {
+        guard !pendingSwaps.isEmpty, !playing || atLoopStart else { return }
+        var done = false
+        for p in pendingSwaps where footage.commit(p) { done = true }
+        pendingSwaps = []
+        if done { reloadSeat() }
+    }
+
+    // MARK: being the master
+
+    /// Become the master: continue from the picture shown now, with a `since` newer than the master followed.
+    func becomeMaster() {
+        guard master == nil else { return }
+        lock.lock()
+        var initial: Schedule? = nil
+        if f.masterAlive(now: hostNow()), f.clock.ready, var s = f.schedule {
+            s.anchorHost -= f.clock.offset   // into this device's clock
+            initial = s
+        }
+        let since = max(Date().timeIntervalSince1970, f.masterSince + 1)
+        lock.unlock()
+        masterClock.clips = { [weak self] in self?.nodes ?? [] }
+        do {
+            let m = try Master(transport: masterClock, broadcast: "255.255.255.255", extraTargets: [], initial: initial, since: since,
+                               fileLabel: { [weak self] in self?.fileLabel ?? "" }, loopPolicy: { (true, 0) })
+            m.name = deviceName; m.ver = Self.version
+            m.assign = { [:] }
+            m.onDemote = { [weak self] in self?.stopMaster(status: "Another master took over") }
+            footage.stop(); footageWants = []; pendingSwaps = []
+            master = m
+            finder.ownName = "SyncPlayer " + String(m.id.prefix(8))
+            lock.lock(); amMaster = true; lock.unlock()
+            isMaster = true
+            shareShow()
+        } catch {
+            status = "Could not become the master: \(error.localizedDescription)"
+        }
+    }
+
+    /// Back to following (the others keep the last schedule until a master speaks again).
+    func stopMaster(status s: String? = nil) {
+        guard let m = master else { return }
+        m.stop(); master = nil
+        finder.ownName = nil
+        lock.lock(); amMaster = false; lock.unlock()
+        isMaster = false; masterPlaying = false; masterClock.schedule = nil
+        nodes.forEach { $0.idle() }
+        if let s { status = s }
+    }
+
+    func togglePlay() { master?.togglePlay(); masterPlaying = master?.schedule.playing ?? false }
+    func jump(by d: Double) { master?.jump(by: d) }
+    func jumpToStart() { master?.jump(to: 0) }
+
+    /// Movie names, so followers can warn when theirs differ (like the Mac's file label).
+    private var fileLabel: String { nodes.map(\.id).joined(separator: ",") }
+
+    /// Hand out the open show and its footage, as a Mac master does (docs/protocol.md "Show sharing", "Footage sharing").
+    private func shareShow() {
+        guard let m = master else { return }
+        guard let sh = show, let raw = try? Data(contentsOf: sh.url), let d = ShowReceive.safeCopy(raw), d.count <= ShowShare.maxBytes else {
+            m.setSharedShow(nil); m.setFootage([]); return
+        }
+        m.setSharedShow(ShowShare.Payload(ref: ShowRef(id: sh.id, rev: ShowShare.rev(of: d), size: d.count, port: Int(ShowShare.port)), data: d))
+        m.setFootage(sh.clips.compactMap { sh.clipURL($0.id)?.path })
     }
 
     // MARK: show sharing (docs/protocol.md "Show sharing")
@@ -192,21 +324,22 @@ final class FollowerModel: ObservableObject {
         if let s = skipRev, s.rev == sh.rev, now < s.until { return }
         nextFetch = now + 1   // at most once a second
         fetching = true
-        ShowShare.fetch(host: host, ref: sh) { [weak self] r in
+        ShowReceive.fetch(host: host, ref: sh) { [weak self] r in
             guard let self else { return }
             self.fetching = false
             switch r {
             case .failure: self.nextFetch = hostNow() + 2   // retry after 2 s
             case .success(let data):
-                let url = ShowShare.receivedURL(id: sh.id)
+                let url = ShowReceive.receivedURL(id: sh.id)
                 try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-                guard let safe = ShowShare.safeCopy(data), (try? safe.write(to: url)) != nil, var file = ShowFile.read(url) else {
+                guard let safe = ShowReceive.safeCopy(data), (try? safe.write(to: url)) != nil, var file = ShowFile.read(url) else {
                     self.skipRev = (sh.rev, hostNow() + 30); self.status = "Could not open the master's show"; return
                 }
                 // movies by name next to the show opened here, else in Documents
                 file.folder = self.ownFolder ?? FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first ?? file.folder
                 let first = self.haveRev == nil
                 self.haveRev = sh.rev; self.skipRev = nil
+                self.footageWants = file.footageWants()
                 self.use(file)
                 if first { self.status = "Opened the master's show" }
             }
@@ -224,7 +357,7 @@ final class FollowerModel: ObservableObject {
         guard listShown, !devAsking, now >= devNextAsk, let from = devFrom else { return }
         devNextAsk = now + 2
         devAsking = true
-        ShowShare.fetchDevices(host: from.host, port: from.port) { [weak self] r in
+        ShowReceive.fetchDevices(host: from.host, port: from.port) { [weak self] r in
             guard let self else { return }
             self.devAsking = false
             switch r {
@@ -290,24 +423,42 @@ final class FollowerModel: ObservableObject {
     private func step() {
         let now = hostNow()
         tick += 1
-        devicesTick(now: now)
         let longest = nodes.map(\.duration).max() ?? 0
+        if let m = master { masterStep(m, now: now, longest: longest); return }
+        devicesTick(now: now)
+        // No master heard: ping the masters Bonjour found, so they send their beacon here (no broadcast on iOS).
+        if now >= nextHello {
+            nextHello = now + 1
+            lock.lock(); let alive = f.masterAlive(now: now); lock.unlock()
+            if !alive, !finder.addresses.isEmpty {
+                var hello = Message(k: "p")
+                hello.id = 0; hello.t1 = now; hello.name = deviceName; hello.ver = Self.version; hello.os = "ios"
+                let data = hello.encoded(), s = clockSock
+                for a in finder.addresses { queue.async { s.send(data, to: a) } }
+            }
+        }
         lock.lock()
         let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
-                             errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, tick: tick)
+                             errMs: lastErr * 1000, dur: longest, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
         let addr = masterAddr
         let alive = f.masterAlive(now: now)
         let ready = f.clock.ready, offset = f.clock.offset, rtt = f.clock.rtt, count = f.clock.count
         let sched = f.schedule
         let mname = f.masterName ?? f.masterHost
         let ident = alive && f.masterIdent
+        let wantSeat = alive ? f.masterAssign[deviceName] : nil
         lock.unlock()
+        // The master moved this iPad to a seat (Seat Map): switch once per new value.
+        if let w = wantSeat, w != lastAssign, let st = show?.seats.first(where: { $0.name == w }) {
+            lastAssign = w
+            if st.id != seatID { chooseSeat(st.id) }
+        }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }
         if let ping, let addr { let s = clockSock; queue.async { s.send(ping.encoded(), to: addr) } }
 
         guard alive else {
-            setText("Waiting for a master…", "Tell the Mac master: --to <this device's IP>   IP: \(myIPs)")
+            setText("Waiting for a master…", "Looking for one on this network. Or press Master to be the master.   IP: \(myIPs)")
             nodes.forEach { $0.idle() }
             return
         }
@@ -324,14 +475,38 @@ final class FollowerModel: ObservableObject {
         lastErr = nodes.map(\.lastErr).max { abs($0) < abs($1) } ?? 0
         let span = (s.cycle ?? 0) > 0 ? s.cycle! : longest
         let idx = Int(s.timeline(local: now, offset: offset) / span)
-        if lastCycleIndex >= 0 && idx > lastCycleIndex { loops += 1 }
+        let wrapped = lastCycleIndex >= 0 && idx > lastCycleIndex
+        if wrapped { loops += 1 }
         lastCycleIndex = idx
+        trySwaps(playing: s.playing, atLoopStart: wrapped)
         let resyncs = nodes.map(\.resyncs).reduce(0, +)
         let st = (s.playing ? "Following " : "Paused by ") + mname + (show == nil ? "" : " — seat \(seatName)")
         let dt = String(format: "offset %.3f ms  rtt %.1f ms  err %+.2f ms  resyncs %d  loops %d  clips %d  epoch %d",
                         offset * 1000, rtt * 1000, lastErr * 1000, resyncs, loops, nodes.count, s.epoch)
-        setText(st, dt)
+        setText(st, footageStatus.map { dt + "\n" + $0 } ?? dt)
         writeLog(now: now, offset: offset, rtt: rtt, s: s, resyncs: resyncs)
+    }
+
+    private var lastDevices = 0.0
+
+    /// This device is the master: play by its own schedule (offset 0) and list the followers.
+    private func masterStep(_ m: Master, now: Double, longest: Double) {
+        let s = m.schedule
+        if masterPlaying != s.playing { masterPlaying = s.playing }
+        if identText != nil { identText = nil }
+        if longest > 0 { for n in nodes { n.follow(s, offset: { 0 }, now: now) } }
+        lastErr = 0
+        if now - lastDevices >= 1 {
+            lastDevices = now
+            let own = DeviceInfo(name: deviceName, os: "ios", seat: show == nil ? nil : seatName, ver: Self.version, master: true)
+            m.setDevices(own: own)
+            let list = [own] + m.peers.map { DeviceInfo(name: $0.name, os: $0.os, seat: $0.seat, ver: $0.ver, err: $0.err, warn: $0.warn) }
+            if devices != list { devices = list }
+        }
+        let pos = m.position(), loop = (s.cycle ?? 0) > 0 ? s.cycle! : longest
+        let shown = loop > 0 ? pos.truncatingRemainder(dividingBy: loop) : pos
+        setText((s.playing ? "Master — playing" : "Master — paused") + (show == nil ? "" : " — seat \(seatName)") + "  followers \(m.peers.count)",
+                String(format: "position %.1f s  loop %.1f s  epoch %d   IP: %@", shown, loop, s.epoch, myIPs))
     }
 
     // MARK: log

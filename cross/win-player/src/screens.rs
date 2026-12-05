@@ -22,7 +22,9 @@ pub struct Screen {
     pub blend: Blend,
     pub layer_info: Vec<String>,
     /// Its layers, back first: (id, which clip, look), for editing their points.
-    pub looks: Vec<(String, Option<usize>, Look)>,
+    /// (layer id, clip index, look, a Cut's width over height: the layer's picture is the movie's
+    /// aspect times this).
+    pub looks: Vec<(String, Option<usize>, Look, f64)>,
 }
 
 /// A Screen's window.
@@ -88,10 +90,36 @@ const DRAG_SETTLED: Duration = Duration::from_millis(600);
 const DISPLAY_CHECK: Duration = Duration::from_secs(1);
 
 impl App {
-    pub fn screen_index(&self) -> usize { self.screens.iter().position(|s| s.id == self.selected).unwrap_or(0) }
+    pub fn screen_index(&self) -> usize { self.shown_screens().iter().position(|s| s.id == self.selected).unwrap_or(0) }
+
+    /// The Screens the list, the preview and the editing show: another seat's while it is looked
+    /// at (Mac #148/#173), else this seat's.
+    pub fn shown_screens(&self) -> &[Screen] { self.other.as_ref().map(|o| o.screens.as_slice()).unwrap_or(&self.screens) }
+
+    pub fn shown_outputs(&self) -> &[crate::panels::OutputView] { self.other.as_ref().map(|o| o.outputs.as_slice()).unwrap_or(&self.outputs) }
+
+    /// The chosen Screen among the shown ones.
+    pub fn chosen_screen(&self) -> Option<&Screen> { self.shown_screens().get(self.screen_index()) }
+
+    /// A Screen of this seat or of the one looked at, by id.
+    pub fn any_screen(&self, id: &str) -> Option<&Screen> {
+        self.screens.iter().chain(self.other.iter().flat_map(|o| &o.screens)).find(|s| s.id == id)
+    }
+
+    pub fn any_output(&self, id: &str) -> Option<&crate::panels::OutputView> {
+        self.outputs.iter().chain(self.other.iter().flat_map(|o| &o.outputs)).find(|o| o.id == id)
+    }
+
+    /// Display, full screen, adding and removing Screens are this seat's only (Mac #173).
+    fn own_seat_only(&mut self) -> bool {
+        if self.other.is_none() { return false; }
+        let t = self.tr("この PC の Seat を見ているときだけできます", "Only while this PC's own seat is shown").to_string();
+        self.notify(t);
+        true
+    }
 
     pub fn screen_window(&self) -> Option<&Arc<Window>> {
-        let id = &self.screens.get(self.screen_index())?.id;
+        let id = &self.chosen_screen()?.id;
         self.wins.iter().find(|w| &w.id == id).map(|w| &w.window)
     }
 
@@ -103,7 +131,7 @@ impl App {
     pub fn screen_is_full(&self) -> bool { self.screen_window().map(|w| w.fullscreen().is_some()).unwrap_or(false) }
 
     pub fn select_screen(&mut self, id: String) {
-        if self.selected == id || !self.screens.iter().any(|s| s.id == id) { return; }
+        if self.selected == id || !self.shown_screens().iter().any(|s| s.id == id) { return; }
         self.selected = id;
         self.handle = 0;
         self.handle_drag = None;
@@ -112,15 +140,18 @@ impl App {
 
     /// O: the next Screen.
     pub fn next_screen(&mut self) {
-        if self.screens.is_empty() { return; }
-        let k = (self.screen_index() + 1) % self.screens.len();
-        self.select_screen(self.screens[k].id.clone());
-        let t = format!("Screen: {}", self.screens[k].name);
+        let n = self.shown_screens().len();
+        if n == 0 { return; }
+        let k = (self.screen_index() + 1) % n;
+        let (id, name) = (self.shown_screens()[k].id.clone(), self.shown_screens()[k].name.clone());
+        self.select_screen(id);
+        let t = format!("Screen: {name}");
         self.notify(t);
     }
 
     /// F, a double click, Esc: the selected Screen full screen or not (kept in the show).
     pub fn set_full(&mut self, on: bool) {
+        if self.own_seat_only() { return; }
         let Some(s) = self.screens.get(self.screen_index()) else { return };
         let id = s.id.clone();
         // By hand now: --fullscreen / --exhibit no longer force the others.
@@ -131,6 +162,7 @@ impl App {
 
     /// D: the selected Screen to the next display.
     pub fn to_next_display(&mut self) {
+        if self.own_seat_only() { return; }
         let n = self.displays.len().max(1);
         let Some(s) = self.screens.get(self.screen_index()) else { return };
         let (id, name, to) = (s.id.clone(), s.name.clone(), (s.display + 1) % n);

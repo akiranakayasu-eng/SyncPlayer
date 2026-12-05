@@ -55,9 +55,84 @@ enum Warp {
         return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
     }
 
-    /// Smooth (Catmull-Rom) mesh offset at canvas point (u,v).
+    /// The automatic (Catmull-Rom) slope of the mesh offsets at point (i,j): along the columns and the
+    /// rows, per cell. Ends use the one neighbour they have.
+    static func autoTangents(_ s: DisplaySettings, _ m: [Double], _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>) {
+        let cols = s.meshCols, rows = s.meshRows
+        func P(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let k = (min(rows, max(0, b)) * (cols + 1) + min(cols, max(0, a))) * 2
+            return SIMD2(m[k], m[k + 1])
+        }
+        return ((P(i + 1, j) - P(i - 1, j)) / 2, (P(i, j + 1) - P(i, j - 1)) / 2)
+    }
+
+    /// The slope of the corner pin's own grid at point (i,j), per cell (a window step per mesh step).
+    static func baseTangents(_ s: DisplaySettings, _ H: Homography, _ i: Int, _ j: Int) -> (u: SIMD2<Double>, v: SIMD2<Double>) {
+        let i0 = max(0, i - 1), i1 = min(s.meshCols, i + 1), j0 = max(0, j - 1), j1 = min(s.meshRows, j + 1)
+        func at(_ a: Int, _ b: Int) -> SIMD2<Double> { let p = nodeBase(s, a, b); return H.map(p.x, p.y) }
+        let u = (at(i1, j) - at(i0, j)) / Double(i1 - i0)
+        let v = (at(i, j1) - at(i, j0)) / Double(j1 - j0)
+        return (u, v)
+    }
+
+    /// Mesh offset from stored handles: a bicubic Hermite patch per cell (zero extra twist handles
+    /// except the automatic smooth one), so with the automatic handles it is the Catmull-Rom surface.
+    private static func hermiteOffset(_ s: DisplaySettings, _ m: [Double], _ T: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
+        let cols = s.meshCols, rows = s.meshRows
+        let fx = u * Double(cols), fy = v * Double(rows)
+        let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))
+        let tx = fx - Double(ix), ty = fy - Double(iy)
+        func P(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let k = (min(rows, max(0, b)) * (cols + 1) + min(cols, max(0, a))) * 2
+            return SIMD2(m[k], m[k + 1])
+        }
+        func Tu(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k], T[k + 1]) }
+        func Tv(_ a: Int, _ b: Int) -> SIMD2<Double> { let k = (b * (cols + 1) + a) * 4; return SIMD2(T[k + 2], T[k + 3]) }
+        func W(_ a: Int, _ b: Int) -> SIMD2<Double> {
+            let top: SIMD2<Double> = P(a + 1, b + 1) - P(a - 1, b + 1)
+            let bottom: SIMD2<Double> = P(a + 1, b - 1) - P(a - 1, b - 1)
+            return (top - bottom) / 4
+        }
+        func basis(_ t: Double) -> (v: [Double], d: [Double]) {
+            let t2 = t * t, t3 = t2 * t
+            return ([2 * t3 - 3 * t2 + 1, -2 * t3 + 3 * t2], [t3 - 2 * t2 + t, t3 - t2])
+        }
+        let bx = basis(tx), by = basis(ty)
+        var out = SIMD2<Double>(0, 0)
+        for a in 0...1 {
+            for b in 0...1 {
+                let i = ix + a, j = iy + b
+                let wp: Double = bx.v[a] * by.v[b], wu: Double = bx.d[a] * by.v[b]
+                let wv: Double = bx.v[a] * by.d[b], ww: Double = bx.d[a] * by.d[b]
+                let p0: SIMD2<Double> = P(i, j) * wp
+                let p1: SIMD2<Double> = Tu(i, j) * wu
+                let p2: SIMD2<Double> = Tv(i, j) * wv
+                let p3: SIMD2<Double> = W(i, j) * ww
+                out += p0
+                out += p1
+                out += p2
+                out += p3
+            }
+        }
+        return out
+    }
+
+    /// Every point's automatic handles, in the layout of DisplaySettings.meshTan.
+    static func autoTangentArray(_ s: DisplaySettings, _ m: [Double]) -> [Double] {
+        var T: [Double] = []
+        for j in 0...s.meshRows {
+            for i in 0...s.meshCols {
+                let t = autoTangents(s, m, i, j)
+                T += [t.u.x, t.u.y, t.v.x, t.v.y]
+            }
+        }
+        return T
+    }
+
+    /// Smooth mesh offset at canvas point (u,v): Catmull-Rom, or the stored Bezier handles.
     static func meshOffset(_ s: DisplaySettings, _ m: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
         let cols = s.meshCols, rows = s.meshRows
+        if let T = s.meshTangents { return hermiteOffset(s, m, T, u, v) }
         if m.allSatisfy({ $0 == 0 }) { return .zero }
         let fx = u * Double(cols), fy = v * Double(rows)
         let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))
@@ -78,15 +153,47 @@ enum Warp {
         return out
     }
 
-    /// Where canvas point (u,v) lands in the window.
+    /// The place in the picture that mesh position (u,v) holds: (u,v) itself, or with "mesh follows the
+    /// Cut's shape" on, a smooth lattice whose edge is the outline (MeshFit).
+    static func canvas(_ s: DisplaySettings, _ u: Double, _ v: Double) -> SIMD2<Double> {
+        guard let F = s.meshFitNodes else { return SIMD2(u, v) }
+        let cols = s.meshCols, rows = s.meshRows
+        let fx = u * Double(cols), fy = v * Double(rows)
+        let ix = min(cols - 1, max(0, Int(floor(fx)))), iy = min(rows - 1, max(0, Int(floor(fy))))
+        let tx = fx - Double(ix), ty = fy - Double(iy)
+        func node(_ i: Int, _ j: Int, _ k: Int) -> Double {
+            let ci = min(cols, max(0, i)), cj = min(rows, max(0, j))
+            return F[(cj * (cols + 1) + ci) * 2 + k]
+        }
+        var out = SIMD2<Double>(0, 0)
+        for k in 0..<2 {
+            var col = [Double](repeating: 0, count: 4)
+            for r in 0..<4 {
+                let j = iy - 1 + r
+                col[r] = catmull(node(ix - 1, j, k), node(ix, j, k), node(ix + 1, j, k), node(ix + 2, j, k), tx)
+            }
+            out[k] = min(1, max(0, catmull(col[0], col[1], col[2], col[3], ty)))
+        }
+        return out
+    }
+
+    /// Where mesh point (i,j) sits in the picture before any offset.
+    static func nodeBase(_ s: DisplaySettings, _ i: Int, _ j: Int) -> SIMD2<Double> {
+        if let F = s.meshFitNodes { let k = (j * (s.meshCols + 1) + i) * 2; return SIMD2(F[k], F[k + 1]) }
+        return SIMD2(Double(i) / Double(s.meshCols), Double(j) / Double(s.meshRows))
+    }
+
+    /// Where mesh position (u,v) lands in the window.
     static func output(_ s: DisplaySettings, _ H: Homography, _ m: [Double], _ u: Double, _ v: Double) -> SIMD2<Double> {
-        H.map(u, v) + meshOffset(s, m, u, v)
+        let c = canvas(s, u, v)
+        return H.map(c.x, c.y) + meshOffset(s, m, u, v)
     }
 
     /// Mesh node (i,j) position in the window (for the editor handles).
     static func meshNode(_ s: DisplaySettings, _ H: Homography, _ m: [Double], _ i: Int, _ j: Int) -> SIMD2<Double> {
         let k = (j * (s.meshCols + 1) + i) * 2
-        return H.map(Double(i) / Double(s.meshCols), Double(j) / Double(s.meshRows)) + SIMD2(m[k], m[k + 1])
+        let b = nodeBase(s, i, j)
+        return H.map(b.x, b.y) + SIMD2(m[k], m[k + 1])
     }
 
     /// Position, scale and rotation move the whole layer on the Screen, corners and mesh included,
