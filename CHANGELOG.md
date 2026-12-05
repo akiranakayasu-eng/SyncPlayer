@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.0 (2026-12-05)
 
 - **New Show and Clear Properties in the top row (Windows):** New Show is the leftmost button and Clear Properties (eraser, was a broom) sits right of Open / Save / Collect; they are no longer under Layers. The Clear question says it clears every seat and screen (buttons Clear All / Cancel), and Enter answers Cancel there and for New Show (Mac #222).
 - **Seat menu and the way back on the Screens row (Windows):** the green "Seat A ▾" menu is larger, the tag with only the seat name is gone, and while another seat is edited the row shows the same "Back to Seat A" button as the band (one part; "Back to this PC's seat" is no longer used) (Mac #219).
@@ -66,7 +66,7 @@ For exhibitions with many Macs.
 
 ---
 
-## 未リリース
+## v0.4.0（2026-12-05）
 
 - **Mac: Preview のメッシュ編集の右クリックに「メッシュを Slice の形に合わせる」と「合わせを解除」**（Akira さん 2026-12-05）: 合わせると、メッシュの外周の点が Slice の輪郭に並び、内側の点が等分に並び直る。解除すると、合わせる前の点とハンドルの位置に戻る（⌘Z でも戻る）。Slice が無い・形が無い（四角だけ）・内外を入れ替えた Slice のときは灰色で、理由はメニューの説明に出る。凹みの深い形は、合わせたあとに警告が出る。点の数を変えると、合わせる前の記録は消える。 Right-click menu in Mesh editing: "Fit Mesh to the Slice" and "Release the Fit". Fitting puts the mesh's edge points on the Slice's outline and respreads the inside points; releasing brings back the points and handles from before the fit (⌘Z works too). Greyed (reason in the tooltip) with no Slice, a Slice without a shape, or an inverted Slice; a deep notch warns after fitting. Changing the point count forgets the saved moves.
 - **Windows: 「新規ショー」を上の段の一番左、「プロパティのクリア」（消しゴム）を開く・保存・まとめるの右へ**（Mac #222）: Layers の下のボタンは外した。クリアの確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」。クリアと新規ショーの確認では Enter が「やめる」。
