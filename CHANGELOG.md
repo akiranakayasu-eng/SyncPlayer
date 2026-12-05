@@ -182,6 +182,7 @@ For exhibitions with many Macs.
 - **マスターが別の Seat の Screen を選ぶと、その Seat の PC でも同じ Screen が選ばれる**（Akira さんの報告 2026-12-05、Mac）: マスターが Seat B を見て Screen 2 を選ぶと、ビーコンの `se`（Seat 名と Screen の id）で B の PC に伝え、B の PC の操作の窓でも Screen 2 が選ばれる。あとから B の PC で手で選んだ Screen は、マスターが次の Screen を選ぶまで変わらない。Windows と iOS は `se` を読まなければ今までどおり（iOS は読まない）。まだ手元でビルドしていない（CI で確認）。
 - **Seat を編集中の色を橙から緑に変えた。帯のボタンの上下の余白をそろえた**（Akira さんの提案 2026-12-05、Mac）: 編集中の札・帯・見出しの Seat 札・Preview の枠は緑（警告の橙と区別できる。Light / Dark で別の値、`UIColors.seatEdit` の 1 か所）。帯の「Seat A に戻る」は高さを固定して縦中央に置き、上下の余白が同じになる。まだ手元でビルドしていない（CI で確認）。
 - **マスターが別の Seat で選んだ Layer も、その Seat の PC で選ばれる**（Akira さんの依頼 2026-12-05、Mac）: ビーコンの `se` に選んだ Layer の id を足した（3 つ目、なくても動く）。B の PC の Layers 一覧でも同じ行が選ばれる。手で選んだ Layer は、マスターが次を選ぶまで変わらない。まだ手元でビルドしていない（CI で確認）。
+- **Mac: 他の Seat を編集中は、音声の入／切・音声のもと・音量・出力先がその Seat に書かれ、その Seat の PC で鳴る**（Akira さんの「音声再生の対象の切り替えが、masterとseatで切り替わらない」。これまでは Master の Mac の Seat だけに効いていた）。
 
 ## v0.3.9（2026-12-02）
 
