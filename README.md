@@ -11,6 +11,12 @@ v0.3 から、1 台で複数の映像を重ねて出せる。版ごとの違い�
 - **レイヤー**: Screen の中に映像を重ねて並べる。レイヤーごとに位置・大きさ・回転、切り取りとぼかし、マスク、四隅、曲面メッシュ、不透明度をかける。エッジブレンドは Screen ごと（その Screen のすべてのレイヤーに効く）。「4 分割などに並べる」で格子に並べられる。
 - **ショー**: 上の全部を 1 つの `.syncshow` ファイルに保存する。ダブルクリックで開ける。
 
+v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.md)）:
+
+- **Slice**（映像の一部を、別の映像のように使う。以前は「Cut」と呼んでいた）: レイヤーが 1 つずつ持つ。四角か、描いた多角形・ベジェの形で切り抜く。Properties の「Slice」の行で足す・消す。
+- **Seat**（展示の中の 1 台ぶんの役割）: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めた。別の Seat の Screen を、マスターのまま編集できる（編集中は緑の帯と「戻る」ボタンが出る）。
+- **新規ショー／いまのショーをクリア**（ファイルメニュー）、**保存場所の指定**、Layers・Footage の空白からドラッグして四角く選ぶ操作。
+
 ## しくみ
 
 1. 時計合わせ: フォロワーがマスターに往復の問い合わせを送り、約 1 分ぶんのうち往復の短い 5 回から「マスターの時計 − 自分の時計」を出す（NTP と同じ考え）。
@@ -175,6 +181,12 @@ Since v0.3, one Mac can output several videos layered together. See the [CHANGEL
 - **Screen:** one window per display. From a single laptop up to as many external displays as are connected (an M1/M2 MacBook Air supports one external display). Each can be fullscreen or windowed.
 - **Layers:** videos stacked inside a Screen. Each layer has position, size, rotation, crop and feather, mask, four-corner warp, curved mesh and opacity. Edge blending is set per Screen (it affects all layers in that Screen). "Arrange in a grid" tiles layers (for example 2x2).
 - **Show:** everything above is saved in a single `.syncshow` file that opens by double-click.
+
+Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
+
+- **Slice** (use part of a video as if it were a separate video; formerly called "Cut"): each layer owns one. Cut out with a rectangle or a drawn polygon / Bezier shape; add or remove it on the "Slice" row in Properties.
+- **Seat** (one machine's role in an installation): adding, duplicating, renaming and deleting Seats is gathered in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
+- **New Show / Clear This Show** (File menu), **choosing where data is stored**, and box selection by dragging from the empty area of Layers and Footage.
 
 ### How it works
 
