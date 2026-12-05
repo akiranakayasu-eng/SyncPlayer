@@ -734,6 +734,22 @@ final class AppModel: ObservableObject {
                          : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
     }
 
+    /// What the beacon says the master is editing: [seat name, screen id] while it looks at another seat. Master only.
+    var editingBeacon: [String]? {
+        guard isMaster, isViewingOtherSeat, let id = selectedOutput else { return nil }
+        return [viewSeatName, id]
+    }
+    private var lastEditing: [String]?
+
+    /// Follower: the master edits a screen of this Mac's seat: select the same screen here, once per new choice
+    /// (a screen picked by hand afterwards stays until the master picks another).
+    func applyEditing(_ e: [String]) {
+        guard !isMaster, e.count == 2, e != lastEditing, e[0] == show.seat.name else { return }
+        guard show.outputs.contains(where: { $0.id == e[1] }) else { return }   // the show has not come yet: next beacon
+        lastEditing = e
+        if selectedOutput != e[1] { selectedOutput = e[1] }
+    }
+
     /// Follower: the master named this machine in a beacon.
     func applySeatAssign(_ a: [String: String]) {
         guard !isMaster, let want = a[opts.name], want != lastSeatAssign else { return }
@@ -2309,6 +2325,7 @@ final class AppModel: ObservableObject {
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
                     m.assign = { [weak self] in self?.seatAssign ?? [:] }
+                    m.editing = { [weak self] in self?.editingBeacon }
                     m.name = opts.name
                     m.ver = AppModel.version
                     m.onDemote = { [weak self] in
@@ -2347,6 +2364,7 @@ final class AppModel: ObservableObject {
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
+                    f.onEditing = { [weak self] e in DispatchQueue.main.async { self?.applyEditing(e) } }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
                         return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)
