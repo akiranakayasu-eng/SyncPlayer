@@ -78,64 +78,58 @@ final class CutTests: XCTestCase {
         XCTAssertNotEqual(k1, c.shapeKey)
     }
 
-    // C-6 One Cut per movie: extra Cuts are dropped and every layer shows its movie's Cut.
-    func testEnforceOneCut() {
-        var s = Fixtures.richShow()
-        s.clips[1].cuts.append(Fixtures.rect("k2"))
-        s.seats[0].outputs[0].layers[1].cutID = "k2"
-        XCTAssertTrue(s.enforceOneCut())
-        XCTAssertEqual(s.clips[1].cuts.map(\.id), ["k1"])
-        XCTAssertEqual(s.seats[0].outputs[0].layers[1].cutID, "k1")
-        XCTAssertEqual(Fixtures.problems(s), [])
-        XCTAssertFalse(s.enforceOneCut(), "second time nothing changes")
-        // a layer of a movie without a Cut must not point at one
-        s.seats[0].outputs[1].layers[0].cutID = "k1"
-        XCTAssertTrue(s.enforceOneCut())
-        XCTAssertNil(s.seats[0].outputs[1].layers[0].cutID)
+    // C-6 A Cut belongs to its layer (Akira 2026-12-05): it is written on the layer, not on the movie.
+    func testLayerOwnsItsCutInTheFile() throws {
+        let s = Fixtures.richShow()
+        XCTAssertNotNil(s.seats[0].outputs[0].layers[1].cut)
+        XCTAssertTrue(s.clips.allSatisfy { $0.cuts.isEmpty })
+        let data = try JSONEncoder().encode(s)
+        let text = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(text.contains("\"cutID\""), "no id pointing at a movie's Cut any more")
+        XCTAssertFalse(text.contains("\"cuts\""), "movies do not hold Cuts any more")
+        let back = try JSONDecoder().decode(Show.self, from: data)
+        XCTAssertEqual(back.seats[0].outputs[0].layers[1].cut, s.seats[0].outputs[0].layers[1].cut)
     }
 
-    // C-6 enforceOneCut keeps the layer's corners and mesh.
-    func testEnforceOneCutKeepsTheLook() {
-        var s = Fixtures.richShow()
-        s.seats[0].outputs[0].layers[1].cutID = nil
-        let look = s.seats[0].outputs[0].layers[1].look
-        XCTAssertTrue(s.enforceOneCut())
-        XCTAssertEqual(s.seats[0].outputs[0].layers[1].look, look)
-    }
-
-    // C-7 A show made when a movie could have several Cuts is split into one movie entry per Cut.
-    func testSplitLegacyCuts() {
-        var s = Show()
-        var clip = Clip(id: "c1", path: "/a.mov")
-        clip.cuts = [Fixtures.rect("k1"), Fixtures.rect("k2")]
-        s.clips = [clip]
-        func layer(_ id: String, _ cut: String?) -> Layer { var l = Layer(clipID: "c1"); l.id = id; l.cutID = cut; return l }
-        s.seats[0].outputs = [OutputConfig(name: "S", layers: [layer("a", "k1"), layer("b", "k2"), layer("c", nil), layer("d", "gone")])]
-        s.splitLegacyCuts()
+    // C-7 An older show (a movie's Cuts + layers pointing at them) opens with every Cut on its layer.
+    func testMigrateCutsToLayers() throws {
+        var k1 = Fixtures.rect("k1"); k1.shape = Fixtures.roundShape(); k1.name = "one"
+        var k2 = Fixtures.rect("k2"); k2.name = "two"
+        let cuts = String(decoding: try JSONEncoder().encode([k1, k2]), as: UTF8.self)
+        let json = #"""
+        {"clips":[{"id":"c1","path":"/a.mov","cuts":\#(cuts)},{"id":"c2","path":"/b.mov"}],
+         "seats":[{"name":"A","outputs":[{"name":"S","layers":[
+           {"id":"a","clipID":"c1","cutID":"k1"},{"id":"b","clipID":"c1","cutID":"k2"},{"id":"c","clipID":"c1"},
+           {"id":"d","clipID":"c1","cutID":"gone"},{"id":"e","clipID":"c1","cutID":"k1"},{"id":"f","clipID":"c2","cutID":"k1"}]}]}]}
+        """#
+        let s = try Fixtures.decode(json)
         let ls = s.seats[0].outputs[0].layers
-        XCTAssertEqual(ls[0].clipID, "c1")
-        XCTAssertNotEqual(ls[1].clipID, "c1", "a second Cut moves onto a copy of the movie")
-        XCTAssertNotEqual(ls[2].clipID, "c1", "the whole movie goes onto a copy without a Cut")
-        XCTAssertNotEqual(ls[1].clipID, ls[2].clipID)
-        XCTAssertNil(ls[3].cutID, "a Cut that is gone is cleared")
-        XCTAssertEqual(s.clips.count, 3)
-        XCTAssertTrue(s.clips.allSatisfy { $0.cuts.count <= 1 })
-        s.enforceOneCut()
-        XCTAssertEqual(Fixtures.problems(s).filter { !$0.hasPrefix("layer d") }, [])
+        XCTAssertEqual(ls[0].cut?.name, "one")
+        XCTAssertEqual(ls[0].cut?.shape, k1.shape)
+        XCTAssertEqual(ls[1].cut?.name, "two")
+        XCTAssertNil(ls[2].cut, "the whole movie stays the whole movie")
+        XCTAssertNil(ls[3].cut, "a Cut that is gone is cleared")
+        XCTAssertEqual(ls[4].cut?.shape, k1.shape, "another layer of the same Cut gets its own copy")
+        XCTAssertNotEqual(ls[0].cut?.id, ls[4].cut?.id)
+        XCTAssertNil(ls[5].cut, "a Cut of another movie is not borrowed")
+        XCTAssertTrue(s.clips.allSatisfy { $0.cuts.isEmpty })
+        XCTAssertEqual(s.clips.count, 2, "no movie entry is added")
+        XCTAssertEqual(Fixtures.problems(s), [])
+        XCTAssertTrue(ls.allSatisfy { $0.legacyCutID == nil })
     }
 
-    // C-8 Duplicating a layer's movie gives the copy its own Cut with a new id.
-    func testCloneClipWithCut() {
+    // C-7b Every Cut has its own id, so the editor finds the layer by it; a new id is never one in use.
+    func testCutIDsAreUnique() {
         var s = Fixtures.richShow()
-        let id = s.cloneClipWithCut("c2")
-        XCTAssertNotNil(id)
-        let copy = s.clip(id!)!
-        XCTAssertEqual(copy.path, "/m/b.mov")
-        XCTAssertEqual(copy.cuts.count, 1)
-        XCTAssertNotEqual(copy.cuts[0].id, "k1")
-        XCTAssertEqual(copy.cuts[0].shape, s.clip("c2")!.cuts[0].shape)
-        XCTAssertNil(s.cloneClipWithCut("nope"))
-        XCTAssertEqual(Set(s.clips.flatMap { $0.cuts.map(\.id) }).count, s.clips.flatMap { $0.cuts.map(\.id) }.count)
+        let used = s.newCutID()
+        XCTAssertNotEqual(used, "k1")
+        var l = s.seats[0].outputs[0].layers[1]
+        l.id = "copy"; l.cut?.id = s.newCutID()
+        s.seats[0].outputs[0].layers.append(l)
+        XCTAssertEqual(Fixtures.problems(s), [])
+        XCTAssertEqual(s.layerPosition(cutID: l.cut!.id)?.l, 2)
+        XCTAssertEqual(s.layerPosition(cutID: "k1")?.l, 1)
+        XCTAssertNil(s.layerPosition(cutID: "nope"))
     }
 
     // C-9 Replacing a layer's movie keeps the layer's Cut (Akira 2026-12-05: the Cut is a property too).
@@ -143,36 +137,21 @@ final class CutTests: XCTestCase {
         var s = Fixtures.richShow()
         XCTAssertFalse(s.replaceLayerClip("l2", with: "nope"))
         XCTAssertFalse(s.replaceLayerClip("nolayer", with: "c1"))
-        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
         let before = s.seats[0].outputs[0].layers[1]
-        let oldShape = s.clip("c2")!.cuts[0].shape
-        XCTAssertNotNil(before.cutID)
-        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"))
-        let l = s.seats[0].outputs[0].layers[1]
-        XCTAssertEqual(l.clipID, "c9", "nobody else shows c9: the Cut is copied onto it")
-        XCTAssertNotNil(l.cutID)
-        XCTAssertEqual(s.cut(of: l)?.shape, oldShape)
-        XCTAssertEqual(l.look, before.look, "every other property is kept")
-        XCTAssertEqual(s.clip("c2")?.cuts.count, 1, "the old movie keeps its own Cut")
+        XCTAssertNotNil(before.cut)
+        for target in ["c3", "c1"] {
+            XCTAssertTrue(s.replaceLayerClip("l2", with: target))
+            let l = s.seats[0].outputs[0].layers[1]
+            XCTAssertEqual(l.clipID, target)
+            XCTAssertEqual(l.cut, before.cut, "the Cut stays (\(target))")
+            XCTAssertEqual(l.look, before.look, "every other property is kept")
+        }
+        XCTAssertEqual(s.clips.count, 3, "no movie entry is added")
         XCTAssertEqual(Fixtures.problems(s), [])
-        XCTAssertTrue(s.replaceLayerClip("l2", with: "c9"), "same movie is a no-op that succeeds")
-        // a movie that another layer already shows: the Cut goes onto a copy of the movie's entry, so that layer is unchanged
-        let other = s.seats[0].outputs[0].layers[0]
-        let nClips = s.clips.count
-        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"))
-        let l2 = s.seats[0].outputs[0].layers[1]
-        XCTAssertNotEqual(l2.clipID, "c1")
-        XCTAssertEqual(s.clip(l2.clipID)?.path, s.clip("c1")?.path)
-        XCTAssertEqual(s.clips.count, nClips + 1)
-        XCTAssertEqual(s.cut(of: l2)?.shape, oldShape)
-        XCTAssertEqual(s.seats[0].outputs[0].layers[0], other, "the other layer did not change")
-        XCTAssertEqual(Fixtures.problems(s), [])
-        // a layer with no Cut takes the new movie's Cut
-        var t = Fixtures.richShow()
-        let noCut = t.seats[0].outputs[0].layers[0]
-        XCTAssertNil(noCut.cutID)
-        XCTAssertTrue(t.replaceLayerClip(noCut.id, with: "c2"))
-        XCTAssertEqual(t.seats[0].outputs[0].layers[0].cutID, t.clip("c2")!.cuts[0].id)
+        XCTAssertTrue(s.replaceLayerClip("l2", with: "c1"), "same movie is a no-op that succeeds")
+        // a layer without a Cut stays without one
+        XCTAssertTrue(s.replaceLayerClip("l1", with: "c2"))
+        XCTAssertNil(s.seats[0].outputs[0].layers[0].cut)
     }
 
     // C-9b Replacing a layer's movie keeps EVERY property of the layer (regression: Akira 2026-12-05 saw them vanish).
@@ -184,24 +163,18 @@ final class CutTests: XCTestCase {
         l.look.posX = 0.2; l.look.posY = -0.1; l.look.scale = 1.4; l.look.rotation = 12
         s.seats[0].outputs[0].layers[1] = l
         let before = l
-        for target in ["c9", "c3", "c1"] {   // a clip without a Cut, with none, and a plain one
+        for target in ["c9", "c3", "c1"] {
             XCTAssertTrue(s.replaceLayerClip("l2", with: target))
-            let a = s.seats[0].outputs[0].layers[1]
-            XCTAssertEqual(s.clip(a.clipID)?.path, s.clip(target)?.path)
-            XCTAssertEqual(a.look, before.look, "look kept (\(target))")
-            XCTAssertEqual(a.opacity, before.opacity); XCTAssertEqual(a.visible, before.visible)
-            XCTAssertEqual(a.name, before.name); XCTAssertEqual(a.mask, before.mask)
-            XCTAssertEqual(a.maskInvert, before.maskInvert); XCTAssertEqual(a.folder, before.folder)
-            XCTAssertEqual(a.id, before.id)
+            var a = s.seats[0].outputs[0].layers[1]
+            XCTAssertEqual(a.clipID, target)
+            a.clipID = before.clipID
+            XCTAssertEqual(a, before, "everything but the movie is kept (\(target))")
         }
-        XCTAssertNotNil(s.seats[0].outputs[0].layers[1].cutID, "the layer's Cut is kept")
-        // the old movie keeps its Cut; the others were not touched
-        XCTAssertEqual(s.clip("c2")?.cuts.count, 1)
         XCTAssertEqual(s.seats[0].outputs[0].layers[0].opacity, 0.5)
     }
 
     // C-9c The same through the app's own entry points (menu, popover, drag all call setLayerClip), including
-    // everything that runs after the show changes (one Cut per movie, mesh follow, selection).
+    // everything that runs after the show changes (mesh follow, selection).
     func testSetLayerClipKeepsPropertiesInTheApp() {
         UserDefaults.standard.set("dark", forKey: "ui.theme")   // the theme lookup needs NSApp otherwise
         let m = AppModel(opts: Options(["SyncPlayer"]))
@@ -214,13 +187,13 @@ final class CutTests: XCTestCase {
         m.setLayerClip("l2", "c9")
         let a = m.show.seats[0].outputs[0].layers[1]
         XCTAssertEqual(a.clipID, "c9")
-        XCTAssertNotNil(a.cutID, "the layer's Cut is kept")
+        XCTAssertEqual(a.cut, before.cut, "the layer's Cut is kept")
         XCTAssertEqual(a.look, before.look)
         XCTAssertEqual(a.folder, before.folder)
         XCTAssertEqual(a.opacity, before.opacity)
     }
 
-    // C-9d One Footage entry per file: reuse on import, and merge Cut-less duplicates when a show opens.
+    // C-9d One Footage entry per file: reuse on import, and merge duplicates when a show opens.
     func testOneFootageEntryPerFile() {
         var s = Fixtures.richShow()
         let n = s.clips.count
@@ -229,9 +202,9 @@ final class CutTests: XCTestCase {
         let fresh = s.clipReusing(path: "/m/z.mov")
         XCTAssertEqual(s.clips.count, n + 1)
         XCTAssertEqual(s.clipReusing(path: "/m/z.mov"), fresh)
-        // the entry that carries a Cut is not taken for a plain import
-        XCTAssertNotEqual(s.clipReusing(path: "/m/b.mov"), "c2")
-        // duplicates: layers, audio and loop follow the kept entry; Cut-bearing entries stay
+        // a Cut belongs to its layer, so the entry of a movie whose layer has a Cut is reused too
+        XCTAssertEqual(s.clipReusing(path: "/m/b.mov"), "c2")
+        // duplicates: layers, audio and loop follow the kept entry
         var d = Fixtures.richShow()
         d.clips.append(Clip(id: "c7", path: "/m/a.mov"))
         d.seats[0].outputs[0].layers[0].clipID = "c7"
@@ -241,7 +214,7 @@ final class CutTests: XCTestCase {
         XCTAssertNil(d.clip("c7"))
         XCTAssertEqual(d.seats[0].outputs[0].layers[0].clipID, "c1")
         XCTAssertEqual(d.seats[0].audioClip, "c1"); XCTAssertEqual(d.loopClip, "c1")
-        XCTAssertEqual(d.clip("c2")?.cuts.count, 1)
+        XCTAssertNotNil(d.seats[0].outputs[0].layers[1].cut, "the layers keep their Cuts")
         XCTAssertEqual(Fixtures.problems(d), [])
         XCTAssertFalse(d.mergeDuplicateClips(), "nothing left to merge")
     }
@@ -471,7 +444,7 @@ final class EditOtherSeatTests: XCTestCase {
         m.isMaster = true
         XCTAssertNil(m.editingBeacon, "own seat: nothing to say")
         m.viewSeat("sB")
-        XCTAssertEqual(m.editingBeacon, ["B", "o3"])
+        XCTAssertEqual(m.editingBeacon, ["B", "o3", "l4"], "the screen and the layer it has selected")
         m.viewSeat(nil)
         XCTAssertNil(m.editingBeacon)
 
@@ -487,8 +460,18 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(f.selectedOutput, "o3", "another seat's screen is not selected here")
         f.applyEditing(["B", "o4"])
         XCTAssertEqual(f.selectedOutput, "o4")
+        // the layer follows too (a layer of that screen), once per new choice
+        var l5 = Layer(clipID: "c1"); l5.id = "l5"
+        f.show.seats[1].outputs[1].layers.append(l5)
+        f.applyEditing(["B", "o4", "l5"])
+        XCTAssertEqual(f.selectedLayer, "l5")
+        f.selectedLayer = nil
+        f.applyEditing(["B", "o4", "l5"])
+        XCTAssertNil(f.selectedLayer, "a layer picked by hand stays until the master picks another")
+        f.applyEditing(["B", "o4", "nope"])
+        XCTAssertNil(f.selectedLayer, "a layer this Mac does not have is ignored")
         f.selectedOutput = "o3"
-        f.applyEditing(["B", "o4"])
+        f.applyEditing(["B", "o4", "nope"])
         XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
     }
 }

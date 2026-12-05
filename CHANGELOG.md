@@ -59,6 +59,7 @@ For exhibitions with many Macs.
 
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。
+- **Mac: 「Cut」を「Slice」と呼ぶことにした（日本語の画面でも Slice）。Slice はレイヤーが持つ**（Akira さん 2026-12-05）。画面の文字・メニュー・ヘルプ・docs を Cut → Slice に直した。保存形式のキー（`cut` など）は互換のため変えない。Slice を映像（Footage）ではなくレイヤーが持つ形にした: レイヤーを消すと Slice も消え、Footage から足したレイヤーは Slice なしで始まり、複製は Slice もコピー、映像を替えても Slice は残る。同じ映像を出すレイヤーの Slice は、それぞれ独立になる。古いショーは開くときに、Slice を使っていたレイヤーごとにコピーを写し、見た目は変わらない。古い版はこの新しい形の Slice を読まず、映像全体を出す。 "Cut" is now called "Slice" on screen (also in the Japanese UI); a Slice belongs to its layer instead of the movie: deleted with the layer, none on a layer added from Footage, copied by Duplicate, kept by Replace Clip. Older shows are converted when opened (each layer that showed a Cut gets its own copy; nothing looks different). Older versions show the whole movie. The JSON keys keep the word `cut`.
 - **Windows: Cut 編集窓に再生位置のバー**（Mac の #185 と同じ）: ツールの下に 1 行、位置の秒数（押して打ち、Return で決める）、ドラッグで動かせるバー、映像の長さ。窓だけの再生・最初に戻ると連動し、全体やフォロワーには何も送らない。
 - **Mac: Cut 編集窓の再生・最初に戻るボタンを、再生位置バーの左隣へ移した**（Akira さんの依頼。ツールバーの上の段から、バーのすぐ近くへ）。 The Cut editor's play and back-to-start buttons now sit right beside the play-position bar instead of in the toolbar above.
 - **Windows: Seat 編集中の色を緑に、マスターが選んだ Screen をこの PC も選ぶ**（Mac の #190・#191 と同じ）: 編集中の札・帯・見出しの札・Preview の枠を緑に（ダーク #4cc97f・文字は濃い緑、ライト #1c7f46・文字は白）、帯の戻るボタンは高さ 24 で縦中央。マスターがこの PC の Seat を見て Screen を選ぶと（ビーコンの `se`）、この PC も同じ Screen を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Screen はマスターが次を選ぶまで変えない。
@@ -180,6 +181,7 @@ For exhibitions with many Macs.
 - **別の Seat を編集中であることをはっきり出す**（Akira さんの依頼 2026-12-05、案 2、Mac）: 上の行（マスターのスイッチの行）に札「編集中: Seat B」（自分の Seat のときは灰色の「この Mac: Seat A」）。編集中は窓の上にオレンジの帯「Seat B を編集中」と大きな「Seat A に戻る」ボタン。Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview の枠もオレンジ。自分の Seat に戻ると全部消える。まだ手元でビルドしていない（CI で確認）。
 - **マスターが別の Seat の Screen を選ぶと、その Seat の PC でも同じ Screen が選ばれる**（Akira さんの報告 2026-12-05、Mac）: マスターが Seat B を見て Screen 2 を選ぶと、ビーコンの `se`（Seat 名と Screen の id）で B の PC に伝え、B の PC の操作の窓でも Screen 2 が選ばれる。あとから B の PC で手で選んだ Screen は、マスターが次の Screen を選ぶまで変わらない。Windows と iOS は `se` を読まなければ今までどおり（iOS は読まない）。まだ手元でビルドしていない（CI で確認）。
 - **Seat を編集中の色を橙から緑に変えた。帯のボタンの上下の余白をそろえた**（Akira さんの提案 2026-12-05、Mac）: 編集中の札・帯・見出しの Seat 札・Preview の枠は緑（警告の橙と区別できる。Light / Dark で別の値、`UIColors.seatEdit` の 1 か所）。帯の「Seat A に戻る」は高さを固定して縦中央に置き、上下の余白が同じになる。まだ手元でビルドしていない（CI で確認）。
+- **マスターが別の Seat で選んだ Layer も、その Seat の PC で選ばれる**（Akira さんの依頼 2026-12-05、Mac）: ビーコンの `se` に選んだ Layer の id を足した（3 つ目、なくても動く）。B の PC の Layers 一覧でも同じ行が選ばれる。手で選んだ Layer は、マスターが次を選ぶまで変わらない。まだ手元でビルドしていない（CI で確認）。
 
 ## v0.3.9（2026-12-02）
 
