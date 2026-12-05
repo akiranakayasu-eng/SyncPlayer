@@ -53,6 +53,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: Cut 編集窓の再生・最初に戻るボタンを、再生位置バーの左隣へ移した**（Akira さんの依頼。ツールバーの上の段から、バーのすぐ近くへ）。 The Cut editor's play and back-to-start buttons now sit right beside the play-position bar instead of in the toolbar above.
 - **Windows: 編集中の Seat がひと目で分かる**（Mac の #187・#188 と同じ）: Seat が複数のとき、上の行に灰色の「この PC: Seat A」。別の Seat を編集中は橙の「編集中: Seat B」になり、上の行の下に橙の帯「Seat B を編集中」と大きな「Seat A に戻る」、Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview に橙の枠。Seat が 1 つなら何も出さない。見ている Seat だけが使う素材は以前から Preview 用に読み込み、誤差の数には入れていない。
 - **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
 - **Mac: Cut 編集窓に再生位置のバーを出した**（Akira さんの依頼）。ツールバーの下に、位置の数字（押して打てる）・バー（ドラッグで動かせる）・映像の長さ。独立再生の再生・最初に戻るボタンと連動し、全体やフォロワーには何も送らない。 The Cut editor has a play-position bar: the time as a number (click and type), a bar to drag and the movie's length; it goes with the window's own play / back buttons and sends nothing to the show or the followers.

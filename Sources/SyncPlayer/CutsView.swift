@@ -185,14 +185,6 @@ struct CutShapeEditor: View {
                 WrapRow(spacing: 4) {
                     toolButton("cursorarrow", .move, L("矢印: 点とハンドルをドラッグで動かす", "Arrow: drag points and handles"))
                     toolButton("pencil.tip", .pen, L("ペン: クリックで角、ドラッグで曲線の点を足す", "Pen: click for a corner, click and drag for a curve point"))
-                    IconButton(localPlaying ? "pause.fill" : "play.fill",
-                               L("この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
-                        if localPlaying { localPlaying = false }
-                        else { if edT == nil { edT = model.status.position }; localPlaying = true }
-                    }
-                    IconButton("backward.end.fill", L("この窓の再生を最初に戻す（全体の再生や位置は変わらない）", "Back to the start of this window's own playback (the show's playback and position do not change)")) {
-                        edT = 0
-                    }
                     // Like the preview's bar: the zoom, the hand tool (double-click: fit) and the background (no magnifier buttons).
                     Button { zoomOpen.toggle() } label: {
                         HStack(spacing: 3) {
@@ -466,6 +458,14 @@ struct CutShapeEditor: View {
     @ViewBuilder private var seekBar: some View {
         let d = max(clipDur, 0.1)
         HStack(spacing: 6) {
+            IconButton(localPlaying ? "pause.fill" : "play.fill",
+                       L("この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
+                if localPlaying { localPlaying = false }
+                else { if edT == nil { edT = model.status.position }; localPlaying = true }
+            }
+            IconButton("backward.end.fill", L("この窓の再生を最初に戻す（全体の再生や位置は変わらない）", "Back to the start of this window's own playback (the show's playback and position do not change)")) {
+                edT = 0
+            }
             if timeEditing {
                 TextField("", text: $timeText)
                 .onSubmit {
