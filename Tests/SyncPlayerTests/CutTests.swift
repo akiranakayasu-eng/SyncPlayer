@@ -83,7 +83,7 @@ final class CutTests: XCTestCase {
         let s = Fixtures.richShow()
         XCTAssertNotNil(s.seats[0].outputs[0].layers[1].cut)
         XCTAssertTrue(s.clips.allSatisfy { $0.cuts.isEmpty })
-        let data = try XCTUnwrap(Show.encode(s))
+        let data = try JSONEncoder().encode(s)
         let text = String(decoding: data, as: UTF8.self)
         XCTAssertFalse(text.contains("\"cutID\""), "no id pointing at a movie's Cut any more")
         XCTAssertFalse(text.contains("\"cuts\""), "movies do not hold Cuts any more")
