@@ -825,7 +825,8 @@ class Mpv:
         args = [binary, "--idle=no", "--pause", "--keep-open=" + ("yes" if playlist else "always"),
                 f"--loop-file={'inf' if loop_file and not playlist else 'no'}",
                 "--fullscreen", "--no-osc", "--osd-level=0", "--no-input-default-bindings",
-                "--input-vo-keyboard=no", "--cursor-autohide=always", "--really-quiet",
+                "--input-vo-keyboard=no", "--cursor-autohide=always",
+                "--msg-level=all=error",              # errors only, into the service's log
                 "--hr-seek=yes", "--cache=yes", "--demuxer-max-bytes=512MiB",
                 f"--input-ipc-server={self.path}"]
         if not audio:
@@ -1479,10 +1480,9 @@ def connected_screens(sysfs: str = "/sys/class/drm") -> dict:
 class ScreenWatch:
     """Tells when the screen was changed or plugged in again, so the picture has to be opened again: mpv
     keeps the display mode of the screen it started with. A change counts when it has stayed the same for
-    a while (`settle` looks, one a second): opened at once, a screen just plugged in was seen not to be
-    ready, and mpv failed to start. While nothing is plugged in, the box just goes on."""
+    a few looks (`settle`, one a second); while nothing is plugged in, the box just goes on."""
 
-    def __init__(self, start: dict, settle: int = 8, gone: int = 2) -> None:
+    def __init__(self, start: dict, settle: int = 3, gone: int = 2) -> None:
         self.start, self.settle, self.gone = start, settle, gone
         self.empty = self.same = 0
         self.unplugged = False
@@ -1646,9 +1646,21 @@ def list_drm_modes(binary: str = "mpv") -> list[DisplayMode]:
         r = subprocess.run([binary, "--no-config", "--vo=gpu", "--gpu-context=drm", "--drm-mode=help",
                             "--idle=once", "--really-quiet", "--msg-level=all=info"],
                            capture_output=True, text=True, timeout=20)
-        return parse_drm_modes(r.stdout + r.stderr)
-    except (OSError, subprocess.SubprocessError):
+        modes = parse_drm_modes(r.stdout + r.stderr)
+        if not modes:
+            log_mpv_output(f"mpv gave no list of modes (it ended with {r.returncode})", r.stdout + r.stderr)
+        return modes
+    except (OSError, subprocess.SubprocessError) as e:
+        log("mpv gave no list of modes:", e)
         return []
+
+
+def log_mpv_output(why: str, text: str, lines: int = 12) -> None:
+    """Put what mpv said into the log, the last lines of it."""
+    said = [x.strip() for x in text.splitlines() if x.strip()]
+    log(why + (": it said nothing" if not said else ", and said:"))
+    for line in said[-lines:]:
+        log("  mpv:", line[:300])
 
 
 def apply_display_mode(o: dict, movie: str) -> None:
@@ -1900,7 +1912,9 @@ def main(argv=None) -> int:
             break
         time.sleep(0.05)
     if d <= 0:
-        log("could not read the movie's length")
+        code = mpv.proc.poll()
+        log("could not read the movie's length:",
+            "mpv is running but gives none" if code is None else f"mpv had ended with {code}")
         mpv.close()
         return 3
     with timeline.lock:
