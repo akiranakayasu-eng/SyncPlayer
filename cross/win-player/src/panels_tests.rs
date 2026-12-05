@@ -374,6 +374,39 @@ fn a_follower_cannot_move_the_time() {
     assert!(u.take().is_empty());
 }
 
+/// Mac #210: Ctrl+C then Ctrl+V duplicates the layers picked in Layers (one step, the copies picked);
+/// only after Layers was pressed last.
+#[test]
+fn ctrl_c_and_ctrl_v_duplicate_the_picked_layers() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    // nothing pressed in Layers yet: nothing
+    (u.edit.copy_wanted, u.edit.paste_wanted) = (true, true);
+    u.frame(vec![]);
+    assert!(edits(&u.take()).is_empty());
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    u.take();
+    u.edit.copy_wanted = true;
+    u.frame(vec![]);
+    u.edit.paste_wanted = true;
+    u.frame(vec![]);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::DuplicateLayer { .. }]));
+    // two picked: both, as one step
+    let b = in_list(&u, "bravo.mp4");
+    u.modifiers = Modifiers::COMMAND;
+    u.click(b);
+    u.modifiers = Modifiers::NONE;
+    u.take();
+    u.edit.copy_wanted = true;
+    u.frame(vec![]);
+    u.edit.paste_wanted = true;
+    u.frame(vec![]);
+    let done = edits(&u.take());
+    assert!(matches!(done.as_slice(), [Change::DuplicateLayers { pairs }] if pairs.len() == 2), "{done:?}");
+}
+
 /// The names in the Layers list, top to bottom (the rows left of the preview).
 fn layer_names(u: &Ui2) -> Vec<&'static str> {
     let mut found: Vec<(f32, &'static str)> = ["alpha.mp4", "bravo.mp4", "charlie.mp4"].into_iter()

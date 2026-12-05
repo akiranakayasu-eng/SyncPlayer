@@ -135,6 +135,13 @@ impl Control {
         self.next_paint = self.last_use;
     }
 
+    /// Ctrl+C / Ctrl+V (Mac #210): with Layers pressed last, the picked layers are copied and then duplicated.
+    pub fn copy_layers(&mut self, paste: bool) {
+        if paste { self.edit.paste_wanted = true } else { self.edit.copy_wanted = true }
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
     pub fn ask(&mut self, q: crate::settings::Question) {
         self.edit.question = Some(q);
         self.wake();
