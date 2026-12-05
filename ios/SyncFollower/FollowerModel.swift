@@ -43,6 +43,11 @@ final class FollowerModel: ObservableObject {
     private var amMaster = false            // guarded by lock (read on the network queue)
     private var nextHello = 0.0
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
+    /// This device plays ONE Screen of its seat (a one-screen device). Chosen here or by the master; default: the first Screen that has layers.
+    @Published var screenID: String = ""
+    struct ScreenItem: Identifiable { let id: String; let name: String }
+    @Published var screenNames: [ScreenItem] = []
+    private var lastEdit = ""
     private let footage = FootageFetcher()
     private var footageWants: [FootageFetcher.Want] = []
     private var footageStatus: String?
@@ -214,7 +219,10 @@ final class FollowerModel: ObservableObject {
             remembered[sh.id] = id
             UserDefaults.standard.set(remembered, forKey: "seats")
         }
-        let out = seat.outputs.first
+        let out = seat.outputs.first(where: { !screenID.isEmpty && $0.id == screenID })
+            ?? seat.outputs.first(where: { !$0.layers.isEmpty }) ?? seat.outputs.first
+        screenNames = seat.outputs.count > 1 ? seat.outputs.enumerated().map { ScreenItem(id: $1.id, name: "Screen \($0 + 1)") } : []
+        if let o = out { screenID = o.id }
         let used = (out?.layers ?? []).map(\.clipID)
         var ids: [String] = []
         for c in used + (seat.audioClip.map { [$0] } ?? []) where !ids.contains(c) { ids.append(c) }
@@ -239,6 +247,8 @@ final class FollowerModel: ObservableObject {
         if !missing.isEmpty { status = "Missing movies: " + missing.joined(separator: ", ") }
         shareShow()
     }
+
+    func chooseScreen(_ id: String) { screenID = id; reloadSeat() }
 
     /// A movie arrived or was replaced: build the seat's players again.
     private func reloadSeat() {
@@ -447,11 +457,19 @@ final class FollowerModel: ObservableObject {
         let mname = f.masterName ?? f.masterHost
         let ident = alive && f.masterIdent
         let wantSeat = alive ? f.masterAssign[deviceName] : nil
+        let wantEdit = alive ? f.masterEdit : nil
         lock.unlock()
         // The master moved this iPad to a seat (Seat Map): switch once per new value.
         if let w = wantSeat, w != lastAssign, let st = show?.seats.first(where: { $0.name == w }) {
             lastAssign = w
             if st.id != seatID { chooseSeat(st.id) }
+        }
+        // The master looks at a Screen of this seat: show that one (only that Screen is ever played).
+        if let e = wantEdit, e.count >= 2, e[0] == seatName, "\(e[0])|\(e[1])" != lastEdit {
+            lastEdit = "\(e[0])|\(e[1])"
+            if e[1] != screenID, show?.seats.first(where: { $0.id == seatID })?.outputs.contains(where: { $0.id == e[1] }) == true {
+                screenID = e[1]; reloadSeat()
+            }
         }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }

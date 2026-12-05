@@ -24,6 +24,7 @@ struct FollowerCore {
     var masterIdent = false
     /// Seats the master gave to machines (beacon `sa`: machine name → seat name).
     var masterAssign: [String: String] = [:]
+    var masterEdit: [String]? = nil   // beacon `se`: [seat name, screen id, (layer id)] the master is editing
     var schedule: Schedule?
     /// The followed master's `since`, so this device can take over with a newer one.
     private(set) var masterSince = 0.0
@@ -44,7 +45,7 @@ struct FollowerCore {
             adopted = false; masterID = mid; masterSince = since
             clock.reset(); generationStart = pingID
         }
-        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false; masterAssign = m.sa ?? [:]
+        lastBeacon = now; masterHost = host; masterName = m.name; masterIdent = m.ident ?? false; masterAssign = m.sa ?? [:]; masterEdit = m.se
         if !adopted && clock.ready { adopted = true }
         if adopted { schedule = s } else { pending = s }
         return true

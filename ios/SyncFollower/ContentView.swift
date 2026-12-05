@@ -129,6 +129,17 @@ struct ContentView: View {
                             } label: { Label("Seat \(model.seatName)", systemImage: "rectangle.on.rectangle") }
                         }
                     }.font(.subheadline)
+                    if model.screenNames.count > 1 {
+                        // Only the chosen Screen is played; the others are not decoded at all.
+                        Menu {
+                            ForEach(model.screenNames) { s in
+                                Button { model.chooseScreen(s.id) } label: {
+                                    if s.id == model.screenID { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                                }
+                            }
+                        } label: { Label(model.screenNames.first { $0.id == model.screenID }?.name ?? "Screen", systemImage: "display") }
+                            .font(.subheadline)
+                    }
                     // Be the master (no Mac needed): the others on this network follow this device.
                     HStack(spacing: 14) {
                         // Role switch like the Seat menu: shows what this device is now; pick the other to change.
