@@ -220,6 +220,32 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(a.opacity, before.opacity)
     }
 
+    // C-9d One Footage entry per file: reuse on import, and merge Cut-less duplicates when a show opens.
+    func testOneFootageEntryPerFile() {
+        var s = Fixtures.richShow()
+        let n = s.clips.count
+        XCTAssertEqual(s.clipReusing(path: "/m/a.mov"), "c1", "an existing entry is reused")
+        XCTAssertEqual(s.clips.count, n)
+        let fresh = s.clipReusing(path: "/m/z.mov")
+        XCTAssertEqual(s.clips.count, n + 1)
+        XCTAssertEqual(s.clipReusing(path: "/m/z.mov"), fresh)
+        // the entry that carries a Cut is not taken for a plain import
+        XCTAssertNotEqual(s.clipReusing(path: "/m/b.mov"), "c2")
+        // duplicates: layers, audio and loop follow the kept entry; Cut-bearing entries stay
+        var d = Fixtures.richShow()
+        d.clips.append(Clip(id: "c7", path: "/m/a.mov"))
+        d.seats[0].outputs[0].layers[0].clipID = "c7"
+        d.seats[0].audioClip = "c7"
+        d.loopClip = "c7"
+        XCTAssertTrue(d.mergeDuplicateClips())
+        XCTAssertNil(d.clip("c7"))
+        XCTAssertEqual(d.seats[0].outputs[0].layers[0].clipID, "c1")
+        XCTAssertEqual(d.seats[0].audioClip, "c1"); XCTAssertEqual(d.loopClip, "c1")
+        XCTAssertEqual(d.clip("c2")?.cuts.count, 1)
+        XCTAssertEqual(Fixtures.problems(d), [])
+        XCTAssertFalse(d.mergeDuplicateClips(), "nothing left to merge")
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
@@ -437,5 +463,32 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.editOutputs, m.show.outputs)
         m.addLayer(clip: "c9")
         XCTAssertEqual(m.show.seats[0].outputs[0].layers.last?.clipID, "c9")
+    }
+
+    // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
+    func testMasterEditingSelectionReachesTheSeatsPC() {
+        let m = model()
+        m.isMaster = true
+        XCTAssertNil(m.editingBeacon, "own seat: nothing to say")
+        m.viewSeat("sB")
+        XCTAssertEqual(m.editingBeacon, ["B", "o3"])
+        m.viewSeat(nil)
+        XCTAssertNil(m.editingBeacon)
+
+        let f = model()
+        f.isMaster = false
+        var s = Fixtures.richShow()
+        s.seatID = "sB"
+        var o4 = OutputConfig(name: "Screen 2"); o4.id = "o4"
+        s.seats[1].outputs.append(o4)
+        f.show = s
+        f.selectedOutput = "o3"
+        f.applyEditing(["A", "o1"])
+        XCTAssertEqual(f.selectedOutput, "o3", "another seat's screen is not selected here")
+        f.applyEditing(["B", "o4"])
+        XCTAssertEqual(f.selectedOutput, "o4")
+        f.selectedOutput = "o3"
+        f.applyEditing(["B", "o4"])
+        XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
     }
 }

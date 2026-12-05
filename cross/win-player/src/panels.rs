@@ -431,6 +431,8 @@ const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
+const I_PENCIL: &str = "\u{e3b4}";
+const I_BACK_TO: &str = "\u{e08a}";
 const I_WRAP: &str = "\u{e484}";
 /// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
@@ -490,6 +492,10 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
+    if v.view_seat.is_some() {
+        egui::Panel::top("seat band").show_separator_line(false).frame(egui::Frame::new().fill(t.seat_edit).inner_margin(egui::Margin::symmetric(12, 6)))
+            .show(ui, |ui| seat_band(ui, v, p, &t, e, out));
+    }
     if !p.hide_left {
         let r = egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(p.left_width as f32).size_range(200.0..=520.0)
             .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
@@ -556,7 +562,7 @@ fn removed(e: &mut Edit, out: &[Action]) {
 fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let name = v.shown().map(|o| o.name.clone()).unwrap_or(l(p, "Screen がありません", "No screens").into());
     let name = match &v.view_seat { Some((_, seat)) => format!("Seat {seat} / {name}"), None => name.to_string() };
-    header_bar(ui, t, None, &format!("Preview: {name}"));
+    header_bar_tagged(ui, t, None, &format!("Preview: {name}"), v.view_seat.as_ref().map(|s| s.1.as_str()));
     let mut rect = ui.available_rect_before_wrap();
     rect.max.y -= e.bar_height.max(BAR_HEIGHT);
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
@@ -630,6 +636,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         }
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
+    // editing another seat (Mac #188): an orange frame round the preview
+    if v.view_seat.is_some() { ui.painter().rect_stroke(rect, t.radius as f32, egui::Stroke::new(3.0, t.seat_edit), egui::StrokeKind::Inside); }
     ui.advance_cursor_after_rect(rect);
     let bar = ui.scope(|ui| preview_bar(ui, v, p, t, e, frame, out)).response.rect.height();
     if (bar.max(BAR_HEIGHT) - e.bar_height.max(BAR_HEIGHT)).abs() > 0.5 { e.bar_height = bar; ui.ctx().request_repaint(); }
@@ -948,7 +956,10 @@ fn gesture_cursor(d: &Drawing, at: egui::Rect, r: &egui::Response) -> egui::Curs
 }
 
 /// A header band (A) or bar (B). `open`: draws the fold triangle; returns the press.
-fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::Response {
+fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::Response { header_bar_tagged(ui, t, open, title, None) }
+
+/// A header bar with, while another seat is edited, its "Seat B" tag after the title (Mac #188).
+fn header_bar_tagged(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str, seat: Option<&str>) -> egui::Response {
     let height = t.body + 10.0;
     let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::click());
     let radius = t.radius as f32;
@@ -960,8 +971,57 @@ fn header_bar(ui: &mut Ui, t: &Theme, open: Option<bool>, title: &str) -> egui::
             egui::FontId::new(t.body - 1.0, egui::FontFamily::Name(ICONS.into())), t.weak);
         x += t.body + 4.0;
     }
-    ui.painter().with_clip_rect(rect).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(t.body), t.text);
+    let words = ui.painter().with_clip_rect(rect).text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, title, egui::FontId::proportional(t.body), t.text);
+    if let Some(seat) = seat {
+        let painter = ui.painter().with_clip_rect(rect);
+        let tag = painter.layout_no_wrap(format!("Seat {seat}"), egui::FontId::proportional(t.body - 2.0), t.seat_edit_text);
+        let pill = egui::Rect::from_min_size(egui::pos2(words.right() + 8.0, rect.center().y - tag.size().y / 2.0 - 1.0), tag.size() + egui::vec2(12.0, 2.0));
+        painter.rect_filled(pill, 4.0, t.seat_edit);
+        painter.galley(pill.min + egui::vec2(6.0, 1.0), tag, t.seat_edit_text);
+    }
     r
+}
+
+/// The small orange "Seat B" tag while another seat is being edited (Mac #188).
+fn seat_tag(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+    let Some((_, name)) = &v.view_seat else { return };
+    egui::Frame::new().fill(t.seat_edit).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 1))
+        .show(ui, |ui| ui.add(egui::Label::new(RichText::new(format!("Seat {name}")).small().strong().color(t.seat_edit_text)).selectable(false)))
+        .response.on_hover_text(l(p, "いま編集している Seat", "The seat being edited"));
+}
+
+/// The top row's badge (Mac #188): "Editing: Seat B" in orange while another seat is edited, else a grey
+/// "This PC: Seat A". Nothing while the show has one seat.
+fn edit_seat_badge(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme) {
+    if v.seat_rows.len() < 2 { return; }
+    let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    let (words, fill, ink, tip) = match &v.view_seat {
+        Some((_, seat)) => (format!("{I_PENCIL} {}{seat}", l(p, "編集中: Seat ", "Editing: Seat ")), t.seat_edit, t.seat_edit_text,
+            l(p, "いま編集している Seat。再生とプロジェクターはこの PC の Seat のまま", "The seat being edited. Playback and the projectors stay on this PC's seat")),
+        None => (format!("{}{own}", l(p, "この PC: Seat ", "This PC: Seat ")), t.button, t.text, l(p, "この PC が再生している Seat", "The seat this PC plays")),
+    };
+    egui::Frame::new().fill(fill).corner_radius(5).inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| ui.add(egui::Label::new(RichText::new(words).strong().color(ink)).selectable(false)))
+        .response.on_hover_text(tip);
+}
+
+/// The band under the top row while another seat is edited, with the way back (Mac #188).
+fn seat_band(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let Some((_, seat)) = &v.view_seat else { return };
+    let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
+    ui.horizontal(|ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", if p.japanese { format!("Seat {own} に戻る") } else { format!("Back to Seat {own}") })).strong().color(t.seat_edit))
+                .fill(Color32::WHITE).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
+            if ui.add(back).on_hover_text(l(p, "この PC の Seat の編集に戻る", "Go back to editing this PC's seat")).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.label(RichText::new(I_PENCIL).color(t.seat_edit_text));
+                ui.label(RichText::new(if p.japanese { format!("Seat {seat} を編集中") } else { format!("Editing Seat {seat}") }).strong().color(t.seat_edit_text));
+                let rest = if p.japanese { format!("再生とプロジェクターは、この PC の Seat {own} のまま") } else { format!("Playback and projectors stay on this PC's Seat {own}") };
+                ui.add(egui::Label::new(RichText::new(rest).small().color(t.seat_edit_text)).truncate());
+            });
+        });
+    });
 }
 
 /// "?" at the right end of a heading while the pointer is over it (ControlView.swift `HelpButton`
@@ -976,8 +1036,13 @@ pub(crate) fn help_mark(ui: &mut Ui, t: &Theme, heading: egui::Rect, at: egui::R
 
 /// A titled section; a press on its bar folds it.
 fn section(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str, body: impl FnOnce(&mut Ui, &mut Edit)) {
+    section_tagged(ui, t, e, key, title, None, body)
+}
+
+/// A section whose bar carries the "Seat B" tag while another seat is edited (Mac #188).
+fn section_tagged(ui: &mut Ui, t: &Theme, e: &mut Edit, key: &'static str, title: &str, seat: Option<&str>, body: impl FnOnce(&mut Ui, &mut Edit)) {
     let open = !e.folded.contains(key);
-    let bar = header_bar(ui, t, Some(open), title);
+    let bar = header_bar_tagged(ui, t, Some(open), title, seat);
     let mut asked = false;
     if let Some(url) = crate::guide::manual_part(key) {
         let at = egui::Rect::from_center_size(egui::pos2(bar.rect.right() - 12.0, bar.rect.center().y), egui::vec2(14.0, 14.0));
@@ -1031,6 +1096,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action
             }
             // StatusBadge (ControlView.swift:276), filling what is left.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                edit_seat_badge(ui, v, p, t);
                 let color = match v.tone { 1 => t.good, 2 => t.warn, _ => t.weak };
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 5.0, color);
@@ -1450,7 +1516,7 @@ pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String
 
 /// The seat whose Screens the list shows (Mac #148/#173): another one is shown and edited here,
 /// written to that seat; this PC still plays its own. On the row of + and −, so it takes no room.
-fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     if v.seat_rows.len() < 2 { return; }
     let other = v.view_seat.is_some();
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
@@ -1468,7 +1534,7 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
         "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
     if other {
-        ui.label(RichText::new(l(p, "別の Seat を編集中", "editing another seat")).small().strong().color(Color32::from_rgb(0xF0, 0x8C, 0x00)));
+        seat_tag(ui, v, p, t);
         if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
     }
 }
@@ -1521,7 +1587,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         });
     }
     // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173)
-    if other { ui.horizontal(|ui| seat_chooser(ui, v, p, e, out)); return; }
+    if other { ui.horizontal(|ui| seat_chooser(ui, v, p, t, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
@@ -1536,7 +1602,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
         }
         ui.add_space(8.0);
-        seat_chooser(ui, v, p, e, out);
+        seat_chooser(ui, v, p, t, e, out);
     });
     let Some(o) = v.shown() else { return };
     let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
@@ -1768,7 +1834,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
     tabs(ui, &mut p.tab_order, "left", &mut p.left_tab, &["Layers", if broken { "Footage ⚠" } else { "Footage" }], &["", &footage_tip]);
     egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         if p.left_tab == 0 {
-            section(ui, t, e, "layers", "Layers", |ui, e| {
+            section_tagged(ui, t, e, "layers", "Layers", v.view_seat.as_ref().map(|s| s.1.as_str()), |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
                 let (mut column, list) = (p.layer_col, ui.available_width());
@@ -2328,6 +2394,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
     }
     if let Some(layer) = e.chosen_layer(v) {
         ui.horizontal(|ui| {
+            seat_tag(ui, v, p, t);
             ui.label(RichText::new(format!("{}  {}  ·  {}", layer.number, layer.name, o.name)).strong());
             if shows_cut(v, layer) { ui.label(RichText::new(format!("·  {I_SCISSORS}")).strong()).on_hover_text(cut_words(p)); }
         });

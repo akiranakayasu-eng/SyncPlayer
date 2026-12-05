@@ -13,7 +13,7 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 ## Messages (field `k`)
 | k | from | fields |
 |---|---|---|
-| `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver`, `sa` (seat assignments: machine name → seat name; the named machine switches to that seat) |
+| `b` beacon | master | `s` (schedule), `mid` (master id), `since` (wall-clock time this master took over; newest wins), `file`, `ident`, `name`, `ver`, `sa` (seat assignments: machine name → seat name; the named machine switches to that seat), `se` (`[seat name, screen id]` the master is editing while it looks at another seat; the machine of that seat selects that screen) |
 | `p` ping | follower | `id` (1, 2, … per master), `t1` (follower send time), `dur` (longest clip, s), `name`, `ver`, `err` (ms), `warn`, `file`, `seat`, `sc` (false: the seat is only the default, not chosen; the master may move it off a taken seat), `os` ("mac" / "win" / "ios" / "linux", so the master can show the device kind) |
 | `q` pong | master | `id`, `t1` (echoed), `t2` (master receive time), `t3` (master send time) |
 

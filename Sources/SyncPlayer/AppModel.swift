@@ -734,6 +734,22 @@ final class AppModel: ObservableObject {
                          : L("「\(machine)」を Seat「\(seat)」にするよう伝えました", "Told “\(machine)” to become seat “\(seat)”"))
     }
 
+    /// What the beacon says the master is editing: [seat name, screen id] while it looks at another seat. Master only.
+    var editingBeacon: [String]? {
+        guard isMaster, isViewingOtherSeat, let id = selectedOutput else { return nil }
+        return [viewSeatName, id]
+    }
+    private var lastEditing: [String]?
+
+    /// Follower: the master edits a screen of this Mac's seat: select the same screen here, once per new choice
+    /// (a screen picked by hand afterwards stays until the master picks another).
+    func applyEditing(_ e: [String]) {
+        guard !isMaster, e.count == 2, e != lastEditing, e[0] == show.seat.name else { return }
+        guard show.outputs.contains(where: { $0.id == e[1] }) else { return }   // the show has not come yet: next beacon
+        lastEditing = e
+        if selectedOutput != e[1] { selectedOutput = e[1] }
+    }
+
     /// Follower: the master named this machine in a beacon.
     func applySeatAssign(_ a: [String: String]) {
         guard !isMaster, let want = a[opts.name], want != lastSeatAssign else { return }
@@ -1644,6 +1660,47 @@ final class AppModel: ObservableObject {
 
     /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
     var layerRowFrames: [String: CGRect] = [:]
+    var clipRowFrames: [String: CGRect] = [:]
+    /// The rubber band being dragged from the empty part of Layers / Footage (window coordinates), and which list.
+    struct Band: Equatable { var layers: Bool; var rect: CGRect }
+    @Published var band: Band?
+    private var bandBase: Set<String> = []
+    private var bandStarted = false
+
+    /// Drag from the empty part of a list: the rows the box touches get picked. ⇧ or ⌘ adds to what was picked.
+    func bandSelect(layers: Bool, rect: CGRect, started: Bool) {
+        if started || !bandStarted {
+            bandStarted = true
+            let flags = NSEvent.modifierFlags
+            let add = flags.contains(.shift) || flags.contains(.command)
+            let cur: Set<String> = layers
+                ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks)
+                : (clipPicks.isEmpty ? Set([selectedClip].compactMap { $0 }) : clipPicks)
+            bandBase = add ? cur : []
+        }
+        band = Band(layers: layers, rect: rect)
+        let frames = layers ? layerRowFrames : clipRowFrames
+        let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
+        let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
+        let ordered = order.filter { hit.contains($0) }
+        if layers {
+            selectedLayerFolder = nil
+            if let f = ordered.first {
+                layerDeselected = false
+                layerPicks = ordered.count > 1 ? Set(ordered) : []
+                if selectedLayer != f { selectedLayer = f }
+            } else { deselectLayers() }
+            deleteTarget = { [weak self] in self?.removeLayer() }
+            arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
+        } else {
+            clipPicks = ordered.count > 1 ? Set(ordered) : []
+            selectedClip = ordered.first
+            deleteTarget = { [weak self] in self?.removeSelectedClips() }
+            arrowTarget = { [weak self] d in self?.stepClipRow(d) }
+        }
+    }
+    func bandEnd() { band = nil; bandStarted = false }
+
     var eyeDragTarget: Bool?
     var lastEyeAt = Date.distantPast
     /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
@@ -1935,9 +1992,8 @@ final class AppModel: ObservableObject {
         guard !urls.isEmpty else { return }
         var s = show
         for u in urls {
-            let c = Clip(id: s.newClipID(), path: u.path)
-            s.clips.append(c)
-            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: c.id)) } }
+            let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: cid)) } }
         }
         show = s
         learned("added")
@@ -1959,10 +2015,9 @@ final class AppModel: ObservableObject {
     func addClipsForLayer(_ layerID: String) {
         let urls = pickMovies(message: L("このレイヤーに出す映像を選んでください", "Choose the clip for this layer"), multiple: false)
         guard let u = urls.first else { return }
-        let c = Clip(id: show.newClipID(), path: u.path)
         var s = show
-        s.clips.append(c)
-        s.replaceLayerClip(layerID, with: c.id)
+        let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
+        s.replaceLayerClip(layerID, with: cid)
         show = s
         learned("added")
         notify(L("映像: \(u.lastPathComponent)", "Clip: \(u.lastPathComponent)"))
@@ -2309,6 +2364,7 @@ final class AppModel: ObservableObject {
                                        loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
                     m.ident = { [weak self] in self?.showIdent ?? false }
                     m.assign = { [weak self] in self?.seatAssign ?? [:] }
+                    m.editing = { [weak self] in self?.editingBeacon }
                     m.name = opts.name
                     m.ver = AppModel.version
                     m.onDemote = { [weak self] in
@@ -2347,6 +2403,7 @@ final class AppModel: ObservableObject {
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
+                    f.onEditing = { [weak self] e in DispatchQueue.main.async { self?.applyEditing(e) } }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
                         return self.seatMapWindow?.isVisible == true || (self.control?.isVisible == true && !self.resting)

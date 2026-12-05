@@ -726,6 +726,39 @@ struct Show: Codable, Equatable {
     }
 
     /// A copy of a movie's entry (same file) that has its own copy of the Cut, for a duplicated layer.
+    /// The Footage entry for a file: one entry per file (Akira 2026-12-05). An entry without a Cut is reused;
+    /// a new one is made only when the file is not there yet.
+    mutating func clipReusing(path: String) -> String {
+        if let c = clips.first(where: { $0.path == path && $0.cuts.isEmpty }) { return c.id }
+        let c = Clip(id: newClipID(), path: path)
+        clips.append(c)
+        return c.id
+    }
+
+    /// Opening a show that has the same file twice in Footage: entries without a Cut and with the same path become
+    /// one (layers, the audio and the loop clip follow). Entries that carry a Cut stay: a Cut belongs to its entry.
+    /// Returns true when something was merged.
+    @discardableResult
+    mutating func mergeDuplicateClips() -> Bool {
+        var keep: [String: String] = [:]   // path -> id kept
+        var remap: [String: String] = [:]
+        for c in clips where c.cuts.isEmpty {
+            if let k = keep[c.path] { remap[c.id] = k } else { keep[c.path] = c.id }
+        }
+        guard !remap.isEmpty else { return false }
+        clips.removeAll { remap[$0.id] != nil }
+        for k in seats.indices {
+            if let a = seats[k].audioClip, let n = remap[a] { seats[k].audioClip = n }
+            for o in seats[k].outputs.indices {
+                for l in seats[k].outputs[o].layers.indices {
+                    if let n = remap[seats[k].outputs[o].layers[l].clipID] { seats[k].outputs[o].layers[l].clipID = n }
+                }
+            }
+        }
+        if let l = loopClip, let n = remap[l] { loopClip = n }
+        return true
+    }
+
     mutating func cloneClipWithCut(_ clipID: String) -> String? {
         guard let src = clip(clipID) else { return nil }
         var c = Clip(id: newClipID(), path: src.path)
@@ -826,6 +859,7 @@ enum ShowStore {
     static func read(_ url: URL) -> Show? {
         guard let d = try? Data(contentsOf: url), var s = try? JSONDecoder().decode(Show.self, from: d) else { return nil }
         s.splitLegacyCuts()
+        s.mergeDuplicateClips()
         s.enforceOneCut()
         let folder = url.deletingLastPathComponent()
         let fm = FileManager.default
