@@ -1568,7 +1568,8 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
         for (k, seat) in v.seat_rows.iter().enumerate() {
             let mine = k == v.seat_index;
             let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
-            let words = if mine { format!("Seat「{}」{}", seat.name, l(p, "（この PC）", " (this PC)")) } else { format!("Seat「{}」", seat.name) };
+            // with its machines, this PC among them, or "free" (Mac #268)
+            let words = crate::seats::menu_title(seat, mine.then_some(v.pc_name.as_str()), p.japanese);
             if ui.selectable_label(on, words).clicked() {
                 if !on { e.layer = None; out.push(Action::ViewSeat((!mine).then(|| seat.id.clone()))); }
                 ui.close();
@@ -1624,7 +1625,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if v.is_master && v.seat_rows.len() > 1 && v.outputs.len() > 1 {
                 ui.menu_button(l(p, "別の Seat へ移す", "Move to Seat"), |ui| {
                     for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
-                        if ui.button(format!("Seat「{}」", seat.name)).clicked() {
+                        if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                             e.layer = None;
                             out.push(Action::Edit(Change::MoveScreen { screen: o.id.clone(), seat: seat.id.clone() }));
                             ui.close();

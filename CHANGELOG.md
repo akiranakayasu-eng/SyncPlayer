@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
 - **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
 - **Pi box presence (#263):** a follower broadcasts `h` every 2 s so Mac followers can list it in Seat Map when the master supplies no device list.
 - **Windows says it is on the network (presence, #262):** as a follower, the Windows player broadcasts a small `h` message every 2 s (docs/protocol.md "Presence"), and lists the machines it hears in its Seat Map when the master gives no device list. Not sent while it is the master.
@@ -86,6 +87,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
 - **Pi の箱の存在放送（#263）:** フォロワーの箱は 2 秒おきに `h` を放送し、マスターが機器一覧を送らないときも Mac フォロワーの Seat Map に表示されます。
 - **Windows も「ここにいる」と知らせる（存在の放送、#262）:** フォロワーの Windows 版は 2 秒おきに小さな `h` を放送し（docs/protocol.md「Presence」）、マスターが機器一覧を出さないときは、聞こえた機器を Seat Map に出す。マスターのときは送らない。
 - **Raspberry Pi の箱（SyncBox、試作、`box/`）:** Raspberry Pi がマスターに合わせて（またはマスターになって）再生する。Seat の映像をマスターから取り、Screen 1 つを流し（空なら黒）、画面を差し替えると出し直し、状態ページを持つ。 / **Raspberry Pi box (SyncBox, prototype):** a Pi follows or leads, fetches its Seat's footage, plays one Screen (black when empty), reopens after a display change and has a status page.

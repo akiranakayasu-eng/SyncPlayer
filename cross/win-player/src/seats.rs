@@ -41,6 +41,16 @@ pub fn rows(doc: &serde_json::Value, peers: &[(String, String)], japanese: bool)
     }).collect()
 }
 
+/// A seat in a menu: its name and the machines in it, so a seat is known by its machine
+/// ("Seat「B」 — NAKA-MOUSE, box-1"; "Seat「C」（空き）" when none), as the Mac's seatMenuTitle (#268).
+/// `pc`: this PC's name when the row is this PC's own seat.
+pub fn menu_title(row: &SeatRow, pc: Option<&str>, japanese: bool) -> String {
+    let mut names: Vec<&str> = pc.into_iter().collect();
+    for w in &row.who { if !names.contains(&w.as_str()) { names.push(w); } }
+    let who = if names.is_empty() { (if japanese { "（空き）" } else { " (free)" }).to_string() } else { format!(" — {}", names.join(", ")) };
+    format!("Seat「{}」{who}", row.name)
+}
+
 fn switch_question(p: &Prefs, from: &str, to: &str) -> Question {
     let ja = p.japanese;
     Question { kind: None, title: if ja { format!("この PC を Seat「{to}」にしますか？") } else { format!("Make this PC seat \"{to}\"?") },
@@ -181,6 +191,16 @@ pub fn chooser(root: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_seat_in_a_menu_names_its_machines_or_says_free() {
+        let row = |name: &str, who: &[&str]| SeatRow { id: name.into(), name: name.into(), summary: String::new(), who: who.iter().map(|w| w.to_string()).collect() };
+        assert_eq!(menu_title(&row("A", &[]), Some("NAKA-MOUSE"), true), "Seat「A」 — NAKA-MOUSE");
+        assert_eq!(menu_title(&row("B", &["box-1", "iPad mini"]), None, true), "Seat「B」 — box-1, iPad mini");
+        assert_eq!(menu_title(&row("A", &["NAKA-MOUSE", "Pro"]), Some("NAKA-MOUSE"), false), "Seat「A」 — NAKA-MOUSE, Pro");
+        assert_eq!(menu_title(&row("C", &[]), None, true), "Seat「C」（空き）");
+        assert_eq!(menu_title(&row("C", &[]), None, false), "Seat「C」 (free)");
+    }
+
     use super::*;
     use serde_json::json;
 
