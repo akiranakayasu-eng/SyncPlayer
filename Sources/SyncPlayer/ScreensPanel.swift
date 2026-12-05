@@ -80,6 +80,19 @@ struct ScreensPanel: View {
                             .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
                             .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
                     }
+                    // Same Seat's one-screen devices playing another Screen: press to send that device to this Screen.
+                    let others = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
+                        && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id != o.id }.map(\.name) : []
+                    ForEach(others, id: \.self) { dev in
+                        Button { model.assignScreen(machine: dev, screen: o) } label: {
+                            Text(L("← \(dev)", "← \(dev)")).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                                .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
+                    }
                     Spacer()
                     Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
                 }
