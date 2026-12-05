@@ -542,12 +542,15 @@ impl Loaded {
             }).collect() }).collect() };
         let outputs = view_of(&seat.outputs, &place);
         let other = viewed.zip(other_screens).map(|(v, screens)| Other { seat_id: v.id.clone(), seat_name: v.name.clone(), screens, outputs: view_of(&v.outputs, &|_| (0, false)) });
+        let slices_of = |clip: &str| -> Vec<show::Cut> { sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter())
+            .filter(|l| l.clip_id == clip).filter_map(|l| l.cut.clone()).collect() };
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
             info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None },
-            cut_uses: c.cuts.iter().map(|k| sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter()).filter(|l| l.clip_id == c.id && l.cut_id.as_deref() == Some(k.id.as_str())).count()).collect(),
-            cuts: c.cuts.clone() })).collect();
+            // each layer owns its Slice: the clip lists the Slices of the layers showing it (one use each)
+            cut_uses: vec![1; slices_of(&c.id).len()],
+            cuts: slices_of(&c.id) })).collect();
         static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.
@@ -866,10 +869,13 @@ impl App {
         // The master edits a Screen of this PC's seat (beacon `se`, Mac #190): choose the same one here, once per
         // new value; one chosen by hand afterwards stays until the master picks another.
         if self.master.is_none() && self.f.master_alive(now) {
-            let own: Vec<&str> = self.screens.iter().map(|s| s.id.as_str()).collect();
-            if let Some(id) = seats::edited_screen(self.f.master_editing.as_deref(), &self.seat_name, self.last_editing.as_deref(), &own) {
+            if let Some((id, layer)) = seats::edited_screen(self.f.master_editing.as_deref(), &self.seat_name, self.last_editing.as_deref(), &self.doc) {
                 self.last_editing = self.f.master_editing.clone();
-                if self.other.is_none() { self.select_screen(id); }
+                if self.other.is_none() {
+                    self.select_screen(id);
+                    // and its layer (Mac #197)
+                    if let (Some(layer), Some(c)) = (layer, self.control.as_mut()) { c.choose_layer(layer); self.handle = 0; self.dirty = true; }
+                }
             }
         }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
