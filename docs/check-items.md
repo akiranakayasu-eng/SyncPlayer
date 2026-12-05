@@ -112,6 +112,12 @@
 | H-4 | 素材をまとめる: 映像とマスクを写し、相対パスにし、同名は -2、見つからないものを報告、既にあるフォルダには書かない | `testCollectRun` |
 | H-5 | 同じ映像を 2 回使っても写すのは 1 回 | `testCollectCopiesOnce` |
 
+### M: 同期の測定用素材（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| M-1 | 白い 1 コマと「ポン」が同じ時刻に、間隔どおりに出る（30・25・60 fps） | `tools/test_make_sync_test.py`（ffmpeg が無いと飛ぶ） |
+
 ### D: ドキュメントと仕様のずれ（自動、`tools/check-docs.py`）
 
 | ID | 守ること |
@@ -197,7 +203,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 

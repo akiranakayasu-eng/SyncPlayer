@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Sync measurement clip (#273):** `tools/make-sync-test.py` makes a clip with a white flash and a 1 kHz beep on the same frame at a fixed interval, to measure the offset between devices by filming them together. See `docs/sync-measure.md`.
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
 - **Windows lists iPhones and iPads that say they are here over Bonjour:** a following Windows player asks for `_syncplayer-here._udp` every 2 s (a one-shot mDNS question, answered to its own port) and lists those devices with the machines heard by `h`, as a Mac follower does.
 - **HAP playback (Mac):** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed (BC1 / BC3) all the way to the GPU. Frames are read straight from the movie file and chosen from the playback schedule's time, so there is no player to drift. HAP Q is turned back into colours on the GPU and HAP Alpha's transparency works. No sound; HAP Q Alpha and HAP R are not supported; Windows, iOS and the box do not play HAP yet.
@@ -92,6 +93,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
 - **Windows も Bonjour で名乗る iPhone・iPad を一覧に出す:** フォロワーの Windows 版は 2 秒おきに `_syncplayer-here._udp` を問い合わせ（1 回きりの mDNS の問い。答えは自分のポートに届く）、`h` で聞こえた機器と同じく一覧に出す。Mac のフォロワーと同じ。
 - **HAP の再生（Mac）:** HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま（BC1・BC3）GPU に渡して再生する。コマは mov の中から直接読み、どのコマを出すかは再生の予約の時刻から決めるので、プレーヤーのずれが出ない。HAP Q は GPU で色を戻し、HAP Alpha は透明も効く。音は出ない。HAP Q Alpha・HAP R は未対応。Windows・iOS・箱は未対応。
