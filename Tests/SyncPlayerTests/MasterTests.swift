@@ -15,9 +15,18 @@ final class MasterTests: XCTestCase {
         func currentPosition() -> Double { position }
     }
 
+    /// The previous test's master gives its ports back asynchronously (UDPSocket.close closes the socket in the
+    /// read source's cancel handler), so binding them again right away can meet EADDRINUSE: try for up to 2 s.
     private func makeMaster(_ clock: FakeClock) throws -> Master {
-        try Master(transport: clock, broadcast: "127.0.0.1", extraTargets: [], initial: nil, since: hostNow(),
-                   fileLabel: { "test.mp4" }, loopPolicy: { (true, 0) })
+        let until = Date().addingTimeInterval(2)
+        while true {
+            do {
+                return try Master(transport: clock, broadcast: "127.0.0.1", extraTargets: [], initial: nil, since: hostNow(),
+                                  fileLabel: { "test.mp4" }, loopPolicy: { (true, 0) })
+            } catch let e as NSError where e.code == Int(EADDRINUSE) && Date() < until {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
     }
 
     func testStartsFromThePlayerAndControlsTheSchedule() throws {
