@@ -57,6 +57,7 @@
 | C-9 | 映像を替えたとき、新しい映像の Slice を取る（無ければ形を写す） | `testReplaceLayerClip` |
 | C-10 | 形に沿ったメッシュ: 点の数・0〜1・丸い形は警告 0 | `testMeshFitNodes` |
 | C-11 | 深いへこみの形では警告の数が 0 より大きい | `testMeshFitWarnsOnDeepU` |
+| C-11b | メッシュを Slice に合わせて解除すると、合わせる前の点とハンドルに戻る。点の数を変えると記録が消える | `testMeshFitRelease` |
 | C-12 | 形の輪郭は点の順に依らず反時計回り | `testOutlineWinding` |
 | C-13 | 最初の四隅は縦横比を保って Screen に収まる | `testFitCorners` |
 | C-14 | 四隅の変換と逆変換が合う | `testHomographyRoundTrip` |
