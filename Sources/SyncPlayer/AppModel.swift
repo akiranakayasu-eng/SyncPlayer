@@ -71,7 +71,7 @@ final class AppModel: ObservableObject {
         redrawOverlays()
     }
     /// Several layers picked with ⌘ / ⇧ click (empty = just selectedLayer). Same for clips.
-    @Published var layerPicks: Set<String> = []
+    @Published var layerPicks: Set<String> = [] { didSet { if (oldValue.count > 1) != (layerPicks.count > 1) { redrawOverlays() } } }
     @Published var selectedClip: String? = nil
     /// The Cut selected under the selected footage.
     @Published var selectedCut: String? = nil
@@ -1047,8 +1047,11 @@ final class AppModel: ObservableObject {
         else { var o = s.outputs; f(&o); s.outputs = o }
     }
     var selectedOutputConfig: OutputConfig? { editOutputIndex.map { viewSeatOutputs[$0] } }
+    /// Several layers picked count as nothing selected here: Properties, the Preview's frame and the Slice editor work
+    /// on exactly one layer (Akira 2026-12-05: "when several are picked, show nothing, like no selection").
+    var multipleLayersPicked: Bool { layerPicks.count > 1 }
     var selectedLayerIndex: (o: Int, l: Int)? {
-        guard let o = editOutputIndex, let l = editOutputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
+        guard !multipleLayersPicked, let o = editOutputIndex, let l = editOutputs[o].layers.firstIndex(where: { $0.id == selectedLayer })
         else { return nil }
         return (o, l)
     }
