@@ -66,6 +66,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: 「新規ショー」を操作窓の上の列の一番左、「プロパティのクリア」（消しゴム）を一番右へ**（Akira さん 2026-12-05）: Layers 一覧の下にあった 2 つのボタンをここへ移した（重複なし。ファイルメニューの項目は残る）。 New Show is now the leftmost icon of the top row and Clear Properties (eraser) the rightmost; both moved from under the Layers list (the File-menu items stay).
 - **Mac: 「クリア」は全 Seat・全 Screen に効くと、確認・ボタンの説明に書いた**（Akira さん 2026-12-05）: 確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」で、Return を押すと「やめる」（新規ショーの確認も同じ）。Layers の下の消しゴムの説明にも「この Screen だけではありません」と書いた。 The Clear confirmation says it clears every seat and screen (buttons Clear All / Cancel, Return = Cancel; same for New Show), and the eraser's hover says it is not just this screen.
 - **Windows: Ctrl+C → Ctrl+V でレイヤーを複製・名前の欄を読みやすく・枠選択は必ず終わる**（Mac の #210・#213・#214 と同じ）: Layers を最後に押したとき、Ctrl+C → Ctrl+V で選んだレイヤーを複製する（複数も 1 手で。元の手前に重ね、Slice も別コピー、複製が選ばれる）。右クリックの「複製」も複数に対応。名前の入力中は普通の文字のコピー。キー一覧にも追加。Layers とフォルダの名前の入力欄は、Light・Dark ともシステムの文字色と背景色にした。Layers・Footage の枠選択は、離す・Esc・右クリック・窓が非アクティブ・ファイルを重ねたとき、必ず終わって枠が消える。選択の計算は枠の下の行が変わったときだけ。
 - **Windows: 音は Layer にある映像からだけ・Seat の色**（Mac の #206・#212 と同じ）: この PC の音は、選んだ映像が Seat の Layer にあればそれ、無ければ Layer の最初の映像、Layer が無ければ無音。音声のメニューも Layer にある映像だけ。Screens の行の Seat メニューを緑に、別の Seat を編集中は大きな緑の「Seat B」の札と枠つきの「この PC の Seat に戻る」ボタンを出し、狭いと 2 行に折り返す。
