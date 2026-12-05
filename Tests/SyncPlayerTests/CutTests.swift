@@ -498,7 +498,7 @@ final class EditOtherSeatTests: XCTestCase {
         f.applyEditing(["B", "o4", "nope"])
         XCTAssertNil(f.selectedLayer, "a layer this Mac does not have is ignored")
         f.selectedOutput = "o3"
-        f.applyEditing(["B", "o4"])
+        f.applyEditing(["B", "o4", "nope"])
         XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
     }
 }
