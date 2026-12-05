@@ -56,12 +56,16 @@ pub fn assigned(sa: &std::collections::BTreeMap<String, String>, name: &str, las
     sa.get(name).filter(|w| Some(w.as_str()) != last && seats.contains(w)).cloned()
 }
 
-/// The Screen the master's beacon (`se`: seat name, screen id) newly says it edits on this PC's seat, as the
-/// Mac's applyEditing (#190): once per new value (one chosen by hand afterwards stays until the master
-/// picks another), and only a Screen this seat has (until the show arrives, the next beacon says it again).
-pub fn edited_screen(se: Option<&[String]>, seat: &str, last: Option<&[String]>, screens: &[&str]) -> Option<String> {
-    let se = se.filter(|e| e.len() == 2 && Some(*e) != last && e[0] == seat)?;
-    screens.contains(&se[1].as_str()).then(|| se[1].clone())
+/// The Screen (and layer) the master's beacon (`se`: seat name, screen id, and from Mac #197 a layer id) newly
+/// says it edits on this PC's seat, as the Mac's applyEditing (#190, #197): once per new value (one chosen by
+/// hand afterwards stays until the master picks another), and only a Screen this seat has (until the show
+/// arrives, the next beacon says it again). The layer only when that Screen has it; else it is left alone.
+pub fn edited_screen(se: Option<&[String]>, seat: &str, last: Option<&[String]>, doc: &serde_json::Value) -> Option<(String, Option<String>)> {
+    let se = se.filter(|e| (e.len() == 2 || e.len() == 3) && Some(*e) != last && e[0] == seat)?;
+    let seat = doc["seats"].as_array()?.iter().find(|s| s["name"].as_str() == Some(seat))?;
+    let screen = seat["outputs"].as_array()?.iter().find(|o| o["id"].as_str() == Some(se[1].as_str()))?;
+    let layer = se.get(2).filter(|l| screen["layers"].as_array().is_some_and(|a| a.iter().any(|x| x["id"].as_str() == Some(l.as_str())))).cloned();
+    Some((se[1].clone(), layer))
 }
 
 /// The ping's `sc` (the Mac's seatIsChosen): the seat was given at launch or is the remembered one;
@@ -254,17 +258,23 @@ mod tests {
     fn the_masters_edited_screen_is_chosen_here_once_per_new_value() {
         let beacon: syncplayer_proto::Message = serde_json::from_str(r#"{"k":"b","se":["B","o2"]}"#).unwrap();
         let se = beacon.se.clone().unwrap();
-        let screens = ["o1", "o2"];
-        assert_eq!(edited_screen(Some(se.as_slice()), "B", None, &screens), Some("o2".into()));
+        let doc = |screens: &[&str]| serde_json::json!({ "seats": [{ "name": "B", "outputs": screens.iter().map(|id| serde_json::json!({ "id": id, "layers": [{ "id": format!("{id}-l") }] })).collect::<Vec<_>>() }] });
+        let both = doc(&["o1", "o2"]);
+        assert_eq!(edited_screen(Some(se.as_slice()), "B", None, &both), Some(("o2".into(), None)));
         // taken once: a Screen chosen by hand afterwards stays
-        assert_eq!(edited_screen(Some(se.as_slice()), "B", Some(se.as_slice()), &screens), None);
+        assert_eq!(edited_screen(Some(se.as_slice()), "B", Some(se.as_slice()), &both), None);
         // another seat's, a Screen this seat does not have (yet), or nothing said
-        assert_eq!(edited_screen(Some(se.as_slice()), "A", None, &screens), None);
-        assert_eq!(edited_screen(Some(se.as_slice()), "B", None, &["o1"]), None);
-        assert_eq!(edited_screen(None, "B", None, &screens), None);
+        assert_eq!(edited_screen(Some(se.as_slice()), "A", None, &both), None);
+        assert_eq!(edited_screen(Some(se.as_slice()), "B", None, &doc(&["o1"])), None);
+        assert_eq!(edited_screen(None, "B", None, &both), None);
         // the master picks another: chosen again
         let next = vec!["B".to_string(), "o1".to_string()];
-        assert_eq!(edited_screen(Some(next.as_slice()), "B", Some(se.as_slice()), &screens), Some("o1".into()));
+        assert_eq!(edited_screen(Some(next.as_slice()), "B", Some(se.as_slice()), &both), Some(("o1".into(), None)));
+        // Mac #197: and its layer, when that Screen has it (another id is left alone)
+        let with = vec!["B".to_string(), "o2".to_string(), "o2-l".to_string()];
+        assert_eq!(edited_screen(Some(with.as_slice()), "B", Some(se.as_slice()), &both), Some(("o2".into(), Some("o2-l".into()))));
+        let gone = vec!["B".to_string(), "o2".to_string(), "o1-l".to_string()];
+        assert_eq!(edited_screen(Some(gone.as_slice()), "B", Some(with.as_slice()), &both), Some(("o2".into(), None)));
         // sent only when there is one
         assert!(!String::from_utf8(syncplayer_proto::Message::new("b").encode()).unwrap().contains("\"se\""));
     }

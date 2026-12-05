@@ -866,10 +866,13 @@ impl App {
         // The master edits a Screen of this PC's seat (beacon `se`, Mac #190): choose the same one here, once per
         // new value; one chosen by hand afterwards stays until the master picks another.
         if self.master.is_none() && self.f.master_alive(now) {
-            let own: Vec<&str> = self.screens.iter().map(|s| s.id.as_str()).collect();
-            if let Some(id) = seats::edited_screen(self.f.master_editing.as_deref(), &self.seat_name, self.last_editing.as_deref(), &own) {
+            if let Some((id, layer)) = seats::edited_screen(self.f.master_editing.as_deref(), &self.seat_name, self.last_editing.as_deref(), &self.doc) {
                 self.last_editing = self.f.master_editing.clone();
-                if self.other.is_none() { self.select_screen(id); }
+                if self.other.is_none() {
+                    self.select_screen(id);
+                    // and its layer (Mac #197)
+                    if let (Some(layer), Some(c)) = (layer, self.control.as_mut()) { c.choose_layer(layer); self.handle = 0; self.dirty = true; }
+                }
             }
         }
         let asked = self.master.is_none() && self.f.master_ident && self.f.master_alive(now);
