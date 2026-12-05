@@ -54,6 +54,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: Cut 編集窓の再生・最初に戻るボタンを、再生位置バーの左隣へ移した**（Akira さんの依頼。ツールバーの上の段から、バーのすぐ近くへ）。 The Cut editor's play and back-to-start buttons now sit right beside the play-position bar instead of in the toolbar above.
 - **Windows: Seat 編集中の色を緑に、マスターが選んだ Screen をこの PC も選ぶ**（Mac の #190・#191 と同じ）: 編集中の札・帯・見出しの札・Preview の枠を緑に（ダーク #4cc97f・文字は濃い緑、ライト #1c7f46・文字は白）、帯の戻るボタンは高さ 24 で縦中央。マスターがこの PC の Seat を見て Screen を選ぶと（ビーコンの `se`）、この PC も同じ Screen を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Screen はマスターが次を選ぶまで変えない。
 - **Windows: 編集中の Seat がひと目で分かる**（Mac の #187・#188 と同じ）: Seat が複数のとき、上の行に灰色の「この PC: Seat A」。別の Seat を編集中は橙の「編集中: Seat B」になり、上の行の下に橙の帯「Seat B を編集中」と大きな「Seat A に戻る」、Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview に橙の枠。Seat が 1 つなら何も出さない。見ている Seat だけが使う素材は以前から Preview 用に読み込み、誤差の数には入れていない。
 - **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
