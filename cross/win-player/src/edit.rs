@@ -511,14 +511,32 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             let n = (*points).clamp(2, 8);
             (look["meshCols"], look["meshRows"], look["mesh"]) = (json!(n), json!(n), json!([]));
-            look.as_object_mut().map(|o| { o.remove("meshTan"); o.remove("meshFit"); });
+            // the moves kept from before a fit would not fit the new lattice (Mac #227)
+            look.as_object_mut().map(|o| { o.remove("meshTan"); o.remove("meshFit"); o.remove("meshPre"); o.remove("meshTanPre"); });
         }
-        // MeshFit.swift setMeshFit: the points' moves start again; the lattice is made after the edit (meshfit::refresh)
+        // MeshFit.swift startMeshFit / releaseMeshFit (Mac #227): fitting keeps the points' and handles' moves aside
+        // (meshPre, meshTanPre) and starts from the outline; releasing brings them back when they still fit the
+        // lattice. The lattice is made after the edit (meshfit::refresh).
         Change::MeshFit { layer, on } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             if look["meshFitOn"].as_bool().unwrap_or(false) != *on {
-                (look["meshFitOn"], look["mesh"]) = (json!(on), json!([]));
-                look.as_object_mut().map(|o| { o.remove("meshTan"); if !on { o.remove("meshFit"); } });
+                let points = |k: &str| look[k].as_u64().unwrap_or(4) as usize + 1;
+                let n = points("meshCols") * points("meshRows");
+                let o = look.as_object_mut().ok_or_else(gone)?;
+                if *on {
+                    let (mesh, tan) = (o.get("mesh").cloned().unwrap_or(json!([])), o.get("meshTan").cloned().unwrap_or(json!([])));
+                    o.insert("meshPre".into(), mesh);
+                    o.insert("meshTanPre".into(), tan);
+                    o.insert("mesh".into(), json!([]));
+                    o.remove("meshTan");
+                } else {
+                    let back = |k: &str, len: usize| o.get(k).and_then(|v| v.as_array()).filter(|a| a.len() == len).map(|a| json!(a));
+                    let (mesh, tan) = (back("meshPre", n * 2), back("meshTanPre", n * 4));
+                    o.insert("mesh".into(), mesh.unwrap_or(json!([])));
+                    match tan { Some(t) => { o.insert("meshTan".into(), t); } None => { o.remove("meshTan"); } }
+                    for k in ["meshFit", "meshPre", "meshTanPre"] { o.remove(k); }
+                }
+                o.insert("meshFitOn".into(), json!(on));
             }
         }
         Change::Grid { layer, on } => look_mut(doc, layer).ok_or_else(gone)?["showGrid"] = json!(on),
@@ -1117,6 +1135,35 @@ mod tests {
         let again = { let mut e = d.clone(); normalize(&mut e).unwrap(); e };
         assert_eq!(again, d);
     }
+    /// Mac #227: releasing the fit brings back the points and handles from before it; a new mesh size forgets them,
+    /// and a show without the keys releases to a flat mesh.
+    #[test]
+    fn releasing_the_mesh_fit_brings_the_old_points_back() {
+        let n = 5 * 5; // meshCols 4: 5 × 5 points
+        let mesh: Vec<f64> = (0..n * 2).map(|i| i as f64 * 0.001).collect();
+        let tan: Vec<f64> = vec![0.01; n * 4];
+        let mut d = json!({ "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "look": { "meshCols": 4, "meshRows": 4, "mesh": mesh, "meshTan": tan } }] }] }] });
+        let look = |d: &Value| d["seats"][0]["outputs"][0]["layers"][0]["look"].clone();
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: false }).unwrap();
+        assert_eq!(look(&d)["mesh"], json!(mesh), "release without a fit does nothing");
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: true }).unwrap();
+        let l = look(&d);
+        assert!(l["meshFitOn"] == json!(true) && l["mesh"] == json!([]) && l.get("meshTan").is_none());
+        assert_eq!((l["meshPre"].clone(), l["meshTanPre"].clone()), (json!(mesh), json!(tan)));
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: true }).unwrap();
+        assert_eq!(look(&d)["meshPre"], json!(mesh), "already on: the kept moves stay");
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: false }).unwrap();
+        let l = look(&d);
+        assert!(l["meshFitOn"] == json!(false) && l["mesh"] == json!(mesh) && l["meshTan"] == json!(tan), "{l}");
+        assert!(["meshFit", "meshPre", "meshTanPre"].iter().all(|k| l.get(*k).is_none()));
+        // a new size while fitted forgets them
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: true }).unwrap();
+        apply(&mut d, &Change::MeshSize { layer: "l1".into(), points: 3 }).unwrap();
+        assert!(look(&d).get("meshPre").is_none());
+        apply(&mut d, &Change::MeshFit { layer: "l1".into(), on: false }).unwrap();
+        assert_eq!(look(&d)["mesh"], json!([]));
+    }
+
     #[test]
     fn a_shape_following_mesh_follows_edits_made_here() {
         let mut d = json!({ "clips": [{ "id": "c1", "path": "a.mp4" }],
