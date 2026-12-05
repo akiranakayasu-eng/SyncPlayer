@@ -1995,3 +1995,30 @@ fn the_seat_being_edited_is_shown_with_a_way_back() {
     u.frame(vec![]);
     assert!(u.find_all("This PC: Seat B").is_empty() && u.find_all("Editing Seat A").is_empty());
 }
+
+/// A drag from the empty part under the Layers rows draws a box that picks the rows it touches; Ctrl (or
+/// Shift) adds to what was picked (Mac #192).
+#[test]
+fn a_box_from_under_the_rows_picks_the_layers_it_touches() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    let at = |u: &Ui2, w: &str| *u.find_all(w).iter().find(|q| q.x < 400.0).unwrap_or_else(|| panic!("{w} in Layers"));
+    let rows: Vec<Pos2> = ["bravo.mp4", "alpha.mp4", "charlie.mp4"].iter().map(|w| at(&u, w)).collect();
+    let (top, low) = (rows.iter().map(|q| q.y).fold(f32::MAX, f32::min), rows.iter().map(|q| q.y).fold(f32::MIN, f32::max));
+    let x = rows[0].x;
+    // from under the last row up to the first: all three
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, top));
+    assert_eq!(u.edit.layer_picks.picks.len(), 3, "{:?}", u.edit.layer_picks);
+    // only the last row: that one alone
+    u.time_passes();
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, low));
+    assert!(u.edit.layer_picks.picks.is_empty() && u.edit.layer.is_some(), "{:?}", u.edit.layer_picks);
+    let last = u.edit.layer.clone();
+    // with Ctrl the box adds the rows it touches to what was picked
+    u.time_passes();
+    u.modifiers = Modifiers::COMMAND;
+    u.drag(pos2(x, low + 20.0), pos2(x + 5.0, (top + low) / 2.0));
+    u.modifiers = Modifiers::NONE;
+    assert_eq!(u.edit.layer_picks.picks.len(), 2, "{:?}", u.edit.layer_picks);
+    assert!(last.is_some_and(|l| u.edit.layer_picks.picks.contains(&l)));
+}

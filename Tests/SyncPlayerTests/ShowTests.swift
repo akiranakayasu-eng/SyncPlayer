@@ -62,10 +62,9 @@ final class ShowTests: XCTestCase {
         XCTAssertEqual(s.seats[0].outputs[0].layers.count, 2, "both layers stay")
     }
 
-    // S-4 Duplicate clip ids must not stop the app (Transport and enforceOneCut take the first).
+    // S-4 Duplicate clip ids must not stop the app (Transport takes the first).
     func testDuplicateClipIDsDoNotCrash() throws {
-        var s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"},{"id":"c1","path":"/b"}],"seats":[{"name":"A"}]}"#)
-        s.splitLegacyCuts(); _ = s.enforceOneCut()
+        let s = try Fixtures.decode(#"{"clips":[{"id":"c1","path":"/a"},{"id":"c1","path":"/b"}],"seats":[{"name":"A"}]}"#)
         XCTAssertEqual(s.clips.count, 2)
     }
 

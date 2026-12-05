@@ -572,9 +572,6 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
-        // One Cut per movie, shown by every layer of the movie (re-assigns once, in the same undo step).
-        var rule = show
-        if rule.enforceOneCut() { show = rule }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
@@ -1529,21 +1526,13 @@ final class AppModel: ObservableObject {
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
             : L("レイヤー \(gone.count) つを消しますか？", "Delete \(gone.count) layers?")
-        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。ほかのレイヤーが使っていない映像の Cut も消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the Cut of a movie no other layer uses (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
+        guard confirm(title, L("調整（位置・四隅・メッシュ・マスクなど）も消えます。Slice もレイヤーと一緒に消えます（⌘Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (⌘Z brings them back). Movie files are kept."), ok: L("消す", "Delete"), skip: .layer),
               let o2 = editOutputs.firstIndex(where: { $0.id == oid }) else { return }
         var after = show
         withEdit(&after) { $0[o2].layers.removeAll { ids.contains($0.id) } }
-        // A deleted layer takes its Cut with it when no other layer uses that movie: putting the movie in again
-        // starts clean (no Cut, default properties). A movie still used by another layer keeps its Cut
-        // (Akira 2026-12-05). One change, so one ⌘Z brings the layers and the Cut back.
-        for cid in Set(gone.map(\.clipID)) {
-            let stillUsed = after.seats.contains(where: { $0.outputs.contains(where: { $0.layers.contains(where: { $0.clipID == cid }) }) })
-            if stillUsed { continue }
-            if let ci = after.clips.firstIndex(where: { $0.id == cid }), !after.clips[ci].cuts.isEmpty {
-                if let k = after.clips[ci].cuts.first?.id, selectedCut == k { selectedCut = nil }
-                after.clips[ci].cuts = []
-            }
-        }
+        // A deleted layer takes its Cut with it (the Cut is the layer's own; Akira 2026-12-05), so a layer
+        // added from Footage again starts clean. One change, so one ⌘Z brings the layers and their Cuts back.
+        if let k = selectedCut, gone.contains(where: { $0.cut?.id == k }) { selectedCut = nil }
         show = after
         layerPicks = []
         rearmLayerKeys()
@@ -1574,12 +1563,8 @@ final class AppModel: ObservableObject {
         var l = editOutputs[i.o].layers[i.l]
         l.id = UUID().uuidString
         var s = show
-        // One Cut per movie: a layer with a Cut gets its own copy of the movie's entry with its own copy
-        // of the Cut, so the copy's Cut can be edited on its own (Akira 2026-12-04).
-        if l.cutID != nil, let c = s.cloneClipWithCut(l.clipID) {
-            l.clipID = c
-            l.cutID = s.clip(c)?.cuts.first?.id
-        }
+        // The copy has its own copy of the Cut, so it can be edited on its own (Akira 2026-12-04).
+        if var k = l.cut { k.id = s.newCutID(); l.cut = k }
         withEdit(&s) { $0[i.o].layers.insert(l, at: i.l + 1) }
         show = s
         selectedLayer = l.id
