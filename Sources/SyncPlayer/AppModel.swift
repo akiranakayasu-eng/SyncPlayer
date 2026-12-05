@@ -1742,6 +1742,11 @@ final class AppModel: ObservableObject {
         if NSEvent.pressedMouseButtons & 1 == 0 { bandEnd(); return }
         armBandEnd()
         band = Band(layers: layers, rect: rect)
+        applyBandHit(layers: layers, rect: rect)
+    }
+
+    /// The rows the box touches become the picks (the part of `bandSelect` that tests can run without a mouse).
+    func applyBandHit(layers: Bool, rect: CGRect) {
         layerListActive = layers
         let frames = layers ? layerRowFrames : clipRowFrames
         let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
@@ -1754,8 +1759,11 @@ final class AppModel: ObservableObject {
             selectedLayerFolder = nil
             if let f = ordered.first {
                 layerDeselected = false
-                layerPicks = ordered.count > 1 ? Set(ordered) : []
+                // selectedLayer's didSet clears layerPicks unless a list click is under way (rowClicking): that
+                // made the box pick only one layer while Footage, which has no such rule, picked all (Akira 2026-12-05).
+                rowClicking = true; defer { rowClicking = false }
                 if selectedLayer != f { selectedLayer = f }
+                layerPicks = ordered.count > 1 ? Set(ordered) : []
             } else { deselectLayers() }
             deleteTarget = { [weak self] in self?.removeLayer() }
             arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
