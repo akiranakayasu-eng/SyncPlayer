@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **The master's chosen layer follows too (Windows):** when the beacon `se` also names a layer (`[seat, screen, layer]`), this PC chooses that layer after the Screen, once per new value; a layer chosen by hand stays until the master picks another, and an id the Screen does not have is ignored (Mac #197).
 - **Cut editor position bar (Windows):** under its tools, a row with the window's position (click to type seconds, Return sets), a bar to drag it, and the movie's length; it goes with the window's own play and back-to-start, and nothing is sent to the show or the followers (Mac #185).
 - **Seat editing in green; the master's screen follows (Windows):** the badge, band, tags and preview frame for editing another seat are green (dark #4cc97f with dark text, light #1c7f46 with white text), and the band's "Back" button is 24 high, centred. When the master looks at this PC's seat and chooses a Screen (beacon `se`), this PC chooses the same Screen once per new choice; one chosen by hand stays until the master picks another (Mac #190, #191).
 - **Which seat is edited (Windows):** with several seats the top row shows a grey "This PC: Seat A"; while another seat is edited it becomes an orange "Editing: Seat B", an orange band under the top row says "Editing Seat B" with a large "Back to Seat A", the Screens, Preview, Layers and Properties titles carry a "Seat B" tag, and the preview gets an orange frame. Nothing shows with one seat. The viewed seat's own movies were already read for its preview and are not counted in the sync numbers (Mac #187, #188).
@@ -55,6 +56,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: マスターが選んだ Layer もこの PC で選ぶ**（Mac の #197 と同じ）: ビーコンの `se` に Layer の id があれば、Screen に続けてその Layer を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Layer はマスターが次を選ぶまでそのまま。その Screen に無い id は無視する。
 - **Windows: Cut 編集窓に再生位置のバー**（Mac の #185 と同じ）: ツールの下に 1 行、位置の秒数（押して打ち、Return で決める）、ドラッグで動かせるバー、映像の長さ。窓だけの再生・最初に戻ると連動し、全体やフォロワーには何も送らない。
 - **Mac: Cut 編集窓の再生・最初に戻るボタンを、再生位置バーの左隣へ移した**（Akira さんの依頼。ツールバーの上の段から、バーのすぐ近くへ）。 The Cut editor's play and back-to-start buttons now sit right beside the play-position bar instead of in the toolbar above.
 - **Windows: Seat 編集中の色を緑に、マスターが選んだ Screen をこの PC も選ぶ**（Mac の #190・#191 と同じ）: 編集中の札・帯・見出しの札・Preview の枠を緑に（ダーク #4cc97f・文字は濃い緑、ライト #1c7f46・文字は白）、帯の戻るボタンは高さ 24 で縦中央。マスターがこの PC の Seat を見て Screen を選ぶと（ビーコンの `se`）、この PC も同じ Screen を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Screen はマスターが次を選ぶまで変えない。
