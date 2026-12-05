@@ -87,3 +87,10 @@ The master hands the list of every machine to every follower, so a follower's Se
 ### One-screen devices (`screens`, `ss`; added 2026-12-05, still protocol 1)
 
 A Pi box or an iOS follower plays one screen only. It says so in its ping (`screens: 1`). The master picks the screen per machine and sends it in every beacon as `ss` (machine name → screen id, like `sa`). The machine plays only that screen of its own seat; a name that is not in `ss`, or an id its seat does not have, means the seat's first screen. A screen without layers is black; no other screen's picture is borrowed and the other screens are not played or decoded in the background. Changing the seat (`sa`) resets the pick to the first screen.
+
+### Presence (`h`; added 2026-12-05, still protocol 1) / 存在の放送
+
+**English.** A follower says it is on the network: every 2 s it broadcasts a small `h` message to the beacon port (47800-range beacon port, same addresses the master's beacon goes to). Fields: `k:"h"`, `name`, `ver`, `os`, `seat` (when the show has several), `sc`, `err` (ms), `warn`, and `screens` (1 for a one-screen device). Any follower that hears it lists the sender; one not heard for 6 s is dropped. It is a fallback for a follower's Seat Map when the master gives no device list (an older master, or the list has not arrived); when the master's list is there, that is used. A machine that cannot broadcast (an iPhone or iPad without the multicast entitlement) is not heard this way; it is in the master's list. The master does not send `h` (its beacon says it is here). Receivers ignore any `k` they do not know, so older versions are not affected; `h` is never answered and never changes playback.
+
+**日本語.** フォロワーは「自分はここにいる」と、2 秒おきにビーコンのポートへ小さな `h` を放送する。項目は `k:"h"`、`name`、`ver`、`os`、`seat`（ショーに Seat が複数あるとき）、`sc`、`err`（ms）、`warn`、`screens`（1 画面用の機器は 1）。聞いたフォロワーは送り主を一覧に出し、6 秒聞こえなければ外す。マスターが機器一覧を出さないとき（古い版、まだ届かない）の、フォロワーの Seat Map の代わりの情報で、マスターの一覧があればそちらを使う。放送できない機器（マルチキャストの許可の無い iPhone・iPad）はこの方法では聞こえず、マスターの一覧に出る。マスターは `h` を送らない（ビーコンが存在を知らせる）。知らない `k` は受け手が無視するので古い版に影響せず、`h` に返事はなく、再生も変えない。
+

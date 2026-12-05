@@ -106,6 +106,11 @@ struct SeatMapView: View {
                 out.append(other(i))
             }
         }
+        // No list from the master: the machines heard saying they are here (presence, docs/protocol.md "Presence").
+        if !model.isMaster, model.masterDevices == nil {
+            let masterName = model.follower?.masterName
+            for i in model.presenceDevices where i.name != masterName && i.name != model.opts.name { out.append(other(i)) }
+        }
         // No list from the master (an older master, or not received yet): at least the master itself is known from its beacon.
         if !model.isMaster, model.masterDevices == nil, let f = model.follower, f.masterAlive, let n = f.masterName {
             out.append(Device(name: n, os: nil, master: true, thisMac: false, err: nil, ver: f.masterVer ?? "?", warn: nil, seat: nil, issue: nil))
@@ -148,8 +153,8 @@ struct SeatMapView: View {
                     .background(Color.orange.opacity(0.15))
                 }
                 if !model.isMaster && model.masterDevices == nil {
-                    Text(L("この Mac と、ビーコンで分かるマスターだけを出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。全部の機器はマスターの Mac の Seat Map で見る。",
-                           "Showing this Mac and the master (known from its beacon): no list from the master (an older version, or not received yet). Open the Seat Map on the master to see every machine."))
+                    Text(L("この Mac と、ネットワークで聞こえる機器（マスターのビーコンと、各機器の存在の放送）を出しています。マスターから一覧が来ない（マスターが古い版か、まだ受け取っていない）。",
+                           "Showing this Mac and the machines heard on the network (the master's beacon and each machine's presence message): no list from the master (an older version, or not received yet)."))
                         .font(.caption).foregroundColor(.secondary)
                         .padding(.horizontal, 14).padding(.top, 10)
                 }

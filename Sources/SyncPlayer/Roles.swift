@@ -24,6 +24,8 @@ final class Follower {
     /// The master's app version (nil from a master older than v0.3.3).
     private(set) var masterVer: String?
     /// What this Mac tells the master in each ping (main thread): name, version, offset, problem, movies.
+    /// Another machine's presence message (`h`), called off the main thread.
+    var onPresence: ((Message) -> Void)?
     /// Whether this Mac's seat was chosen (nil: the show has one seat), sent in pings as `sc`.
     var seatChosen: () -> Bool? = { nil }
     var report: () -> (name: String, ver: String, err: Double?, warn: String?, file: String, seat: String?) = { ("", "", nil, nil, "", nil) }
@@ -74,6 +76,7 @@ final class Follower {
         }
 
         beaconSock.onReceive = { [weak self] data, from in
+            if let m = Message.decode(data), m.k == "h" { self?.onPresence?(m); return }   // another machine saying it is here
             guard let self, let m = Message.decode(data), m.k == "b", let s = m.s else { return }
             let host = UDPSocket.hostString(from)
             DispatchQueue.main.async {

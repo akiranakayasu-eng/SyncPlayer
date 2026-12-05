@@ -629,3 +629,33 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
     }
 }
+
+final class PresenceTests: XCTestCase {
+    private func hello(_ name: String, seat: String? = nil, os: String = "win") -> Message {
+        var m = Message(k: "h"); m.name = name; m.os = os; m.seat = seat; m.ver = "0.4"
+        return m
+    }
+
+    // P-1 A machine heard saying it is here is listed; one that went quiet drops out after 6 s; this Mac's own message is ignored.
+    func testPresenceTable() {
+        var t = PresenceTable()
+        t.hear(hello("NAKA-MOUSE", seat: "B"), ownName: "pro", now: 100)
+        t.hear(hello("box-1", os: "linux"), ownName: "pro", now: 101)
+        t.hear(hello("pro"), ownName: "pro", now: 101)
+        XCTAssertEqual(t.devices(now: 102).map(\.name), ["NAKA-MOUSE", "box-1"])
+        XCTAssertEqual(t.devices(now: 102).first?.seat, "B")
+        XCTAssertEqual(t.devices(now: 106.5).map(\.name), ["box-1"], "NAKA-MOUSE was last heard at 100")
+        XCTAssertEqual(t.devices(now: 120).count, 0)
+    }
+
+    // P-2 Only `h` counts, and a message without a name is dropped; the wire form round-trips.
+    func testPresenceMessage() {
+        var t = PresenceTable()
+        var b = hello("x"); b.k = "b"
+        t.hear(b, ownName: "pro", now: 1)
+        t.hear(Message(k: "h"), ownName: "pro", now: 1)
+        XCTAssertEqual(t.devices(now: 1).count, 0)
+        let back = Message.decode(hello("box-1", seat: "E", os: "linux").encoded())
+        XCTAssertEqual([back?.k, back?.name, back?.seat, back?.os], ["h", "box-1", "E", "linux"])
+    }
+}
