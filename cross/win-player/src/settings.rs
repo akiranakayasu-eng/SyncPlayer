@@ -47,7 +47,7 @@ pub fn delete_layers(p: &Prefs, names: &[String], ids: Vec<String>) -> Question 
     };
     let change = if ids.len() == 1 { crate::edit::Change::RemoveLayer { layer: ids[0].clone() } } else { crate::edit::Change::RemoveLayers { layers: ids } };
     Question { kind: Some(ConfirmKind::Layer), title,
-        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます。ほかのレイヤーが使っていない映像の Cut も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the Cut of a movie no other layer uses (Ctrl+Z brings them back). Movie files are kept."),
+        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます。レイヤーの Slice も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (Ctrl+Z brings them back). Movie files are kept."),
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(change), never_again: false }
 }
 
