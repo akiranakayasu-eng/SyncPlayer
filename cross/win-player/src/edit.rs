@@ -1083,11 +1083,23 @@ mod tests {
         let part = |x: f64| json!([{ "x": 0, "y": 0 }, { "x": x, "y": 0 }, { "x": x, "y": 1 }, { "x": 0, "y": 1 }]);
         let moved: Vec<f64> = (0..18).map(|i| if i == 8 { 0.1 } else { 0.0 }).collect();
         let look = json!({ "corners": [0,0,1,0,1,1,0,1], "mesh": moved, "meshTan": [0.1], "meshFitOn": true, "meshCols": 2, "meshRows": 2, "meshFit": [] });
-        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(1.0) }] },
+        let mut d = json!({ "clips": [ { "id": "c0", "path": "z.mp4" },
+                { "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(1.0) }] },
                 { "id": "c2", "path": "b.mp4", "cuts": [{ "id": "k2", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(0.5) }] } ],
-            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k1", "look": look.clone() }] }] }] });
+            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k1", "look": look.clone() },
+                { "id": "l2", "clipID": "c0", "look": look.clone() }] }] }] });
+        // a layer with its own Cut keeps it (Mac #183): b.mp4 already has a Cut, so a copy of its entry takes it
         apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c2".into() }).unwrap();
         let l = layer_mut(&mut d, "l1").unwrap().clone();
+        let entry = d["clips"].as_array().unwrap().iter().find(|c| c["id"] == l["clipID"]).unwrap().clone();
+        assert_ne!(l["clipID"], "c2");
+        assert_eq!((entry["path"].as_str(), entry["cuts"][0]["id"].clone()), (Some("b.mp4"), l["cutID"].clone()));
+        assert_eq!(entry["cuts"][0]["shape"], part(1.0));
+        assert_eq!(d["clips"][2]["cuts"][0]["id"], "k2");
+        for key in ["corners", "mesh", "meshTan"] { assert_eq!(l["look"][key], look[key], "{key}"); }
+        // a layer without a Cut takes the new movie's, and its following lattice is made again from it
+        apply(&mut d, &Change::LayerClip { layer: "l2".into(), clip: "c2".into() }).unwrap();
+        let l = layer_mut(&mut d, "l2").unwrap().clone();
         assert_eq!(l["cutID"], "k2");
         for key in ["corners", "mesh", "meshTan"] { assert_eq!(l["look"][key], look[key], "{key}"); }
         // the lattice is the new Cut's: its right edge at the middle of the picture
