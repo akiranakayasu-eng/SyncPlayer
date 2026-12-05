@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
 - **One Footage entry per file (Windows):** adding a movie or choosing a layer's file reuses the entry of the same file (one without a Cut) instead of adding another; a show that has the same file twice without a Cut gets one entry when it is opened, and its layers, sound and loop follow (Mac #194).
 - **Cut editor position bar (Windows):** under its tools, a row with the window's position (click to type seconds, Return sets), a bar to drag it, and the movie's length; it goes with the window's own play and back-to-start, and nothing is sent to the show or the followers (Mac #185).
@@ -58,6 +59,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
+- **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。
 - **Mac: 「Cut」を「Slice」と呼ぶことにした（日本語の画面でも Slice）。Slice はレイヤーが持つ**（Akira さん 2026-12-05）。画面の文字・メニュー・ヘルプ・docs を Cut → Slice に直した。保存形式のキー（`cut` など）は互換のため変えない。Slice を映像（Footage）ではなくレイヤーが持つ形にした: レイヤーを消すと Slice も消え、Footage から足したレイヤーは Slice なしで始まり、複製は Slice もコピー、映像を替えても Slice は残る。同じ映像を出すレイヤーの Slice は、それぞれ独立になる。古いショーは開くときに、Slice を使っていたレイヤーごとにコピーを写し、見た目は変わらない。古い版はこの新しい形の Slice を読まず、映像全体を出す。 "Cut" is now called "Slice" on screen (also in the Japanese UI); a Slice belongs to its layer instead of the movie: deleted with the layer, none on a layer added from Footage, copied by Duplicate, kept by Replace Clip. Older shows are converted when opened (each layer that showed a Cut gets its own copy; nothing looks different). Older versions show the whole movie. The JSON keys keep the word `cut`.
