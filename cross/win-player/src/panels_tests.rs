@@ -1470,7 +1470,7 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(u.take().is_empty() && u.edit.cuts.own_playing);
 }
 
-/// The layer menu and Corner Pin and Mesh have the same switch for the mesh to follow the Cut's shape.
+/// The layer menu (fit / release, Mac #227) and Corner Pin and Mesh (a switch) make the mesh follow the Slice's shape.
 #[test]
 fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     use crate::show::{Cut, CutPoint};
@@ -1478,12 +1478,15 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     u.height = 2000.0;
     u.time_passes();
     let words = "Mesh Follows the Slice's Shape";
+    // the menu: "Fit Mesh to the Slice" while not fitted, "Release the Fit" while fitted (Mac #227)
     let ask = |u: &mut Ui2| {
         u.time_passes();
         let row = in_list(u, "bravo.mp4");
         u.right_click(row);
         u.take();
-        let item = *u.find_all(words).iter().chain(u.find_all(&format!("✓ {words}")).iter()).find(|q| q.x < 700.0).expect("the menu's item");
+        let on = u.view.outputs[0].layers[0].mesh_fit_on;
+        let label = if on { "Release the Fit (back to the points before it)" } else { "Fit Mesh to the Slice" };
+        let item = *u.find_all(label).iter().find(|q| q.x < 700.0).expect("the menu's item");
         assert!(item.y > u.find("Duplicate").y && item.y < u.find("Bring Forward").y);
         u.click(item);
         let got = edits(&u.take());

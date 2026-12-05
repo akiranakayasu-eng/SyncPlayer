@@ -897,6 +897,7 @@ fn preview_layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut 
             clear(ui, vec![Change::ResetTransform { layer: id.clone() }, Change::Corners { layer: id.clone(), corners: None }, Change::Mesh { layer: id.clone(), mesh: vec![] }]);
         }
     });
+    mesh_fit_items(ui, v, p, &layer, out);
     ui.separator();
     if ui.button(if layer.visible { l(p, "隠す", "Hide") } else { l(p, "見せる", "Show") }).clicked() { out.push(Action::Edit(Change::Visible { layer: id.clone(), on: !layer.visible })); ui.close(); }
     if ui.button(l(p, "複製", "Duplicate")).clicked() {
@@ -2326,12 +2327,7 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
             duplicate_layers(e, out, ids);
             ui.close();
         }
-        // The same switch as in Corner Pin and Mesh (Mac #126); greyed with no outline to follow.
-        let words = if layer.mesh_fit_on { format!("✓ {}", l(p, MESH_FIT.0, MESH_FIT.1)) } else { l(p, MESH_FIT.0, MESH_FIT.1).to_string() };
-        if ui.add_enabled(can_fit_mesh(v, layer), egui::Button::new(words)).clicked() {
-            out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: !layer.mesh_fit_on }));
-            ui.close();
-        }
+        mesh_fit_items(ui, v, p, layer, out);
         ui.separator();
         let last = v.shown().map(|o| o.layers.len()).unwrap_or(0);
         if ui.add_enabled(layer.number > 1, egui::Button::new(l(p, "手前へ", "Bring Forward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: 1 })); ui.close(); }
@@ -2524,6 +2520,32 @@ const MESH_FIT: (&str, &str) = ("メッシュを Slice の形に合わせる", "
 fn can_fit_mesh(v: &View, layer: &LayerView) -> bool {
     layer.mesh_fit_on || layer.cut.as_ref().is_some_and(|k| v.clips.iter().find(|c| c.id == layer.clip_id)
         .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && !x.closed_paths().is_empty() && !x.invert)))
+}
+
+/// "Fit Mesh to the Slice" and "Release the Fit", in the Layers menu and the preview's (Mac #126, #227).
+fn mesh_fit_items(ui: &mut Ui, v: &View, p: &Prefs, layer: &LayerView, out: &mut Vec<Action>) {
+    // Fit the mesh to the Slice, and the way back (Mac #126, #227); greyed with the reason in the tooltip.
+    let blocker = mesh_fit_blocker(p, v, layer);
+    let tip = if layer.mesh_fit_on { l(p, "すでに合わせています", "Already fitted") } else { blocker.unwrap_or(l(p, "メッシュの外周の点を Slice の輪郭に並べ、内側の点を等分に並べ直す", "Puts the mesh's edge points on the Slice's outline and respreads the inside points")) };
+    if ui.add_enabled(!layer.mesh_fit_on && blocker.is_none(), egui::Button::new(l(p, "メッシュを Slice の形に合わせる", "Fit Mesh to the Slice"))).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: true }));
+        ui.close();
+    }
+    let tip = if layer.mesh_fit_on { l(p, "合わせる前の点とハンドルの位置に戻す", "Brings back the points and handles from before the fit") } else { l(p, "いまは合わせていません", "Not fitted now") };
+    if ui.add_enabled(layer.mesh_fit_on, egui::Button::new(l(p, "合わせを解除（合わせる前の点の位置に戻す）", "Release the Fit (back to the points before it)"))).on_hover_text(tip).on_disabled_hover_text(tip).clicked() {
+        out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: false }));
+        ui.close();
+    }
+}
+
+/// Why the mesh can't be fitted to this layer's Slice (None: it can, or it is already fitted) (Mac #227).
+fn mesh_fit_blocker(p: &Prefs, v: &View, layer: &LayerView) -> Option<&'static str> {
+    if layer.mesh_fit_on { return None; }
+    let cut = layer.cut.as_ref().and_then(|k| v.clips.iter().find(|c| c.id == layer.clip_id).and_then(|c| c.cuts.iter().find(|x| &x.id == k)));
+    let Some(cut) = cut else { return Some(l(p, "このレイヤーに Slice がありません（Properties の Slice の＋で作る）", "This layer has no Slice (make one with + in Properties)")) };
+    if cut.closed_paths().is_empty() { return Some(l(p, "この Slice は四角だけで、形（多角形・ベジェ）がありません。形を描くと合わせられます", "This Slice is only a rectangle. Draw a shape (polygon / Bezier) first")); }
+    if cut.invert { return Some(l(p, "内側と外側を入れ替えた Slice には合わせられません（輪郭が画面全体を囲むため）", "A Slice with inside and outside swapped can't be followed (the outline would surround the whole picture)")); }
+    None
 }
 
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.4.0 (2026-12-05)
 
+- **Fit Mesh to the Slice / Release the Fit (Windows):** the right-click menus of the preview and of a Layers row have both; releasing brings back the points and handles from before the fit (saved as `meshPre` / `meshTanPre`, cleared when the point count changes). Greyed with the reason in the tooltip with no Slice, a Slice without a shape, or an inverted Slice (Mac #227).
 - **Two or more picked = nothing to adjust (Windows):** a box keeps every layer it touches picked; with two or more layers picked, Properties shows only "N layers are selected. Select just one to adjust it", and the preview's frame, transform, mesh and Slice paths wait for exactly one; Footage shows no details with two or more movies picked (Mac #221, #223).
 - **New Show and Clear Properties in the top row (Windows):** New Show is the leftmost button and Clear Properties (eraser, was a broom) sits right of Open / Save / Collect; they are no longer under Layers. The Clear question says it clears every seat and screen (buttons Clear All / Cancel), and Enter answers Cancel there and for New Show (Mac #222).
 - **Seat menu and the way back on the Screens row (Windows):** the green "Seat A ▾" menu is larger, the tag with only the seat name is gone, and while another seat is edited the row shows the same "Back to Seat A" button as the band (one part; "Back to this PC's seat" is no longer used) (Mac #219).
@@ -69,6 +70,7 @@ For exhibitions with many Macs.
 
 ## v0.4.0（2026-12-05）
 
+- **Windows: 右クリックに「メッシュを Slice の形に合わせる」と「合わせを解除」**（Mac #227）: プレビューとレイヤー一覧の右クリックに出る。解除すると合わせる前の点とハンドルに戻る（保存は `meshPre`・`meshTanPre`、点の数を変えると消える）。Slice が無い・形が無い・内外を入れ替えたときは灰色で、理由を説明に出す。
 - **Windows: 2 つ以上選んでいるときは、1 つのための調整を出さない**（Mac #221・#223）: 枠選択で触れた行はすべて選ばれたまま。Layer を 2 つ以上選ぶと Properties は「N 本のレイヤーを選んでいます。1 つだけ選ぶと調整できます」の 1 行だけ、プレビューの枠・変形・メッシュ・Slice のパスは 1 つ選びのときだけ働く。Footage も 2 本以上で詳細を出さない。
 - **Mac: Preview のメッシュ編集の右クリックに「メッシュを Slice の形に合わせる」と「合わせを解除」**（Akira さん 2026-12-05）: 合わせると、メッシュの外周の点が Slice の輪郭に並び、内側の点が等分に並び直る。解除すると、合わせる前の点とハンドルの位置に戻る（⌘Z でも戻る）。Slice が無い・形が無い（四角だけ）・内外を入れ替えた Slice のときは灰色で、理由はメニューの説明に出る。凹みの深い形は、合わせたあとに警告が出る。点の数を変えると、合わせる前の記録は消える。 Right-click menu in Mesh editing: "Fit Mesh to the Slice" and "Release the Fit". Fitting puts the mesh's edge points on the Slice's outline and respreads the inside points; releasing brings back the points and handles from before the fit (⌘Z works too). Greyed (reason in the tooltip) with no Slice, a Slice without a shape, or an inverted Slice; a deep notch warns after fitting. Changing the point count forgets the saved moves.
 - **Windows: 「新規ショー」を上の段の一番左、「プロパティのクリア」（消しゴム）を開く・保存・まとめるの右へ**（Mac #222）: Layers の下のボタンは外した。クリアの確認は「全 Seat・全 Screen をクリアしますか？」、ボタンは「すべてクリア」と「やめる」。クリアと新規ショーの確認では Enter が「やめる」。
