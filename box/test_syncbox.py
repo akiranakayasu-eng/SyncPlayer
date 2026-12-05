@@ -635,7 +635,7 @@ class ReportTests(unittest.TestCase):
 
     def test_fields(self):
         r = self.report(seat="左")
-        self.assertEqual(r, {"name": "box-1", "ver": "syncbox-0.1.0", "os": "linux",
+        self.assertEqual(r, {"name": "box-1", "ver": "syncbox-0.1.0", "os": "linux", "screens": 1,
                              "file": "movie.mp4", "err": 1.5, "seat": "左"})
         self.assertNotIn("err", self.report(offset=None))     # not playing: nothing to compare
         self.assertNotIn("seat", self.report())
@@ -1067,8 +1067,9 @@ def a_show(**seats):
     """seats: name -> list of screens, each a list of (movie, visible) from back to front."""
     names = sorted({m for screens in seats.values() for sc in screens for m, _ in sc})
     return {"clips": [{"id": "c" + str(i), "path": n} for i, n in enumerate(names)],
-            "seats": [{"name": s, "outputs": [{"layers": [{"clipID": "c" + str(names.index(m)), "visible": v}
-                                                          for m, v in sc]} for sc in screens]}
+            "seats": [{"name": s, "outputs": [{"id": s + str(i + 1),
+                                               "layers": [{"clipID": "c" + str(names.index(m)), "visible": v}
+                                                          for m, v in sc]} for i, sc in enumerate(screens)]}
                       for s, screens in seats.items()]}
 
 
@@ -1084,12 +1085,14 @@ class SeatTests(unittest.TestCase):
     def keeper(self, d, show, seat=None, **kw):
         return sb.SeatKeeper(os.path.join(d, "seat-state.json"), d, seat, fetch=lambda ref: show, **kw)
 
-    def test_the_front_visible_layer_of_the_first_screen_with_one(self):
+    def test_the_front_visible_layer_of_the_picked_screen(self):
         show = a_show(A=[[("back.mp4", True), ("front.mp4", True), ("hidden.mp4", False)]],
-                      B=[[("hidden.mp4", False)], [("second.mp4", True)]], C=[[]])
+                      B=[[("hidden.mp4", False)], [("second.mp4", True)]], C=[])
         self.assertEqual(sb.seat_movie(show, "A"), "front.mp4")
-        self.assertEqual(sb.seat_movie(show, "B"), "second.mp4")
-        self.assertIsNone(sb.seat_movie(show, "C"))
+        self.assertEqual(sb.seat_movie(show, "B"), sb.BLACK)               # screen 1 is empty: not screen 2's
+        self.assertEqual(sb.seat_movie(show, "B", "B2"), "second.mp4")
+        self.assertEqual(sb.seat_movie(show, "B", "A1"), sb.BLACK)         # not this seat's: the first screen
+        self.assertEqual(sb.seat_movie(show, "C"), sb.BLACK)               # no screens at all
         self.assertIsNone(sb.seat_movie(show, "nope"))
         self.assertIsNone(sb.seat_movie({"seats": 3}, "A"))
 
@@ -1127,6 +1130,36 @@ class SeatTests(unittest.TestCase):
         self.assertEqual(self.keeper(d, {}, seat="A").seat, "B")
         self.assertEqual(self.keeper(d, {}, seat="C").seat, "C")
 
+    def test_an_empty_screen_is_black_and_nothing_is_asked_for(self):
+        d = self.folder("a.mp4", "b.mp4")
+        show = a_show(B=[[], [("b.mp4", True)]])
+        ref = ("h", 1, "r1", 10)
+        k = self.keeper(d, show)
+        self.assertEqual(k.step("a.mp4", "B", ref), sb.BLACK)
+        self.assertIsNone(k.pending)
+        again = self.keeper(d, show)
+        self.assertEqual(again.movie, sb.BLACK)                            # comes back black after a restart
+        self.assertIsNone(again.step(sb.BLACK, None, ref))
+        self.assertEqual(again.step(sb.BLACK, None, ref, "B2"), "b.mp4")   # the master picks screen 2
+
+    def test_the_black_picture_is_a_movie_that_no_footage_can_replace(self):
+        d = self.folder()
+        path = os.path.join(d, sb.BLACK)
+        sb.write_black(path)
+        with open(path, "rb") as f:
+            data = f.read()
+        self.assertTrue(data.startswith(b"YUV4MPEG2 W64 H36 F30:1 "))
+        self.assertEqual(data.count(b"FRAME\n"), 30)
+        self.assertFalse(footage.valid_name(sb.BLACK))
+
+    def test_the_ping_says_it_is_a_one_screen_device(self):
+        def report(**kw):
+            return sb.make_report(name="box-1", file_label="a.mp4", seat=None, version="v",
+                                  stats=lambda: (None, True), power=lambda: None, **kw)()
+        self.assertEqual(report()["screens"], 1)
+        self.assertNotIn("dur", report())
+        self.assertIsNone(report(black=True)["dur"])
+
     def test_the_ping_says_the_seat_or_that_none_is_chosen(self):
         seat = [None]
         r = sb.make_report(name="box-1", file_label="a.mp4", seat=lambda: seat[0], version="v",
@@ -1159,9 +1192,13 @@ class SeatTests(unittest.TestCase):
         f = sb.Follower(reader, sb.Timeline(), file_label="a.mp4", name="box-1")
         self.addCleanup(f.stop)
         beacon = {"k": "b", "mid": "m", "since": 1.0, "s": sb.Schedule(1, False, 0.0, 0.0, 20.0).to_json(),
-                  "sa": {"box-1": "B", "other": "A"}, "sh": {"id": "x", "rev": "r1", "size": 10, "port": 47802}}
+                  "sa": {"box-1": "B", "other": "A"}, "ss": {"box-1": "B2", "other": "A1"}, "sh": {"id": "x", "rev": "r1", "size": 10, "port": 47802}}
         f._on_beacon(sb.encode(beacon), ("192.0.2.1", 1), sb.host_now())
         self.assertEqual(f.assigned, "B")
+        self.assertEqual(f.screen, "B2")
+        del beacon["ss"]
+        f._on_beacon(sb.encode(beacon), ("192.0.2.1", 1), sb.host_now())
+        self.assertIsNone(f.screen)                                        # not named: the first screen
         self.assertEqual(f.show, ("192.0.2.1", 47802, "r1", 10))
 
 

@@ -275,24 +275,40 @@ def peer_info(m: dict, address: str, at: float) -> dict:
 
 SHOW_LIMIT = 1 << 20
 
+# What the box plays for a screen with nothing on it. A hidden name, so no footage can be called this.
+BLACK = ".syncbox-black.y4m"
 
-def seat_movie(show: dict, seat: str) -> Optional[str]:
-    """The movie the box plays for a seat: the box shows one movie full screen, so it takes the frontmost
-    visible layer (layers are drawn in array order, the last in front) of the seat's first screen that
-    has one. None when the show has no such seat or the seat shows no movie."""
+
+def seat_movie(show: dict, seat: str, screen: Optional[str] = None) -> Optional[str]:
+    """The movie the box plays for a seat. The box is a one-screen device: it takes one screen of the
+    seat, the one with the id `screen` (the beacon's `ss`), else the first; on it, the frontmost visible
+    layer (layers are drawn in array order, the last in front). BLACK when that screen shows nothing
+    (no other screen's movie is borrowed). None when the show has no such seat or cannot be read."""
     try:
         clips = {c["id"]: c["path"] for c in show["clips"]}
         for st in show["seats"]:
             if st.get("name") != seat:
                 continue
-            for out in st.get("outputs", []):
-                for layer in reversed(out.get("layers", [])):
-                    if layer.get("visible", True) and layer.get("opacity", 1) > 0 and layer.get("clipID") in clips:
-                        name = os.path.basename(str(clips[layer["clipID"]]))
-                        return name if footage.valid_name(name) else None
+            outputs = st.get("outputs", [])
+            if not outputs:
+                return BLACK
+            out = next((o for o in outputs if screen and o.get("id") == screen), outputs[0])
+            for layer in reversed(out.get("layers", [])):
+                if layer.get("visible", True) and layer.get("opacity", 1) > 0 and layer.get("clipID") in clips:
+                    name = os.path.basename(str(clips[layer["clipID"]]))
+                    return name if footage.valid_name(name) else None
+            return BLACK
     except (KeyError, TypeError, AttributeError):
         return None
     return None
+
+
+def write_black(path: str, width: int = 64, height: int = 36, fps: int = 30) -> None:
+    """One second of black as an uncompressed movie (YUV4MPEG2), which mpv plays like any other."""
+    frame = b"FRAME\n" + bytes([16]) * (width * height) + bytes([128]) * (width * height // 2)
+    with open(path + ".tmp", "wb") as f:
+        f.write(f"YUV4MPEG2 W{width} H{height} F{fps}:1 Ip A1:1 C420jpeg\n".encode() + frame * fps)
+    os.replace(path + ".tmp", path)
 
 
 def fetch_show(ref: tuple, timeout: float = 5.0) -> Optional[dict]:
@@ -340,7 +356,8 @@ class SeatKeeper:
             saved = {}
         self.seat: Optional[str] = saved.get("seat") or config_seat
         movie = saved.get("movie")
-        self.movie: Optional[str] = movie if isinstance(movie, str) and footage.valid_name(movie) else None
+        self.movie: Optional[str] = movie if isinstance(movie, str) and (movie == BLACK or
+                                                                        footage.valid_name(movie)) else None
         self.pending: Optional[str] = None      # the seat's movie, not here yet (to be fetched)
         self.rev: Optional[str] = None
         self.show: Optional[dict] = None
@@ -354,9 +371,10 @@ class SeatKeeper:
         except OSError as e:
             log("could not keep the seat:", e)
 
-    def step(self, playing: str, assigned: Optional[str], ref: Optional[tuple]) -> Optional[str]:
+    def step(self, playing: str, assigned: Optional[str], ref: Optional[tuple],
+             screen: Optional[str] = None) -> Optional[str]:
         """Take in what the master says; the file name of the movie to change to, when there is one and it
-        is here."""
+        is here (BLACK: the screen has nothing on it)."""
         if assigned and assigned != self.seat:
             self.seat = assigned
             log(f"seat: {assigned} (given by the master)")
@@ -365,10 +383,17 @@ class SeatKeeper:
             show = self.fetch(ref)
             if show is not None:
                 self.rev, self.show = ref[2], show
-        want = seat_movie(self.show, self.seat) if self.show and self.seat and not self.fixed_movie else None
+        want = (seat_movie(self.show, self.seat, screen)
+                if self.show and self.seat and not self.fixed_movie else None)
         if want is None or want == playing:
             self.pending = None
             return None
+        if want == BLACK:                       # no file to wait for
+            self.pending = None
+            self.movie = want
+            self.save()
+            log(f"seat {self.seat}: the screen has nothing on it: black")
+            return want
         path = os.path.join(self.directory, want)
         if not os.path.isfile(path):
             if self.pending != want:
@@ -389,7 +414,8 @@ class SeatKeeper:
 
 def make_report(*, name: str, file_label: str, seat, version: str,
                 stats: Callable[[], tuple], power: Callable[[], Optional[list]],
-                extra_warn: Callable[[], Optional[str]] = lambda: None) -> Callable[[], dict]:
+                extra_warn: Callable[[], Optional[str]] = lambda: None,
+                black: bool = False) -> Callable[[], dict]:
     """The fields a follower adds to its ping, so the master's Setup list and Seat Map can show it.
     stats() -> (offset in ms or None, mpv alive). power() -> flags from the box, or None."""
     state = {"at": -1e9, "power": None}
@@ -415,7 +441,9 @@ def make_report(*, name: str, file_label: str, seat, version: str,
                 warn = extra_warn()
             except Exception:
                 warn = None
-        msg = {"name": name, "ver": version, "os": KIND, "file": file_label}
+        msg = {"name": name, "ver": version, "os": KIND, "file": file_label, "screens": 1}
+        if black:
+            msg["dur"] = None          # the black picture's length must not count for the common loop
         if offset is not None:
             msg["err"] = round(offset, 3)
         if warn:
@@ -613,6 +641,7 @@ class Follower:
                  report: Optional[Callable[[], dict]] = None, name: Optional[str] = None) -> None:
         self.name = name          # this box's name, to find its seat in the beacon's `sa`
         self.assigned: Optional[str] = None
+        self.screen: Optional[str] = None         # the id of the screen to play, from the beacon's `ss`
         self.show: Optional[tuple] = None         # (master address, port, rev, size) from `sh`
         self.reader = reader
         self.report = report      # what to tell the master about this box (see make_report)
@@ -683,6 +712,9 @@ class Follower:
             sa = m.get("sa")
             seat = sa.get(self.name) if isinstance(sa, dict) and self.name else None
             self.assigned = seat[:40] if isinstance(seat, str) and seat else None
+            ss = m.get("ss")
+            screen = ss.get(self.name) if isinstance(ss, dict) and self.name else None
+            self.screen = screen if isinstance(screen, str) and screen else None
             sh = m.get("sh")
             if isinstance(sh, dict) and isinstance(sh.get("rev"), str) and isinstance(sh.get("port"), int) \
                     and 0 < sh["port"] < 65536 and isinstance(sh.get("size"), int) and 0 < sh["size"] <= SHOW_LIMIT:
@@ -1759,13 +1791,22 @@ def main(argv=None) -> int:
     state_dir = os.path.dirname(os.path.abspath(os.path.expanduser(args.config))) if args.config else movie_dir
     keeper = SeatKeeper(os.path.join(state_dir, "seat-state.json"), movie_dir, o["seat"],
                         fixed_movie=bool(seq), readable=lambda p: bool(probe_duration(p)))
-    if not seq and keeper.movie and os.path.isfile(os.path.join(movie_dir, keeper.movie)):
+    black = not seq and keeper.movie == BLACK
+    if black:
+        movie = os.path.join(state_dir, BLACK)
+        try:
+            write_black(movie)
+        except OSError as e:
+            print(f"could not write the black picture: {e}", file=sys.stderr)
+            return 2
+    elif not seq and keeper.movie and os.path.isfile(os.path.join(movie_dir, keeper.movie)):
         movie = os.path.join(movie_dir, keeper.movie)
     names = [os.path.basename(x) for x in seq] if seq else [os.path.basename(movie)]
+    wanted = [] if black else names          # the movies to take from the master
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    label = "+".join(names)
+    label = "black" if black else "+".join(names)
 
     timeline = Timeline()
     reader = Reader()
@@ -1785,7 +1826,8 @@ def main(argv=None) -> int:
     if not wait_for_screen(o, stop):
         reader.running = False
         return 0
-    apply_display_mode(o, movie)
+    if not black:                             # black stays in the screen's own mode
+        apply_display_mode(o, movie)
     mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
               loop_file=True, binary=o["mpv"], playlist=seq or None,
               volume=o["volume"], audio_device=o["audioDevice"])
@@ -1812,7 +1854,7 @@ def main(argv=None) -> int:
     log(f"SyncBox {VERSION}: {label} ({d:.3f} s) as {o['role']}, name '{o['name']}'")
 
     role: dict = {"node": None}
-    system = statuspage.SystemInfo(os.path.dirname(os.path.abspath(movie)))
+    system = statuspage.SystemInfo(movie_dir)
     ctl_holder: dict = {}
 
     def current_error() -> tuple:
@@ -1842,8 +1884,8 @@ def main(argv=None) -> int:
                 ctl.reload_pending = True
                 log(f"{name} was replaced: it is opened again at the next loop point")
 
-        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)),
-                                  lambda: list(names) + ([keeper.pending] if keeper.pending else []),
+        fetcher = footage.Fetcher(movie_dir,
+                                  lambda: list(wanted) + ([keeper.pending] if keeper.pending else []),
                                   fetch_all=o["fetchAll"], limit_mbps=float(o["fetchMBps"]),
                                   reserve=int(o["fetchReserveMB"]) * 1024 * 1024,
                                   playing=playing, on_replaced=replaced, log=log)
@@ -1863,7 +1905,7 @@ def main(argv=None) -> int:
     report = make_report(name=o["name"], file_label=label, seat=lambda: keeper.seat,
                          version=f"syncbox-{VERSION}", stats=current_error,
                          power=lambda: system.read().get("power"),
-                         extra_warn=fetcher.warn if fetcher is not None else (lambda: None))
+                         extra_warn=fetcher.warn if fetcher is not None else (lambda: None), black=black)
 
     def start_master(initial=None):
         since = max(time.time(), (role["node"].highest_since + 0.001)
@@ -1915,8 +1957,8 @@ def main(argv=None) -> int:
             if not isinstance(node, Follower) or not node.master_alive:
                 continue
             with node.lock:
-                assigned, ref = node.assigned, node.show
-            if keeper.step(os.path.basename(movie), assigned, ref):
+                assigned, ref, screen = node.assigned, node.show, node.screen
+            if keeper.step(os.path.basename(movie), assigned, ref, screen):
                 start_again.set()
                 stop.set()
 
