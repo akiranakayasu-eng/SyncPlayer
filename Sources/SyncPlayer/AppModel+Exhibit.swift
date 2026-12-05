@@ -22,7 +22,7 @@ extension AppModel {
     func runExhibitCheck() {
         var c: [CheckItem] = []
         func add(_ ok: Bool?, _ text: String, _ fix: String) { c.append(CheckItem(ok: ok, text: text, fix: fix)) }
-        add(showFile != nil, L("ショーを保存してある", "The show is saved"), L("上の「保存…」で保存する（再起動のあと、このショーが開く）", "Save with the save button at the top (it opens after a restart)"))
+        add(showFile != nil, L("ショーを保存してある", "The show is saved"), L("上の「別名で保存…」で保存する（再起動のあと、このショーが開く）", "Save with Save As… at the top (it opens after a restart)"))
         add(!show.clips.contains { clipBroken($0.id) }, L("映像が全部開ける", "All clips open"), L("左の Footage で「⚠︎ 開けない」の行を右クリックして「差し替え」", "In Footage, right-click the rows marked ⚠︎ › Replace Footage"))
         let masks = show.outputs.flatMap { $0.layers.compactMap(\.mask) }
         add(!masks.contains { !FileManager.default.fileExists(atPath: $0) || GPU.shared?.maskReady($0) == false },
@@ -30,7 +30,7 @@ extension AppModel {
         add(show.outputs.contains { $0.fullscreen }, L("全画面の Screen がある", "A screen is full screen"), L("左の Screen で「全画面にする（F）」を入れる", "Turn on Full Screen (F) under Screens"))
         add(openAtLogin, L("ログインしたら SyncPlayer を開く", "SyncPlayer opens at login"), L("下の「ログインしたら SyncPlayer を開く」を入れる（全台）", "Turn on Open SyncPlayer at Login below (all Macs)"))
         if isMaster {
-            add(exhibitMaster, L("この Mac は展示のマスター", "This Mac is the exhibition master"), L("マスターの Mac なら「この Mac を展示のマスターにする」を入れる（1 台だけ）", "On the master Mac, turn on Make This Mac the Exhibition Master (one Mac only)"))
+            add(exhibitMaster, L("この Mac は展示のマスター", "This Mac is the exhibition master"), L("マスターの Mac なら「起動したらマスターで始める」を入れる（1 台だけ）", "On the master Mac, turn on \"Start as master at launch\" (one Mac only)"))
             // Versions are compared among Macs only: Windows and iOS have their own numbers ("-win", "-ios").
             let macPeers = peers.filter { AppModel.comparesVersion(ver: $0.ver, os: $0.os) }
             let other = macPeers.filter { $0.ver != AppModel.version }.count
@@ -42,7 +42,7 @@ extension AppModel {
         } else {
             add(follower?.masterAlive ?? false, L("マスターが見えている", "The master is seen"), L("マスターの Mac を開く。開いているなら同じネットワークか確かめる", "Open the master Mac. If it is open, check the network"))
             add(follower.flatMap { f in f.masterAlive ? (f.masterVer.map { AppModel.comparesVersion(ver: $0, os: nil) ? $0 == AppModel.version : true } ?? false) : nil },
-                L("マスターと同じ版", "Same version as the master"), L("同じ版の SyncPlayer を全台に入れる（版が分からないときはマスターが古い版）", "Install the same version on all Macs (unknown means the master is old)"))
+                L("マスターと同じ版", "Same version as the master"), L("マスターと同じ版の SyncPlayer を全台に入れる（版が分からないときはマスターが古い版）。入手: https://github.com/akiranakayasu-eng/SyncPlayer/releases", "Install the same version as the master on all Macs (unknown means the master is old). Get it: https://github.com/akiranakayasu-eng/SyncPlayer/releases"))
         }
         add(!(exhibitTakenOver && exhibitMaster && master == nil), L("展示のマスターは 1 台だけ", "Only one exhibition master"), L("ほかの Mac の「展示のマスター」を切る", "Turn off Exhibition Master on the other Mac"))
         add(!netBlocked, L("ネットワークに届く", "The network is reachable"), L("システム設定 → プライバシーとセキュリティ → ローカルネットワークで SyncPlayer を入れる", "Turn on SyncPlayer in System Settings → Privacy & Security → Local Network"))
@@ -98,7 +98,7 @@ extension AppModel {
 
     /// The first thing the detailed status warns about, in a few words (nil when all is well).
     func problemNow() -> String? {
-        if let mv = follower?.masterVer, AppModel.comparesVersion(ver: mv, os: nil), mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）", "Version differs (master \(mv), this Mac \(AppModel.version))") }
+        if let mv = follower?.masterVer, AppModel.comparesVersion(ver: mv, os: nil), mv != AppModel.version { return L("版がちがう（マスター \(mv)、この Mac \(AppModel.version)）。マスターと同じ版を入れる", "Version differs (master \(mv), this Mac \(AppModel.version)). Install the master's version") }
         // A master older than v0.3.3 does not send its version: say so rather than look all right.
         if let f = follower, f.masterAlive, f.masterVer == nil { return L("マスターの版が分からない（古い版かも。全台を同じ版にする）", "Master version unknown (maybe old; use one version on all Macs)") }
         if master != nil {

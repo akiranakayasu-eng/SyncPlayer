@@ -207,7 +207,7 @@ extension AppModel {
         case "o": selectNextOutput()
         case "l": selectNextLayer()
         case "a": setAudio(!audioOn)
-        case "n": showIdent.toggle()
+        case "n": toggleIdent()
         case "t": showLabels.toggle()
         case "p": handTool.toggle()
         case "v": handTool = false   // the selection (arrow) tool, the default

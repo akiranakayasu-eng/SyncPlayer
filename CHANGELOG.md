@@ -6,6 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
+
 ### v0.4.0 (2026-12-05)
 
 - **Fit Mesh to the Slice / Release the Fit (Windows):** the right-click menus of the preview and of a Layers row have both; releasing brings back the points and handles from before the fit (saved as `meshPre` / `meshTanPre`, cleared when the point count changes). Greyed with the reason in the tooltip with no Slice, a Slice without a shape, or an inverted Slice (Mac #227).
@@ -67,6 +71,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## 未リリース
+
+- **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
 
 ## v0.4.0（2026-12-05）
 

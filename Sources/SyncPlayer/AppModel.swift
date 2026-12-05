@@ -1131,7 +1131,7 @@ final class AppModel: ObservableObject {
         // A show not saved to a file would be lost (and ⌘Z cannot bring it back).
         if showFile == nil && !show.clips.isEmpty && !isPractice,
            !confirm(L("いまのショーはまだ保存していません。練習用のショーに替えますか？", "This show isn't saved. Replace it with the practice show?"),
-                    L("替えると、いまのショー（映像の並びや調整）は戻せません。残すときは「やめる」を押し、上の「保存…」で保存してから開く。", "The current show (clips and adjustments) can't be brought back. To keep it, press Cancel and save it first."),
+                    L("替えると、いまのショー（映像の並びや調整）は戻せません。残すときは「やめる」を押し、上の「別名で保存…」で保存してから開く。", "The current show (clips and adjustments) can't be brought back. To keep it, press Cancel and save it first."),
                     ok: L("替える", "Replace")) { return }
         notify(L("練習用の映像を用意しています…", "Preparing practice clips…"))
         guard let s = Practice.makeShow() else { notify(L("練習用の映像を作れませんでした", "Couldn't make the practice clips")); return }
@@ -2950,7 +2950,7 @@ final class AppModel: ObservableObject {
 
     /// Deletions whose confirm window can be turned off (each on its own; asked by default).
     enum ConfirmKind: String, CaseIterable, Identifiable {
-        case layer, clip, output, seat, quit
+        case layer, clip, output, seat, quit, ident
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -2959,6 +2959,7 @@ final class AppModel: ObservableObject {
             case .output: return L("Screen を消すとき", "Deleting screens")
             case .seat: return L("Seat を消すとき", "Deleting seats")
             case .quit: return L("SyncPlayer を終了するとき（⌘Q・Q）", "Quitting SyncPlayer (⌘Q, Q)")
+            case .ident: return L("全台に名前と番号を出すとき（N）", "Showing names and numbers on every Mac (N)")
             }
         }
     }
@@ -2971,6 +2972,16 @@ final class AppModel: ObservableObject {
     }
     func asksBinding(_ k: ConfirmKind) -> Binding<Bool> {
         Binding(get: { self.asks(k) }, set: { self.setAsks(k, $0) })
+    }
+
+    /// N: on the master with followers listening it overlays every Mac, so turning it on asks first (turning it off never asks).
+    func toggleIdent() {
+        if !showIdent, isMaster, !peers.isEmpty {
+            guard confirm(L("全台の映像に名前と番号が重なります。入れますか？", "Names and numbers will appear on every Mac's picture. Turn on?"),
+                          L("展示中に押すと、お客さんにも見えます。消すときは N をもう一度。", "During a show visitors will see them. Press N again to turn them off."),
+                          ok: L("入れる", "Turn on"), skip: .ident, suppressTitle: L("次から確かめない", "Don't ask again")) else { return }
+        }
+        showIdent.toggle()
     }
 
     /// Set for quits that must not ask (--quit-after).
