@@ -1530,7 +1530,8 @@ fn readable<'a>(edit: egui::TextEdit<'a>, ui: &mut Ui) -> egui::TextEdit<'a> {
 
 pub(crate) fn name_field(ui: &mut Ui, e: &mut Edit, hint: &str) -> Option<String> {
     let (_, text, focus) = e.renaming.as_mut()?;
-    let r = ui.add(readable(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()), ui));
+    let field = readable(egui::TextEdit::singleline(text).hint_text(hint).desired_width(ui.available_width()), ui);
+    let r = ui.add(field);
     if *focus {
         let mut state = egui::text_edit::TextEditState::load(ui.ctx(), r.id).unwrap_or_default();
         state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(text.chars().count()))));
@@ -2201,7 +2202,8 @@ fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Act
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 if renaming {
                     if let Some((_, text)) = e.folder_renaming.as_mut() {
-                        let edit = ui.add(readable(egui::TextEdit::singleline(text).desired_width(f32::INFINITY), ui));
+                        let field = readable(egui::TextEdit::singleline(text).desired_width(f32::INFINITY), ui);
+                        let edit = ui.add(field);
                         edit.request_focus();
                         if ui.input(|i| i.key_pressed(egui::Key::Enter)) { typed = Some(Some(text.clone())); }
                         else if ui.input(|i| i.key_pressed(egui::Key::Escape)) { typed = Some(None); }
