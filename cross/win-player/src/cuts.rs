@@ -263,15 +263,6 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
             delete_all_paths(p, s, out, layer, full);
         }
         ui.separator();
-        // the window's own play / stop (Mac #149): not the show's, so a follower can use it and nothing is sent
-        if tool(ui, if s.own_playing { I_PAUSE } else { I_PLAY }, true, l(p, "この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
-            s.toggle_own_play(v.position);
-        }
-        // back to the start of this window's own playback (Mac #156); it never follows the show's position by a button
-        if tool(ui, I_SKIP_BACK, true, l(p, "この窓の再生を最初（0 秒）に戻す", "Back to the start (0 s) of this window's playback")) {
-            s.rewind_own();
-        }
-        if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         // as in the preview (Mac): the zoom, the hand, the background; the wheel zooms
         // "View": only how the editor shows the picture, not the Cut nor the layer's Scale (Mac #156)
         let z = s.zoomed();
@@ -298,6 +289,16 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
     // the window's own position (Mac #185): the seconds (click to type, Return sets), a bar to drag,
     // the movie's length; with the window's play and back-to-start, and nothing is sent anywhere
     ui.horizontal(|ui| {
+        // play / stop and back to the start sit beside the bar (Mac #195)
+        // the window's own play / stop (Mac #149): not the show's, so a follower can use it and nothing is sent
+        if tool(ui, if s.own_playing { I_PAUSE } else { I_PLAY }, true, l(p, "この窓の中だけで再生・停止。全体の再生やフォロワーとは無関係（何も送らない）。編集中の形のまま映りを見られる", "Play / stop inside this window only. Independent of the show's playback and the followers (nothing is sent). Watch the picture through the shape while you edit")) {
+            s.toggle_own_play(v.position);
+        }
+        // back to the start of this window's own playback (Mac #156); it never follows the show's position by a button
+        if tool(ui, I_SKIP_BACK, true, l(p, "この窓の再生を最初（0 秒）に戻す", "Back to the start (0 s) of this window's playback")) {
+            s.rewind_own();
+        }
+        if s.own_playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(100)); }
         let len = length.max(0.0);
         let at = s.own_at.unwrap_or(v.position);
         let mut x = if len > 0.05 { at % len } else { at.max(0.0) };

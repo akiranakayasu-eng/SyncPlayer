@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **A Slice belongs to its layer (Windows):** the Cut is now kept on the layer (`cut`), not on the movie: each layer has its own, edited and deleted on its own; Duplicate copies it with a new id, Replace Clip keeps it, deleting the layer takes it, a layer added from Footage starts with none. Older shows are converted when opened (each layer that showed a Cut gets its own copy, the movies' lists and `cutID` go; nothing looks different), and a show still in the old form is played as before. Footage now has one entry per file whatever the Slices (Mac #196). The on-screen word stays "Cut" for now.
+- **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
 - **One Footage entry per file (Windows):** adding a movie or choosing a layer's file reuses the entry of the same file (one without a Cut) instead of adding another; a show that has the same file twice without a Cut gets one entry when it is opened, and its layers, sound and loop follow (Mac #194).
 - **Cut editor position bar (Windows):** under its tools, a row with the window's position (click to type seconds, Return sets), a bar to drag it, and the movie's length; it goes with the window's own play and back-to-start, and nothing is sent to the show or the followers (Mac #185).
@@ -59,6 +60,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: Slice（Cut）はレイヤーが持つ**（Mac の #196 と同じ）: Cut を映像ではなくレイヤーの `cut` に持つ。レイヤーごとに別々に編集・削除でき、複製は新しい番号でコピー、映像の差し替えでは残り、レイヤーを消すと一緒に消え、Footage から足したレイヤーは Slice なしで始まる。古いショーは開くときに、Cut を使っていたレイヤーごとにコピーを写し、映像側の一覧と `cutID` を消す（見た目は変わらない）。古い形のままのショーも今まで通り再生する。Footage は Slice に関係なく同じファイル 1 項目になった。画面の呼び名はまだ Cut（次の変更で Slice にする）。
+- **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。
 - **Mac: 「Cut」を「Slice」と呼ぶことにした（日本語の画面でも Slice）。Slice はレイヤーが持つ**（Akira さん 2026-12-05）。画面の文字・メニュー・ヘルプ・docs を Cut → Slice に直した。保存形式のキー（`cut` など）は互換のため変えない。Slice を映像（Footage）ではなくレイヤーが持つ形にした: レイヤーを消すと Slice も消え、Footage から足したレイヤーは Slice なしで始まり、複製は Slice もコピー、映像を替えても Slice は残る。同じ映像を出すレイヤーの Slice は、それぞれ独立になる。古いショーは開くときに、Slice を使っていたレイヤーごとにコピーを写し、見た目は変わらない。古い版はこの新しい形の Slice を読まず、映像全体を出す。 "Cut" is now called "Slice" on screen (also in the Japanese UI); a Slice belongs to its layer instead of the movie: deleted with the layer, none on a layer added from Footage, copied by Duplicate, kept by Replace Clip. Older shows are converted when opened (each layer that showed a Cut gets its own copy; nothing looks different). Older versions show the whole movie. The JSON keys keep the word `cut`.
@@ -184,6 +186,7 @@ For exhibitions with many Macs.
 - **マスターが別の Seat の Screen を選ぶと、その Seat の PC でも同じ Screen が選ばれる**（Akira さんの報告 2026-12-05、Mac）: マスターが Seat B を見て Screen 2 を選ぶと、ビーコンの `se`（Seat 名と Screen の id）で B の PC に伝え、B の PC の操作の窓でも Screen 2 が選ばれる。あとから B の PC で手で選んだ Screen は、マスターが次の Screen を選ぶまで変わらない。Windows と iOS は `se` を読まなければ今までどおり（iOS は読まない）。まだ手元でビルドしていない（CI で確認）。
 - **Seat を編集中の色を橙から緑に変えた。帯のボタンの上下の余白をそろえた**（Akira さんの提案 2026-12-05、Mac）: 編集中の札・帯・見出しの Seat 札・Preview の枠は緑（警告の橙と区別できる。Light / Dark で別の値、`UIColors.seatEdit` の 1 か所）。帯の「Seat A に戻る」は高さを固定して縦中央に置き、上下の余白が同じになる。まだ手元でビルドしていない（CI で確認）。
 - **マスターが別の Seat で選んだ Layer も、その Seat の PC で選ばれる**（Akira さんの依頼 2026-12-05、Mac）: ビーコンの `se` に選んだ Layer の id を足した（3 つ目、なくても動く）。B の PC の Layers 一覧でも同じ行が選ばれる。手で選んだ Layer は、マスターが次を選ぶまで変わらない。まだ手元でビルドしていない（CI で確認）。
+- **Mac: 他の Seat を編集中は、音声の入／切・音声のもと・音量・出力先がその Seat に書かれ、その Seat の PC で鳴る**（Akira さんの「音声再生の対象の切り替えが、masterとseatで切り替わらない」。これまでは Master の Mac の Seat だけに効いていた）。
 
 ## v0.3.9（2026-12-02）
 
