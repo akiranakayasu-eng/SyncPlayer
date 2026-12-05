@@ -2100,3 +2100,43 @@ fn a_box_from_under_the_rows_picks_the_layers_it_touches() {
     assert_eq!(u.edit.layer_picks.picks.len(), 2, "{:?}", u.edit.layer_picks);
     assert!(last.is_some_and(|l| u.edit.layer_picks.picks.contains(&l)));
 }
+
+/// Mac #221/#223: a box keeps every row it touches picked; with two or more layers picked nothing is chosen for
+/// one-layer work (Properties says how many, the preview's frame and switches wait), and two or more movies picked
+/// in Footage show no details. One picked again: all back.
+#[test]
+fn several_picks_mean_nothing_to_adjust() {
+    let mut u = Ui2::new();
+    u.prefs.right_tab = 0;
+    u.frame(vec![]);
+    let at = |u: &Ui2, w: &str| *u.find_all(w).iter().find(|q| q.x < 400.0).unwrap_or_else(|| panic!("{w} in Layers"));
+    let rows: Vec<Pos2> = ["bravo.mp4", "alpha.mp4", "charlie.mp4"].iter().map(|w| at(&u, w)).collect();
+    let (top, low) = (rows.iter().map(|q| q.y).fold(f32::MAX, f32::min), rows.iter().map(|q| q.y).fold(f32::MIN, f32::max));
+    let mid = rows.iter().map(|q| q.y).find(|y| *y > top && *y < low).unwrap();
+    // a box over the lower two of three: both stay picked, frames later too
+    u.drag(pos2(rows[0].x, low + 20.0), pos2(rows[0].x + 5.0, mid));
+    u.time_passes();
+    u.frame(vec![]);
+    assert_eq!(u.edit.layer_picks.picks.len(), 2, "{:?}", u.edit.layer_picks);
+    assert!(u.edit.many_layers() && u.edit.one_layer(&u.view).is_none());
+    assert!(!u.find_all("2 layers are selected. Select just one to adjust it").is_empty(), "Properties says how many");
+    assert!(u.find_all("Opacity").is_empty(), "no properties of one layer");
+    // one picked again: the properties are back
+    let first = u.edit.layer.clone().unwrap();
+    u.edit.choose(first);
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Opacity").is_empty());
+    // Footage: two movies picked, no details; one, details
+    u.prefs.left_tab = 1;
+    u.prefs.clip_tab = 1; // the Info tab of the details
+    u.edit.clip = Some("c1".into());
+    u.edit.clip_picks = Picked { focus: Some("c1".into()), picks: ["c1".to_string(), "c2".to_string()].into_iter().collect() };
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(u.find_all("Frame rate").is_empty(), "no details with two movies picked");
+    u.edit.clip_picks = Picked::default();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("Frame rate").is_empty(), "details with one");
+}

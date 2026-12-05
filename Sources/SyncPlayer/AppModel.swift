@@ -1326,6 +1326,13 @@ final class AppModel: ObservableObject {
         add("全部のハンドルを自動に戻す", "Reset All Handles", enabled: s0.meshTangents != nil) { edit { $0.resetMeshTangents() } }
         add("メッシュ全体を元に戻す", "Reset Whole Mesh") { edit { $0.resetMesh() } }
         menu.addItem(.separator())
+        // The mesh follows the Slice's outline, and the way back (Akira 2026-12-05); greyed with the reason in the tooltip.
+        let blocker = meshFitBlocker
+        add("メッシュを Slice の形に合わせる", "Fit Mesh to the Slice", enabled: !s0.meshFitOn && blocker == nil) { self.fitMeshToSlice(true) }
+        menu.items.last?.toolTip = s0.meshFitOn ? L("すでに合わせています", "Already fitted") : (blocker ?? L("メッシュの外周の点を Slice の輪郭に並べ、内側の点を等分に並べ直す", "Puts the mesh's edge points on the Slice's outline and respreads the inside points"))
+        add("合わせを解除（合わせる前の点の位置に戻す）", "Release the Fit (back to the points before it)", enabled: s0.meshFitOn) { self.fitMeshToSlice(false) }
+        menu.items.last?.toolTip = s0.meshFitOn ? L("合わせる前の点とハンドルの位置に戻す", "Brings back the points and handles from before the fit") : L("いまは合わせていません", "Not fitted now")
+        menu.addItem(.separator())
         let sub = NSMenu()
         for d in 2...8 {
             let i = MenuAction.item("\(d)×\(d)", key: "") { edit { if $0.meshCols != d || $0.meshRows != d { $0.setMeshSize(d) } } }
