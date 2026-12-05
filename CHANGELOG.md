@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Windows HAP check (#272):** the Windows player's ffmpeg path was checked against HAP, HAP Alpha and HAP Q movies (probe, seek, RGBA frames): it needs no change. A test (`tools/test_hap_ffmpeg.py`) keeps it that way; the window itself on a real PC is still to be checked.
 - **Sync measurement clip (#273):** `tools/make-sync-test.py` makes a clip with a white flash and a 1 kHz beep on the same frame at a fixed interval, to measure the offset between devices by filming them together. See `docs/sync-measure.md`.
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
 - **Windows lists iPhones and iPads that say they are here over Bonjour:** a following Windows player asks for `_syncplayer-here._udp` every 2 s (a one-shot mDNS question, answered to its own port) and lists those devices with the machines heard by `h`, as a Mac follower does.
@@ -93,6 +94,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
 - **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
 - **Windows も Bonjour で名乗る iPhone・iPad を一覧に出す:** フォロワーの Windows 版は 2 秒おきに `_syncplayer-here._udp` を問い合わせ（1 回きりの mDNS の問い。答えは自分のポートに届く）、`h` で聞こえた機器と同じく一覧に出す。Mac のフォロワーと同じ。

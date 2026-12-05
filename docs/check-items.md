@@ -101,6 +101,7 @@
 | V-2 | どのコマも画面 1 枚分に展開できる。4 つに分けて詰めた mov は、1 つで詰めた mov と同じ中身になる | `testHapFramesUnpackAndChunksAgree` |
 | V-3 | HAP でないファイルは HAP として扱わない。切れたコマ・壊れたコマは読まずに断る | `testNotHapAndDamagedFrames` |
 | V-4 | Snappy: 文字の並びと、自分に重なるコピーを展開できる。入りきらない・途中で切れたデータは断る | `testSnappy` |
+| V-5 | Windows 版が使う ffmpeg の命令（`-ss` つき・RGBA）で、HAP・HAP Alpha・HAP Q が先頭・途中・最後のコマまで取れる | `tools/test_hap_ffmpeg.py`（ffmpeg が無いと飛ぶ） |
 
 ### H: 配る・まとめる（自動）
 
@@ -203,7 +204,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
