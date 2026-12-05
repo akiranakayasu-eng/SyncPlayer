@@ -59,6 +59,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Mac: ファイル ▸ 保存場所…（作業中のショー・控え・受け取ったショー・マスターから受け取った素材の置き場所を選べる）**（Akira さん 2026-12-05）: 選んだ場所に今ある分をコピーして切り替える（古い場所のファイルは消さない。同じ名前が新しい場所にあれば上書きしない）。取り込んだ映像は元の場所のまま（⇧⌘E「素材をまとめる」で集められる）。選んだ場所が無くなったら初期の場所に戻る。受け取った素材の置き場所は、元の場所が分からないとき「保存場所/footage」になる。 File ▸ Storage Location… chooses where the working show, backups, received shows and footage fetched from the master are kept; current files are copied (old ones stay, nothing is overwritten); movies you imported stay put; a missing folder falls back to the default.
+- **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。
