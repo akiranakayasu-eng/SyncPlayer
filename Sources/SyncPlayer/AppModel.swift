@@ -1660,6 +1660,47 @@ final class AppModel: ObservableObject {
 
     /// The Layers rows' frames in the window (set from the list), and the state an eye drag is setting.
     var layerRowFrames: [String: CGRect] = [:]
+    var clipRowFrames: [String: CGRect] = [:]
+    /// The rubber band being dragged from the empty part of Layers / Footage (window coordinates), and which list.
+    struct Band: Equatable { var layers: Bool; var rect: CGRect }
+    @Published var band: Band?
+    private var bandBase: Set<String> = []
+    private var bandStarted = false
+
+    /// Drag from the empty part of a list: the rows the box touches get picked. ⇧ or ⌘ adds to what was picked.
+    func bandSelect(layers: Bool, rect: CGRect, started: Bool) {
+        if started || !bandStarted {
+            bandStarted = true
+            let flags = NSEvent.modifierFlags
+            let add = flags.contains(.shift) || flags.contains(.command)
+            let cur: Set<String> = layers
+                ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks)
+                : (clipPicks.isEmpty ? Set([selectedClip].compactMap { $0 }) : clipPicks)
+            bandBase = add ? cur : []
+        }
+        band = Band(layers: layers, rect: rect)
+        let frames = layers ? layerRowFrames : clipRowFrames
+        let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
+        let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
+        let ordered = order.filter { hit.contains($0) }
+        if layers {
+            selectedLayerFolder = nil
+            if let f = ordered.first {
+                layerDeselected = false
+                layerPicks = ordered.count > 1 ? Set(ordered) : []
+                if selectedLayer != f { selectedLayer = f }
+            } else { deselectLayers() }
+            deleteTarget = { [weak self] in self?.removeLayer() }
+            arrowTarget = { [weak self] d in self?.stepLayerRow(d) }
+        } else {
+            clipPicks = ordered.count > 1 ? Set(ordered) : []
+            selectedClip = ordered.first
+            deleteTarget = { [weak self] in self?.removeSelectedClips() }
+            arrowTarget = { [weak self] d in self?.stepClipRow(d) }
+        }
+    }
+    func bandEnd() { band = nil; bandStarted = false }
+
     var eyeDragTarget: Bool?
     var lastEyeAt = Date.distantPast
     /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
