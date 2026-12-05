@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Which seat is edited (Windows):** with several seats the top row shows a grey "This PC: Seat A"; while another seat is edited it becomes an orange "Editing: Seat B", an orange band under the top row says "Editing Seat B" with a large "Back to Seat A", the Screens, Preview, Layers and Properties titles carry a "Seat B" tag, and the preview gets an orange frame. Nothing shows with one seat. The viewed seat's own movies were already read for its preview and are not counted in the sync numbers (Mac #187, #188).
 - **Replace Clip keeps the Cut (Windows):** the layer's Cut now stays too. It goes onto the new movie when that has no Cut and no other layer shows it; otherwise onto another Footage entry of the same file, so no other layer changes. A layer without a Cut takes the new movie's (Mac #183).
 - **Edit another seat's screens (Windows):** with several seats, the Screens header has a "Seat ▾" menu. Choosing another seat shows its Screens in the list and the preview, and its layers, properties, Cut and mask are edited here and written to that seat; this PC keeps playing and showing its own seat. Display, full screen, adding/removing/renaming Screens stay with this PC's own seat; "Back to this PC's seat" returns (Mac #148, #173).
 - **Lists and the right column (Windows):** a click on the empty part under the Layers or Footage rows chooses nothing; hiding a layer with its eye keeps it chosen; the right column (Properties) can be made as narrow as 260, its Cut tools wrapping and its sliders shrinking (it still starts at 380) (Mac #176).
@@ -52,6 +53,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 編集中の Seat がひと目で分かる**（Mac の #187・#188 と同じ）: Seat が複数のとき、上の行に灰色の「この PC: Seat A」。別の Seat を編集中は橙の「編集中: Seat B」になり、上の行の下に橙の帯「Seat B を編集中」と大きな「Seat A に戻る」、Screens・Preview・Layers・Properties の見出しに「Seat B」の札、Preview に橙の枠。Seat が 1 つなら何も出さない。見ている Seat だけが使う素材は以前から Preview 用に読み込み、誤差の数には入れていない。
 - **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
 - **Mac: Cut 編集窓に再生位置のバーを出した**（Akira さんの依頼）。ツールバーの下に、位置の数字（押して打てる）・バー（ドラッグで動かせる）・映像の長さ。独立再生の再生・最初に戻るボタンと連動し、全体やフォロワーには何も送らない。 The Cut editor has a play-position bar: the time as a number (click and type), a bar to drag and the movie's length; it goes with the window's own play / back buttons and sends nothing to the show or the followers.
 - **Mac: 「映像を替える…」でレイヤーの Cut が保たれる**（Akira さん「Cut もプロパティでは？」）。位置・拡大・四隅・メッシュと同じく、替えても Cut はレイヤーに残る。替え先に Cut が無くほかのレイヤーも使っていなければ、その映像に Cut を写す。そうでなければ、同じ映像の項目を Footage にもう 1 つ作ってそこに写す（ほかのレイヤーは変わらない）。Cut の無いレイヤーは、替え先の Cut を使う。 Replace Clip now keeps the layer's Cut like every other property: it is copied onto the new movie when that has none (and nobody else shows it), otherwise onto a copy of the movie's Footage entry; a layer without a Cut takes the new movie's.

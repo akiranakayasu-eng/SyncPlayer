@@ -1945,3 +1945,28 @@ fn the_cut_paths_on_the_preview_take_their_points_and_lines() {
     u.click(inside);
     assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))));
 }
+
+/// Which seat is being edited, plainly (Mac #188, Akira chose plan 2 on 2026-12-05): a badge in the top
+/// row, an orange band with the way back, "Seat B" tags on the panels, and nothing with one seat.
+#[test]
+fn the_seat_being_edited_is_shown_with_a_way_back() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    assert!(!u.find_all("This PC: Seat B").is_empty(), "this PC's own seat, in grey");
+    assert!(u.find_all("Editing Seat A").is_empty());
+    u.view.view_seat = Some(("s0".into(), "A".into()));
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert!(!u.find_all("\u{e3b4} Editing: Seat A").is_empty(), "the badge");
+    assert!(!u.find_all("Editing Seat A").is_empty(), "the band");
+    assert!(u.find_all("Seat A").len() >= 2, "the tags on the Preview and Layers titles");
+    u.take();
+    let back = u.find("\u{e08a}  Back to Seat B");
+    u.click(back);
+    assert!(u.take().iter().any(|a| matches!(a, Action::ViewSeat(None))), "back to this PC's seat");
+    // one seat: nothing
+    u.view.view_seat = None;
+    u.view.seat_rows.truncate(1);
+    u.frame(vec![]);
+    assert!(u.find_all("This PC: Seat B").is_empty() && u.find_all("Editing Seat A").is_empty());
+}
