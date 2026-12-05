@@ -827,7 +827,7 @@ struct Sidebar: View {
             Button(L("複製", "Duplicate")) { layerTarget(l.id); model.duplicateLayer() }
             // The mesh follows the Cut's outline (the same switch as Corner Pin & Mesh); greyed with no outline to follow.
             Button { layerTarget(l.id); model.setMeshFit(!l.look.meshFitOn) } label: {
-                let t = L("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape")
+                let t = L("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape")
                 if l.look.meshFitOn { Label(t, systemImage: "checkmark") } else { Text(t) }
             }
             .disabled(!l.look.meshFitOn && !(model.show.cut(of: l).map { !$0.closedPaths.isEmpty && !$0.invert } ?? false))
@@ -932,7 +932,7 @@ struct Sidebar: View {
                         if let k = model.show.cut(of: l) {
                             // On the selected (orange) row the text takes the row's own light colour: the accent
                             // colour would be orange on orange.
-                            Text("✂").font(.caption).help(L("このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)"))
+                            Text("✂").font(.caption).help(L("このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)"))
                                 .foregroundColor(layerRowSelected(l.id) ? Color(nsColor: UIColors.selectText) : .accentColor)
                                 .lineLimit(1).truncationMode(.middle)
                         }
@@ -1832,7 +1832,7 @@ struct PreviewBar: View {
                 .disabled(model.selectedLook == nil)
             BarIcon("squareshape.split.3x3", on: model.editMode == .bezier, L("曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { model.toggleEdit(.bezier) }
                 .disabled(model.selectedLook == nil)
-            BarIcon("scissors", on: model.cutPathMode, L("Cut のパス。選んだレイヤーの Cut のパス（閉じた形は白、開いた線は黄）がこの絵の上に出て、点やハンドルをドラッグで動かせる（Shift で複数選択、Delete で点を消す）。新しいパスは Cut の編集窓でペンで描く", "Cut paths. The selected layer's Cut paths (closed shapes white, open lines yellow) show on this picture; drag points and handles (Shift picks several, Delete removes points). Draw new paths with the pen in the Cut editor")) {
+            BarIcon("scissors", on: model.cutPathMode, L("Slice のパス。選んだレイヤーの Slice のパス（閉じた形は白、開いた線は黄）がこの絵の上に出て、点やハンドルをドラッグで動かせる（Shift で複数選択、Delete で点を消す）。新しいパスは Slice の編集窓でペンで描く", "Slice paths. The selected layer's Slice paths (closed shapes white, open lines yellow) show on this picture; drag points and handles (Shift picks several, Delete removes points). Draw new paths with the pen in the Slice editor")) {
                 model.cutPathMode.toggle()
             }
             .disabled(!model.selectedLayerHasCutPath)
@@ -2537,12 +2537,12 @@ struct Inspector: View {
         ThinLine()
         DisclosureGroup(isExpanded: $openCut) {
             if let i = model.selectedLayerIndex, let clip = model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) {
-                CutsSection(model: model, clipID: clip.id, path: clip.path)
+                CutsSection(model: model, layerID: model.editOutputs[i.o].layers[i.l].id, clipID: clip.id, path: clip.path)
                     .padding(.top, 4)
             } else {
                 Text(L("このレイヤーには映像がありません", "This layer has no footage")).font(.caption).foregroundColor(.secondary)
             }
-        } label: { FoldLabel(title: "Cut", isOpen: $openCut) }
+        } label: { FoldLabel(title: "Slice", isOpen: $openCut) }
 
         ThinLine()
         DisclosureGroup(isExpanded: $openPlace) {
@@ -2552,7 +2552,7 @@ struct Inspector: View {
                 SliderRow(label: L("縦の位置", "Position Y"), value: model.lookBinding(\.posY, 0), range: -1...1, defaultValue: 0, unit: ValueText.signedPercent,
                           help: L("Screen の高さに対する割合。＋で上へ", "Fraction of the Screen's height. + is up"))
                 SliderRow(label: L("大きさ", "Scale"), value: model.lookBinding(\.scale, 1), range: 0.1...4, defaultValue: 1, unit: ValueText.percent,
-                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく（Screen に映る大きさが変わる）。Cut の編集窓の「表示 ％」は編集窓の見え方だけで、これとは別", "Scales the layer about the middle of its corners (changes its size on the Screens). The Cut editor's \"View %\" only changes how that window is viewed and is separate from this"))
+                          help: L("レイヤーを四隅の真ん中を中心に大きく・小さく（Screen に映る大きさが変わる）。Slice の編集窓の「表示 ％」は編集窓の見え方だけで、これとは別", "Scales the layer about the middle of its corners (changes its size on the Screens). The Slice editor's \"View %\" only changes how that window is viewed and is separate from this"))
                 SliderRow(label: L("回転", "Rotation"), value: model.lookBinding(\.rotation, 0), range: -180...180, defaultValue: 0, unit: ValueText.degrees)
                 Button(L("位置・大きさ・回転を戻す（0）", "Reset Transform (0)")) {
                     guard var s = model.selectedLook else { return }
@@ -2612,13 +2612,13 @@ struct Inspector: View {
                     Button(L("ハンドルを戻す", "Reset Handles")) { guard var s = model.selectedLook else { return }; s.resetMeshTangents(); model.updateLook(s) }
                     Button(L("メッシュを戻す", "Reset Mesh")) { guard var s = model.selectedLook else { return }; s.resetMesh(); model.updateLook(s) }
                 }
-                Toggle(L("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape"),
+                Toggle(L("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape"),
                        isOn: Binding(get: { model.selectedLook?.meshFitOn ?? false }, set: { model.setMeshFit($0) }))
                     .disabled(model.selectedLayerShapeCut == nil && !(model.selectedLook?.meshFitOn ?? false))
-                    .help(L("形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
+                    .help(L("形（多角形・ベジェ）を描いた Slice のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Slice has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves"))
                 if let look = model.selectedLook, look.meshFitOn, let cut = model.selectedLayerShapeCut,
                    MeshFit.trouble(cut, nodes: look.meshFit, cols: look.meshCols, rows: look.meshRows) > 0 {
-                    Text(L("⚠︎ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。", "⚠︎ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers."))
+                    Text(L("⚠︎ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Slice を 2 つのレイヤーに分けると直ります。", "⚠︎ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers."))
                         .font(.caption).foregroundColor(.orange)
                 }
                 Toggle(L("確認用の格子（G）", "Grid (G)"), isOn: model.lookBinding(\.showGrid, false))
