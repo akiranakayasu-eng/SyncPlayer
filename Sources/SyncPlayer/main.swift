@@ -92,7 +92,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let model: AppModel
     init(opts: Options) { model = AppModel(opts: opts) }
     private var started = false
-    func applicationDidFinishLaunching(_ n: Notification) { model.start(); model.applyControlPort(); started = true }
+    private var termSource: DispatchSourceSignal?
+    func applicationDidFinishLaunching(_ n: Notification) {
+        model.start(); model.applyControlPort(); started = true
+        // SIGTERM (`kill <pid>` from this Mac, used when a test build is swapped) quits without the
+        // confirmation, through the normal terminate path so the show and settings are saved.
+        // Nothing from the network can send a signal; ⌘Q and the menu still ask.
+        signal(SIGTERM, SIG_IGN)
+        let src = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        src.setEventHandler { [weak self] in self?.model.quitWithoutAsking = true; NSApp.terminate(nil) }
+        src.resume()
+        termSource = src
+    }
     /// A .syncshow double-clicked in Finder (or dropped on the app): open it. At launch it is
     /// read instead of the last show.
     func application(_ sender: NSApplication, open urls: [URL]) {
