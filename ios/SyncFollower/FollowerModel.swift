@@ -462,6 +462,11 @@ final class FollowerModel: ObservableObject {
             nodes.forEach { $0.idle() }
             return
         }
+        if ready, sched != nil, longest <= 0 {
+            // The clock is fine; this iPhone/iPad just has no movie to play yet.
+            setText("Waiting for the movies from \(mname)…", footageStatus ?? (show == nil ? "No show received yet." : "Receiving or missing movies."))
+            return
+        }
         guard ready, let s = sched, longest > 0 else {
             setText("Learning the clock from \(mname)…", "samples \(count)"); return
         }
