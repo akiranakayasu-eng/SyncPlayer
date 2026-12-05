@@ -115,6 +115,18 @@ for term in ("Cut", "Seat Map", "Mesh", "Edge Blend", "素材をまとめる"):
     if not re.search(r"^#+ .*" + re.escape(term), guide, re.M) and guide.count(term) < 3:
         bad("D-10", f"the guide has no section (heading) about '{term}'")
 
+# D-11 The current Slice ownership and compatibility rows cite live regression tests.
+slice_tests = read("Tests/SyncPlayerTests/CutTests.swift")
+slice_items = read("docs/check-items.md")
+for item in ("C-6", "C-7", "C-8", "C-9"):
+    row = re.search(r"^\| " + item + r" \|.*$", slice_items, re.M)
+    names = re.findall(r"`(test\w+)`", row[0]) if row else []
+    if not names:
+        bad("D-11", f"{item} does not cite a Slice regression test")
+    for name in names:
+        if not re.search(r"\bfunc " + name + r"\(", slice_tests):
+            bad("D-11", f"{item} cites {name}, which is missing from CutTests.swift")
+
 # (kept for later) Release notes exist for the newest released version.
 if rel and f"v{rel[0]}" not in read("tools/release-notes.md") and rel[0] not in read("tools/release-notes.md"):
     pass  # release-notes.md is a template for the next release; no check
