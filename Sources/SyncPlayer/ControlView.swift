@@ -2537,7 +2537,7 @@ struct Inspector: View {
         ThinLine()
         DisclosureGroup(isExpanded: $openCut) {
             if let i = model.selectedLayerIndex, let clip = model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) {
-                CutsSection(model: model, clipID: clip.id, path: clip.path)
+                CutsSection(model: model, layerID: model.editOutputs[i.o].layers[i.l].id, clipID: clip.id, path: clip.path)
                     .padding(.top, 4)
             } else {
                 Text(L("このレイヤーには映像がありません", "This layer has no footage")).font(.caption).foregroundColor(.secondary)

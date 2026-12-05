@@ -152,7 +152,7 @@ extension AppModel {
                 for l in s.seats[k].outputs[o].layers.indices {
                     let layer = s.seats[k].outputs[o].layers[l]
                     guard layer.look.meshFitOn else { continue }
-                    let cut = layer.cutID.flatMap { id in s.clip(layer.clipID)?.cuts.first { $0.id == id } }
+                    let cut = layer.cut
                     let nodes = cut.flatMap { MeshFit.nodes(for: $0, cols: layer.look.meshCols, rows: layer.look.meshRows) } ?? []
                     if nodes != layer.look.meshFit { s.seats[k].outputs[o].layers[l].look.meshFit = nodes; changed = true }
                 }

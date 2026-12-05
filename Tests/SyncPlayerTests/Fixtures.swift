@@ -27,12 +27,12 @@ enum Fixtures {
         show.id = "show-1"
         show.footageFolders = [Folder(id: "ff1", name: "Intro")]
         var c1 = Clip(id: "c1", path: "/m/a.mov"); c1.folder = "ff1"
-        var c2 = Clip(id: "c2", path: "/m/b.mov")
-        var k = rect("k1"); k.shape = roundShape(); c2.cuts = [k]
+        let c2 = Clip(id: "c2", path: "/m/b.mov")
+        var k = rect("k1"); k.shape = roundShape()
         let c3 = Clip(id: "c3", path: "/m/c.mov")
         show.clips = [c1, c2, c3]
         var l1 = Layer(clipID: "c1"); l1.id = "l1"; l1.opacity = 0.5
-        var l2 = Layer(clipID: "c2"); l2.id = "l2"; l2.cutID = "k1"
+        var l2 = Layer(clipID: "c2"); l2.id = "l2"; l2.cut = k
         l2.look.corners = [0, 0, 1, 0, 1, 1, 0, 1]
         l2.look.setMeshSize(3); l2.look.mesh = Array(repeating: 0.01, count: l2.look.meshPointCount * 2)
         var o1 = OutputConfig(name: "Screen 1", screen: 0, fullscreen: false, layers: [l1, l2])
@@ -71,12 +71,12 @@ enum Fixtures {
         dups(s.seats.map(\.id), "seat")
         dups(s.seats.flatMap(\.outputs).map(\.id), "screen")
         dups(s.seats.flatMap(\.outputs).flatMap(\.layers).map(\.id), "layer")
-        dups(s.clips.flatMap { $0.cuts.map(\.id) }, "cut")
+        dups(s.seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id }, "cut")
         let clipIDs = Set(s.clips.map(\.id))
         let ffIDs = Set(s.footageFolders.map(\.id))
         for c in s.clips {
             if let f = c.folder, !ffIDs.contains(f) { out.append("clip \(c.id) in missing folder \(f)") }
-            if c.cuts.count > 1 { out.append("clip \(c.id) has \(c.cuts.count) cuts") }
+            if !c.cuts.isEmpty { out.append("clip \(c.id) still holds cuts") }
         }
         if let l = s.loopClip, !clipIDs.contains(l) { out.append("loopClip \(l) is not a clip") }
         for st in s.seats {
@@ -86,12 +86,6 @@ enum Fixtures {
                 for l in o.layers {
                     if !clipIDs.contains(l.clipID) { out.append("layer \(l.id) shows missing clip \(l.clipID)") }
                     if let f = l.folder, !lf.contains(f) { out.append("layer \(l.id) in missing folder \(f)") }
-                    if let k = l.cutID, s.clip(l.clipID)?.cuts.contains(where: { $0.id == k }) != true {
-                        out.append("layer \(l.id) shows missing cut \(k)")
-                    }
-                    if let cut = s.clip(l.clipID)?.cuts.first, l.cutID != cut.id {
-                        out.append("layer \(l.id) does not show its movie's cut")
-                    }
                     if let c = l.look.corners, c.count != 8 { out.append("layer \(l.id) corners count \(c.count)") }
                     if !l.look.mesh.isEmpty, l.look.mesh.count != l.look.meshPointCount * 2 { out.append("layer \(l.id) mesh size") }
                     if !(0...1).contains(l.opacity) { out.append("layer \(l.id) opacity \(l.opacity)") }

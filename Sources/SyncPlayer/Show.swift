@@ -17,7 +17,8 @@ struct Clip: Codable, Equatable, Identifiable {
     var path: String
     /// The Footage folder this movie is in (nil = not in a folder).
     var folder: String?
-    /// Named parts cut out of this movie ("virtual footage"). The movie is still decoded once.
+    /// Legacy: older shows kept a movie's Cut here. Read only: opening a show moves every Cut onto the layer
+    /// that showed it (Show.migrateCutsToLayers) and this is empty afterwards; it is never written.
     var cuts: [Cut] = []
     var name: String { (path as NSString).lastPathComponent }
 
@@ -39,7 +40,7 @@ struct Clip: Codable, Equatable, Identifiable {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(id, forKey: .id)
         try c.encode(path, forKey: .path)
-        if !cuts.isEmpty { try c.encode(cuts, forKey: .cuts) }   // files without cuts stay as before
+        // `cuts` is not written any more: a Cut belongs to its layer (Akira 2026-12-05).
         try c.encodeIfPresent(folder, forKey: .folder)
     }
 }
@@ -309,8 +310,12 @@ struct Layer: Codable, Equatable, Identifiable {
     var maskInvert = false
     /// The layer's own name (nil = shown by its movie's name).
     var name: String?
-    /// Shows only this Cut of the movie (nil = the whole movie).
-    var cutID: String?
+    /// Shows only this part of the movie (nil = the whole movie). The Cut belongs to the layer, like its position
+    /// and corners: deleting the layer deletes it, a layer added from Footage starts without one (Akira 2026-12-05).
+    var cut: Cut?
+    /// Only while reading an older file: the id of the Cut in `Clip.cuts` this layer showed. Never written.
+    var legacyCutID: String?
+    var cutID: String? { cut?.id }
     /// The Layers folder (of its Screen) this layer is in (nil = not in a folder).
     var folder: String?
 
@@ -319,17 +324,21 @@ struct Layer: Codable, Equatable, Identifiable {
         self.look = look
     }
 
+    enum CodingKeys: String, CodingKey { case id, clipID, visible, opacity, look, mask, maskInvert, name, cut, folder }
+    private enum LegacyKeys: String, CodingKey { case cutID }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decodeIfPresent(String.self, forKey: .id) ?? UUID().uuidString
         clipID = try c.decode(String.self, forKey: .clipID)
+        cut = try c.decodeIfPresent(Cut.self, forKey: .cut)
+        legacyCutID = try decoder.container(keyedBy: LegacyKeys.self).decodeIfPresent(String.self, forKey: .cutID)
         visible = try c.decodeIfPresent(Bool.self, forKey: .visible) ?? true
         opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 1
         look = try c.decodeIfPresent(DisplaySettings.self, forKey: .look) ?? DisplaySettings()
         mask = try c.decodeIfPresent(String.self, forKey: .mask)
         maskInvert = try c.decodeIfPresent(Bool.self, forKey: .maskInvert) ?? false
         name = try c.decodeIfPresent(String.self, forKey: .name)
-        cutID = try c.decodeIfPresent(String.self, forKey: .cutID)
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
     }
 }
@@ -586,6 +595,7 @@ struct Show: Codable, Equatable {
         if loopLength > 0 && loopLength < Show.minLoop { loopLength = Show.minLoop }
         loopClip = try c.decodeIfPresent(String.self, forKey: .loopClip)
         if let l = loopClip, !clips.contains(where: { $0.id == l }) { loopClip = nil }
+        migrateCutsToLayers()
     }
 
     func encode(to encoder: Encoder) throws {
@@ -622,120 +632,73 @@ struct Show: Codable, Equatable {
 
     /// The Cut a layer shows (nil = the whole movie, or the Cut is gone).
     func cut(of l: Layer) -> Cut? {
-        guard let k = l.cutID else { return nil }
-        return clip(l.clipID)?.cuts.first { $0.id == k }
+        l.cut
     }
 
-    /// Show another movie on a layer. The layer keeps its Cut (Akira 2026-12-05: the Cut is a property of the
-    /// layer too); a layer that had none takes the new movie's Cut (one Cut per movie, Akira 2026-12-04).
-    /// Returns false when the layer or the movie is not there.
+    /// Show another movie on a layer. Only the source changes: position, scale, corners, mesh, opacity and the
+    /// layer's own Cut all stay (Akira 2026-12-05: the Cut is a property of the layer). Returns false when the
+    /// layer or the movie is not there.
     @discardableResult
     mutating func replaceLayerClip(_ layerID: String, with clipID: String) -> Bool {
-        guard let ni = clips.firstIndex(where: { $0.id == clipID }) else { return false }
+        guard clips.contains(where: { $0.id == clipID }) else { return false }
         for k in seats.indices {
             for o in seats[k].outputs.indices {
                 guard let l = seats[k].outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
-                let layer = seats[k].outputs[o].layers[l]
-                if layer.clipID == clipID { return true }
-                // Only the source changes: position, scale, corners, mesh, opacity... stay, and so does the layer's
-                // Cut (Akira 2026-12-05: "Cut も Properties"). One Cut per movie still holds: when the new movie has
-                // no Cut and no other layer shows it, the layer's Cut is copied onto it; otherwise the copy goes onto
-                // a copy of the movie's entry, so no other layer changes. A layer without a Cut takes the movie's.
-                let old = layer.cutID.flatMap { id in clip(layer.clipID)?.cuts.first { $0.id == id } }
-                if var keep = old {
-                    keep.id = newCutID()
-                    let shared = seats.contains { $0.outputs.contains { $0.layers.contains { $0.id != layerID && $0.clipID == clipID } } }
-                    if clips[ni].cuts.isEmpty && !shared {
-                        clips[ni].cuts = [keep]
-                        seats[k].outputs[o].layers[l].clipID = clipID
-                    } else {
-                        var c = Clip(id: newClipID(), path: clips[ni].path, cuts: [keep])
-                        c.folder = clips[ni].folder
-                        clips.append(c)
-                        seats[k].outputs[o].layers[l].clipID = c.id
-                    }
-                    seats[k].outputs[o].layers[l].cutID = keep.id
-                    return true
-                }
                 seats[k].outputs[o].layers[l].clipID = clipID
-                seats[k].outputs[o].layers[l].cutID = clips[ni].cuts.first?.id
                 return true
             }
         }
         return false
     }
 
+    /// Where a layer is (seat, screen, layer index), whichever seat it is in.
+    func layerPosition(_ layerID: String) -> (k: Int, o: Int, l: Int)? {
+        for k in seats.indices {
+            for o in seats[k].outputs.indices {
+                if let l = seats[k].outputs[o].layers.firstIndex(where: { $0.id == layerID }) { return (k, o, l) }
+            }
+        }
+        return nil
+    }
+
+    /// Where the layer that owns the Cut with this id is.
+    func layerPosition(cutID: String) -> (k: Int, o: Int, l: Int)? {
+        for k in seats.indices {
+            for o in seats[k].outputs.indices {
+                if let l = seats[k].outputs[o].layers.firstIndex(where: { $0.cut?.id == cutID }) { return (k, o, l) }
+            }
+        }
+        return nil
+    }
+
+    /// An id no layer's Cut has (every Cut has its own, so the editor can find its layer by it).
     func newCutID() -> String {
-        let taken = Set(clips.flatMap { $0.cuts.map(\.id) })
+        let taken = Set(seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
         var n = 1
         while taken.contains("k\(n)") { n += 1 }
         return "k\(n)"
     }
 
-    /// One Cut per movie, and every layer shows its movie's Cut (Akira 2026-12-04). Returns true when
-    /// something changed. A layer that takes up a Cut (or loses it) keeps its corner pin and mesh.
-    @discardableResult
-    mutating func enforceOneCut() -> Bool {
-        var changed = false
-        for i in clips.indices where clips[i].cuts.count > 1 { clips[i].cuts = [clips[i].cuts[0]]; changed = true }
-        // uniquingKeysWith: a show file with two movies of one id must not stop the app.
-        let want = Dictionary(clips.map { ($0.id, $0.cuts.first?.id) }, uniquingKeysWith: { a, _ in a })
+    /// Opening an older show: a Cut used to belong to its movie (`Clip.cuts`, a layer pointing at it by id). Now it
+    /// belongs to the layer: every layer that showed a Cut gets its own copy (a movie's layers become independent),
+    /// the movies' lists are emptied, and nothing looks different. Layers that showed the whole movie stay so.
+    mutating func migrateCutsToLayers() {
+        var used = Set(seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
+        var n = 1
+        func fresh() -> String { while used.contains("k\(n)") { n += 1 }; used.insert("k\(n)"); return "k\(n)" }
         for k in seats.indices {
             for o in seats[k].outputs.indices {
                 for l in seats[k].outputs[o].layers.indices {
-                    let w = want[seats[k].outputs[o].layers[l].clipID] ?? nil
-                    if seats[k].outputs[o].layers[l].cutID != w {
-                        // The layer's corner pin and mesh stay (Akira 2026-12-04): they are fractions of the
-                        // picture's own frame, so they still fit when the picture becomes the Cut's part.
-                        seats[k].outputs[o].layers[l].cutID = w
-                        changed = true
-                    }
+                    let layer = seats[k].outputs[o].layers[l]
+                    defer { seats[k].outputs[o].layers[l].legacyCutID = nil }
+                    guard layer.cut == nil, let key = layer.legacyCutID,
+                          var cut = clip(layer.clipID)?.cuts.first(where: { $0.id == key }) else { continue }
+                    cut.id = fresh()
+                    seats[k].outputs[o].layers[l].cut = cut
                 }
             }
         }
-        return changed
-    }
-
-    /// Opening a show made when a movie could have several Cuts: the first Cut stays on the movie; each
-    /// other Cut that a layer shows moves, with those layers, onto a copy of the movie; layers that showed
-    /// the whole movie go onto a copy without a Cut. Nothing looks different. Cuts no layer used are dropped.
-    mutating func splitLegacyCuts() {
-        for ci in clips.indices {
-            let clip = clips[ci]
-            guard let first = clip.cuts.first else { continue }
-            var copies: [String: String] = [:]   // old cutID ("" = whole movie) -> new clip id
-            for k in seats.indices {
-                for o in seats[k].outputs.indices {
-                    for l in seats[k].outputs[o].layers.indices where seats[k].outputs[o].layers[l].clipID == clip.id {
-                        let key = seats[k].outputs[o].layers[l].cutID ?? ""
-                        guard key != first.id else { continue }
-                        let extra = clip.cuts.first { $0.id == key }
-                        if key != "", extra == nil { seats[k].outputs[o].layers[l].cutID = nil; continue }   // a Cut that is gone
-                        if copies[key] == nil {
-                            var c = Clip(id: newClipID(), path: clip.path, cuts: extra.map { [$0] } ?? [])
-                            c.folder = clip.folder
-                            clips.append(c)
-                            copies[key] = c.id
-                        }
-                        seats[k].outputs[o].layers[l].clipID = copies[key]!
-                    }
-                }
-            }
-        }
-        for i in clips.indices where clips[i].cuts.count > 1 { clips[i].cuts = [clips[i].cuts[0]] }
-    }
-
-    /// A copy of a movie's entry (same file) that has its own copy of the Cut, for a duplicated layer.
-    mutating func cloneClipWithCut(_ clipID: String) -> String? {
-        guard let src = clip(clipID) else { return nil }
-        var c = Clip(id: newClipID(), path: src.path)
-        c.folder = src.folder
-        clips.append(c)
-        if var k = src.cuts.first {
-            k.id = newCutID()
-            clips[clips.count - 1].cuts = [k]
-        }
-        return c.id
+        for i in clips.indices { clips[i].cuts = [] }
     }
 
     /// Movie names, as the master announces them (followers warn when theirs differ).
@@ -825,8 +788,6 @@ enum ShowStore {
     /// masks/ folders (so a folder with the show and its files can be copied to another Mac).
     static func read(_ url: URL) -> Show? {
         guard let d = try? Data(contentsOf: url), var s = try? JSONDecoder().decode(Show.self, from: d) else { return nil }
-        s.splitLegacyCuts()
-        s.enforceOneCut()
         let folder = url.deletingLastPathComponent()
         let fm = FileManager.default
         func find(_ p: String, _ sub: String) -> String {

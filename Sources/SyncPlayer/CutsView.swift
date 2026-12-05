@@ -6,32 +6,35 @@ import SwiftUI
 // whole movie; the movie is still decoded once. Added 2026-12-03 (Akira's request).
 
 extension AppModel {
-    /// The movie's Cut (a movie has at most one; Akira 2026-12-04). Every layer of the movie shows it at once.
-    /// It starts as the whole frame, so nothing jumps; the rectangle and the outline are edited from there.
+    /// Give the layer a Cut (Akira 2026-12-05: a layer owns its Cut). It starts as the whole frame, so nothing
+    /// jumps; the rectangle and the outline are edited from there.
     @discardableResult
-    func addCut(clipID: String) -> String? {
-        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return nil }
-        if let e = show.clips[ci].cuts.first { selectedCut = e.id; return e.id }
+    func addCut(layerID: String) -> String? {
+        guard let p = show.layerPosition(layerID) else { return nil }
+        if let e = show.seats[p.k].outputs[p.o].layers[p.l].cut { selectedCut = e.id; return e.id }
         let cut = Cut(id: show.newCutID(), name: "Cut")
-        show.clips[ci].cuts = [cut]
+        var s = show
+        s.seats[p.k].outputs[p.o].layers[p.l].cut = cut
+        show = s
         selectedCut = cut.id
         return cut.id
     }
 
+    /// Edit a Cut. `clipID` is only where the editor's picture comes from; the Cut is found by its own id
+    /// (every layer's Cut has its own).
     func updateCut(clipID: String, cutID: String, _ change: (inout Cut) -> Void) {
-        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }),
-              let k = show.clips[ci].cuts.firstIndex(where: { $0.id == cutID }) else { return }
-        var cut = show.clips[ci].cuts[k]
+        guard let p = show.layerPosition(cutID: cutID), var cut = show.seats[p.k].outputs[p.o].layers[p.l].cut else { return }
+        let before = cut
         change(&cut)
         cut.clamp()
-        if cut != show.clips[ci].cuts[k] { show.clips[ci].cuts[k] = cut; redrawOverlays() }
+        if cut != before { show.seats[p.k].outputs[p.o].layers[p.l].cut = cut; redrawOverlays() }
     }
 
-    /// Delete the movie's Cut; its layers show the whole movie again.
-    func removeCut(clipID: String, cutID: String) {
-        guard let ci = show.clips.firstIndex(where: { $0.id == clipID }) else { return }
-        show.clips[ci].cuts.removeAll { $0.id == cutID }   // the layers follow (enforceOneCut)
-        if selectedCut == cutID { selectedCut = nil }
+    /// Delete the layer's Cut; the layer shows the whole movie again.
+    func removeCut(layerID: String) {
+        guard let p = show.layerPosition(layerID) else { return }
+        if selectedCut == show.seats[p.k].outputs[p.o].layers[p.l].cut?.id { selectedCut = nil }
+        show.seats[p.k].outputs[p.o].layers[p.l].cut = nil
     }
 
     /// Name of the Cut a layer shows ("" for the whole movie).
@@ -41,29 +44,26 @@ extension AppModel {
 /// The selected footage's Cut: make it, then the rectangle's numbers and the outline editor.
 struct CutsSection: View {
     @ObservedObject var model: AppModel
+    let layerID: String
     let clipID: String
     let path: String
     @State private var frameAspect: Double = 16.0 / 9.0   // width / height of the movie frame (read from the file; 16/9 until then)
 
-    private var cut: Cut? { model.show.clip(clipID)?.cuts.first }
+    private var cut: Cut? { model.show.layerPosition(layerID).flatMap { model.show.seats[$0.k].outputs[$0.o].layers[$0.l].cut } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 Image(systemName: "scissors").font(.system(size: 10)).foregroundColor(.secondary)
                 Text("Cut").font(.caption.bold())
-                if let c = cut {
-                    let n = usedBy(c.id)
-                    Text(L("使うレイヤー ×\(n)", "Layers ×\(n)")).font(.caption2).opacity(0.7)
-                }
                 Spacer(minLength: 0)
                 if let c = cut {
                     IconButton("minus", L("Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
-                        model.removeCut(clipID: clipID, cutID: c.id)
+                        model.removeCut(layerID: layerID)
                     }
                 } else {
                     IconButton("plus", L("この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
-                        model.addCut(clipID: clipID)
+                        model.addCut(layerID: layerID)
                     }
                 }
             }
@@ -92,10 +92,6 @@ struct CutsSection: View {
                 if abs(r.width) > 0, abs(r.height) > 0 { frameAspect = Double(abs(r.width) / abs(r.height)) }
             }
         }
-    }
-
-    private func usedBy(_ cutID: String) -> Int {
-        model.show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { $0.cutID == cutID }.count }
     }
 
     private func rectRow(_ label: String, _ c: Cut, _ key: WritableKeyPath<Cut, Double>, _ range: ClosedRange<Double>, def: Double = 0) -> some View {
@@ -161,7 +157,7 @@ struct CutShapeEditor: View {
     @State private var ap = 0                              // the path being edited (0 = the first one)
 
     /// The Cut as stored (every path).
-    private var baseCut: Cut? { model.show.clip(clipID)?.cuts.first { $0.id == cutID } }
+    private var baseCut: Cut? { model.show.layerPosition(cutID: cutID).flatMap { model.show.seats[$0.k].outputs[$0.o].layers[$0.l].cut } }
     /// The Cut as the editor works on it: the active path is its `shape`.
     private var cut: Cut? { baseCut.map { $0.viewing(min(ap, $0.pathCount - 1)) } }
 
