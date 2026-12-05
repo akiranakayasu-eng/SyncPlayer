@@ -395,10 +395,15 @@ struct SeatMapView: View {
     /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
     /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
     @ViewBuilder private func assignMenu(_ d: Device) -> some View {
-        if model.isMaster, !d.thisMac, d.os != "linux", model.show.seats.count > 1 {
+        if model.isMaster, !d.thisMac, model.show.seats.count > 1 {   // Pi boxes too: one that does not read `sa` just stays where it is
+            // A box plays one clip alone: seats nobody else is in come first, and a taken seat carries a warning mark.
+            let all = devices(ownErr: nil)
+            let taken: (Seat) -> Bool = { st in all.contains { $0.seat == st.name && $0.name != d.name } }
+            let ordered = d.os == "linux" ? model.show.seats.filter { !taken($0) } + model.show.seats.filter(taken) : model.show.seats
             Menu {
-                ForEach(model.show.seats) { st in
-                    Button(L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”")) { model.assignSeat(machine: d.name, seat: st.name) }
+                ForEach(ordered) { st in
+                    let busy = taken(st)
+                    Button((busy ? "⚠︎ " : "") + L("Seat「\(st.name)」にする", "Make it seat “\(st.name)”") + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }

@@ -713,17 +713,19 @@ final class AppModel: ObservableObject {
     /// Master only: one machine to a seat. A machine that has not chosen a seat (it took the first one as
     /// its default) goes to the first free seat when another machine is already in its seat; a seat chosen
     /// on purpose (a spare placed beside another machine) is never moved (Akira 2026-12-04).
-    private func autoSeatPeers(_ ps: [Master.Peer]) {
+    func autoSeatPeers(_ ps: [Master.Peer]) {
         guard isMaster, show.seats.count > 1 else { return }
         var taken: [String: Int] = [show.seat.name: 1]
         for p in ps where p.seatChosen != false { if let s = p.seat { taken[s, default: 0] += 1 } }
-        let unchosen = ps.filter { $0.seatChosen == false && $0.seat != nil && $0.os != "linux" }.sorted { $0.name < $1.name }
+        // A Pi box (linux) that names no seat (empty or none) and has not chosen one is put in a free seat too: it plays alone.
+        func noSeat(_ p: Master.Peer) -> Bool { p.os == "linux" && p.seatChosen != true && (p.seat ?? "").isEmpty }
+        let unchosen = ps.filter { ($0.seatChosen == false && $0.seat != nil) || noSeat($0) }.sorted { $0.name < $1.name }
         for p in unchosen {
-            guard let s = p.seat else { continue }
+            let s = p.seat ?? ""
             if let a = seatAssign[p.name], show.seats.contains(where: { $0.name == a }) {   // already told: count where it is going
                 taken[a, default: 0] += 1; continue
             }
-            if taken[s, default: 0] == 0 { taken[s] = 1; continue }
+            if !s.isEmpty, taken[s, default: 0] == 0 { taken[s] = 1; continue }
             if let free = show.seats.first(where: { taken[$0.name, default: 0] == 0 }) {
                 taken[free.name] = 1
                 assignSeat(machine: p.name, seat: free.name, automatic: true)
