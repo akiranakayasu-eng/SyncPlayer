@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Storage Location (Mac):** File ▸ Storage Location chooses the folder for the app's own files (autosaved show, backups, received shows and movies, practice files). The current ones are copied and nothing is deleted; a show file you saved yourself stays where it is, and the app's preferences stay where macOS keeps them. If the folder is missing at launch (a disk not plugged in), the standard place is used and said so.
 - **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
 - **One Footage entry per file (Windows):** adding a movie or choosing a layer's file reuses the entry of the same file (one without a Cut) instead of adding another; a show that has the same file twice without a Cut gets one entry when it is opened, and its layers, sound and loop follow (Mac #194).
@@ -58,6 +59,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **保存場所（Mac）:** ファイル ▸ 保存場所 で、アプリ自身のファイル（自動保存のショー・控え・受け取ったショーと映像・練習用の素材）を置くフォルダを選べる。いまの中身は写し、何も消さない。自分で保存したショーのファイルはそのままの場所で、アプリの設定は macOS の標準の場所のまま。起動時にフォルダが無ければ（ディスクが未接続など）、標準の場所を使い、そう知らせる。
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
 - **Windows: Footage は同じファイルを 1 つだけに**（Mac の #194 と同じ）: 取り込みやレイヤーのファイル選びで、同じファイルの項目（Cut なし）があればそれを使い、増やさない。Cut なしで同じファイルが 2 つあるショーは、開くときに 1 つにまとめ、レイヤー・音・ループの参照も付け替える。

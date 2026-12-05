@@ -395,6 +395,7 @@ final class AppModel: ObservableObject {
         audioOn = opts.audio ?? show0.audioOn ?? startMaster
 
         buildControlWindow()
+        tellMissingDataFolder()
         watchUse()
         applyTheme()
         show = show0
@@ -459,7 +460,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
-    private func buildMenu() {
+    func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
         main.addItem(appItem)
@@ -473,6 +474,7 @@ final class AppModel: ObservableObject {
         let file = NSMenu(title: L("ファイル", "File"))
         file.addItem(MenuAction.item(L("開く…", "Open…"), key: "o") { [weak self] in self?.openShow() })
         file.addItem(MenuAction.item(L("別名で保存…", "Save As…"), key: "s") { [weak self] in self?.saveShowAs() })
+        file.addItem(storageMenuItem())
         file.addItem(.separator())
         let col = MenuAction.item(L("素材をまとめる…", "Collect Files…"), key: "e") { [weak self] in self?.showCollectWindow() }
         col.keyEquivalentModifierMask = [.command, .shift]
@@ -927,6 +929,30 @@ final class AppModel: ObservableObject {
         let keep = UserDefaults.standard.string(forKey: "showFile")
         showFile = nil; fileShow = nil
         if !forget { UserDefaults.standard.set(keep, forKey: "showFile") }
+    }
+
+    /// File ▸ Storage Location: use another folder for the app's own files (nil = the standard one).
+    func setDataFolder(_ url: URL?) {
+        saveNow()
+        let old = ShowStore.base, new = url ?? ShowStore.standardBase
+        let same = old.resolvingSymlinksInPath().standardizedFileURL.path == new.resolvingSymlinksInPath().standardizedFileURL.path
+        if !same {
+            if ShowStore.nested(old, new) {
+                notify(L("いまの保存場所の中や外側のフォルダは選べません", "Can't use a folder inside or around the current storage location")); return
+            }
+            do { try ShowStore.copyData(from: old, to: new) }
+            catch { notify(L("保存場所を変えられませんでした: ", "Couldn't change the storage location: ") + error.localizedDescription); return }
+        }
+        if let u = url, u.standardizedFileURL.path != ShowStore.standardBase.standardizedFileURL.path {
+            UserDefaults.standard.set(u.path, forKey: ShowStore.dataFolderKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: ShowStore.dataFolderKey)
+        }
+        if let r = receivedURL { receivedURL = ShowStore.base.appendingPathComponent("received").appendingPathComponent(r.lastPathComponent) }
+        saveNow()
+        updateRepresented()
+        buildMenu()
+        notify(L("保存場所: ", "Storage location: ") + (ShowStore.base.path as NSString).abbreviatingWithTildeInPath)
     }
 
     private var backedUp: Set<String> = []
@@ -2164,6 +2190,7 @@ final class AppModel: ObservableObject {
         let p = NSOpenPanel()
         p.allowedContentTypes = [ShowStore.fileType, .json]
         p.message = L("ショーのファイル（.syncshow）を開く", "Open a show file (.syncshow)")
+        if let d = panelFolder { p.directoryURL = d }
         guard runPanel(p) == .OK, let u = p.url else { return }
         openShow(at: u)
     }
@@ -2184,6 +2211,7 @@ final class AppModel: ObservableObject {
         let p = NSSavePanel()
         p.allowedContentTypes = [ShowStore.fileType]
         p.nameFieldStringValue = showFile.map { ($0 as NSString).lastPathComponent } ?? "show.syncshow"
+        if let d = panelFolder { p.directoryURL = d }
         p.message = L("ショーを保存（映像は同じフォルダに置くと、ほかの Mac でもそのまま開けます）", "Save the show (keep the clips in the same folder so other Macs can open it as is)")
         guard runPanel(p) == .OK, let u = p.url else { return }
         if ShowStore.write(show, to: u) { showFile = u.path; fileShow = show; notify(L("保存: \(u.lastPathComponent)", "Saved: \(u.lastPathComponent)")) }
@@ -2242,6 +2270,9 @@ final class AppModel: ObservableObject {
             let d = URL(fileURLWithPath: f).deletingLastPathComponent()
             add(d); add(d.appendingPathComponent("movies")); add(d.appendingPathComponent("masks"))
         }
+        // With a chosen storage folder, movies this Mac does not have yet are put in its footage/.
+        let store = ShowStore.customBase == nil ? nil : ShowStore.base.appendingPathComponent("footage", isDirectory: true)
+        if let s = store { add(s) }
         let fm = FileManager.default
         func find(_ p: String) -> String {
             let name = (p as NSString).lastPathComponent
@@ -2249,7 +2280,7 @@ final class AppModel: ObservableObject {
                 let c = d.appendingPathComponent(name).path
                 if fm.fileExists(atPath: c) { return c }
             }
-            return (folders.first ?? ShowStore.base).appendingPathComponent(name).path
+            return (store ?? folders.first ?? ShowStore.base).appendingPathComponent(name).path
         }
         for i in t.clips.indices { t.clips[i].path = find(t.clips[i].path) }
         for k in t.seats.indices {
