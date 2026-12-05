@@ -544,7 +544,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     // Ctrl+A with the outline pressed last: all its points.
     if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
-        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
+        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
     }
     crate::settings::question(ui, p, e, out);
     removed(e, out);
@@ -1643,13 +1643,15 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         // The outline pressed last: its picked points go (not the footage row behind it).
         Some(List::PreviewCut) => out.push(Action::CutDelete),
         Some(List::CutPoints) => {
-            let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
-            if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
+            // the Slice belongs to the chosen layer (Mac #196)
+            let owner = e.chosen_layer(v).filter(|l| l.cut.is_some() && l.cut == e.cuts.selected).map(|l| l.id.clone());
+            let shown = owner.and_then(|o| v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref())).map(|k| (o, k)));
+            if let (Some((layer, k)), false) = (shown, e.cuts.picks.is_empty()) {
                 // the path edited only (Mac #158): the others stay
                 let ap = e.cuts.ap.min(k.path_count() - 1);
                 let left = cuts::delete_points(&k.viewing(ap), &e.cuts.picks);
                 if left.shape.is_empty() { e.cuts.ap = 0; }
-                out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(k.merged(ap, left)) }));
+                out.push(Action::Edit(Change::SetCut { layer, cut: Box::new(k.merged(ap, left)) }));
                 e.cuts.picks.clear();
                 e.cuts.picked = None;
             }
@@ -2453,7 +2455,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         section(ui, t, e, "cut", "Cut", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
             Some(c) => {
                 let still = v.cut_still.as_ref().filter(|(of, _)| *of == c.id).map(|(_, tex)| *tex);
-                cuts::section(ui, v, p, t, e, out, c, still);
+                cuts::section(ui, v, p, t, e, out, c, layer, still);
             }
             None => { ui.label(RichText::new(l(p, "このレイヤーには映像がありません", "This layer has no footage")).small().color(weak(ui))); }
         });

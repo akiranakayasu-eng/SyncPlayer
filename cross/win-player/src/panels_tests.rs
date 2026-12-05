@@ -1261,7 +1261,7 @@ fn the_cut_of_a_layer_is_in_its_properties() {
     u.take();
     let plus = *u.find_all(I_PLUS).iter().find(|p| p.x > 900.0).expect("+");
     u.click(plus);
-    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddCut { clip, .. }] if clip == "c1"));
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::AddCut { layer, .. }] if layer == "l1"));
     let (info, preview) = (u.find("Info"), u.find("Preview"));
     u.time_passes();
     u.drag(info, preview - egui::vec2(20.0, 0.0));
@@ -1278,6 +1278,7 @@ fn the_cut_editor_plays_zooms_and_pans() {
     u.height = 1400.0;
     u.view.clips[0].cuts = vec![Cut { id: "k1".into(), name: "face".into(), x: 0.0, y: 0.0, w: 1.0, h: 1.0, invert: false, open: false, more: vec![], shape: vec![p(0.3, 0.3), p(0.7, 0.3), p(0.7, 0.7), p(0.3, 0.7)] }];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
     u.edit.folded.remove("cut");
     for _ in 0..3 { u.frame(vec![]); }
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|q| q.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
@@ -1630,6 +1631,7 @@ fn the_cut_outline_is_edited_with_several_points() {
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
     u.edit.clip = Some(u.view.clips[0].id.clone());
     u.edit.folded.remove("cut");
     u.prefs.left_tab = 1;
@@ -1709,6 +1711,7 @@ fn the_picked_points_of_a_cut_are_scaled_and_turned_by_their_box() {
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
     u.edit.folded.remove("cut");
     u.frame(vec![]);
     u.frame(vec![]);
@@ -1750,6 +1753,7 @@ fn the_cut_outline_has_the_menu_and_the_add_point_button() {
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
     u.edit.clip = Some(u.view.clips[0].id.clone());
     u.edit.folded.remove("cut");
     u.prefs.left_tab = 1;
@@ -1870,6 +1874,7 @@ fn the_pen_closes_a_path_on_its_first_point_and_draws_another() {
     u.view.clips[0].cuts = vec![cut.clone()];
     u.view.clips[0].cut_uses = vec![0];
     u.view.outputs[0].layers[0].clip_id = u.view.clips[0].id.clone();
+    u.view.outputs[0].layers[0].cut = Some("k1".into());  // the layer owns the Slice (Mac #196)
     u.edit.clip = Some(u.view.clips[0].id.clone());
     u.edit.folded.remove("cut");
     u.prefs.left_tab = 1;
