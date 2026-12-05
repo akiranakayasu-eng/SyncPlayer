@@ -61,6 +61,7 @@
 | C-12 | 形の輪郭は点の順に依らず反時計回り | `testOutlineWinding` |
 | C-13 | 最初の四隅は縦横比を保って Screen に収まる | `testFitCorners` |
 | C-14 | 四隅の変換と逆変換が合う | `testHomographyRoundTrip` |
+| C-15 | Slice の素材座標・閉じたパスの和集合・反転が Mac 描画と一致する / Shared Slice source coordinates, closed-path union and inversion match Mac rendering | `SliceGeometryTests` |
 
 ### N: 同期・通信（自動）
 
