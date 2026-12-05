@@ -233,6 +233,30 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(ListLayout.emptyRow(listHeight: 200, rows: 30), 28)
     }
 
+    // C-9f A box over 3 layer rows picks all 3 (regression: Layers kept only one while Footage picked all).
+    func testBandPicksEveryLayerRowItTouches() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        var o = s.seats[0].outputs[0]
+        o.layers = ["l1", "l2", "l5", "l6"].map { id in var l = Layer(clipID: "c1"); l.id = id; return l }
+        s.seats[0].outputs[0] = o
+        m.show = s
+        m.selectedOutput = o.id
+        let rows = m.layersInListOrder.map(\.id)
+        XCTAssertEqual(rows.count, 4)
+        for (i, id) in rows.enumerated() { m.layerRowFrames[id] = CGRect(x: 0, y: CGFloat(i) * 28, width: 200, height: 28) }
+        m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 5, width: 50, height: 70))   // touches rows 0...2
+        XCTAssertEqual(m.layerPicks, Set(rows[0...2]), "three rows picked, not one")
+        XCTAssertEqual(m.selectedLayer, rows[0])
+        // a smaller box shrinks the picks; a box over one row leaves a single selection
+        m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 5, width: 50, height: 10))
+        XCTAssertTrue(m.layerPicks.isEmpty); XCTAssertEqual(m.selectedLayer, rows[0])
+        // a box over nothing clears
+        m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 500, width: 5, height: 5))
+        XCTAssertNil(m.selectedLayer); XCTAssertTrue(m.layerPicks.isEmpty)
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
