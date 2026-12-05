@@ -46,7 +46,7 @@ fn switch_question(p: &Prefs, from: &str, to: &str) -> Question {
     Question { kind: None, title: if ja { format!("この PC を Seat「{to}」にしますか？") } else { format!("Make this PC seat \"{to}\"?") },
         detail: if ja { format!("Screen・レイヤー・音がその Seat のものに変わります。いまの Seat「{from}」の設定はファイルに残ります。") }
             else { format!("Screens, layers and sound change to that seat's. The current seat \"{from}\" stays in the file as it is.") },
-        ok: if ja { "切り替える".into() } else { "Switch".into() }, then: Action::SwitchSeat(to.to_string()), never_again: false }
+        ok: if ja { "切り替える".into() } else { "Switch".into() }, then: Action::SwitchSeat(to.to_string()), never_again: false, cancel_first: false }
 }
 
 /// The seat the master's beacon (`sa`) newly gives this PC, as the Mac's applySeatAssign: only a value
@@ -130,7 +130,7 @@ fn delete_question(p: &Prefs, name: &str, id: &str) -> Question {
     Question { kind: Some(ConfirmKind::Seat), title: if ja { format!("Seat「{name}」を消しますか？") } else { format!("Delete seat \"{name}\"?") },
         detail: if ja { "その Seat の Screen とレイヤーがファイルから消えます（Ctrl+Z で戻せます）。映像は消えません。".into() }
             else { "Its screens and layers are removed from the file (Ctrl+Z brings them back). Clips are kept.".into() },
-        ok: if ja { "消す".into() } else { "Delete".into() }, then: Action::Edit(Change::RemoveSeat { seat: id.into() }), never_again: false }
+        ok: if ja { "消す".into() } else { "Delete".into() }, then: Action::Edit(Change::RemoveSeat { seat: id.into() }), never_again: false, cancel_first: false }
 }
 
 /// "Which seat is this PC?" over the control window.
