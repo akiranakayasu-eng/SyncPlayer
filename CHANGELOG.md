@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Replace Clip keeps the Cut (Windows):** the layer's Cut now stays too. It goes onto the new movie when that has no Cut and no other layer shows it; otherwise onto another Footage entry of the same file, so no other layer changes. A layer without a Cut takes the new movie's (Mac #183).
 - **Edit another seat's screens (Windows):** with several seats, the Screens header has a "Seat ▾" menu. Choosing another seat shows its Screens in the list and the preview, and its layers, properties, Cut and mask are edited here and written to that seat; this PC keeps playing and showing its own seat. Display, full screen, adding/removing/renaming Screens stay with this PC's own seat; "Back to this PC's seat" returns (Mac #148, #173).
 - **Lists and the right column (Windows):** a click on the empty part under the Layers or Footage rows chooses nothing; hiding a layer with its eye keeps it chosen; the right column (Properties) can be made as narrow as 260, its Cut tools wrapping and its sliders shrinking (it still starts at 380) (Mac #176).
 - **Replace Clip (Windows):** pointing at a movie in the "Replace Clip" list plays it small and silent beside the list. Replacing changes only the source: position, size, rotation, corners, mesh, opacity and a given name stay; the Cut is the one exception (it belongs to the movie), so a movie without a Cut leaves the layer with none, said in one line (Mac #168).
@@ -51,6 +52,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
 - **Mac: Layers 右クリック「映像を替える…」で、そのレイヤーを先に選ぶようにした**。前は選び直さないため、右の Properties には前から選んでいた別のレイヤーの値が出たままで、「プロパティが消えた」ように見えた（位置・拡大・回転・四隅・メッシュ・不透明度は替えても保たれる）。Right-click → "Replace Clip…" now selects that layer first; before, Properties kept showing the previously selected layer, which looked like the properties were lost.
 - **Windows: 別の Seat の Screen をここで編集できるようにした**（Mac の #148・#173 と同じ）: Seat が 2 つ以上あると Screens の見出しに「Seat ▾」が出る。別の Seat を選ぶと、その Seat の Screen が一覧とプレビューに出て、レイヤー・プロパティ・Cut・マスクをここで直せる（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま。Display・全画面・Screen の追加・削除・名前変更は自分の Seat のときだけ。「この PC の Seat に戻る」で戻る。
 - **Windows: 一覧の空白のクリックで選択を外す・目玉で隠しても選択は残す・右の列を 260 まで狭くできる**（Mac の #176 と同じ）: Layers と Footage の行のない所をクリックすると何も選ばない。目玉でレイヤーを隠しても、そのレイヤーの選択は残る。Properties の列は 260 まで狭くでき、Cut のツールは折り返し、スライダーは縮む（開いたときの幅は 380 のまま）。
