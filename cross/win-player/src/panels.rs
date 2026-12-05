@@ -707,7 +707,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
         let has_cut = e.chosen_layer(v).is_some_and(|l| l.cut.is_some());
-        if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Cut のパス。選んだレイヤーの Cut のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Cut の編集窓のペンで", "Cut paths. Shows the chosen layer's Cut paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Cut editor")) { out.push(Action::CutPathMode); }
+        if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
@@ -1534,8 +1534,8 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
                 ui.close();
             }
         }
-    }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
-        "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
+    }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Slice・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
+        "Edit another seat's screens here, down to layers, properties, Slice and mask (written to that seat). This PC keeps playing and showing its own seat"));
     if other {
         seat_tag(ui, v, p, t);
         if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
@@ -2422,7 +2422,7 @@ fn shows_cut(v: &View, layer: &LayerView) -> bool {
 }
 
 /// (Japanese, English)
-const MESH_FIT: (&str, &str) = ("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape");
+const MESH_FIT: (&str, &str) = ("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape");
 
 /// The switch can be turned on for a layer whose Cut has an outline (not swapped inside out); one
 /// that is on can always be turned off.
@@ -2431,7 +2431,7 @@ fn can_fit_mesh(v: &View, layer: &LayerView) -> bool {
         .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && !x.closed_paths().is_empty() && !x.invert)))
 }
 
-fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)") }
+fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
@@ -2452,7 +2452,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         });
         // As the Mac's Inspector: Source, Opacity, then the Cut of the footage (Akira 2026-12-04).
         number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
-        section(ui, t, e, "cut", "Cut", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
+        section(ui, t, e, "cut", "Slice", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
             Some(c) => {
                 let still = v.cut_still.as_ref().filter(|(of, _)| *of == c.id).map(|(_, tex)| *tex);
                 cuts::section(ui, v, p, t, e, out, c, layer, still);
@@ -2464,7 +2464,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             // not the Cut editor's view zoom (Mac #156): say so where it is pointed at
             ui.scope(|ui| number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0))
-                .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Cut 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Cut editor's \"View %\""));
+                .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Slice 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Slice editor's \"View %\""));
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
         });
@@ -2516,11 +2516,11 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             });
             let mut fit = layer.mesh_fit_on;
             if ui.add_enabled(can_fit_mesh(v, layer), egui::Checkbox::new(&mut fit, l(p, MESH_FIT.0, MESH_FIT.1)))
-                .on_hover_text(l(p, "形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves")).changed() {
+                .on_hover_text(l(p, "形（多角形・ベジェ）を描いた Slice のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Slice has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves")).changed() {
                 out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: fit }));
             }
             if layer.mesh_fit_on && layer.mesh_fit_trouble {
-                ui.add(egui::Label::new(RichText::new(l(p, "⚠ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。",
+                ui.add(egui::Label::new(RichText::new(l(p, "⚠ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Slice を 2 つのレイヤーに分けると直ります。",
                     "⚠ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers.")).small().color(t.warn)).wrap());
             }
         });

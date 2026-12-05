@@ -57,7 +57,7 @@ pub const GROUPS: &[Group] = &[
         ("Ctrl + Z", "戻す", "Undo"),
         ("Ctrl + Shift + Z", "やり直す", "Redo"),
         ("Delete", "左の一覧で最後に押した行を消す・外す", "Delete the row last pressed in the left lists"),
-        ("Ctrl + A", "Cut の形の点を全部選ぶ（形を最後に押したとき）", "Select all points of the Cut outline (when pressed last)"),
+        ("Ctrl + A", "Slice の形の点を全部選ぶ（形を最後に押したとき）", "Select all points of the Slice outline (when pressed last)"),
         ("Ctrl + ,", "設定（この PC の見た目・言語・確かめの窓）", "Settings (this PC: look, language, questions)"),
         ("Ctrl + /", "このキー一覧", "This key list"),
     ] },

@@ -73,7 +73,7 @@ impl Cut {
         let more = v.get("paths").and_then(|a| a.as_array()).map(|a| a.iter().map(|q| CutPath {
             points: read_points(q.get("points")), open: q.get("open").and_then(|x| x.as_bool()).unwrap_or(false),
         }).collect()).unwrap_or_default();
-        let mut c = Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
+        let mut c = Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Slice").to_string(),
             x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
             shape: read_points(v.get("shape")), invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false),
             open: v.get("open").and_then(|x| x.as_bool()).unwrap_or(false), more };
