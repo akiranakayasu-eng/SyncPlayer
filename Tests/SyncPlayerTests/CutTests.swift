@@ -461,6 +461,24 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertNil(m.viewAudioDevice)
     }
 
+    // E-7 Sound comes only from clips on a layer of the seat: the menu lists those, a clip that left the layers falls back.
+    func testSoundOnlyFromLayerClips() {
+        let m = model()
+        let a = m.show.seats[0]
+        let ids = Show.layerClipIDs(of: a)
+        XCTAssertFalse(ids.isEmpty)
+        var s = a
+        s.audioClip = "not-on-a-layer"
+        XCTAssertEqual(Show.soundClip(of: s), ids.first, "footage-only clip is not played")
+        s.audioClip = ids.last
+        XCTAssertEqual(Show.soundClip(of: s), ids.last)
+        s.outputs = []
+        XCTAssertNil(Show.soundClip(of: s), "no layer, no sound")
+        XCTAssertEqual(m.viewAudioChoices.map(\.id), ids)
+        m.viewSeat("sB")
+        XCTAssertEqual(m.viewAudioChoices.map(\.id), Show.layerClipIDs(of: m.show.seats[1]))
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()

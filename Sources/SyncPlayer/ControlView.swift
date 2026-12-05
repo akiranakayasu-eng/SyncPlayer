@@ -547,7 +547,7 @@ struct TopBar: View {
                     Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(.secondary)
                     Picker("", selection: Binding(get: { model.viewAudioClip },
                                                   set: { model.setAudioClip($0) })) {
-                        ForEach(model.show.clips) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
+                        ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
                     }
                     .labelsHidden()
                     .frame(maxWidth: 160)
