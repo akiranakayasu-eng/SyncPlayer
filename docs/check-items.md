@@ -76,8 +76,8 @@
 | N-8 | ポートは 47800・47801 のまま | `testPorts` |
 | N-9 | マスターは MasterClock（Mac の Transport か iOS の再生）だけで動く: 再生・止める・頭出し・ping への返事・新しいマスターに譲る | `testStartsFromThePlayerAndControlsTheSchedule`・`testAnswersAPingWithItsClock`・`testStepsDownForANewerMaster` |
 | N-10 | iPhone・iPad（ブロードキャストを聞けない）にはマスターがビーコンを直接（ユニキャストで）送る。Mac・Windows には送らない | `testSendsTheBeaconStraightToIOSDevices` |
-| N-12 | 箱（SyncBox）: 継ぎ目の補正は mpv 自身の周と早出しの周を別々に学習し（交互にならない）、短いループは数周の平均、落ち着かなければ切る（`box/test_syncbox.py`） | `test_the_two_kinds_of_loop_are_learned_apart`、`test_a_short_loop_is_corrected_on_the_mean_of_several_loops`、`test_a_correction_that_does_not_settle_is_switched_off` |
 | N-11 | Pi のフォロワーは 2 秒ごとに素材名・長さを含まない `h` を送り、受信した `h` を無視する / A Pi follower sends `h` every 2 s without movie name or duration and ignores incoming `h` | `box/test_syncbox.py: PresenceTests` |
+| N-12 | 箱（SyncBox）: 継ぎ目の補正は mpv 自身の周と早出しの周を別々に学習し（交互にならない）、短いループは数周の平均、落ち着かなければ切る（`box/test_syncbox.py`） | `test_the_two_kinds_of_loop_are_learned_apart`、`test_a_short_loop_is_corrected_on_the_mean_of_several_loops`、`test_a_correction_that_does_not_settle_is_switched_off` |
 
 ### L: レイヤーの順番とフォルダ（自動）
 
@@ -186,7 +186,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-11 (sync and protocol; N-11 is the box's loop-seam correction), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
