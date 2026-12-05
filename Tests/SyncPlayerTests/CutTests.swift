@@ -567,6 +567,14 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.seatAssign["box-1"], "B", "in the master's seat: moved to the free one")
     }
 
+    // E-9 The Screens row names the machines in a seat; this Mac is in its own seat only.
+    func testDeviceNamesInSeat() {
+        let m = model()
+        m.isMaster = true
+        XCTAssertEqual(m.deviceNames(inSeat: m.show.seat.name), [m.opts.name])
+        XCTAssertEqual(m.deviceNames(inSeat: "B"), [])
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()

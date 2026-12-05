@@ -43,6 +43,11 @@ struct ScreensPanel: View {
                 }
                     .menuStyle(.borderlessButton).fixedSize().tint(Color(nsColor: UIColors.seatEdit))
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
+                // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
+                let names = model.deviceNames(inSeat: model.viewSeatName)
+                Text(names.isEmpty ? L("機器なし", "no device") : names.joined(separator: ", "))
+                    .font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
+                    .help(names.isEmpty ? L("この Seat に割り当てられた機器はありません", "No machine is in this seat") : L("この Seat で動いている機器", "Machines in this seat"))
             }
         }
         if model.isViewingOtherSeat {

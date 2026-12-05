@@ -189,6 +189,15 @@ final class AppModel: ObservableObject {
     /// included; nil when the master gives none (an older version) or it has not answered for 6 s.
     @Published private(set) var masterDevices: [DeviceInfo]?
     private var masterDevicesAt = 0.0
+    /// The machines in a seat, by name (this Mac included): what the Screens row shows beside the seat name.
+    func deviceNames(inSeat seat: String) -> [String] {
+        var out: [String] = []
+        func add(_ n: String) { if !out.contains(n) { out.append(n) } }
+        if show.seat.name == seat { add(opts.name) }
+        if isMaster { for p in peers where p.seat == seat { add(p.name) } }
+        else if let all = masterDevices { for i in all where i.seat == seat { add(i.name) } }
+        return out
+    }
     /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
     var otherDevices: [DeviceInfo] {
         guard let all = masterDevices else { return [] }
