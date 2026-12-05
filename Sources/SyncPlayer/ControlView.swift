@@ -404,7 +404,7 @@ struct SelectedLayerHeader: View {
                     Text(l.name ?? model.clipName(l.clipID))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.cutName(of: l).isEmpty ? "" : " ・ ✂"))
+                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.hasCut(l) ? " ・ ✂" : ""))
                         .font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }

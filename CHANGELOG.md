@@ -58,6 +58,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: Slice の名前の入力欄をなくした**（Akira さん 2026-12-05。Slice はレイヤーに 1 つだけなので名前は要らない）: Properties の Slice 節は「Slice」の行（＋/－）と、数字・形だけ。保存形式の `name` は古い版と読み合うため「Slice」固定で残るが、画面には出ない。 The Slice name field is gone (a layer has only one Slice); the saved `name` key stays for older versions but is never shown.
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。
