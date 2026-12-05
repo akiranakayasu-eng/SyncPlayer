@@ -171,6 +171,57 @@ impl App {
         }
     }
 
+    /// A copy of the show in use, in %APPDATA%\SyncPlayer\backups, before something that cannot be taken
+    /// back (Mac #209 backUpShow): `tag`-<seconds>.syncshow.
+    fn keep_copy(&self, tag: &str) -> Result<PathBuf, String> {
+        let dir = backups_folder().unwrap_or_else(|| std::env::temp_dir().join("SyncPlayer").join("backups"));
+        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let to = dir.join(format!("{tag}-{secs}.syncshow"));
+        edit::write(&to, &self.doc)?;
+        Ok(to)
+    }
+
+    /// Clear This Show (Mac #209): layers, Slices, seat settings and sounds go, the Footage stays; one undo step.
+    pub fn clear_show(&mut self) {
+        if let Err(e) = self.keep_copy("before-clear") { let t = format!("{}: {e}", self.tr("控えを作れないのでクリアしていません", "Not cleared: no copy could be kept")); return self.notify(t); }
+        self.view_seat(None);
+        let seat = self.seat_id.clone();
+        self.change(Change::ClearShow { seat });
+        self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+        let t = self.tr("クリアしました（Ctrl+Z で元に戻す）", "Cleared (Ctrl+Z to undo)");
+        self.notify(t);
+    }
+
+    /// New Show (Mac #209): an empty show in its own file (%APPDATA%\SyncPlayer\shows); the show in use is
+    /// written, kept as a copy, and its file is left as it is. Undo starts again from here.
+    pub fn new_show(&mut self) {
+        self.save_now();
+        if let Err(e) = self.keep_copy("before-new") { let t = format!("{}: {e}", self.tr("控えを作れないので新規にしていません", "No new show: no copy could be kept")); return self.notify(t); }
+        self.view_seat(None);
+        let doc = edit::emptied(&self.doc, &self.seat_id, false);
+        let dir = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("shows")).unwrap_or_else(|| std::env::temp_dir().join("SyncPlayer").join("shows"));
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        let to = dir.join(format!("new-{secs}.syncshow"));
+        match std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display())).and_then(|_| edit::write(&to, &doc)) {
+            Ok(()) => {
+                self.path = to;
+                self.store.restart(doc.clone());
+                self.store.backed_up.insert(self.path.clone()); // made here
+                self.set_doc(doc);
+                self.store.due = None;
+                self.selected = self.shown_screens().first().map(|s| s.id.clone()).unwrap_or_default();
+                if !self.args.local {
+                    crate::memory::remember_show(&self.path);
+                    if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_id, &self.seat_name); }
+                }
+                let t = self.tr("新規ショーを作りました", "Made a new show");
+                self.notify(t);
+            }
+            Err(e) => { let t = format!("{}: {e}", self.tr("新規ショーを作れませんでした", "Could not make a new show")); self.notify(t); }
+        }
+    }
+
     /// Movies chosen in the file dialog: added (each with a layer), or put in place of `replace`.
     pub fn take_movies(&mut self, files: Vec<PathBuf>, replace: Option<String>) {
         let folder = self.path.parent().map(Path::to_path_buf).unwrap_or_default();

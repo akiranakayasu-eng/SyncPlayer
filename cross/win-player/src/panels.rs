@@ -161,6 +161,9 @@ pub enum Action {
     Settings,
     DontAsk(ConfirmKind),
     QuitNow,
+    /// Clear This Show / New Show, after the question (Mac #209).
+    ClearShow,
+    NewShow,
     SetExhibitMaster(bool),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
@@ -428,6 +431,9 @@ const I_PAUSE: &str = "\u{e39e}";
 const I_OPEN: &str = "\u{e256}";
 const I_SAVE: &str = "\u{e248}";
 const I_PACKAGE: &str = "\u{e390}";
+/// Phosphor file-plus: New Show; broom: Clear This Show (Mac #209).
+const I_NEW_SHOW: &str = "\u{e236}";
+const I_CLEAR_SHOW: &str = "\u{ec54}";
 const I_MUTE: &str = "\u{e45a}";
 const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
@@ -491,7 +497,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
-        top_row(ui, v, p, &t, out);
+        top_row(ui, v, p, &t, e, out);
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
@@ -1071,12 +1077,13 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Open / Save / Collect at the far left (Akira 2026-12-03).
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
+            show_buttons(ui, v, p, e, out);
         ui.separator();
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
@@ -1707,6 +1714,16 @@ fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
 }
 
 /// The buttons under Layers (the Mac's ListBar: add, delete, forward, backward) and duplicate.
+/// New Show and Clear This Show (Mac #209, the File menu's and the buttons under Layers): each asks first.
+fn show_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    if ui.add_enabled(!v.busy, egui::Button::new(icon(I_NEW_SHOW, 16.0))).on_hover_text(l(p, "新規ショー…: Footage も Layer もない空のショーにする（確かめてから）", "New Show…: an empty show, no Footage, no layers (asks first)")).clicked() {
+        crate::settings::ask(p, e, out, crate::settings::new_show(p));
+    }
+    if ui.add_enabled(!v.busy, egui::Button::new(icon(I_CLEAR_SHOW, 16.0))).on_hover_text(l(p, "いまのショーをクリア…: Layer・Slice・Seat の設定・音を消し、Footage は残す（確かめてから。Ctrl+Z で戻せる）", "Clear This Show…: layers, Slices, seat settings and sounds go, the Footage stays (asks first; Ctrl+Z brings it back)")).clicked() {
+        crate::settings::ask(p, e, out, crate::settings::clear_show(p));
+    }
+}
+
 fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     let picked: Vec<String> = if e.layer_picks.picks.is_empty() { e.chosen_layer(v).map(|l| l.id.clone()).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() };
@@ -1743,6 +1760,8 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         if tool(ui, I_DOWN, !back, l(p, "選んだレイヤーを奥へ", "Send the chosen layer backward")) {
             if let Some(c) = &chosen { out.push(Action::Edit(Change::MoveLayer { layer: c.0.clone(), by: -1 })); }
         }
+        ui.add_space(6.0);
+        show_buttons(ui, v, p, e, out);
     });
 }
 
