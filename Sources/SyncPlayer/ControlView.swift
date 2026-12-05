@@ -49,6 +49,7 @@ struct ControlView: View {
             TopBar(model: model, status: status)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .panelSurface()
+            if model.isViewingOtherSeat { SeatEditBand(model: model) }
             HStack(spacing: 0) {
                 if !hideLeft {
                     Sidebar(model: model)
@@ -62,10 +63,13 @@ struct ControlView: View {
                 GeometryReader { geo in
                 VStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(model.previewTitle)
-                            .font(.caption).foregroundColor(.secondary)
+                        HStack(spacing: 6) {
+                            Text(model.previewTitle).font(.caption).foregroundColor(.secondary)
+                            SeatTag(model: model)
+                        }
                         PreviewView(model: model)
                             .frame(minHeight: 160)
+                            .overlay(Rectangle().stroke(Color(nsColor: UIColors.select), lineWidth: model.isViewingOtherSeat ? 3 : 0).allowsHitTesting(false))
                         PreviewBar(model: model)
                     }
                     .padding(8)
@@ -288,6 +292,73 @@ func isMaster_help(_ on: Bool) -> String {
     + L("入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")
 }
 
+/// Which seat the control window is editing (Akira 2026-12-05): a badge in the top row, "Seat B" tags on the
+/// panels' titles, an orange band with a way back, and an orange frame on the Preview. Nothing shows while the
+/// show has one seat; on this Mac's own seat only the grey badge "This Mac: Seat A".
+struct EditSeatBadge: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        if model.show.seats.count > 1 {
+            if model.isViewingOtherSeat {
+                Label(L("編集中: Seat ", "Editing: Seat ") + model.viewSeatName, systemImage: "pencil")
+                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+                    .foregroundColor(Color(nsColor: UIColors.selectText))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.select)))
+                    .help(L("いま編集している Seat。再生とプロジェクターはこの Mac の Seat のまま", "The seat being edited. Playback and the projectors stay on this Mac's seat"))
+            } else {
+                Text(L("この Mac: Seat ", "This Mac: Seat ") + model.show.seat.name)
+                    .font(.system(size: 12, weight: .semibold)).lineLimit(1).fixedSize()
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.button)))
+                    .help(L("この Mac が再生している Seat", "The seat this Mac plays"))
+            }
+        }
+    }
+}
+
+/// A small "Seat B" tag for a panel's title while another seat is being edited.
+struct SeatTag: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        if model.isViewingOtherSeat {
+            Text("Seat " + model.viewSeatName)
+                .font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()
+                .foregroundColor(Color(nsColor: UIColors.selectText))
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.select)))
+                .help(L("いま編集している Seat", "The seat being edited"))
+        }
+    }
+}
+
+/// The band under the top row while another seat is being edited, with the way back.
+struct SeatEditBand: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "pencil")
+            Text(L("Seat \(model.viewSeatName) を編集中", "Editing Seat \(model.viewSeatName)")).font(.system(size: 13, weight: .bold))
+            Text(L("再生とプロジェクターは、この Mac の Seat \(model.show.seat.name) のまま", "Playback and projectors stay on this Mac's Seat \(model.show.seat.name)"))
+                .font(.system(size: 12)).lineLimit(1).truncationMode(.tail).opacity(0.9)
+            Spacer(minLength: 8)
+            Button { model.viewSeat(nil) } label: {
+                Label(L("Seat \(model.show.seat.name) に戻る", "Back to Seat \(model.show.seat.name)"), systemImage: "arrow.uturn.backward")
+                    .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
+                    .foregroundColor(Color(nsColor: UIColors.select))
+                    .padding(.horizontal, 12).padding(.vertical, 4)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Color.white))
+            }
+            .buttonStyle(.plain)
+            .help(L("この Mac の Seat の編集に戻る", "Go back to editing this Mac's seat"))
+        }
+        .foregroundColor(Color(nsColor: UIColors.selectText))
+        .padding(.horizontal, 12).padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(Color(nsColor: UIColors.select))
+    }
+}
+
 struct RoleSwitch: View {
     let isMaster: Bool
     let set: (Bool) -> Void
@@ -318,6 +389,7 @@ struct SelectedLayerHeader: View {
             let o = model.editOutputs[ix.o]
             let l = o.layers[ix.l]
             HStack(spacing: 8) {
+                SeatTag(model: model)
                 Text("\(o.layers.count - ix.l)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundColor(.white)
@@ -455,6 +527,7 @@ struct TopBar: View {
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
+                EditSeatBadge(model: model)
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
@@ -1019,7 +1092,7 @@ struct Sidebar: View {
     }
 
     @ViewBuilder private var layersSection: some View {
-            FoldSection("Layers", key: "layers", help: "layers") {
+            FoldSection("Layers", key: "layers", help: "layers", seatTag: model) {
             // Column names: click Name or Duration to sort what the list shows, like Finder's list
             // view (Akira 2026-11-26). The front and back do not change (Akira 2026-11-30).
             layersHeader
@@ -2027,11 +2100,13 @@ struct ListMark: NSViewRepresentable {
 struct FoldSection<Content: View>: View {
     let title: String
     var help: String?
+    /// Shows the "Seat B" tag in the title bar while another seat is being edited.
+    var seatTag: AppModel?
     @AppStorage private var open: Bool
     @State private var hover = false
     @ViewBuilder let content: () -> Content
-    init(_ title: String, key: String, help: String? = nil, @ViewBuilder content: @escaping () -> Content) {
-        self.title = title; self.help = help; self.content = content
+    init(_ title: String, key: String, help: String? = nil, seatTag: AppModel? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title; self.help = help; self.seatTag = seatTag; self.content = content
         _open = AppStorage(wrappedValue: true, "ui.fold." + key)
     }
     var body: some View {
@@ -2043,6 +2118,7 @@ struct FoldSection<Content: View>: View {
                     .frame(width: 10)
                 Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                 if let h = help { HelpButton(anchor: h, shown: hover) }
+                if let m = seatTag { SeatTag(model: m) }
                 Spacer(minLength: 0)
             }
             .headerBar()

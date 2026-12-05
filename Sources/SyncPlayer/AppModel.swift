@@ -576,7 +576,7 @@ final class AppModel: ObservableObject {
         var rule = show
         if rule.enforceOneCut() { show = rule }
         refreshMeshFits()
-        if show.seatClips != old.seatClips { transport.setClips(show.seatClips) }
+        if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip
             || show.audioVolume != old.audioVolume || show.audioDevice != old.audioDevice
@@ -961,9 +961,21 @@ final class AppModel: ObservableObject {
         return "Preview: Seat " + viewSeatName + " / " + name + note
     }
 
+    /// This Mac's clips plus, while another seat's screens are shown, the clips on that seat's layers: the Preview
+    /// needs their pictures (a layer added there showed nothing on the master, Akira 2026-12-05).
+    func syncTransportClips() {
+        var looked: [Clip] = []
+        if isViewingOtherSeat {
+            let ids = Set(viewSeatOutputs.flatMap { $0.layers.map(\.clipID) })
+            looked = show.clips.filter { ids.contains($0.id) }
+        }
+        transport.setClips(show.seatClips, also: looked)
+    }
+
     /// Look at another seat's screens (nil or this Mac's seat: back to its own).
     func viewSeat(_ id: String?) {
         viewSeatID = (id == show.seatID) ? nil : id
+        syncTransportClips()
         selectedOutput = viewSeatOutputs.first?.id
         redrawOverlays()
     }
@@ -2137,6 +2149,7 @@ final class AppModel: ObservableObject {
         // Another show or seat (opened, the practice show): undo starts again from here.
         undoing = true; show = s; undoing = false
         viewSeatID = nil
+        syncTransportClips()
         undoStack.removeAll(); redoStack.removeAll()
         layerViewSort = nil; clipViewSort = nil   // another show: its own order (check 75 N2)
         fixSelection()
@@ -2274,7 +2287,7 @@ final class AppModel: ObservableObject {
 
     private func reloadFootage(_ paths: Set<String>) {
         transport.reload(paths: paths)
-        transport.setClips(show.seatClips)
+        syncTransportClips()
         applyAudio()
         missingCache = (-10, [])
     }

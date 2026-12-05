@@ -150,6 +150,10 @@ struct CutShapeEditor: View {
     // The editor's own playback: independent of the show's play / stop and of the followers (nothing is sent anywhere).
     @State private var localPlaying = false
     @State private var edT: Double? = nil                 // the editor's own time (nil: follows the show's position)
+    @State private var clipDur: Double = 0                // the movie's length (read with the pictures; 0 until then)
+    @State private var scrubbing = false                  // the seek bar is being dragged
+    @State private var timeEditing = false                // the time number is being typed
+    @State private var timeText = ""
     @State private var boxSize: CGSize = .zero            // the visible window
     @State private var hoverBox: CGPoint? = nil           // the pointer in the visible window (nil: outside)
     @State private var monitors = CutViewMonitors()
@@ -263,6 +267,7 @@ struct CutShapeEditor: View {
                     }
                     .disabled(c.shape.isEmpty && (baseCut?.more.isEmpty ?? true))
                 }
+                seekBar
                 GeometryReader { g in
                     // The picture lives in a box `zoom` times the window; only the window's part is drawn (the canvas is
                     // window-sized and drawn shifted by the pan), so zooming in does not make the drawing slower.
@@ -452,6 +457,39 @@ struct CutShapeEditor: View {
         model.notify(L("このパスを消しました（⌘Z で戻せます）", "This path deleted (⌘Z brings it back)"))
     }
 
+    /// The editor's own play position: a bar to drag and the time as a number to click and type. Like the play and
+    /// back-to-start buttons it only moves this window's picture; nothing is sent to the show or the followers.
+    private var editorTime: Double {
+        let d = max(clipDur, 0.1)
+        return max(0, (edT ?? model.status.position).truncatingRemainder(dividingBy: d))
+    }
+    @ViewBuilder private var seekBar: some View {
+        let d = max(clipDur, 0.1)
+        HStack(spacing: 6) {
+            if timeEditing {
+                TextField("", text: $timeText)
+                .onSubmit {
+                    if let v = Double(timeText.trimmingCharacters(in: .whitespaces)) { edT = min(max(0, v), d) }
+                    timeEditing = false
+                }
+                .textFieldStyle(.roundedBorder).font(.system(size: 11).monospacedDigit()).frame(width: 62)
+            } else {
+                Text(String(format: "%.2f", editorTime)).font(.system(size: 11).monospacedDigit())
+                    .frame(width: 48, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture { timeText = String(format: "%.2f", editorTime); timeEditing = true }
+                    .help(L("再生位置（秒）。押して数字を打つと、その位置へ（Return で決める）。この窓の中だけで、全体やフォロワーには何も送らない", "Play position in seconds. Click and type a number to go there (Return sets it). Only this window; nothing is sent to the show or the followers"))
+            }
+            Slider(value: Binding(get: { min(editorTime, d) }, set: { edT = $0 }),
+                   in: 0...d,
+                   onEditingChanged: { scrubbing = $0 })
+                .controlSize(.small)
+                .help(L("この窓だけの再生位置。ドラッグで動かせる（全体の再生やフォロワーには何も送らない）", "This window's own play position. Drag to move it (nothing is sent to the show or the followers)"))
+            Text("/ " + String(format: "%.2f", clipDur)).font(.system(size: 11).monospacedDigit()).foregroundColor(.secondary)
+                .frame(minWidth: 52, alignment: .leading)
+        }
+    }
+
     private func toolButton(_ icon: String, _ t: Tool, _ help: String) -> some View {
         Button { tool = t } label: { Image(systemName: icon).frame(width: 18, height: 14) }
             .buttonStyle(BlenderButtonStyle())
@@ -464,6 +502,7 @@ struct CutShapeEditor: View {
         let asset = AVURLAsset(url: URL(fileURLWithPath: path))
         let dur = ((try? await asset.load(.duration))?.seconds) ?? 0
         guard dur > 0.05 else { return }
+        clipDur = dur
         let g = AVAssetImageGenerator(asset: asset)
         g.appliesPreferredTrackTransform = true
         g.maximumSize = CGSize(width: 960, height: 960)
@@ -473,7 +512,7 @@ struct CutShapeEditor: View {
         var tick = Date()
         while !Task.isCancelled {
             let now = Date()
-            if localPlaying { edT = (edT ?? 0) + now.timeIntervalSince(tick) }
+            if localPlaying, !scrubbing { edT = (edT ?? 0) + now.timeIntervalSince(tick) }
             tick = now
             let pos = edT ?? model.status.position
             let t = max(0, pos.truncatingRemainder(dividingBy: dur))
