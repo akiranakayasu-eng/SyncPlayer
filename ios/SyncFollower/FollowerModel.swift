@@ -19,7 +19,7 @@ final class FollowerModel: ObservableObject {
         func currentPosition() -> Double { timeline(atLocal: hostNow()) ?? 0 }
     }
 
-    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double }
+    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double; var cut: ShowFile.Cut? = nil }
 
     @Published var status = "Waiting for a master…"
     @Published var detail = ""
@@ -214,12 +214,12 @@ final class FollowerModel: ObservableObject {
         }
         setNodes(made)
         layers = (out?.layers ?? []).filter(\.visible).compactMap { l in
-            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity) }
+            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity, cut: l.cut) }
         }
         let all = out?.layers ?? []
         layerInfo = all.enumerated().reversed().map { i, l in
             let nm = l.name ?? sh.clips.first { $0.id == l.clipID }.map { ($0.path as NSString).lastPathComponent } ?? l.clipID
-            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.visible ? "" : "  (hidden)")
+            return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.cut == nil ? "" : "  Slice") + (l.visible ? "" : "  (hidden)")
         }
         if !missing.isEmpty { status = "Missing movies: " + missing.joined(separator: ", ") }
         shareShow()

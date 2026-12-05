@@ -5,7 +5,36 @@ import Foundation
 /// (warp, crop, mask, edge blend, loop settings) is ignored for now.
 struct ShowFile {
     struct Clip { var id: String; var path: String }
-    struct Layer { var clipID: String; var visible: Bool; var opacity: Double; var name: String? }
+    struct Layer { var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
+    /// A Slice (docs/protocol.md "Slices"): the rectangle x, y, w, h of the movie (fractions, 0,0 top left) and
+    /// its closed paths (fractions of that rectangle). Only closed paths cut; none = the whole rectangle.
+    struct Cut: Equatable {
+        struct P: Equatable { var x, y: Double; var ox, oy, ix, iy: Double? }
+        var x = 0.0, y = 0.0, w = 1.0, h = 1.0
+        var paths: [[P]] = []
+        var invert = false
+
+        static func parse(_ j: [String: Any]) -> Cut {
+            func num(_ k: String, _ d: Double) -> Double { (j[k] as? NSNumber)?.doubleValue ?? d }
+            func pts(_ a: Any?) -> [P] {
+                ((a as? [[String: Any]]) ?? []).compactMap { p in
+                    guard let x = (p["x"] as? NSNumber)?.doubleValue, let y = (p["y"] as? NSNumber)?.doubleValue else { return nil }
+                    func o(_ k: String) -> Double? { (p[k] as? NSNumber)?.doubleValue }
+                    return P(x: x, y: y, ox: o("ox"), oy: o("oy"), ix: o("ix"), iy: o("iy"))
+                }
+            }
+            var c = Cut()
+            c.x = min(max(num("x", 0), 0), 1); c.y = min(max(num("y", 0), 0), 1)
+            c.w = min(max(num("w", 1), 0.001), 1 - c.x); c.h = min(max(num("h", 1), 0.001), 1 - c.y)
+            c.invert = (j["invert"] as? Bool) ?? false
+            let first = pts(j["shape"])
+            if (j["open"] as? Bool) != true, first.count >= 3 { c.paths.append(first) }
+            for p in (j["paths"] as? [[String: Any]]) ?? [] where (p["open"] as? Bool) != true {
+                let q = pts(p["points"]); if q.count >= 3 { c.paths.append(q) }
+            }
+            return c
+        }
+    }
     struct Output { var name: String; var layers: [Layer] }
     struct Seat { var id: String; var name: String; var outputs: [Output]; var audioClip: String?; var audioOn: Bool? }
     var id: String
@@ -31,6 +60,9 @@ struct ShowFile {
         guard let d = try? Data(contentsOf: url),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
               let clipsJ = j["clips"] as? [[String: Any]] else { return nil }
+        // Older files keep Slices on the movie (clips[].cuts) and name them from the layer (cutID).
+        var oldCuts: [String: Cut] = [:]
+        for c in clipsJ { for k in (c["cuts"] as? [[String: Any]]) ?? [] { if let id = k["id"] as? String { oldCuts[id] = Cut.parse(k) } } }
         let clips = clipsJ.compactMap { c -> Clip? in
             guard let id = c["id"] as? String, let p = c["path"] as? String else { return nil }
             return Clip(id: id, path: p)
@@ -40,8 +72,9 @@ struct ShowFile {
             let outs = ((s["outputs"] as? [[String: Any]]) ?? []).map { o -> Output in
                 let layers = ((o["layers"] as? [[String: Any]]) ?? []).compactMap { l -> Layer? in
                     guard let cid = l["clipID"] as? String else { return nil }
+                    let cut = (l["cut"] as? [String: Any]).map(Cut.parse) ?? (l["cutID"] as? String).flatMap { oldCuts[$0] }
                     return Layer(clipID: cid, visible: (l["visible"] as? Bool) ?? true,
-                                 opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String)
+                                 opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut)
                 }
                 return Output(name: (o["name"] as? String) ?? "Screen", layers: layers)
             }
