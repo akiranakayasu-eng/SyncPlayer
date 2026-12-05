@@ -422,6 +422,16 @@ struct SelectedLayerHeader: View {
 }
 
 extension View {
+    /// A name being typed inside a list row: system text colour on the system text background, so it reads on
+    /// Light and Dark, also on the orange selected row (whose text colour would otherwise reach the field; Akira 2026-12-05).
+    func renameFieldStyle() -> some View {
+        self.textFieldStyle(.plain)
+            .foregroundColor(Color(nsColor: .textColor))
+            .padding(.horizontal, 4).padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 3).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+    }
+
     /// A list row chosen by a click and shown in light blue, also when the list is not focused
     /// (macOS greys out the built-in selection then; Akira 2026-11-25 asked for light blue).
     func selectedRow(_ on: Bool, select: @escaping () -> Void) -> some View {
@@ -911,6 +921,7 @@ struct Sidebar: View {
                         // The layer's own name: double-click to type it (empty = the movie's name).
                         if renamingLayer == l.id {
                             TextField(model.clipName(l.clipID), text: $renameText)
+                                .renameFieldStyle()
                                 .focused($renameFocused)
                                 .onSubmit { finishLayerRename(l.id) }
                                 .onExitCommand { renamingLayer = nil }
@@ -985,6 +996,7 @@ struct Sidebar: View {
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary).frame(minWidth: 16)
             if folderRenaming == f.id {
                 TextField(f.name, text: $folderText)
+                    .renameFieldStyle()
                     .onSubmit { model.renameLayerFolder(f.id, folderText); folderRenaming = nil }
                     .onExitCommand { folderRenaming = nil }
             } else {
@@ -1039,6 +1051,7 @@ struct Sidebar: View {
             Image(systemName: f.open ? "folder.fill" : "folder").foregroundColor(.secondary)
             if folderRenaming == f.id {
                 TextField(f.name, text: $folderText)
+                    .renameFieldStyle()
                     .onSubmit { model.renameFootageFolder(f.id, folderText); folderRenaming = nil }
                     .onExitCommand { folderRenaming = nil }
             } else {
@@ -1117,7 +1130,7 @@ struct Sidebar: View {
                 }
                 // The end of the list: drop here to put a layer at the very back, outside any folder.
                 // A click on the empty part clears the selection (Akira 2026-12-05).
-                Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
+                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12), rows: model.layerRows.count)).contentShape(Rectangle()).listRowSeparator(.hidden)
                     .onTapGesture { model.deselectLayers() }
                     // Drag from the empty part: a box that picks the rows it touches (⇧ / ⌘ add to the picked ones).
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
@@ -1207,7 +1220,7 @@ struct Sidebar: View {
                     }
                     }
                     // A click on the empty part clears the selection (Akira 2026-12-05).
-                    Color.clear.frame(maxWidth: .infinity, minHeight: 28).contentShape(Rectangle()).listRowSeparator(.hidden)
+                    Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hClips, model.footageRows.count, max: 6), rows: model.footageRows.count)).contentShape(Rectangle()).listRowSeparator(.hidden)
                         .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
                         .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
                             .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
@@ -1342,9 +1355,8 @@ struct Sidebar: View {
     }
 
     /// A list just tall enough for its rows (up to max rows; more scroll inside the list).
-    private func listHeight(_ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat {
-        CGFloat(Swift.min(Swift.max(rows, 2), m)) * row + 12
-    }
+    private func listHeight(_ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat { ListLayout.height(rows: rows, max: m, row: row) }
+    private func emptyRowHeight(listHeight h: CGFloat, rows: Int) -> CGFloat { ListLayout.emptyRow(listHeight: h, rows: rows) }
 
     private var screenChoices: [Int] {
         let n = max(model.screenNames.count, (model.selectedOutputConfig?.screen ?? 0) + 1)
@@ -2821,5 +2833,19 @@ struct AudioOutputControls: View {
             .onAppear { devices = AudioDevices.outputs() }
             .help(L("音の出力先（スピーカー・HDMI・Bluetooth など）。一覧はこの画面を開いたときのもの", "Sound output (speakers, HDMI, Bluetooth...). The list is from when this window opened"))
         }
+    }
+}
+
+
+/// Sizes of the Layers / Footage lists. The empty row at the end of a list is where a click clears the selection
+/// and a drag draws the picking box, so it must always be in view.
+enum ListLayout {
+    /// Tall enough for the rows (up to `max`; more scroll) plus one empty row.
+    static func height(rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat {
+        CGFloat(Swift.min(Swift.max(rows, 2), m) + 1) * row + 12
+    }
+    /// The empty row fills what the rows leave (a list dragged taller than its rows included), 28 pt at least.
+    static func emptyRow(listHeight h: CGFloat, rows: Int, row: CGFloat = 28) -> CGFloat {
+        Swift.max(row, h - CGFloat(rows) * row - 14)
     }
 }
