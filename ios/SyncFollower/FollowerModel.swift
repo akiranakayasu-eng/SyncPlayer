@@ -43,6 +43,8 @@ final class FollowerModel: ObservableObject {
     private var amMaster = false            // guarded by lock (read on the network queue)
     private var nextHello = 0.0
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
+    /// A one-screen device: plays only the Screen the master picks for this machine (beacon `ss`), else the seat's first Screen.
+    private var wantScreen: String? = nil
     private let footage = FootageFetcher()
     private var footageWants: [FootageFetcher.Want] = []
     private var footageStatus: String?
@@ -214,7 +216,7 @@ final class FollowerModel: ObservableObject {
             remembered[sh.id] = id
             UserDefaults.standard.set(remembered, forKey: "seats")
         }
-        let out = seat.outputs.first
+        let out = seat.outputs.first(where: { $0.id == wantScreen }) ?? seat.outputs.first
         let used = (out?.layers ?? []).map(\.clipID)
         var ids: [String] = []
         for c in used + (seat.audioClip.map { [$0] } ?? []) where !ids.contains(c) { ids.append(c) }
@@ -447,11 +449,17 @@ final class FollowerModel: ObservableObject {
         let mname = f.masterName ?? f.masterHost
         let ident = alive && f.masterIdent
         let wantSeat = alive ? f.masterAssign[deviceName] : nil
+        let wantShot = alive ? f.masterScreens[deviceName] : nil
         lock.unlock()
         // The master moved this iPad to a seat (Seat Map): switch once per new value.
         if let w = wantSeat, w != lastAssign, let st = show?.seats.first(where: { $0.name == w }) {
             lastAssign = w
             if st.id != seatID { chooseSeat(st.id) }
+        }
+        // The master picked a Screen for this machine: play that one only (nil / unknown id = the first Screen).
+        if wantShot != wantScreen {
+            wantScreen = wantShot
+            if show != nil, !seatID.isEmpty { reloadSeat() }
         }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }
