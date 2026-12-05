@@ -313,6 +313,7 @@ extension AppModel {
     }
 
     func willTerminate() {
+        Relaunch.writeMarker()   // this end is on purpose: the reopen check leaves it alone
         saveNow()
         transport.stopAll()
     }
