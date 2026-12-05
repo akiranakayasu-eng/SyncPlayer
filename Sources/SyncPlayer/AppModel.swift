@@ -248,6 +248,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "V", what: L("選択ツール（既定）: 左ドラッグで素材を動かす・回す（プレビューだけ）", "Selection tool (default): left drag moves or turns a layer (preview only)")),
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
+            KeyItem(key: "⌘C  ⌘V", what: L("Layers で選んだレイヤーを複製（元の手前に重ねる）", "In Layers: copy the picked layers (stacked in front of the originals)")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
             KeyItem(key: "D", what: L("次のディスプレイへ", "Next display")),
@@ -1560,17 +1561,56 @@ final class AppModel: ObservableObject {
     }
 
     /// A copy of the selected layer just in front of it (like ⌘D in After Effects).
-    func duplicateLayer() {
-        guard let i = selectedLayerIndex else { return }
-        var l = editOutputs[i.o].layers[i.l]
-        l.id = UUID().uuidString
+    func duplicateLayer() { duplicateLayers(layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks) }
+
+    /// Copies the layers (the picked ones, in front of each original), each with its own Cut and Slice so it can be
+    /// edited on its own; the copies end up picked. Used by the menu and by ⌘C ⌘V (Akira 2026-12-05).
+    func duplicateLayers(_ ids: Set<String>) {
+        guard let o = editOutputIndex else { return }
         var s = show
-        // The copy has its own copy of the Cut, so it can be edited on its own (Akira 2026-12-04).
-        if var k = l.cut { k.id = s.newCutID(); l.cut = k }
-        withEdit(&s) { $0[i.o].layers.insert(l, at: i.l + 1) }
+        var made: [String] = []
+        var taken = Set(s.seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
+        func freshCutID() -> String {
+            var n = 1
+            while taken.contains("k\(n)") { n += 1 }
+            taken.insert("k\(n)")
+            return "k\(n)"
+        }
+        withEdit(&s) { outs in
+            var layers: [Layer] = []
+            for old in outs[o].layers {
+                layers.append(old)
+                guard ids.contains(old.id) else { continue }
+                var l = old
+                l.id = UUID().uuidString
+                // The copy has its own copy of the Cut (Akira 2026-12-04).
+                if var k = l.cut { k.id = freshCutID(); l.cut = k }
+                layers.append(l)
+                made.append(l.id)
+            }
+            outs[o].layers = layers
+        }
+        guard !made.isEmpty else { return }
         show = s
-        selectedLayer = l.id
-        layerPicks = []
+        layerDeselected = false
+        selectedLayerFolder = nil
+        layerPicks = made.count > 1 ? Set(made) : []
+        selectedLayer = made.last
+    }
+
+    /// ⌘C in the Layers list remembers the picked layers; ⌘V puts copies of them in front of the originals.
+    var copiedLayers: Set<String> = []
+    /// The Layers list was the last list clicked (so ⌘C / ⌘V mean layers there, and text elsewhere).
+    var layerListActive = false
+    func copyLayers() {
+        let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
+        guard !ids.isEmpty else { return }
+        copiedLayers = ids
+    }
+    func pasteLayers() {
+        let have = Set(editOutputs.flatMap { $0.layers.map(\.id) })
+        let ids = copiedLayers.intersection(have)
+        duplicateLayers(ids.isEmpty ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks) : ids)
     }
 
     /// A click on a list row, like Finder: a plain click picks one row, ⌘ adds or takes away a
@@ -1671,6 +1711,7 @@ final class AppModel: ObservableObject {
             bandBase = add ? cur : []
         }
         band = Band(layers: layers, rect: rect)
+        layerListActive = layers
         let frames = layers ? layerRowFrames : clipRowFrames
         let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
         let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)

@@ -778,12 +778,14 @@ struct Sidebar: View {
     private func clickLayer(_ id: String) {
         if Date().timeIntervalSince(model.lastEyeAt) < 0.4 { return }   // a press on the eye column does not select the row
         let order = model.layersInListOrder.map(\.id)
+        model.layerListActive = true
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
         model.arrowTarget = { [weak m = model] d in m?.stepLayerRow(d) }
     }
 
     private func clickClip(_ id: String) {
+        model.layerListActive = false
         model.clickClipRow(id)
         model.deleteTarget = { [weak m = model] in m?.removeSelectedClips() }
         model.arrowTarget = { [weak m = model] d in m?.stepClipRow(d) }
