@@ -113,6 +113,12 @@ impl CutUi {
         self.own_at = Some(0.02);
         self.own_tick = Some(std::time::Instant::now());
     }
+    /// The window's own position set by hand (Mac #185: typed seconds or the bar); it keeps playing or
+    /// stays stopped, and nothing is sent.
+    pub fn set_own(&mut self, at: f64) {
+        self.own_at = Some(at.max(0.02));
+        self.own_tick = Some(std::time::Instant::now());
+    }
     /// Back to following the show's position.
     pub fn follow_show(&mut self) { (self.own_at, self.own_playing, self.own_tick) = (None, false, None); }
     pub fn select_all(&mut self, points: usize) { self.picks = (0..points).collect(); self.picked = points.checked_sub(1); }
@@ -205,7 +211,7 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         r.response.on_hover_text(tip);
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
-    editor(ui, v, p, t, &mut e.cuts, out, &c.id, k, video, still);
+    editor(ui, v, p, t, &mut e.cuts, out, &c.id, k, video, c.length, still);
     ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
         "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
 }
@@ -213,7 +219,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
 /// corner, click and drag for a curve. Arrow tool: drag points and handles.
 #[allow(clippy::too_many_arguments)]
-fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, video: f64, still: Option<egui::TextureId>) {
+#[allow(clippy::too_many_arguments)]
+fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut Vec<Action>, clip: &str, full: &Cut, video: f64, length: f64, still: Option<egui::TextureId>) {
     // one path at a time (Mac #158): the editor's Cut has the active path as its shape; changes go back into it
     // (not written back: a new path's number is kept until the show has it, a frame later)
     let ap = s.ap.min(full.path_count() - 1);
@@ -290,6 +297,22 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         if tool(ui, I_RESET, (s.zoomed() - 1.0).abs() > 0.001 || s.pan != egui::Vec2::ZERO, l(p, "表示を全体に戻す（100%、移動もやめる）", "Reset the view (100 %, no pan)")) {
             (s.zoom, s.pan) = (1.0, egui::Vec2::ZERO);
         }
+    });
+    // the window's own position (Mac #185): the seconds (click to type, Return sets), a bar to drag,
+    // the movie's length; with the window's play and back-to-start, and nothing is sent anywhere
+    ui.horizontal(|ui| {
+        let len = length.max(0.0);
+        let at = s.own_at.unwrap_or(v.position);
+        let mut x = if len > 0.05 { at % len } else { at.max(0.0) };
+        let typed = ui.add(egui::DragValue::new(&mut x).range(0.0..=len.max(0.01)).speed(0.0).fixed_decimals(2).suffix(" s").update_while_editing(false))
+            .on_hover_text(l(p, "この窓の再生位置（押して秒数を打ち、Return で決める）。全体の再生やフォロワーには何も送らない", "This window's position (click to type seconds, Return sets). Nothing is sent to the show or the followers"));
+        let total = crate::timefmt::time_string(len);
+        let room = (ui.available_width() - 14.0 - total.chars().count() as f32 * 7.0).max(40.0);
+        ui.spacing_mut().slider_width = room;
+        let slid = ui.add(egui::Slider::new(&mut x, 0.0..=len.max(0.01)).show_value(false))
+            .on_hover_text(l(p, "ドラッグでこの窓の再生位置を動かす（全体の再生には関係しない）", "Drag to move this window's position (the show's playback is not touched)"));
+        ui.label(RichText::new(total).monospace().small());
+        if typed.changed() || slid.changed() { s.set_own(x); }
     });
     let aspect = (video * cut.w / cut.h).clamp(0.2, 5.0) as f32;
     let mut size = vec2(ui.available_width(), ui.available_width() / aspect);

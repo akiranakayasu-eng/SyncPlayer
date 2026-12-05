@@ -121,6 +121,20 @@ impl Ui2 {
     /// The loop's menu caret: the one beside the time, under the sound source's.
     pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
 
+    /// Every text drawn right of `x` (for a failing look-up's message).
+    pub fn texts_right_of(&self, x: f32) -> Vec<String> {
+        fn walk(s: &Shape, x: f32, out: &mut Vec<String>) {
+            match s {
+                Shape::Text(t) if t.pos.x + t.galley.rect.center().x > x => out.push(t.galley.text().to_string()),
+                Shape::Vec(v) => for s in v { walk(s, x, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &self.shapes { walk(&c.shape, x, &mut out); }
+        out
+    }
+
     pub fn find(&self, word: &str) -> Pos2 {
         *self.find_all(word).first().unwrap_or_else(|| panic!("'{word}' is not shown"))
     }
@@ -1288,6 +1302,17 @@ fn the_cut_editor_plays_zooms_and_pans() {
     assert!(u.edit.cuts.own_at.is_some_and(|t| t < 0.1) && !u.edit.cuts.own_playing);
     assert!(u.find_all("\u{e2e2}").is_empty(), "no link button");
     assert!(u.take().is_empty());
+    // Mac #185: the window's position is typed (Return sets) or dragged on its bar; nothing is sent
+    u.time_passes();
+    // (the row starts at the panel's left edge, so it is not looked for by x)
+    // (the number and its " s" are drawn as two texts)
+    let seconds = *u.find_all("0.02").last().unwrap_or_else(|| panic!("the window's position in seconds; shown: {:?}", u.texts_right_of(900.0)));
+    u.click(seconds);
+    u.frame(vec![]);
+    u.type_and_enter("4");
+    assert!(u.edit.cuts.own_at.is_some_and(|t| (t - 4.0).abs() < 1e-6), "{:?}", u.edit.cuts.own_at);
+    assert!(u.take().is_empty(), "the show is not moved");
+    assert!(!u.find_all(&crate::timefmt::time_string(10.0)).is_empty(), "the movie's length beside the bar");
     let points = |u: &Ui2| { let mut m = u.squares(8.0); m.sort_by(|a, b| (a.y, a.x).partial_cmp(&(b.y, b.x)).unwrap()); m };
     let before = points(&u);
     let wide = before[1].x - before[0].x;
