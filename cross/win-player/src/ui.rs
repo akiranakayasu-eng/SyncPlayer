@@ -1,0 +1,286 @@
+//! The control window itself (a second winit window drawn with egui on the player's wgpu device).
+//! It must never hold up the picture or the network, which share this thread: it presents without
+//! waiting for the display (AutoNoVsync) and is redrawn only when used, else a few times a second
+//! (the Mac rests its control window while playing for the same reason, AppModel.swift `resting`).
+use crate::gpu::Gpu;
+use crate::panels::{self, Action, Edit, Prefs, View};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use winit::dpi::LogicalSize;
+use winit::event::WindowEvent;
+use winit::event_loop::ActiveEventLoop;
+use winit::window::{Window, WindowId, WindowLevel};
+
+/// Redraw at least this often while shown (the time and the status move).
+const IDLE: Duration = Duration::from_millis(200);
+/// While the preview moves, and while it rests during playback (words once a second, as the Mac).
+const LIVE: Duration = Duration::from_millis(33);
+const RESTING: Duration = Duration::from_millis(1000);
+/// And never more often than this.
+const FASTEST: Duration = Duration::from_millis(16);
+
+pub struct Control {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    config: wgpu::SurfaceConfiguration,
+    ctx: egui::Context,
+    input: egui_winit::State,
+    renderer: egui_wgpu::Renderer,
+    edit: Edit,
+    stills: crate::thumbs::Thumbs,
+    /// The Cut editor's picture, following the playing position.
+    live: crate::thumbs::Live,
+    /// "Replace Clip": the movie under the pointer, played small and silent (Mac #168), and since when.
+    hover_live: crate::thumbs::Live,
+    hover_since: Option<(String, Instant)>,
+    visible: bool,
+    last_paint: Instant,
+    next_paint: Instant,
+    /// The longest wait until the next redraw (short while the preview moves).
+    pace: Duration,
+    /// The preview's texture in egui: (the player's texture generation, egui's id).
+    preview: Option<(u64, egui::TextureId)>,
+    /// When the window was last used (the Mac rests it while playing after 10 s without use).
+    last_use: Instant,
+    /// The pointer while something is dragged (grab.rs).
+    hand: Option<winit::window::CustomCursor>,
+}
+
+
+impl Control {
+    pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
+        let mut c = Self::new_window(el, gpu, "SyncPlayer — Control", (1100.0, 680.0), (900.0, 600.0))?;
+        // --control-size: an exact size in pixels (for screenshots).
+        if let Some((w, h)) = size { let _ = c.window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
+        c.set_visible(true, on_top);
+        Ok(c)
+    }
+
+    /// An egui window on the player's GPU device, not yet shown (also the Seat Map's).
+    pub fn new_window(el: &ActiveEventLoop, gpu: &Gpu, title: &str, size: (f64, f64), least: (f64, f64)) -> Result<Control, String> {
+        let attrs = Window::default_attributes().with_title(title)
+            .with_inner_size(LogicalSize::new(size.0, size.1)).with_min_inner_size(LogicalSize::new(least.0, least.1)).with_visible(false);
+        let window = Arc::new(el.create_window(attrs).map_err(|e| format!("control window: {e}"))?);
+        let surface = gpu.instance.create_surface(window.clone()).map_err(|e| format!("control surface: {e}"))?;
+        let caps = surface.get_capabilities(&gpu.adapter);
+        // egui draws in gamma space: a plain (not sRGB) format.
+        let format = caps.formats.iter().copied().find(|f| !f.is_srgb()).or_else(|| caps.formats.first().copied())
+            .ok_or("the GPU cannot draw the control window")?;
+        let size = window.inner_size();
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT, format,
+            width: size.width.max(1), height: size.height.max(1),
+            present_mode: wgpu::PresentMode::AutoNoVsync,
+            color_space: wgpu::SurfaceColorSpace::Auto,
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0], view_formats: vec![],
+        };
+        surface.configure(&gpu.device, &config);
+        let ctx = egui::Context::default();
+        ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+        crate::theme::apply(&ctx);
+        let input = egui_winit::State::new(ctx.clone(), egui::ViewportId::ROOT, &*window, Some(window.scale_factor() as f32), window.theme(),
+            Some(gpu.device.limits().max_texture_dimension_2d as usize));
+        let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
+        let now = Instant::now();
+        let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
+    }
+
+    pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
+
+    pub fn move_to(&self, x: i32, y: i32) { self.window.set_outer_position(winit::dpi::PhysicalPosition::new(x, y)); }
+
+    pub fn id(&self) -> WindowId { self.window.id() }
+
+    pub fn visible(&self) -> bool { self.visible }
+
+    pub fn focused(&self) -> bool { self.window.has_focus() }
+
+    pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
+    /// Nothing chosen (an empty spot in the preview was pressed).
+    pub fn deselect_layer(&mut self) { self.edit.deselect(); }
+
+    /// How wide the zoomed preview is shown, in pixels (0 = fitted).
+    pub fn preview_px(&self) -> u32 { self.edit.preview_px }
+
+    /// Shift+Z: the preview moves to the chosen layer.
+    pub fn fit_layer(&mut self) {
+        self.edit.fit_layer = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// ↑ ↓ typed in this window: true when a list takes them (a layer or footage row was pressed
+    /// last), as the Mac's arrowTarget.
+    pub fn list_arrow(&mut self, by: i32) -> bool {
+        if !self.edit.list_takes_arrows() { return false; }
+        self.edit.arrow_step += by;
+        self.wake();
+        self.next_paint = self.last_use;
+        true
+    }
+
+    /// Delete was pressed in this window: the row last pressed in the left lists goes (asked).
+    pub fn delete_row(&mut self) {
+        self.edit.delete_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// Ctrl+A: all the points of the Cut's outline, when that was pressed last.
+    pub fn select_all(&mut self) {
+        self.edit.select_all_wanted = true;
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// Ctrl+C / Ctrl+V (Mac #210): with Layers pressed last, the picked layers are copied and then duplicated.
+    pub fn copy_layers(&mut self, paste: bool) {
+        if paste { self.edit.paste_wanted = true } else { self.edit.copy_wanted = true }
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    pub fn ask(&mut self, q: crate::settings::Question) {
+        self.edit.question = Some(q);
+        self.wake();
+        self.next_paint = self.last_use;
+    }
+
+    /// `on_top`: keep it over a full-screen output, as S does on the Mac.
+    pub fn set_visible(&mut self, v: bool, on_top: bool) {
+        self.visible = v;
+        self.window.set_window_level(if on_top { WindowLevel::AlwaysOnTop } else { WindowLevel::Normal });
+        self.window.set_visible(v);
+        if v { self.window.focus_window(); self.last_use = Instant::now(); self.next_paint = self.last_use; self.window.request_redraw(); }
+    }
+
+    /// A field is being typed in: keys belong to it, not to the player.
+    pub fn typing(&self) -> bool { self.ctx.text_edit_focused() }
+
+    /// Feeds an event of this window to egui. Returns true when egui used it.
+    pub fn on_event(&mut self, gpu: &Gpu, ev: &WindowEvent) -> bool {
+        if let WindowEvent::Resized(s) = ev {
+            if s.width > 0 && s.height > 0 {
+                self.config.width = s.width; self.config.height = s.height;
+                self.surface.configure(&gpu.device, &self.config);
+            }
+        }
+        if matches!(ev, WindowEvent::RedrawRequested) { return false; }
+        if matches!(ev, WindowEvent::CursorMoved { .. } | WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } | WindowEvent::KeyboardInput { .. }) {
+            self.wake();
+        }
+        let r = self.input.on_window_event(&self.window, ev);
+        if r.repaint { self.next_paint = self.next_paint.min(self.last_paint + FASTEST); }
+        r.consumed
+    }
+
+    /// The layer chosen in the list.
+    /// Several layers picked: nothing chosen for the preview's frame and handles (Mac #223).
+    pub fn chosen_layer_id(&self) -> Option<String> { if self.edit.many_layers() { Some(String::new()) } else { self.edit.chosen_id().map(String::from) } }
+
+    pub fn wake(&mut self) { self.last_use = Instant::now(); }
+
+    pub fn unused_for(&self) -> Duration { self.last_use.elapsed() }
+
+    /// How soon to draw again: `live` while the preview moves, slowly while resting.
+    pub fn set_pace(&mut self, live: bool, resting: bool) {
+        self.pace = if live { LIVE } else if resting { RESTING } else { IDLE };
+    }
+
+    /// egui's id for the player's preview texture (registered again only when the texture is new).
+    pub fn preview_id(&mut self, gpu: &Gpu, view: &wgpu::TextureView, generation: u64) -> egui::TextureId {
+        if let Some((g, id)) = self.preview { if g == generation { return id; } self.renderer.free_texture(&id); }
+        let id = self.renderer.register_native_texture(&gpu.device, view, wgpu::FilterMode::Linear);
+        self.preview = Some((generation, id));
+        id
+    }
+
+    /// Asks for a redraw when one is due.
+    pub fn due(&mut self, now: Instant) {
+        if self.visible && now >= self.next_paint {
+            self.next_paint = now + self.pace;
+            self.window.request_redraw();
+        }
+    }
+
+    pub fn paint(&mut self, gpu: &Gpu, view: &mut View, prefs: &mut Prefs) -> Vec<Action> {
+        let mut actions = vec![];
+        if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
+        // The still of the movie whose details are open.
+        view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
+        // the Cut editor's picture: at its own playing position, or the show's (Mac #149)
+        let at = self.edit.cuts.shown_position(view.position);
+        view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|id| (c.id.clone(), id)));
+        // "Replace Clip" (Mac #168): the movie under the pointer plays small from its start, silent;
+        // the menu names it again on every frame it is drawn, so it stops when the menu closes
+        let hover = self.edit.replace_hover.take();
+        if self.hover_since.as_ref().map(|(id, _)| id) != hover.as_ref() { self.hover_since = hover.clone().map(|id| (id, Instant::now())); }
+        view.replace_still = self.hover_since.as_ref().and_then(|(id, since)| {
+            let c = view.clips.iter().find(|c| &c.id == id)?;
+            let at = since.elapsed().as_secs_f64() + 0.02;
+            self.ctx.request_repaint_after(std::time::Duration::from_millis(120));
+            self.hover_live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|t| (id.clone(), t))
+        });
+        let view = &*view;
+        let mut edit = std::mem::take(&mut self.edit);
+        let theme = prefs.theme;
+        self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
+        self.edit = edit;
+        actions
+    }
+
+    pub fn paint_ui(&mut self, gpu: &Gpu, theme: u8, mut draw: impl FnMut(&mut egui::Ui)) {
+        if !self.visible || self.window.is_minimized() == Some(true) { return; }
+        self.last_paint = Instant::now();
+        self.ctx.set_theme(match theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
+        let raw = self.input.take_egui_input(&self.window);
+        let full = self.ctx.run_ui(raw, |ui| draw(ui));
+        // Only text fields keep the keyboard: a clicked button must not take space away from play / stop.
+        if !self.ctx.text_edit_focused() {
+            self.ctx.memory_mut(|m| if let Some(id) = m.focused() { m.surrender_focus(id) });
+        }
+
+        let grabbing = full.platform_output.cursor_icon == egui::CursorIcon::Grabbing;
+        self.input.handle_platform_output(&self.window, full.platform_output);
+        // egui-winit has just set Windows' four-way arrow for this; put the closed hand over it.
+        if let (true, Some(hand)) = (grabbing, &self.hand) { self.window.set_cursor(hand.clone()); }
+        let delay = full.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.repaint_delay).unwrap_or(self.pace);
+        self.next_paint = self.last_paint + delay.min(self.pace).max(FASTEST);
+
+        let jobs = self.ctx.tessellate(full.shapes, full.pixels_per_point);
+        let screen = egui_wgpu::ScreenDescriptor { size_in_pixels: [self.config.width, self.config.height], pixels_per_point: full.pixels_per_point };
+        // Textures are taken even when this frame cannot be drawn, so none are lost.
+        for (id, deltas) in &full.textures_delta.set {
+            for delta in deltas { self.renderer.update_texture(&gpu.device, &gpu.queue, *id, delta); }
+        }
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f) | wgpu::CurrentSurfaceTexture::Suboptimal(f) => Some(f),
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(&gpu.device, &self.config); self.next_paint = self.last_paint + FASTEST; None
+            }
+            _ => None,
+        };
+        if let Some(frame) = frame {
+            let target = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let mut enc = gpu.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("control") });
+            let extra = self.renderer.update_buffers(&gpu.device, &gpu.queue, &mut enc, &jobs, &screen);
+            {
+                let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("control"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &target, depth_slice: None, resolve_target: None,
+                        ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    })],
+                    depth_stencil_attachment: None, timestamp_writes: None, occlusion_query_set: None,
+                    ..Default::default()
+                }).forget_lifetime();
+                self.renderer.render(&mut pass, &jobs, &screen);
+            }
+            gpu.queue.submit(extra.into_iter().chain([enc.finish()]));
+            gpu.queue.present(frame);
+        }
+        for id in &full.textures_delta.free { self.renderer.free_texture(id); }
+    }
+}

@@ -1,0 +1,81 @@
+# Automatic checks on every pull request and every push to main (docs/check-items.md).
+# - mac-logic: swift test (Tests/SyncPlayerTests) on a macOS runner
+# - docs: tools/check-docs.py (guide / README / code do not drift apart)
+# - proto: cargo test of the shared protocol library (cross/proto)
+# - ios-build: the iOS app (ios/) builds for the simulator, unsigned
+name: test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  mac-logic:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          swift test 2>&1 | tee test.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-test-log
+          path: test.log
+          retention-days: 14
+
+  # Starts the real app on a runner and drives it through the command port (tools/ui-smoke.sh).
+  # Informational for now: a runner may have no GPU, so a red here is read, not blocking.
+  ui-smoke:
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ffmpeg
+      - name: ui-smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/ui-smoke.sh 2>&1 | tee ui-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-smoke
+          path: |
+            ui-smoke.log
+            smoke-out/
+          retention-days: 14
+
+  # Builds the iOS app (ios/) for the simulator, unsigned: does it still compile with the shared files?
+  ios-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: xcodebuild (iOS simulator, no signing)
+        shell: bash
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project SyncFollower.xcodeproj -scheme SyncFollower -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/check-docs.py
+      - run: sh ios/check-shared.sh
+
+  proto:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (cross/proto)
+        working-directory: cross/proto
+        run: cargo test --release

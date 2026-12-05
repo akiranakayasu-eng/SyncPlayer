@@ -1,0 +1,11 @@
+//! SyncPlayer sync protocol "1" (the one Mac v0.3.7 speaks). See docs/protocol.md.
+pub mod clock;
+pub mod message;
+pub mod follower;
+pub mod share;
+pub mod footage;
+mod serve_footage;
+
+pub use clock::ClockSync;
+pub use message::{Message, Schedule, BEACON_PORT, CLOCK_PORT};
+pub use share::{DeviceInfo, DeviceList, ShowRef, ShowServer, SHOW_PORT};

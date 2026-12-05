@@ -1,0 +1,36 @@
+name: SyncFollower
+options:
+  projectFormat: xcode15_3
+  bundleIdPrefix: com.nakayasu
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  SyncFollower:
+    type: application
+    platform: iOS
+    sources:
+      - path: SyncFollower
+      - path: SyncFollower/Resources/test.mp4
+    info:
+      path: Info.plist
+      properties:
+        NSBonjourServices: [_syncplayer._udp]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.nakayasu.syncfollower
+        SWIFT_VERSION: "5.9"
+        DEVELOPMENT_TEAM: 5A24K8LFFA
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_KEY_UIRequiresFullScreen: YES
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: SyncFollower
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: "Find and follow the SyncPlayer master on this network, or be the master for the others."
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight UIInterfaceOrientationPortrait"
+        INFOPLIST_KEY_UIFileSharingEnabled: YES
+        INFOPLIST_KEY_LSSupportsOpeningDocumentsInPlace: YES
+        CURRENT_PROJECT_VERSION: "1"
+        MARKETING_VERSION: "0.3.0"

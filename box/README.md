@@ -1,10 +1,13 @@
-# SyncBox（Raspberry Pi 用の再生の箱、試作 段 1）
+# SyncBox（Raspberry Pi 用の再生の箱、試作）
 
-Raspberry Pi 5 を、SyncPlayer の Mac といっしょに同期再生する「箱」にするソフト。電源を入れると、映像を 1 本全画面でループ再生し、同じ LAN の SyncPlayer に合わせる。Mac と箱を 1 つの展示に混ぜられる。箱どうしだけでも動く（どれか 1 台をマスターにする）。
+日本語 | [English](#english)
+
+Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱」にするソフト。電源を入れると、映像を 1 本全画面でループ再生し、同じ LAN の SyncPlayer に合わせる。Mac と箱を 1 つの展示に混ぜられる。箱どうしだけでも動く（どれか 1 台をマスターにする）。
 
 - 同期の知らせは Mac の SyncPlayer とまったく同じ（UDP 47800・47801、時計合わせ、開始の予約、共通のループ）。つなぐ Mac は v0.3.0 以降にする。
 - 再生は mpv に任せ、`syncbox.py`（Python の標準だけで書いた 1 ファイル）が mpv を操って時間を合わせる。
-- 段 1 でできるのは、映像 1 本・全画面・ループ・フォロワーかマスター・電源を入れると始まる、まで。レイヤー・四隅・メッシュ（段 2）、照明（段 3）、箱の Web 画面・ボタン（段 4）はこれから。
+- できるのは、映像 1 本の全画面ループ（または順番再生）、フォロワーかマスター、Seat に合わせた映像の切り替え、素材の受け取り、状態ページ、電源を入れると始まる、まで。レイヤーの重ね合わせ・位置・四隅・メッシュ・マスク・Slice、照明、箱のボタンはまだ無い。
+- 実機の確認は **Raspberry Pi 4**（Raspberry Pi OS Lite trixie、mpv 0.40）。Pi 5 では動かしていない。
 
 ## 用意するもの
 
@@ -17,6 +20,16 @@ Raspberry Pi 5 を、SyncPlayer の Mac といっしょに同期再生する「�
 | micro HDMI → HDMI ケーブル | 1,000 円前後 |
 | LAN ケーブル（同期は有線をすすめる） | — |
 
+表は Pi 5 の場合。Pi 4 では、電源は 5.1V 3A の USB-C（公式 15W）、HDMI は同じ micro HDMI。
+
+## 電源の注意
+
+- **公式の電源か、同じ容量の USB-C 電源を使う**（Pi 4 は 5.1V 3A、Pi 5 は 5.1V 5A）。パソコンの USB 端子や、スマホ用の小さな充電器からは取らない。細く長いケーブルも電圧が下がる原因になる。
+- **小型の LCD の電源を、Pi の USB 端子から取らない**ことをすすめる（その分も Pi の電源が受け持つ）。LCD には別の電源を使う。
+- 電圧が足りないと、Pi は自分で遅くなり、コマ落ちや同期の乱れの原因になる。実機の試験でも、数秒の電圧不足が記録されたことがある。
+- 確かめ方: 状態ページの「電源の注意」を見る。箱の中では `vcgencmd get_throttled`（`throttled=0x0` なら起動してから問題なし。`0x50000` は、起動してから電圧不足と速度低下があった印）、`journalctl -k | grep -i voltage`。
+- **電源を抜く前に `sudo shutdown -h now`** で止めると安全（動いているまま抜くと、microSD の中身が壊れることがある）。
+
 ## 入れ方
 
 1. Raspberry Pi Imager で microSD に **Raspberry Pi OS Lite（64-bit）** を書く。設定の画面でユーザー名、SSH を入れる、ホスト名（例 `box-1`）を決めておく。
@@ -27,7 +40,7 @@ Raspberry Pi 5 を、SyncPlayer の Mac といっしょに同期再生する「�
    ssh box-1.local 'sudo sh box/install.sh'
    ```
 
-3. 映像を HEVC（H.265）に変えて、箱の `~/syncbox/` に写す。Pi 5 が回路で解けるのは HEVC だけ（H.264 は CPU で解くので重い）。
+3. 映像を HEVC（H.265）に変えて、箱の `~/syncbox/` に写す。Pi 5 が回路で解けるのは HEVC だけ（H.264 は CPU で解くので重い）。Pi 4 でも 1080p は HEVC をすすめる。
 
    ```sh
    ffmpeg -i 元の映像.mov -c:v libx265 -crf 20 -preset medium -g 30 -pix_fmt yuv420p -tag:v hvc1 -an movie.mp4
@@ -43,11 +56,12 @@ Raspberry Pi 5 を、SyncPlayer の Mac といっしょに同期再生する「�
 | `movie` | 映像のファイル（このファイルからの相対でよい） |
 | `role` | `follower`（標準、マスターに合わせる）か `master` |
 | `name` | 名前（マスターのとき Mac の札に出る） |
-| `seat` | この箱の Seat 名（ショーに Seat が 2 つ以上あるときだけ。1 つなら、その Seat に入る） |
+| `seat` | この箱の Seat 名（「Seat」の節を見る） |
 | `autoplay` | マスターのとき、起動したら再生する（標準 true） |
 | `loop` | マスターのとき、共通のループの長さを秒で決める（0 は自動: 全台で一番長い映像） |
 | `ownLoop` | マスターのとき、true にすると映像ごとに自分の長さでループ |
 | `audio` | 映像の音を出す（標準 false） |
+| `volume` / `audioDevice` | 音量（0.0〜1.0）と mpv の音の出力先（実機では未確認） |
 | `broadcast` / `to` | マスターのとき、知らせを送る先（ブロードキャストが通らない LAN では `to` に相手の番地を並べる） |
 | `log` | 1 秒ごとにずれ・速さ・往復時間を出す（`journalctl -u syncbox -f` で見る） |
 | `seam` | ループの継ぎ目の補正（標準 true。false で mpv 自身のループだけ） |
@@ -92,9 +106,9 @@ Raspberry Pi 5 を、SyncPlayer の Mac といっしょに同期再生する「�
 - **鍵はない**。同じネットワークの誰でも、配っているファイルを読める。**展示の専用ネットワークで使う**。
 - 状態ページの「素材」に、配っている数と送った量、取っている映像の進み具合が出る。
 
-### マスターが素材を配れないとき（SyncPlayer の Mac がマスター）
+### マスターが素材を配れないとき
 
-Mac の SyncPlayer は、まだ素材を配らない。そこで、**素材のあるマシン（たとえば、マスターの Mac）で、フォルダを配るコマンドを動かし**、箱は、その番地から取る。マスターが誰でも、関係しない。
+新しい版の SyncPlayer の Mac がマスターなら、開いているショーの素材を配るので、何も要らない。素材を配れないマスター（古い版など）のときは、**素材のあるマシン（たとえば、マスターの Mac）で、フォルダを配るコマンドを動かし**、箱は、その番地から取る。マスターが誰でも、関係しない。
 
 ```sh
 # 素材のあるマシンで（Python 3 が要る）
@@ -123,9 +137,10 @@ python3 box/footage.py serve ~/Movies/展示素材       # Ctrl+C で止める
 
 Seat と映像は設定ファイルの隣の `seat-state.json` に覚え、再起動後も同じになる。設定の `seat` を書き替えると、覚えたものは捨てる。Seat がまだ無い箱は ping に `sc: false` を添え、`seat` を送らない。
 
-**マスター側の対応が要る**: v0.4.0 の Mac のマスターは、箱（linux）に Seat を割り当てない（main の #253 から割り当てる）。Screen の指定（`ss`）は #256 の Mac 側が入ってから使える。それまで箱は、Seat の最初の Screen を流す。
+**マスター側の対応が要る**: v0.4.0 の Mac のマスターは、箱（linux）に Seat を割り当てず、Screen の指定（`ss`）も送らない。どちらも、その後の main（#253、#256）に入っている。v0.4.0 のマスターのときは、設定の `seat` で決め、Seat の最初の Screen を流す。
 
 ## モニターを替えたとき
+
 画面に直接出す設定では、SyncBox が 1 秒おきに HDMI の接続と画面の情報（EDID）を調べます。**別の画面に付け替えた、または抜いて挿し直した**と分かると、3 秒ほど落ち着くのを待ってから自分で起動し直し、新しい画面の表示モードで出し直します（数秒間絵が消える）。ログには `the screen was changed or plugged in again: starting again` と出ます。起動に失敗したときは、2 秒後にサービスがもう一度起動します（mpv のエラー文は `journalctl -u syncbox` に残ります）。何もつながっていない間と、一瞬の接触切れ（1 秒程度）では起動し直しません。
 
 付け替えたのに前の画面向けの絵のまま（帯や潰れが出る。長く続けるとパネルに残像が残ることもある）のときは、Pi が気づいていません。ケーブルを Pi 側で抜いて、5 秒待ってから挿してください。
@@ -151,12 +166,12 @@ Seat と映像は設定ファイルの隣の `seat-state.json` に覚え、再�
 ## 試し方（Mac も箱も無いところで）
 
 ```sh
-python3 -m unittest box/test_syncbox.py
+python3 -m unittest box/test_syncbox.py box/test_footage.py
 ```
 
 仮の再生器と仮の時計で、頭出し・時計の差・速さの直し・ループ・最後のコマで待つ・止める／飛ぶ、と、同じ機械の中でのマスターとフォロワーのやりとりを確かめる。`fake_mpv.py` は mpv の代わりに IPC に答えるだけの試験用（画面は出ない）。
 
-## 実機で確かめること（段 1）
+## 実機でまだ確かめること
 
 1. Pi 5 で HEVC 1080p と 4K がハードで解けて、コマ落ちなく出るか（`mpvArgs` の `--hwdec` が効いているか）。
 2. Mac（マスター）＋箱（フォロワー）で、`log` のずれ（mean）が数 ms 以内に落ち着くか、速さの直しが続かないか。
@@ -165,3 +180,187 @@ python3 -m unittest box/test_syncbox.py
 5. mpv 自身のループの継ぎ目で止まりやすくないか、継ぎ目のあとにずれが残らないか。
 6. 共通のループが長いとき、最後のコマで待って頭から合うか。
 7. 電源を抜いて入れ直すと、自動で始まって合うか。
+
+---
+
+## English
+
+# SyncBox (a playback box on a Raspberry Pi, prototype)
+
+SyncBox turns a Raspberry Pi into a "box" that plays in sync with SyncPlayer on Macs. Power it on and it loops one movie full screen, matched to the SyncPlayer on the same LAN. Macs and boxes can be mixed in one installation, and boxes also work among themselves (make one of them the master).
+
+- The sync messages are exactly those of SyncPlayer for Mac (UDP 47800 and 47801: clock alignment, scheduled start, common loop). Use Macs on v0.3.0 or later.
+- mpv does the playback; `syncbox.py` (a single file using only the Python standard library) drives mpv to keep time.
+- It can loop one movie full screen (or play several in order), be a follower or the master, change movies with its Seat, receive footage, serve a status page and start at power-on. It has no layer compositing, positioning, four-corner warp, mesh, mask or Slice, no lighting and no buttons yet.
+- Tried on a real **Raspberry Pi 4** (Raspberry Pi OS Lite trixie, mpv 0.40). It has not been run on a Pi 5.
+
+## What you need
+
+| Item | Rough price (JPY, tax included) |
+| --- | --- |
+| Raspberry Pi 5 / 4GB | 22,990 |
+| Official case (with fan) | 2,200 |
+| 27W USB-C power supply (official) | about 2,000 |
+| microSD 32GB (industrial grade if possible) | 1,000 to 3,000 |
+| micro HDMI to HDMI cable | about 1,000 |
+| LAN cable (wired is recommended for sync) | - |
+
+The table is for a Pi 5. A Pi 4 takes a 5.1V 3A USB-C supply (official 15W) and the same micro HDMI cable.
+
+## Power
+
+- **Use the official supply, or a USB-C supply of the same rating** (5.1V 3A for a Pi 4, 5.1V 5A for a Pi 5). Do not power it from a computer's USB port or a small phone charger. A thin or long cable also lowers the voltage.
+- We recommend **not powering a small LCD from the Pi's USB ports** (the Pi's supply then has to carry it too). Give the LCD its own supply.
+- When the voltage is too low the Pi slows itself down, which can drop frames and disturb the sync. A few seconds of under-voltage were recorded during testing on the real box.
+- To check: look at the power note on the status page. On the box, `vcgencmd get_throttled` (`throttled=0x0` means no problem since boot; `0x50000` means under-voltage and throttling have happened since boot) and `journalctl -k | grep -i voltage`.
+- It is safer to **run `sudo shutdown -h now` before unplugging** (pulling the power while it runs can damage the microSD card).
+
+## Installing
+
+1. With Raspberry Pi Imager, write **Raspberry Pi OS Lite (64-bit)** to the microSD card. In its settings choose a user name, enable SSH and set a host name (for example `box-1`).
+2. Boot the box, copy this folder from the Mac and install.
+
+   ```sh
+   scp -r box box-1.local:
+   ssh box-1.local 'sudo sh box/install.sh'
+   ```
+
+3. Convert the movie to HEVC (H.265) and copy it to `~/syncbox/` on the box. A Pi 5 decodes only HEVC in hardware (H.264 is decoded by the CPU and is heavy). HEVC is recommended for 1080p on a Pi 4 too.
+
+   ```sh
+   ffmpeg -i source.mov -c:v libx265 -crf 20 -preset medium -g 30 -pix_fmt yuv420p -tag:v hvc1 -an movie.mp4
+   scp movie.mp4 box-1.local:syncbox/
+   ```
+
+4. Edit `~/syncbox/syncbox.json` and restart (`sudo systemctl restart syncbox`). From then on, powering on is all it takes.
+
+## Settings (syncbox.json)
+
+| Key | Meaning |
+| --- | --- |
+| `movie` | Movie file (may be relative to this settings file) |
+| `role` | `follower` (default, follows the master) or `master` |
+| `name` | Name (shown on the Mac) |
+| `seat` | This box's Seat name (see "Seat") |
+| `autoplay` | As master, start playing at boot (default true) |
+| `loop` | As master, the common loop length in seconds (0 = automatic: the longest movie of all machines) |
+| `ownLoop` | As master, true makes each movie loop at its own length |
+| `audio` | Play the movie's sound (default false) |
+| `volume` / `audioDevice` | Volume (0.0 to 1.0) and mpv audio device (not yet verified on hardware) |
+| `broadcast` / `to` | As master, where to send the messages (on a LAN where broadcast does not pass, list the other machines in `to`) |
+| `log` | Print offset, speed and round-trip time every second (see with `journalctl -u syncbox -f`) |
+| `seam` | Correction at the loop seam (default true; false leaves mpv's own loop) |
+| `web` | Port of the status page (default 8047; 0 turns it off) |
+| `webFrame` | Let the status page show movie frames (default true) |
+| `shareDir` | As master, hand the files of this folder to followers (default: no sharing). Only ordinary files directly in the folder; nothing starting with `.`, no `.part`, no folders |
+| `footagePort` | TCP port for sharing footage (default 47802) |
+| `fetch` | As follower, take its own movie from the master when it is missing or different (default true) |
+| `footageFrom` | As follower, take footage **from this address** (`192.168.1.9` or `mac.local:47802`), for a master that cannot share. Run `python3 footage.py serve FOLDER` there (any machine with Python). Without it, the address in the master's messages is used |
+| `fetchAll` | Take everything on the master's list (default false) |
+| `fetchMBps` | Speed limit while taking a new version of the movie being played (default 8, MB/s) |
+| `fetchReserveMB` | Free space to keep before fetching (default 1024, MB) |
+| `displayMode` | Screen mode. `auto` (default) picks, from the connected screen's modes and the movie's frame rate and size, a **refresh rate that is a whole multiple of the frame rate** (60 Hz for 30 fps) and the **screen's own aspect ratio** (that of the first mode in the list), at the smallest resolution equal to or a little above the movie. A wide monitor fed a 16:9 signal stretches it, so the screen's own shape is chosen and mpv adds black bars. If no mode of that shape fits the frame rate, the frame rate wins over the shape; if nothing fits, the screen's default mode is used. `preferred` does not choose. A fixed value such as `1920x1080@60` also works. A `--drm-mode` in `mpvArgs` takes precedence |
+| `mpvArgs` | Options passed to mpv (video output, hardware decoding). Default `--vo=gpu --gpu-context=drm --hwdec=auto --profile=fast`. To watch only the state without a screen: `--vo=null --ao=null --hwdec=auto-copy` |
+
+The same can be done from the command line: `python3 syncbox.py movie.mp4 --master --log`.
+
+## In the Mac's lists
+
+A follower box adds its name, kind (`linux`), offset, notes, Seat and movie name to its clock queries. While a Mac is the **master**, the box appears as a Linux machine in the Setup list and the Seat Map (Shift+Cmd+M) (v0.3.8 and later).
+
+- The Seat Map turns orange when the offset is above 1 ms. The box reads mpv's position one 30 fps frame (about 33 ms) at a time, so even the smoothed value often does not get below 1 ms.
+- Notes appear only when mpv has stopped, or while under-voltage, throttling or a temperature limit is happening.
+- The version is sent as `syncbox-0.1.0`. The Setup list marks machines whose version differs from the Mac's.
+- When the box is the master it records the followers' names but does not show them anywhere yet.
+
+## Status page
+
+Open `http://box-1.local:8047/` (box-1 being the box's host name) from a Mac or iPad on the same LAN to see the state, the master, the offset (graph of the last 3 minutes), the position, dropped frames, temperature, power notes and free space. Switching on the periodic display also shows the frame the box has decoded (not the HDMI output itself).
+
+The page is view only. **It has no password**, so anyone on the same network can see the state and the frames. Use it on a network of its own for the exhibition or show (`"webFrame": false` hides frames, `"web": 0` turns the page off).
+
+## Footage sharing (the master hands out movies)
+
+A master box serves the `shareDir` folder, and a follower box takes its own movie (the file name in `movie`) **when it is missing or different**. Specification: [FOOTAGE-SHARING.md](FOOTAGE-SHARING.md) (Japanese).
+
+- **Serving side:** set `"role": "master"` and `"shareDir": "/home/<user name>/syncbox/share"` (or `--share FOLDER`) and put the movies there.
+- **Receiving side:** nothing is needed (`fetch` is true by default). **The box may be powered on without its movie** (it waits for the master, fetches, then plays).
+- **If the master replaces a movie during playback,** the follower fetches it slowly (up to 8 MB/s) and reopens it at the next loop point (the picture breaks for a moment).
+- A file is checked by SHA-256 before it replaces anything. An interrupted fetch continues where it stopped. Without enough space nothing is written and the master's list says so.
+- A follower takes only files **with the same name as its own movie**. If the master has none it reports that the footage is missing (local files are not deleted).
+- **There is no key.** Anyone on the same network can read the shared files. **Use a network of its own.**
+
+### When the master cannot share
+
+A SyncPlayer Mac of a recent version serves the footage of its open show, so nothing is needed. For a master that cannot (an older version), run the sharing command on a machine that has the footage and point the box at it.
+
+```sh
+# On the machine with the footage (needs Python 3)
+python3 box/footage.py serve ~/Movies/exhibit       # Ctrl+C stops it
+
+# In ~/syncbox/syncbox.json on the box
+"footageFrom": "192.168.1.9"                         # address to fetch from (":port" optional)
+```
+
+To fetch once without a box: `python3 box/footage.py fetch 192.168.1.9 DESTINATION [file names...]` (no names means everything).
+
+## Seat (the box's place, and which movie it plays)
+
+A box can have a Seat, decided in two ways.
+
+- The `seat` setting (or `--seat B`).
+- The master's assignment (beacon `sa`, addressed to the box's `name`). It is newer than the setting and replaces it.
+
+**The box is a one-screen device.** Its ping says `screens: 1`. With a Seat it reads the master's show (`sh`), picks **one Screen** of that Seat and plays, full screen, **the movie of the frontmost visible layer** (no compositing, position, mask or Slice).
+
+- The Screen is the one the master names (beacon `ss`, a Screen id for the box's `name`). Without one, or if the Seat has no such id, it is the **first Screen**.
+- If that Screen has no visible layer the picture is **black** (no other Screen's movie is borrowed and nothing is decoded in the background). The black is a tiny movie the box writes itself (`.syncbox-black.y4m`, next to the settings).
+- The HDMI port number does not matter.
+
+Movies the box lacks are taken from the master, and it switches after they arrive by restarting itself, so the picture freezes or disappears for a few seconds. A `sequence` box reports its Seat but keeps its movies.
+
+The Seat and movie are kept in `seat-state.json` next to the settings and survive a reboot. Changing `seat` in the settings discards what was kept. A box with no Seat yet sends `sc: false` and no `seat`.
+
+**The master has to support this:** a v0.4.0 Mac master assigns no Seat to a box (linux) and sends no Screen choice (`ss`). Both are in main after that release (#253, #256). With a v0.4.0 master, set `seat` in the settings; the Seat's first Screen is played.
+
+## Changing the display
+
+When drawing straight to the screen, SyncBox looks at the HDMI connection and the screen's information (EDID) once a second. If **another screen was connected, or the same one was unplugged and plugged back in**, it waits about 3 seconds for things to settle and restarts itself, opening the picture in the new screen's mode (the picture disappears for a few seconds). The log says `the screen was changed or plugged in again: starting again`. If the start fails, the service starts again 2 seconds later (mpv's error text stays in `journalctl -u syncbox`). Nothing happens while no screen is connected, or for a blink of the contact (about a second).
+
+If the picture still has the shape for the previous screen (bars or squashing; left for long it may cause image retention), the Pi has not noticed. Unplug the cable at the Pi, wait 5 seconds and plug it in again.
+
+Playing in order (`sequence`): `"sequence": ["a.mp4", "b.mp4"]` in `syncbox.json` (same folder, different names). The movies are treated as one long movie and the common loop is their total. mpv prefetches the next one, but on a real Pi 4 (HEVC 1080p30) its first frame is about 0.1 s late and the speed trim recovers in about a second.
+
+## Notes for Raspberry Pi 4 (found on real hardware)
+
+- **`--profile=fast` is needed.** With plain `--vo=gpu --gpu-context=drm`, a Pi 4 showing 1080p HEVC on a 1024x600 or large screen could not draw in time and played at only about 20% of real time (the dropped-frame counter did not show it). With `--profile=fast` it played in real time with no drops, still decoding in hardware (`hwdec: drm`). `--vo=drm` ran in real time but dropped about 20 frames a second.
+- With nothing connected to any HDMI port SyncBox waits instead of exiting. It logs `no screen found (nothing connected on HDMI): waiting for one`, looks every 2 seconds and starts after `screen found` (only when drawing to the screen; not with `--vo=null`). The status page is not open while it waits.
+- mpv draws to the port that was connected when it started. Moving the cable makes SyncBox restart itself (see "Changing the display").
+- The first frame after a seek can be late when drawing to the screen. The delay is measured at the first seek and later seeks aim ahead by that much (`start_lag` in the Controller).
+
+## How time is kept
+
+- Clock alignment and schedule are the same as on the Mac ([How it works](../README.md#how-it-works)).
+- mpv has no "start playing at this time" call, so a seek jumps a little ahead (0.5 s), stops, and starts at that time.
+- While playing, position and schedule are compared every 0.05 s. When the smoothed offset exceeds 4 ms the speed is changed slightly (0.95 to 1.05) to recover. A single offset above 0.25 s triggers a new seek.
+- mpv's position is the time of the frame being shown, so half a frame is added before comparing (`--pos-bias`).
+- When the common loop is as long as the movie, mpv loops by itself. Its loop resumes about a frame late (about 35 ms on a Pi 4 with 1080p HEVC at 30 fps), so the delay is measured after each loop point and from the next round a seek to the start is sent that much **before** the loop point (at most 0.15 s). This brings the delay from about 35 ms to 5 to 10 ms. Delays under 10 ms are not corrected. `"seam": false` or `--no-seam` turns it off.
+- When the common loop is longer than the movie, the box waits on the last frame, shows the first frame 0.2 s before the loop point and starts at that time.
+
+## Trying it without a Mac or a box
+
+```sh
+python3 -m unittest box/test_syncbox.py box/test_footage.py
+```
+
+A simulated player and clock check seeking, clock differences, speed trim, looping, waiting on the last frame, pause and jumps, and a master and follower talking on one machine. `fake_mpv.py` only answers mpv's IPC for testing (no picture).
+
+## Still to be checked on hardware
+
+1. On a Pi 5, HEVC 1080p and 4K decode in hardware and play without drops (whether `--hwdec` takes effect).
+2. With a Mac as master and a box as follower, whether the logged mean offset settles within a few ms without constant speed trimming.
+3. Whether it also matches with the box as master and the Mac as follower.
+4. Two screens side by side filmed with a camera: whether they are within one frame.
+5. Whether mpv's own loop seam stalls or leaves an offset.
+6. With a longer common loop, waiting on the last frame and restarting from the top.
+7. Whether it starts and matches by itself after power is removed and restored.

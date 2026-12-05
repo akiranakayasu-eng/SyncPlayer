@@ -1,0 +1,21 @@
+[package]
+name = "win-player"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+bytemuck = { version = "1.25.2", features = ["derive"] }
+cpal = "0.18.2"
+egui = "0.37"
+egui-wgpu = "0.37"
+egui-winit = { version = "0.37", default-features = false, features = ["clipboard"] }
+font8x8 = "0.3.1"
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
+pollster = "1.0.3"
+rfd = { version = "0.18", default-features = false }
+serde_json = "1.0.154"
+syncplayer-proto = { version = "0.1.0", path = "../proto" }
+unicode-normalization = "0.1.26"
+wgpu = "30.0.2"
+winit = "0.30"
+zip = { version = "9.9.0", default-features = false }

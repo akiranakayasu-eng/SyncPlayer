@@ -63,7 +63,7 @@ final class GPU {
     using namespace metal;
     struct Out { float4 position [[position]]; float2 uv; float2 outPos; };
     struct U { float4 crop; float4 blend; float gamma; float grid; float hasTex; float opacity;
-               float yuv; float mask; float pad1; float pad2; };
+               float yuv; float mask; float feather; float pad2; float4 region; float cutm; float q1; float q2; float q3; };
 
     vertex Out vmain(uint vid [[vertex_id]], const device float4* v [[buffer(0)]]) {
         Out o;
@@ -88,17 +88,26 @@ final class GPU {
 
     fragment float4 fmain(Out in [[stage_in]], texture2d<float> tex [[texture(0)]],
                           texture2d<float> chroma [[texture(1)]], texture2d<float> maskTex [[texture(2)]],
-                          constant U& u [[buffer(0)]]) {
+                          texture2d<float> cutTex [[texture(3)]], constant U& u [[buffer(0)]]) {
         constexpr sampler s(filter::linear, address::clamp_to_edge);
+        // The preview's background (pad2: 1 = white, 2 = transparency grid; gamma = a square's side in pixels).
+        if (u.pad2 > 0.5) {
+            if (u.pad2 < 1.5) return float4(1.0, 1.0, 1.0, 1.0);
+            float2 q = floor(in.position.xy / max(u.gamma, 1.0));
+            float v = fmod(q.x + q.y, 2.0) < 0.5 ? 0.80 : 0.55;
+            return float4(v, v, v, 1.0);
+        }
         float2 uv = in.uv;
         // crop: x=L y=R z=T w=B (uv y points up). Cropped parts show what is behind.
         if (uv.x < u.crop.x || uv.x > 1.0 - u.crop.y || uv.y > 1.0 - u.crop.z || uv.y < u.crop.w) {
             discard_fragment();
         }
         float2 st = float2(uv.x, 1.0 - uv.y);
+        // A Cut shows only its part of the movie frame (region: x, y, w, h from the top left).
+        float2 vst = u.region.xy + st * u.region.zw;
         float4 c = float4(0.1, 0.1, 0.1, 1);
         if (u.hasTex > 0.5) {
-            c = u.yuv > 0.5 ? float4(toRGB(tex.sample(s, st).r, chroma.sample(s, st).rg, u.yuv), 1.0) : tex.sample(s, st);
+            c = u.yuv > 0.5 ? float4(toRGB(tex.sample(s, vst).r, chroma.sample(s, vst).rg, u.yuv), 1.0) : tex.sample(s, vst);
         }
         if (u.grid > 0.5) {
             float2 g = uv * 10.0;
@@ -111,6 +120,13 @@ final class GPU {
             c.rgb = mix(c.rgb, float3(1.0, 0.2, 0.2), center);
         }
         float f = 1.0;
+        // Feather: the cropped edge of the movie fades out (a layer's own edge, not the Screen's).
+        if (u.feather > 0.0) {
+            float dx = min(uv.x - u.crop.x, 1.0 - u.crop.y - uv.x);
+            float dy = min(uv.y - u.crop.w, 1.0 - u.crop.z - uv.y);
+            f *= smoothstep(0.0, u.feather, dx) * smoothstep(0.0, u.feather, dy);
+        }
+        // Edge blend: the Screen's edges (where projectors overlap), the same for every layer on it.
         float2 p = in.outPos;
         float ig = 1.0 / max(u.gamma, 0.1);
         if (u.blend.x > 0.0) f *= pow(smoothstep(0.0, 1.0, clamp(p.x / u.blend.x, 0.0, 1.0)), ig);
@@ -120,9 +136,14 @@ final class GPU {
         // Premultiplied: over black this is the same as darkening; over another layer it fades into it.
         // Mask image over the whole movie frame: white shows, black hides (mask 2 = swapped).
         if (u.mask > 0.5) {
-            float4 mk = maskTex.sample(s, st);
+            float4 mk = maskTex.sample(s, vst);   // the mask image lies over the whole movie frame
             float m = dot(mk.rgb, float3(0.2126, 0.7152, 0.0722));   // premultiplied: clear = black
             f *= u.mask > 1.5 ? 1.0 - m : m;
+        }
+        // A Cut's outline (its own picture's coordinates): white inside. It works together with a mask image.
+        if (u.cutm > 0.5) {
+            float4 ck = cutTex.sample(s, st);
+            f *= dot(ck.rgb, float3(0.2126, 0.7152, 0.0722));
         }
         float a = clamp(u.opacity, 0.0, 1.0) * f;
         return float4(c.rgb * a, a);
@@ -196,6 +217,58 @@ final class GPU {
         return tex
     }
 
+    /// The outline of a Cut as a mask picture (white inside), made again when the outline changes.
+    private var cutMasks: [String: (key: String, tex: MTLTexture?)] = [:]
+
+    func cutMask(_ cut: Cut, video: Double) -> MTLTexture? {
+        let key = cut.shapeKey
+        guard !key.isEmpty else { return nil }
+        let full = key + String(format: "|%.3f", cut.aspect(video: video))
+        if let m = cutMasks[cut.id], m.key == full { return m.tex }
+        let a = max(0.05, min(20, cut.aspect(video: video)))
+        let w = a >= 1 ? 1024 : max(16, Int(1024 * a)), h = a >= 1 ? max(16, Int(1024 / a)) : 1024
+        var tex: MTLTexture?
+        if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                               space: CGColorSpaceCreateDeviceRGB(),
+                               bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
+            ctx.setShouldAntialias(true)
+            ctx.setFillColor(CGColor(red: cut.invert ? 1 : 0, green: cut.invert ? 1 : 0, blue: cut.invert ? 1 : 0, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(CGColor(red: cut.invert ? 0 : 1, green: cut.invert ? 0 : 1, blue: cut.invert ? 0 : 1, alpha: 1))
+            for pts in cut.closedPaths {   // every closed path shows (their union); open paths do not cut
+                ctx.addPath(GPU.outline(pts, w: Double(w), h: Double(h)))
+                ctx.fillPath()
+            }
+            if let data = ctx.data {
+                let td = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: w, height: h, mipmapped: false)
+                td.usage = .shaderRead
+                if let t = device.makeTexture(descriptor: td) {
+                    t.replace(region: MTLRegionMake2D(0, 0, w, h), mipmapLevel: 0, withBytes: data, bytesPerRow: w * 4)
+                    tex = t
+                }
+            }
+        }
+        if cutMasks.count > 64 { cutMasks.removeAll() }
+        cutMasks[cut.id] = (full, tex)
+        return tex
+    }
+
+    /// The closed outline (corners are straight, handles make curves) in a w × h picture, top left first.
+    static func outline(_ pts: [CutPoint], w: Double, h: Double) -> CGPath {
+        let path = CGMutablePath()
+        guard pts.count >= 3 else { return path }
+        func P(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * w, y: (1 - y) * h) }
+        path.move(to: P(pts[0].x, pts[0].y))
+        for i in pts.indices {
+            let a = pts[i], b = pts[(i + 1) % pts.count]
+            let c1 = a.hasOut ? P(a.ox!, a.oy!) : P(a.x, a.y)
+            let c2 = b.hasIn ? P(b.ix!, b.iy!) : P(b.x, b.y)
+            path.addCurve(to: P(b.x, b.y), control1: c1, control2: c2)
+        }
+        path.closeSubpath()
+        return path
+    }
+
     /// For the status: false when the mask file is missing or could not be read.
     func maskReady(_ path: String) -> Bool? { masks[path].map { $0.tex != nil } }
 
@@ -220,16 +293,18 @@ final class GPU {
     /// Grid vertices (output x,y + source u,v) for one layer's look.
     func vertices(_ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> MTLBuffer? {
         let N = GPU.N
-        let H = Warp.Homography(Warp.corners(s, viewAspect: viewAspect, videoAspect: videoAspect))
+        let q = Warp.corners(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let H = Warp.Homography(q), P = Warp.Place(s, corners: q, viewAspect: viewAspect)
         let m = s.meshOffsets
         var verts: [SIMD4<Float>] = []
         verts.reserveCapacity((N + 1) * (N + 1))
         for j in 0...N {
             for i in 0...N {
                 let u = Double(i) / Double(N), v = Double(j) / Double(N)
-                let o = Warp.output(s, H, m, u, v)
-                let src = Warp.source(s, videoAspect: videoAspect, u, v)
-                verts.append(SIMD4(Float(o.x), Float(o.y), Float(src.x), Float(src.y)))
+                // The movie fills the layer; position, scale and rotation move the layer on the Screen.
+                let o = P.map(Warp.output(s, H, m, u, v))
+                let c = Warp.canvas(s, u, v)   // the picture's own (u, v): the same, or following a Cut's shape
+                verts.append(SIMD4(Float(o.x), Float(o.y), Float(c.x), Float(c.y)))
             }
         }
         return device.makeBuffer(bytes: verts, length: verts.count * MemoryLayout<SIMD4<Float>>.stride)
@@ -260,6 +335,8 @@ final class FrameSource {
     // Load check: frames shown and frames skipped (a gap larger than one frame in the movie's time).
     private(set) var framesShown = 0
     private(set) var framesDropped = 0
+    /// Start the shown / dropped counts again (the Clear button over the detailed status).
+    func resetCounts() { framesShown = 0; framesDropped = 0 }
     private var lastShown = -1.0
 
     private func count(_ t: Double) {
@@ -348,12 +425,19 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
     /// Supplied by the controller: the layers to draw (back to front) and each clip's frames.
     var layers: () -> [Layer] = { [] }
     var frames: (String) -> FrameSource? = { _ in nil }
+    /// The Cut a layer shows (nil = the whole movie).
+    var cutOf: (Layer) -> Cut? = { _ in nil }
+    /// The Screen's edge blend (nil = none).
+    var blend: () -> EdgeBlend? = { nil }
     private(set) var viewAspect = 16.0 / 9.0
     /// Frames drawn in the last full second (load check).
     private(set) var drawRate = 0.0
     private var drawCount = 0
     private var drawSince = CACurrentMediaTime()
 
+    /// The preview's background behind the layers: 0 black, 1 white, 2 transparency grid.
+    var background = 0
+    private var bgBuffer: (aspect: Double, buf: MTLBuffer)?
     private struct Key: Equatable { var look: DisplaySettings; var view: Double; var video: Double }
     private var buffers: [String: (key: Key, buf: MTLBuffer)] = [:]
 
@@ -373,10 +457,12 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
         if size.height > 0 { viewAspect = Double(size.width / size.height) }
     }
 
-    private func buffer(for l: Layer, video: Double) -> MTLBuffer? {
-        let k = Key(look: l.look, view: viewAspect, video: video)
+    private func buffer(for l: Layer, video: Double, cut: Cut? = nil) -> MTLBuffer? {
+        // The shape of the picture a layer places: the movie, or the part a Cut takes of it.
+        let v = (cut != nil && video > 0) ? cut!.aspect(video: video) : video
+        let k = Key(look: l.look, view: viewAspect, video: v)
         if let c = buffers[l.id], c.key == k { return c.buf }
-        guard let b = GPU.shared?.vertices(l.look, viewAspect: viewAspect, videoAspect: video) else { return nil }
+        guard let b = GPU.shared?.vertices(l.look, viewAspect: viewAspect, videoAspect: v) else { return nil }
         buffers[l.id] = (k, b)
         return b
     }
@@ -388,27 +474,59 @@ final class OutputRenderer: NSObject, MTKViewDelegate {
         drawCount += 1
         if now - drawSince >= 1 { drawRate = Double(drawCount) / (now - drawSince); drawCount = 0; drawSince = now }
         let ls = layers().filter { $0.visible && $0.opacity > 0 }
+        let eb = blend() ?? EdgeBlend()
         var keep: [CVMetalTexture] = []
         enc.setRenderPipelineState(gpu.pipeline)
+        if background > 0 {
+            // A full-view quad first: the default look fills the view when the movie has the view's aspect.
+            if bgBuffer?.aspect != viewAspect, let b = gpu.vertices(DisplaySettings(), viewAspect: viewAspect, videoAspect: viewAspect) { bgBuffer = (viewAspect, b) }
+            if let bg = bgBuffer {
+                var u = [Float](repeating: 0, count: 16)
+                u[8] = Float(8 * (view.window?.backingScaleFactor ?? 2))   // gamma slot: a square's side in pixels
+                u[11] = 1                                                    // opacity
+                u[15] = Float(background)
+                enc.setVertexBuffer(bg.buf, offset: 0, index: 0)
+                enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
+                enc.setFragmentTexture(gpu.blank, index: 0)
+                enc.setFragmentTexture(gpu.blank, index: 1)
+                enc.setFragmentTexture(gpu.blank, index: 2)
+                enc.setFragmentTexture(gpu.blank, index: 3)
+                enc.drawIndexedPrimitives(type: .triangle, indexCount: gpu.indexCount, indexType: .uint32,
+                                          indexBuffer: gpu.indexBuffer, indexBufferOffset: 0)
+            }
+        }
         for l in ls {
             let fs = frames(l.clipID)
             fs?.fetch(now: now)
-            guard let vb = buffer(for: l, video: fs?.aspect ?? 0) else { continue }
+            let cut = cutOf(l)
+            guard let vb = buffer(for: l, video: fs?.aspect ?? 0, cut: cut) else { continue }
             let tex = fs?.mtlTexture
             let chroma = fs?.mtlChroma
             if let t = fs?.texture { keep.append(t) }
             if let t = fs?.chromaTexture { keep.append(t) }
             let s = l.look
+            // A Cut's outline and a layer's own mask image both apply (Akira 2026-12-04: the Cut must show
+            // even when the layer has a mask image).
+            let cutTex = cut.flatMap { gpu.cutMask($0, video: fs?.aspect ?? 0) }
             let maskTex = l.mask.flatMap { gpu.mask($0) }
-            var u: [Float] = [Float(s.cropL), Float(s.cropR), Float(s.cropT), Float(s.cropB),
-                              Float(s.blendL), Float(s.blendR), Float(s.blendT), Float(s.blendB),
-                              Float(s.blendGamma), s.showGrid ? 1 : 0, tex == nil ? 0 : 1, Float(l.opacity),
-                              chroma == nil ? 0 : (fs?.yuvMatrix ?? 0), maskTex == nil ? 0 : (l.maskInvert ? 2 : 1), 0, 0]
+            let reg: [Float] = cut.map { [Float($0.x), Float($0.y), Float($0.w), Float($0.h)] } ?? [0, 0, 1, 1]
+            let maskMode: Float = maskTex == nil ? 0 : (l.maskInvert ? 2 : 1)
+            let yuv: Float = chroma == nil ? 0 : (fs?.yuvMatrix ?? 0)
+            let hasTex: Float = tex == nil ? 0 : 1
+            let grid: Float = s.showGrid ? 1 : 0
+            var u = [Float](repeating: 0, count: 24)
+            u[0] = Float(s.cropL); u[1] = Float(s.cropR); u[2] = Float(s.cropT); u[3] = Float(s.cropB)
+            u[4] = Float(eb.l); u[5] = Float(eb.r); u[6] = Float(eb.t); u[7] = Float(eb.b)
+            u[8] = Float(eb.gamma); u[9] = grid; u[10] = hasTex; u[11] = Float(l.opacity)
+            u[12] = yuv; u[13] = maskMode; u[14] = Float(s.feather); u[15] = 0
+            u[16] = reg[0]; u[17] = reg[1]; u[18] = reg[2]; u[19] = reg[3]
+            u[20] = cutTex == nil ? 0 : 1
             enc.setVertexBuffer(vb, offset: 0, index: 0)
             enc.setFragmentBytes(&u, length: u.count * 4, index: 0)
             enc.setFragmentTexture(tex ?? gpu.blank, index: 0)
             enc.setFragmentTexture(chroma ?? gpu.blank, index: 1)
             enc.setFragmentTexture(maskTex ?? gpu.blank, index: 2)
+            enc.setFragmentTexture(cutTex ?? gpu.blank, index: 3)
             enc.drawIndexedPrimitives(type: .triangle, indexCount: gpu.indexCount, indexType: .uint32,
                                       indexBuffer: gpu.indexBuffer, indexBufferOffset: 0)
         }

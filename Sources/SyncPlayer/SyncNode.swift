@@ -46,17 +46,47 @@ final class SyncNode {
     private(set) var errorEMA: Double = 0
     private(set) var resyncCount = 0
     private(set) var loopCount = 0
+    /// Loop starts that used the early-read player (warm) and ones that had to seek at the loop point (cold).
+    private(set) var warmStarts = 0
+    private(set) var coldStarts = 0
+    /// Start jumps and loops again from 0 (the Clear button over the detailed status).
+    func resetCounts() { resyncCount = 0; loopCount = 0; warmStarts = 0; coldStarts = 0 }
     private(set) var lastError: Double = 0
     private var endObservers: [NSObjectProtocol] = []
+    /// Muted players get their audio tracks disabled, not just isMuted: a muted AVPlayer still runs
+    /// an AudioQueue and starts/stops it at every loop. With many clips ending together, those
+    /// stops and the main thread reading currentTime deadlocked inside MediaToolbox (Pro, 2026-11-25).
+    private(set) var muted: Bool
+    private var audioApplied = false
+    /// Item timebases, taken once when ready (reading item.timebase each tick is avoidable).
+    private var timebases: [CMTimebase?] = []
+    /// A player to pause a little after a loop handover (local host time), so the audible clip's
+    /// audio stop does not land in the same moment as the new player's start.
+    private var pendingPause: (index: Int, at: Double)?
+    /// The idle player already waits at 0 with its first frames read (prepareIdle), so the loop
+    /// point only starts it (Akira 2026-11-26: "ループの変わり目をキャッシュするのは？").
+    private var idleReady = [false, false]
+    /// Bumped whenever a player is moved, so a late seek / preroll answer is ignored.
+    private var idleGen = [0, 0]
+    /// Delay before preparing, spread over clips so they don't all read at the same moment.
+    /// A fixed hash of the path (FNV-1a), the same on every launch and Mac (check 71 L4).
+    private lazy var prepareSpread: Double = {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in url.path.utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return Double(h % 1000) / 1000 * 0.4
+    }()
 
     init(url: URL, muted: Bool) {
         self.url = url
+        self.muted = muted
         var ps: [AVPlayer] = [], its: [AVPlayerItem] = []
         for _ in 0..<2 {
             let it = AVPlayerItem(url: url)
             let p = AVPlayer(playerItem: it)
             p.automaticallyWaitsToMinimizeStalling = false
-            p.actionAtItemEnd = .pause
+            // Not .pause: a player stopping by itself at its end stops its audio in the same moment
+            // the other player starts at the loop point. tick() pauses it 0.3 s after the handover.
+            p.actionAtItemEnd = .none
             p.isMuted = muted
             // Run playback on the host clock (the same clock the schedule uses), not the audio
             // device clock. Otherwise every player slowly drifts from the schedule (~1 ms / 90 s on Air).
@@ -169,14 +199,45 @@ final class SyncNode {
 
     /// Schedule the idle player to start at 0 at the loop point (local host time).
     private func arm(loopAt at: Double) {
-        players[1 - active].setRate(1.0, time: .zero,
-                                    atHostTime: CMTime(seconds: at, preferredTimescale: 1_000_000_000))
+        if pendingPause?.index == 1 - active { pendingPause = nil }
+        let i = 1 - active
+        // Already at 0 with its first frames read: start where it is, without seeking again. Only the
+        // flag is used: any move of the player bumps idleGen and clears it, and currentTime() on the
+        // main thread is what froze playback on 11/25 (check 71 M1).
+        let warm = idleReady[i]
+        let from: CMTime = warm ? .invalid : .zero
+        if warm { warmStarts += 1 } else { coldStarts += 1 }
+        idleReady[i] = false; idleGen[i] += 1
+        players[i].setRate(1.0, time: from,
+                           atHostTime: CMTime(seconds: at, preferredTimescale: 1_000_000_000))
         armedAt = at
+    }
+
+    /// Seek the idle player back to 0 and read its first frames now, well before the next loop point.
+    private func prepareIdle(_ i: Int) {
+        idleReady[i] = false; idleGen[i] += 1
+        let gen = idleGen[i], p = players[i]
+        DispatchQueue.main.asyncAfter(deadline: .now() + prepareSpread) { [weak self] in
+            guard let self, self.idleGen[i] == gen, i != self.active, self.armedAt == nil, p.rate == 0 else { return }
+            p.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] done in
+                guard done else { return }
+                DispatchQueue.main.async {
+                    guard let self, self.idleGen[i] == gen, p.rate == 0, p.status == .readyToPlay else { return }
+                    p.preroll(atRate: 1.0) { ok in
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, self.idleGen[i] == gen else { return }
+                            self.idleReady[i] = ok
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func disarm() {
         if armedAt != nil { players[1 - active].pause() }
         armedAt = nil
+        idleReady = [false, false]; idleGen[0] += 1; idleGen[1] += 1
     }
 
     func stop() {
@@ -186,10 +247,54 @@ final class SyncNode {
         endObservers = []
     }
 
-    func setMuted(_ m: Bool) { players.forEach { $0.isMuted = m } }
+    /// Volume (0...1) and output device (CoreAudio unique ID; nil = system default) of this clip's sound.
+    func setOutput(volume: Double, deviceUID: String?) {
+        for p in players {
+            p.volume = Float(min(1, max(0, volume)))
+            if p.audioOutputDeviceUniqueID != deviceUID { p.audioOutputDeviceUniqueID = deviceUID }
+        }
+    }
+
+    func setMuted(_ m: Bool) {
+        muted = m
+        players.forEach { $0.isMuted = m }
+        applyAudio()
+    }
+
+    /// Enable the audio tracks only on the clip that plays sound. Item tracks exist once the item
+    /// is ready, so tick() calls this once then.
+    private func applyAudio() {
+        guard items.allSatisfy({ $0.status == .readyToPlay }) else { return }
+        // Tracks can still be empty right after ready: try again on the next tick then.
+        guard items.allSatisfy({ !$0.tracks.isEmpty }) else { return }
+        audioApplied = true
+        for it in items {
+            for t in it.tracks where t.assetTrack?.mediaType == .audio && t.isEnabled == muted {
+                t.isEnabled = !muted
+            }
+        }
+    }
+
+    /// Media time of the active player (s).
+    var position: Double { mediaTime(active) }
+
+    /// Media time of a player read from its item's timebase. AVPlayer.currentTime() takes the
+    /// player's internal lock, which audio stops at the clip's end also hold; the timebase does not.
+    private func mediaTime(_ i: Int) -> Double {
+        if timebases.count != items.count || timebases[i] == nil { timebases = items.map(\.timebase) }
+        if let tb = timebases[i] { return CMTimebaseGetTime(tb).seconds }
+        return players[i].currentTime().seconds
+    }
 
     func tick() {
         guard ready, let s = schedule, clockOffset() != nil else { return }
+        if !audioApplied { applyAudio() }
+        // The delayed stop after a loop handover runs whatever the state (stopped, resync...).
+        if let pp = pendingPause, hostNow() >= pp.at {
+            pendingPause = nil
+            if pp.index != active && players[pp.index].rate != 0 { players[pp.index].pause() }
+            if pp.index != active { prepareIdle(pp.index) }
+        }
         if s.epoch != activeEpoch { activeEpoch = s.epoch; needsResync = true }
 
         if !s.playing {
@@ -211,7 +316,9 @@ final class SyncNode {
         if let at = armedAt, now >= at + 0.005 {
             let old = active
             active = 1 - active
-            players[old].pause()
+            // Do not stop the old player in the same moment the new one starts (with sound, both
+            // touch the audio queue together). A clip that reached its end has stopped by itself.
+            pendingPause = (old, now + 0.3)
             armedAt = nil
             loopCount += 1
             settleUntil = now + 0.1
@@ -236,7 +343,7 @@ final class SyncNode {
         // Compare with where the media should be at the moment it was read (reading takes time;
         // comparing with the tick's start would bias the error positive).
         let t0 = hostNow()
-        let actual = player.currentTime().seconds
+        let actual = mediaTime(active)
         let t1 = hostNow()
         guard let want = loopPosition(atLocal: (t0 + t1) / 2), !holding(want) else { return }
         var err = actual - want
@@ -256,6 +363,7 @@ final class SyncNode {
     /// the schedule says for that moment.
     func resync() {
         disarm()
+        prepareIdle(1 - active)   // read the next loop's first frames early here too
         var startLocal = hostNow() + lead
         // If the schedule starts later than that (play / jump announce ~0.3 s ahead),
         // start exactly at the scheduled moment instead of playing early.
