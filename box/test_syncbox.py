@@ -1,9 +1,11 @@
 """Tests for syncbox.py without mpv: a simulated player on a virtual clock, and a master and a
 follower talking over this machine's UDP. Run: python3 -m unittest box/test_syncbox.py"""
 
+import hashlib
 import json
 import os
 import shutil
+import socket
 import sys
 import tempfile
 import threading
@@ -1059,6 +1061,108 @@ class ScreenWaitTests(unittest.TestCase):
     def test_no_wait_without_drm_output(self):
         d = self.sysfs(card1_HDMI_A_1="disconnected")
         self.assertTrue(sb.wait_for_screen({"mpvArgs": ["--vo=null"]}, threading.Event(), d))
+
+
+def a_show(**seats):
+    """seats: name -> list of screens, each a list of (movie, visible) from back to front."""
+    names = sorted({m for screens in seats.values() for sc in screens for m, _ in sc})
+    return {"clips": [{"id": "c" + str(i), "path": n} for i, n in enumerate(names)],
+            "seats": [{"name": s, "outputs": [{"layers": [{"clipID": "c" + str(names.index(m)), "visible": v}
+                                                          for m, v in sc]} for sc in screens]}
+                      for s, screens in seats.items()]}
+
+
+class SeatTests(unittest.TestCase):
+    def folder(self, *files):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        for n in files:
+            with open(os.path.join(d, n), "w") as f:
+                f.write("x")
+        return d
+
+    def keeper(self, d, show, seat=None, **kw):
+        return sb.SeatKeeper(os.path.join(d, "seat-state.json"), d, seat, fetch=lambda ref: show, **kw)
+
+    def test_the_front_visible_layer_of_the_first_screen_with_one(self):
+        show = a_show(A=[[("back.mp4", True), ("front.mp4", True), ("hidden.mp4", False)]],
+                      B=[[("hidden.mp4", False)], [("second.mp4", True)]], C=[[]])
+        self.assertEqual(sb.seat_movie(show, "A"), "front.mp4")
+        self.assertEqual(sb.seat_movie(show, "B"), "second.mp4")
+        self.assertIsNone(sb.seat_movie(show, "C"))
+        self.assertIsNone(sb.seat_movie(show, "nope"))
+        self.assertIsNone(sb.seat_movie({"seats": 3}, "A"))
+
+    def test_an_assigned_seat_changes_the_movie_and_is_remembered(self):
+        d = self.folder("a.mp4", "b.mp4")
+        show = a_show(A=[[("a.mp4", True)]], B=[[("b.mp4", True)]])
+        ref = ("h", 1, "r1", 10)
+        k = self.keeper(d, show)
+        self.assertIsNone(k.step("a.mp4", None, ref))          # no seat: the movie stays
+        self.assertEqual(k.step("a.mp4", "B", ref), "b.mp4")
+        again = self.keeper(d, show)
+        self.assertEqual((again.seat, again.movie), ("B", "b.mp4"))
+        self.assertIsNone(again.step("b.mp4", None, ref))
+
+    def test_a_movie_not_here_yet_is_asked_for_first(self):
+        d = self.folder("a.mp4")
+        k = self.keeper(d, a_show(B=[[("b.mp4", True)]]))
+        self.assertIsNone(k.step("a.mp4", "B", ("h", 1, "r1", 10)))
+        self.assertEqual(k.pending, "b.mp4")
+        with open(os.path.join(d, "b.mp4"), "w") as f:
+            f.write("x")
+        self.assertEqual(k.step("a.mp4", "B", ("h", 1, "r1", 10)), "b.mp4")
+        self.assertIsNone(k.pending)
+
+    def test_an_unreadable_movie_is_not_changed_to(self):
+        d = self.folder("a.mp4", "b.mp4")
+        k = self.keeper(d, a_show(B=[[("b.mp4", True)]]), readable=lambda p: False)
+        self.assertIsNone(k.step("a.mp4", "B", ("h", 1, "r1", 10)))
+        self.assertIsNone(k.movie)
+
+    def test_changed_settings_win_over_what_was_kept(self):
+        d = self.folder()
+        k = self.keeper(d, {}, seat="A")
+        k.step("a.mp4", "B", None)
+        self.assertEqual(self.keeper(d, {}, seat="A").seat, "B")
+        self.assertEqual(self.keeper(d, {}, seat="C").seat, "C")
+
+    def test_the_ping_says_the_seat_or_that_none_is_chosen(self):
+        seat = [None]
+        r = sb.make_report(name="box-1", file_label="a.mp4", seat=lambda: seat[0], version="v",
+                           stats=lambda: (None, True), power=lambda: None)
+        self.assertEqual((r().get("seat"), r().get("sc")), (None, False))
+        seat[0] = "B"
+        self.assertEqual((r().get("seat"), r().get("sc")), ("B", None))
+
+    def test_the_show_is_fetched_and_checked(self):
+        body = json.dumps(a_show(A=[[("a.mp4", True)]])).encode()
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen()
+        self.addCleanup(srv.close)
+
+        def serve():
+            for _ in range(2):
+                c, _a = srv.accept()
+                with c:
+                    c.recv(1000)
+                    c.sendall(b"HTTP/1.0 200 OK\r\nContent-Length: %d\r\n\r\n" % len(body) + body)
+        threading.Thread(target=serve, daemon=True).start()
+        port = srv.getsockname()[1]
+        rev = hashlib.sha256(body).hexdigest()[:16]
+        self.assertEqual(sb.seat_movie(sb.fetch_show(("127.0.0.1", port, rev, len(body))), "A"), "a.mp4")
+        self.assertIsNone(sb.fetch_show(("127.0.0.1", port, "0" * 16, len(body))))
+
+    def test_the_follower_reads_its_seat_and_the_show_from_the_beacon(self):
+        reader = sb.Reader()
+        f = sb.Follower(reader, sb.Timeline(), file_label="a.mp4", name="box-1")
+        self.addCleanup(f.stop)
+        beacon = {"k": "b", "mid": "m", "since": 1.0, "s": sb.Schedule(1, False, 0.0, 0.0, 20.0).to_json(),
+                  "sa": {"box-1": "B", "other": "A"}, "sh": {"id": "x", "rev": "r1", "size": 10, "port": 47802}}
+        f._on_beacon(sb.encode(beacon), ("192.0.2.1", 1), sb.host_now())
+        self.assertEqual(f.assigned, "B")
+        self.assertEqual(f.show, ("192.0.2.1", 47802, "r1", 10))
 
 
 if __name__ == "__main__":

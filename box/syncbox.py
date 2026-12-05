@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import glob
+import hashlib
 import json
 import math
 import os
@@ -270,7 +271,123 @@ def peer_info(m: dict, address: str, at: float) -> dict:
             "warn": text("warn", 60), "file": text("file", 80), "seat": text("seat", 40), "at": at}
 
 
-def make_report(*, name: str, file_label: str, seat: Optional[str], version: str,
+# ---------------------------------------------------------------- the box's seat (docs/protocol.md `sa`, "Show sharing")
+
+SHOW_LIMIT = 1 << 20
+
+
+def seat_movie(show: dict, seat: str) -> Optional[str]:
+    """The movie the box plays for a seat: the box shows one movie full screen, so it takes the frontmost
+    visible layer (layers are drawn in array order, the last in front) of the seat's first screen that
+    has one. None when the show has no such seat or the seat shows no movie."""
+    try:
+        clips = {c["id"]: c["path"] for c in show["clips"]}
+        for st in show["seats"]:
+            if st.get("name") != seat:
+                continue
+            for out in st.get("outputs", []):
+                for layer in reversed(out.get("layers", [])):
+                    if layer.get("visible", True) and layer.get("opacity", 1) > 0 and layer.get("clipID") in clips:
+                        name = os.path.basename(str(clips[layer["clipID"]]))
+                        return name if footage.valid_name(name) else None
+    except (KeyError, TypeError, AttributeError):
+        return None
+    return None
+
+
+def fetch_show(ref: tuple, timeout: float = 5.0) -> Optional[dict]:
+    """The master's show from `GET /show`, checked against the beacon's `sh`; None when it fails.
+    ref: (host, port, rev, size)."""
+    host, port, rev, size = ref
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(b"GET /show HTTP/1.0\r\n\r\n")
+            data = b""
+            while len(data) <= SHOW_LIMIT + 4096:
+                chunk = s.recv(65536)
+                if not chunk:
+                    break
+                data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        if b" 200 " not in head.split(b"\r\n", 1)[0] + b" " or len(body) != size:
+            return None
+        if hashlib.sha256(body).hexdigest()[:16] != rev:
+            return None
+        show = json.loads(body)
+        return show if isinstance(show, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+class SeatKeeper:
+    """Which seat this box has (from the settings, or given by the master) and so which movie it plays.
+    Kept in a small file, so the box comes back to the same seat after a restart."""
+
+    def __init__(self, path: str, directory: str, config_seat: Optional[str], *, fixed_movie: bool = False,
+                 fetch: Callable[[tuple], Optional[dict]] = fetch_show,
+                 readable: Callable[[str], bool] = lambda p: True) -> None:
+        self.path, self.directory, self.config_seat = path, directory, config_seat
+        self.fixed_movie = fixed_movie          # a sequence: the seat is reported, the movies stay
+        self.fetch, self.readable = fetch, readable
+        saved: dict = {}
+        try:
+            with open(path) as f:
+                saved = json.load(f)
+            if not isinstance(saved, dict) or saved.get("configSeat") != config_seat:
+                saved = {}                      # the settings were changed since: they win
+        except (OSError, ValueError):
+            saved = {}
+        self.seat: Optional[str] = saved.get("seat") or config_seat
+        movie = saved.get("movie")
+        self.movie: Optional[str] = movie if isinstance(movie, str) and footage.valid_name(movie) else None
+        self.pending: Optional[str] = None      # the seat's movie, not here yet (to be fetched)
+        self.rev: Optional[str] = None
+        self.show: Optional[dict] = None
+        self.refused: Optional[str] = None
+
+    def save(self) -> None:
+        try:
+            with open(self.path + ".tmp", "w") as f:
+                json.dump({"seat": self.seat, "movie": self.movie, "configSeat": self.config_seat}, f)
+            os.replace(self.path + ".tmp", self.path)
+        except OSError as e:
+            log("could not keep the seat:", e)
+
+    def step(self, playing: str, assigned: Optional[str], ref: Optional[tuple]) -> Optional[str]:
+        """Take in what the master says; the file name of the movie to change to, when there is one and it
+        is here."""
+        if assigned and assigned != self.seat:
+            self.seat = assigned
+            log(f"seat: {assigned} (given by the master)")
+            self.save()
+        if ref is not None and ref[2] != self.rev:
+            show = self.fetch(ref)
+            if show is not None:
+                self.rev, self.show = ref[2], show
+        want = seat_movie(self.show, self.seat) if self.show and self.seat and not self.fixed_movie else None
+        if want is None or want == playing:
+            self.pending = None
+            return None
+        path = os.path.join(self.directory, want)
+        if not os.path.isfile(path):
+            if self.pending != want:
+                log(f"seat {self.seat} shows {want}, which is not here yet")
+            self.pending = want
+            return None
+        self.pending = None
+        if not self.readable(path):
+            if self.refused != want:
+                self.refused = want
+                log(f"seat {self.seat} shows {want}, which cannot be read: keeping {playing}")
+            return None
+        self.movie = want
+        self.save()
+        log(f"seat {self.seat} shows {want}: starting again with it")
+        return want
+
+
+def make_report(*, name: str, file_label: str, seat, version: str,
                 stats: Callable[[], tuple], power: Callable[[], Optional[list]],
                 extra_warn: Callable[[], Optional[str]] = lambda: None) -> Callable[[], dict]:
     """The fields a follower adds to its ping, so the master's Setup list and Seat Map can show it.
@@ -303,8 +420,11 @@ def make_report(*, name: str, file_label: str, seat: Optional[str], version: str
             msg["err"] = round(offset, 3)
         if warn:
             msg["warn"] = warn
-        if seat:
-            msg["seat"] = seat
+        current = seat() if callable(seat) else seat
+        if current:
+            msg["seat"] = current
+        elif callable(seat):
+            msg["sc"] = False          # no seat chosen yet: the master may give one
         return msg
 
     return report
@@ -490,7 +610,10 @@ class Follower:
 
     def __init__(self, reader: Reader, timeline: Timeline, *, file_label: str,
                  provisional_offset: Optional[float] = None,
-                 report: Optional[Callable[[], dict]] = None) -> None:
+                 report: Optional[Callable[[], dict]] = None, name: Optional[str] = None) -> None:
+        self.name = name          # this box's name, to find its seat in the beacon's `sa`
+        self.assigned: Optional[str] = None
+        self.show: Optional[tuple] = None         # (master address, port, rev, size) from `sh`
         self.reader = reader
         self.report = report      # what to tell the master about this box (see make_report)
         self.timeline = timeline
@@ -557,6 +680,15 @@ class Follower:
                 self.generation_start = self.ping_id
                 log("following master", m.get("name") or addr[0])
             self.last_beacon = now
+            sa = m.get("sa")
+            seat = sa.get(self.name) if isinstance(sa, dict) and self.name else None
+            self.assigned = seat[:40] if isinstance(seat, str) and seat else None
+            sh = m.get("sh")
+            if isinstance(sh, dict) and isinstance(sh.get("rev"), str) and isinstance(sh.get("port"), int) \
+                    and 0 < sh["port"] < 65536 and isinstance(sh.get("size"), int) and 0 < sh["size"] <= SHOW_LIMIT:
+                self.show = (addr[0], sh["port"], sh["rev"], sh["size"])
+            else:
+                self.show = None
             self.master_addr = (addr[0], CLOCK_PORT)
             self.master_name = m.get("name") if isinstance(m.get("name"), str) else None
             self.master_file = m.get("file") if isinstance(m.get("file"), str) else None
@@ -1621,6 +1753,14 @@ def main(argv=None) -> int:
         return 2
     if seq:
         movie = seq[0]
+    # The seat: kept next to the settings (else next to the movie). A seat the box had chosen a movie
+    # for before brings that movie back.
+    movie_dir = os.path.dirname(os.path.abspath(os.path.expanduser(movie)))
+    state_dir = os.path.dirname(os.path.abspath(os.path.expanduser(args.config))) if args.config else movie_dir
+    keeper = SeatKeeper(os.path.join(state_dir, "seat-state.json"), movie_dir, o["seat"],
+                        fixed_movie=bool(seq), readable=lambda p: bool(probe_duration(p)))
+    if not seq and keeper.movie and os.path.isfile(os.path.join(movie_dir, keeper.movie)):
+        movie = os.path.join(movie_dir, keeper.movie)
     names = [os.path.basename(x) for x in seq] if seq else [os.path.basename(movie)]
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
@@ -1702,7 +1842,8 @@ def main(argv=None) -> int:
                 ctl.reload_pending = True
                 log(f"{name} was replaced: it is opened again at the next loop point")
 
-        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)), lambda: list(names),
+        fetcher = footage.Fetcher(os.path.dirname(os.path.abspath(movie)),
+                                  lambda: list(names) + ([keeper.pending] if keeper.pending else []),
                                   fetch_all=o["fetchAll"], limit_mbps=float(o["fetchMBps"]),
                                   reserve=int(o["fetchReserveMB"]) * 1024 * 1024,
                                   playing=playing, on_replaced=replaced, log=log)
@@ -1719,7 +1860,7 @@ def main(argv=None) -> int:
             out["files"] = fetcher.snapshot()
         return out or None
 
-    report = make_report(name=o["name"], file_label=label, seat=o["seat"],
+    report = make_report(name=o["name"], file_label=label, seat=lambda: keeper.seat,
                          version=f"syncbox-{VERSION}", stats=current_error,
                          power=lambda: system.read().get("power"),
                          extra_warn=fetcher.warn if fetcher is not None else (lambda: None))
@@ -1740,7 +1881,7 @@ def main(argv=None) -> int:
             return
         node.stop()
         role["node"] = Follower(reader, timeline, file_label=label, provisional_offset=0.0,
-                                report=report)
+                                report=report, name=o["name"])
         log("now a follower")
 
     if o["role"] == "master":
@@ -1749,7 +1890,7 @@ def main(argv=None) -> int:
             time.sleep(0.3)
             role["node"].play()
     else:
-        role["node"] = Follower(reader, timeline, file_label=label, report=report)
+        role["node"] = Follower(reader, timeline, file_label=label, report=report, name=o["name"])
 
     # The common loop can be longer than this movie: then mpv must not loop by itself.
     def watch_loop_mode():
@@ -1765,6 +1906,21 @@ def main(argv=None) -> int:
             stop.wait(0.5)
 
     threading.Thread(target=watch_loop_mode, daemon=True, name="loop-mode").start()
+
+    start_again = threading.Event()
+
+    def watch_seat():
+        while not stop.wait(1.0):
+            node = role["node"]
+            if not isinstance(node, Follower) or not node.master_alive:
+                continue
+            with node.lock:
+                assigned, ref = node.assigned, node.show
+            if keeper.step(os.path.basename(movie), assigned, ref):
+                start_again.set()
+                stop.set()
+
+    threading.Thread(target=watch_seat, daemon=True, name="seat").start()
 
     ctl = Controller(timeline, player, pos_bias=o["posBias"], seam=o["seam"])
     ctl_holder["ctl"] = ctl
@@ -1817,6 +1973,9 @@ def main(argv=None) -> int:
     if web is not None:
         web.stop()
     mpv.close()
+    if start_again.is_set() and argv is None:        # the seat's movie changed: the same box, started afresh
+        sys.stdout.flush()
+        os.execv(sys.executable, [sys.executable] + sys.argv)
     return 0
 
 
