@@ -41,7 +41,7 @@ struct ScreensPanel: View {
                     .menuStyle(.borderlessButton).fixedSize()
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
                 if model.isViewingOtherSeat {
-                    Text(L("編集中（再生はこの Mac の Seat）", "editing (this Mac plays its own seat)")).font(.caption2.weight(.semibold)).foregroundColor(.orange)
+                    SeatTag(model: model)
                     Button { model.viewSeat(nil) } label: { Text(L("この Mac の Seat に戻る", "Back to this Mac's seat")).font(.caption2) }
                         .buttonStyle(.link)
                 }
