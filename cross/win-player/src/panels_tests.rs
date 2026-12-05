@@ -306,12 +306,11 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
 #[test]
 fn new_show_and_clear_show_ask_first() {
     let mut u = Ui2::new();
-    u.prefs.left_tab = 1;
     u.frame(vec![]);
     u.frame(vec![]);
     for (glyph, then) in [(I_CLEAR_SHOW, Action::ClearShow), (I_NEW_SHOW, Action::NewShow)] {
         let at = u.find_all(glyph);
-        assert_eq!(at.len(), 2, "at the top and under Layers");
+        assert_eq!(at.len(), 2, "at the top and under Layers: {at:?}");
         for p in at {
             u.edit.question = None;
             u.click(p);
