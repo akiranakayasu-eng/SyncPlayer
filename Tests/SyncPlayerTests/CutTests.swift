@@ -471,7 +471,7 @@ final class EditOtherSeatTests: XCTestCase {
         m.isMaster = true
         XCTAssertNil(m.editingBeacon, "own seat: nothing to say")
         m.viewSeat("sB")
-        XCTAssertEqual(m.editingBeacon, ["B", "o3"])
+        XCTAssertEqual(m.editingBeacon, ["B", "o3", "l4"], "the screen and the layer it has selected")
         m.viewSeat(nil)
         XCTAssertNil(m.editingBeacon)
 
@@ -487,6 +487,16 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(f.selectedOutput, "o3", "another seat's screen is not selected here")
         f.applyEditing(["B", "o4"])
         XCTAssertEqual(f.selectedOutput, "o4")
+        // the layer follows too (a layer of that screen), once per new choice
+        var l5 = Layer(clipID: "c1"); l5.id = "l5"
+        f.show.seats[1].outputs[1].layers.append(l5)
+        f.applyEditing(["B", "o4", "l5"])
+        XCTAssertEqual(f.selectedLayer, "l5")
+        f.selectedLayer = nil
+        f.applyEditing(["B", "o4", "l5"])
+        XCTAssertNil(f.selectedLayer, "a layer picked by hand stays until the master picks another")
+        f.applyEditing(["B", "o4", "nope"])
+        XCTAssertNil(f.selectedLayer, "a layer this Mac does not have is ignored")
         f.selectedOutput = "o3"
         f.applyEditing(["B", "o4"])
         XCTAssertEqual(f.selectedOutput, "o3", "a screen picked by hand stays until the master picks another")
