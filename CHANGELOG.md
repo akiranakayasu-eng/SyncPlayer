@@ -53,6 +53,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: 「映像を替える」でレイヤーの Cut も残す**（Mac の #183 と同じ）: 替え先に Cut が無く、ほかのレイヤーも使っていなければその映像に Cut を写す。そうでなければ同じファイルの Footage 項目をもう 1 つ作ってそこへ写し、ほかのレイヤーは変わらない。Cut の無いレイヤーは替え先の Cut を使う（1 映像 1 Cut は保つ）。
+- **Mac: Cut 編集窓に再生位置のバーを出した**（Akira さんの依頼）。ツールバーの下に、位置の数字（押して打てる）・バー（ドラッグで動かせる）・映像の長さ。独立再生の再生・最初に戻るボタンと連動し、全体やフォロワーには何も送らない。 The Cut editor has a play-position bar: the time as a number (click and type), a bar to drag and the movie's length; it goes with the window's own play / back buttons and sends nothing to the show or the followers.
 - **Mac: 「映像を替える…」でレイヤーの Cut が保たれる**（Akira さん「Cut もプロパティでは？」）。位置・拡大・四隅・メッシュと同じく、替えても Cut はレイヤーに残る。替え先に Cut が無くほかのレイヤーも使っていなければ、その映像に Cut を写す。そうでなければ、同じ映像の項目を Footage にもう 1 つ作ってそこに写す（ほかのレイヤーは変わらない）。Cut の無いレイヤーは、替え先の Cut を使う。 Replace Clip now keeps the layer's Cut like every other property: it is copied onto the new movie when that has none (and nobody else shows it), otherwise onto a copy of the movie's Footage entry; a layer without a Cut takes the new movie's.
 - **Mac: Layers 右クリック「映像を替える…」で、そのレイヤーを先に選ぶようにした**。前は選び直さないため、右の Properties には前から選んでいた別のレイヤーの値が出たままで、「プロパティが消えた」ように見えた（位置・拡大・回転・四隅・メッシュ・不透明度は替えても保たれる）。Right-click → "Replace Clip…" now selects that layer first; before, Properties kept showing the previously selected layer, which looked like the properties were lost.
 - **Windows: 別の Seat の Screen をここで編集できるようにした**（Mac の #148・#173 と同じ）: Seat が 2 つ以上あると Screens の見出しに「Seat ▾」が出る。別の Seat を選ぶと、その Seat の Screen が一覧とプレビューに出て、レイヤー・プロパティ・Cut・マスクをここで直せる（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま。Display・全画面・Screen の追加・削除・名前変更は自分の Seat のときだけ。「この PC の Seat に戻る」で戻る。
@@ -164,6 +165,7 @@ For exhibitions with many Macs.
 
 - **Seat ごとの音量と出力先**（Akira さんの決定 2026-12-02）: Seat に `audioVolume`（0〜1、無いときは 1）と `audioDevice`（出力デバイス。無いときはシステムの出力）を足した。Mac は音声欄の横のスライダーと出力先メニュー（`AVPlayer.volume` / `audioOutputDeviceUniqueID`、デバイスは CoreAudio の UID）、Windows は同じ欄のスライダーと出力先の選択（デバイス名）。その PC に無いデバイスを指すショーはシステムの出力で鳴る。iOS は OS が出力先を決めるので対象外。古い版は 2 つの項目を読み飛ばす。Mac はまだ手元でビルドしていない（実機で確認が要る）。
 - **別の Seat の Screen を、この Mac の Seat のまま編集できる（段階 2、Layers・プロパティ）**（Akira さんの依頼 2026-12-04、Mac）: Screens の見出しで別の Seat（例 B）を選ぶと、B の Screen のレイヤー一覧・位置・四隅・メッシュ・Cut・マスクなどの編集が、B の中身に書き込まれる。再生とプロジェクターの出力は、この Mac の Seat のまま変わらない。見出しに「編集中」と出る。Display・全画面・Screen の追加と削除は、この Mac の窓に関わるので、自分の Seat を選んでいるときだけ。まだ手元でビルドしていない（CI で確認）。
+- **別の Seat を編集中、Footage から足した映像が Master の Preview に出ない不具合を直した**（Akira さんの報告 2026-12-05、Mac）: Master は自分の Seat の映像しか読み込んでいなかったため、B だけが使う映像の絵が Master に無かった。見ている Seat の映像も読み込む（再生の時間や誤差には数えない）。レイヤー追加・Footage の追加・ドラッグの経路を自動テストで固めた（E-1〜E-4）。まだ手元でビルドしていない（CI で確認）。
 
 ## v0.3.9（2026-12-02）
 
