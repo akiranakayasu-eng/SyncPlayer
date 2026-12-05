@@ -1451,12 +1451,63 @@ def screen_connected(sysfs: str = "/sys/class/drm") -> bool:
     return not states or any(x != "disconnected" for x in states)
 
 
+def draws_to_screen(o: dict) -> bool:
+    """mpv draws straight to the screen (DRM)."""
+    return any(a in ("--gpu-context=drm", "--vo=drm") for a in o["mpvArgs"])
+
+
+def connected_screens(sysfs: str = "/sys/class/drm") -> dict:
+    """The screens plugged in now: connector name -> a digest of what the screen says about itself (EDID)."""
+    found = {}
+    for path in glob.glob(os.path.join(sysfs, "card*-*", "status")):
+        folder = os.path.dirname(path)
+        try:
+            with open(path) as f:
+                if f.read().strip() != "connected":
+                    continue
+        except OSError:
+            continue
+        try:
+            with open(os.path.join(folder, "edid"), "rb") as f:
+                edid = f.read()
+        except OSError:
+            edid = b""
+        found[os.path.basename(folder)] = hashlib.sha256(edid).hexdigest()
+    return found
+
+
+class ScreenWatch:
+    """Tells when the screen was changed or plugged in again, so the picture has to be opened again: mpv
+    keeps the display mode of the screen it started with. A change counts when it has stayed the same for
+    a few looks; while nothing is plugged in, the box just goes on."""
+
+    def __init__(self, start: dict, settle: int = 3, gone: int = 2) -> None:
+        self.start, self.settle, self.gone = start, settle, gone
+        self.empty = self.same = 0
+        self.unplugged = False
+        self.last: Optional[dict] = None
+
+    def step(self, now: dict) -> bool:
+        if not now:
+            self.empty += 1
+            self.same = 0
+            self.unplugged = self.unplugged or self.empty >= self.gone
+            return False
+        self.empty = 0
+        if now == self.start and not self.unplugged:
+            self.same = 0
+            return False
+        self.same = self.same + 1 if now == self.last else 1
+        self.last = now
+        return self.same >= self.settle
+
+
 def wait_for_screen(o: dict, stop: threading.Event, sysfs: str = "/sys/class/drm",
                     poll: float = 2.0, settle: float = 2.0) -> bool:
     """mpv drawing straight to the screen (DRM) cannot start without one, and ending here would only
     have systemd start us again and again: stay, and look every few seconds. True when the box can go
     on, False when stopped first."""
-    if not any(a in ("--gpu-context=drm", "--vo=drm") for a in o["mpvArgs"]):
+    if not draws_to_screen(o):
         return not stop.is_set()
     if screen_connected(sysfs):
         return not stop.is_set()
@@ -1826,6 +1877,8 @@ def main(argv=None) -> int:
     if not wait_for_screen(o, stop):
         reader.running = False
         return 0
+    # What is plugged in as the picture is opened: a later difference means opening it again.
+    screens = ScreenWatch(connected_screens()) if draws_to_screen(o) else None
     if not black:                             # black stays in the screen's own mode
         apply_display_mode(o, movie)
     mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
@@ -1964,6 +2017,16 @@ def main(argv=None) -> int:
 
     threading.Thread(target=watch_seat, daemon=True, name="seat").start()
 
+    def watch_screen():
+        while not stop.wait(1.0):
+            if screens.step(connected_screens()):
+                log("the screen was changed or plugged in again: starting again")
+                start_again.set()
+                stop.set()
+
+    if screens is not None:
+        threading.Thread(target=watch_screen, daemon=True, name="screen").start()
+
     ctl = Controller(timeline, player, pos_bias=o["posBias"], seam=o["seam"])
     ctl_holder["ctl"] = ctl
     threading.Thread(target=ctl.run, args=(stop,), daemon=True, name="control").start()
@@ -2015,7 +2078,7 @@ def main(argv=None) -> int:
     if web is not None:
         web.stop()
     mpv.close()
-    if start_again.is_set() and argv is None:        # the seat's movie changed: the same box, started afresh
+    if start_again.is_set() and argv is None:        # a new movie or screen: the same box, started afresh
         sys.stdout.flush()
         os.execv(sys.executable, [sys.executable] + sys.argv)
     return 0

@@ -1063,6 +1063,40 @@ class ScreenWaitTests(unittest.TestCase):
         self.assertTrue(sb.wait_for_screen({"mpvArgs": ["--vo=null"]}, threading.Event(), d))
 
 
+class ScreenWatchTests(unittest.TestCase):
+    OLD, NEW = {"card1-HDMI-A-2": "old"}, {"card1-HDMI-A-2": "new"}
+
+    def looks(self, watch, *states):
+        return [watch.step(s) for s in states]
+
+    def test_the_same_screen_changes_nothing(self):
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.OLD, self.OLD, self.OLD, self.OLD), [False] * 4)
+
+    def test_another_screen_counts_once_it_has_settled(self):
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.NEW, self.NEW, self.NEW), [False, False, True])
+
+    def test_nothing_plugged_in_is_waited_out_and_plugging_in_again_counts(self):
+        w = sb.ScreenWatch(self.OLD)
+        self.assertEqual(self.looks(w, {}, {}, {}, {}), [False] * 4)
+        self.assertEqual(self.looks(w, self.OLD, self.OLD, self.OLD), [False, False, True])
+
+    def test_a_blink_of_the_contact_is_passed_over(self):
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), {}, self.OLD, self.OLD, self.OLD, self.OLD), [False] * 5)
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.NEW, self.OLD, self.NEW, self.OLD), [False] * 4)
+
+    def test_the_screens_are_read_with_what_they_say_about_themselves(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d)
+        for name, status, edid in (("card1-HDMI-A-1", "disconnected", b""), ("card1-HDMI-A-2", "connected", b"abc"),
+                                   ("card1-Writeback-1", "unknown", b"")):
+            os.makedirs(os.path.join(d, name))
+            with open(os.path.join(d, name, "status"), "w") as f:
+                f.write(status + "\n")
+            with open(os.path.join(d, name, "edid"), "wb") as f:
+                f.write(edid)
+        self.assertEqual(sb.connected_screens(d), {"card1-HDMI-A-2": hashlib.sha256(b"abc").hexdigest()})
+
+
 def a_show(**seats):
     """seats: name -> list of screens, each a list of (movie, visible) from back to front."""
     names = sorted({m for screens in seats.values() for sc in screens for m, _ in sc})
