@@ -2058,6 +2058,9 @@ fn the_seat_being_edited_is_shown_with_a_way_back() {
     assert!(!u.find_all("Editing Seat A").is_empty(), "the band");
     assert!(u.find_all("Seat A").len() >= 2, "the tags on the Preview and Layers titles");
     u.take();
+    // one way back, the same button on the band and on the Screens row; no other wording (Mac #219)
+    assert_eq!(u.find_all("\u{e08a}  Back to Seat B").len(), 2, "the band and the Screens row");
+    assert!(u.find_all("Back to this PC's seat").is_empty());
     let back = u.find("\u{e08a}  Back to Seat B");
     u.click(back);
     assert!(u.take().iter().any(|a| matches!(a, Action::ViewSeat(None))), "back to this PC's seat");

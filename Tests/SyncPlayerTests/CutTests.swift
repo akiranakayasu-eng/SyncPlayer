@@ -249,9 +249,12 @@ final class CutTests: XCTestCase {
         m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 5, width: 50, height: 70))   // touches rows 0...2
         XCTAssertEqual(m.layerPicks, Set(rows[0...2]), "three rows picked, not one")
         XCTAssertEqual(m.selectedLayer, rows[0])
+        // several picked = nothing selected for Properties / the frame / the Slice editor
+        XCTAssertTrue(m.multipleLayersPicked); XCTAssertNil(m.selectedLayerIndex); XCTAssertNil(m.selectedLook)
         // a smaller box shrinks the picks; a box over one row leaves a single selection
         m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 5, width: 50, height: 10))
         XCTAssertTrue(m.layerPicks.isEmpty); XCTAssertEqual(m.selectedLayer, rows[0])
+        XCTAssertFalse(m.multipleLayersPicked); XCTAssertNotNil(m.selectedLayerIndex, "one picked: its properties show")
         // a box over nothing clears
         m.applyBandHit(layers: true, rect: CGRect(x: 10, y: 500, width: 5, height: 5))
         XCTAssertNil(m.selectedLayer); XCTAssertTrue(m.layerPicks.isEmpty)

@@ -539,6 +539,9 @@ struct TopBar: View {
                 // The master switch at the far left, the state to its right; seats are in the Seat Map
                 // (Akira 2026-12-03): the tab under the preview, or ⇧⌘M.
                 // Open / Save / Collect at the far left (Akira 2026-12-03).
+                Button { model.newShow() } label: { Image(systemName: "doc.badge.plus") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("新規ショー（⌘N）: Footage もない空のショーを作る。いまのショーは控えを保存する", "New Show (⌘N): an empty show with no Footage; the current show is kept as a copy"))
                 Button { model.openShow() } label: { Image(systemName: "folder") }
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
@@ -548,6 +551,9 @@ struct TopBar: View {
                 Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
+                Button { model.clearShow() } label: { Image(systemName: "eraser") }
+                    .buttonStyle(BlenderButtonStyle())
+                    .help(L("プロパティのクリア: ショー全体をクリア。全 Seat・全 Screen の Layer・Slice・設定・音をすべて消す（Footage は残る。⌘Z で戻せる）。この Screen だけではありません", "Clear Properties: clear the whole show: every layer, Slice, setting and sound of ALL seats and screens (Footage stays; ⌘Z undoes). Not just this screen"))
                 Divider().frame(height: 18)
                 RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
@@ -1163,8 +1169,6 @@ struct Sidebar: View {
                     folderRenaming = model.newLayerFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
                 }
                 IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
-                IconButton("eraser", L("いまのショーをクリア: すべての Layer・Slice・設定を消す（Footage は残る。⌘Z で戻せる）", "Clear this show: all layers, Slices and settings (Footage stays; ⌘Z undoes)")) { model.clearShow() }
-                IconButton("doc.badge.plus", L("新規ショー: Footage もない空のショーを作る", "New show: an empty show with no Footage")) { model.newShow() }
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
@@ -1253,7 +1257,7 @@ struct Sidebar: View {
                     HelpButton(anchor: "clips")
                 }
                 HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
-                if let id = model.selectedClip { clipDetails(id) }
+                if let id = model.selectedClip, model.clipPicks.count < 2 { clipDetails(id) }
                 }
     }
 
@@ -2310,7 +2314,10 @@ struct Inspector: View {
                     default:
                         // The selected thing's settings, like After Effects' Properties (Akira 2026-11-26):
                         // the layer first (touched most), then the Screen it is on.
-                        if model.selectedLayerIndex == nil {
+                        if model.multipleLayersPicked {
+                            Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
+                                .foregroundColor(.secondary)
+                        } else if model.selectedLayerIndex == nil {
                             Text(L("左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できる", "Select a layer at the left to adjust its transform, crop, mask and corner pin here"))
                                 .foregroundColor(.secondary)
                         } else {
