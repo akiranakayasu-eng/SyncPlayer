@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **The master's chosen layer follows too (Windows):** when the beacon `se` also names a layer (`[seat, screen, layer]`), this PC chooses that layer after the Screen, once per new value; a layer chosen by hand stays until the master picks another, and an id the Screen does not have is ignored (Mac #197).
 - **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
 - **One Footage entry per file (Windows):** adding a movie or choosing a layer's file reuses the entry of the same file (one without a Cut) instead of adding another; a show that has the same file twice without a Cut gets one entry when it is opened, and its layers, sound and loop follow (Mac #194).
@@ -59,6 +60,8 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Mac: Slice の名前の入力欄をなくした**（Akira さん 2026-12-05。Slice はレイヤーに 1 つだけなので名前は要らない）: Properties の Slice 節は「Slice」の行（＋/－）と、数字・形だけ。保存形式の `name` は古い版と読み合うため「Slice」固定で残るが、画面には出ない。 The Slice name field is gone (a layer has only one Slice); the saved `name` key stays for older versions but is never shown.
+- **Mac: ファイル ▸ 新規ショー…／いまのショーをクリア…、Layers の下のボタン（消しゴム＝クリア、書類＋＝新規ショー）**（Akira さん 2026-12-05）: クリアは、すべての Layer・Slice・位置・拡大・四隅・Seat の設定・音を消して Footage の素材は残す。⌘Z で戻せる（控えも backups/ に保存）。新規ショーは Footage もない空のショー（⌘Z では戻せないので、いまのショーの控えを backups/ に保存。保存済みのファイルは変えない）。どちらも確認が出る。 File ▸ New Show… / Clear This Show…, and buttons under Layers (eraser = clear, doc+ = new show): Clear removes all layers, Slices, positions, scales, corners, seat settings and sounds but keeps the Footage (⌘Z undoes; a copy goes to backups/); New Show is empty with no Footage (a copy of the current show goes to backups/; ⌘Z cannot undo). Both ask first.
+- **Windows: マスターが選んだ Layer もこの PC で選ぶ**（Mac の #197 と同じ）: ビーコンの `se` に Layer の id があれば、Screen に続けてその Layer を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Layer はマスターが次を選ぶまでそのまま。その Screen に無い id は無視する。
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。

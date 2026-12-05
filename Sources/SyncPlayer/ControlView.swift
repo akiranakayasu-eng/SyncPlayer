@@ -1137,6 +1137,8 @@ struct Sidebar: View {
                     folderRenaming = model.newLayerFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")
                 }
                 IconButton("minus", L("選んだレイヤーを消す", "Delete the selected layer")) { model.removeLayer() }
+                IconButton("eraser", L("いまのショーをクリア: すべての Layer・Slice・設定を消す（Footage は残る。⌘Z で戻せる）", "Clear this show: all layers, Slices and settings (Footage stays; ⌘Z undoes)")) { model.clearShow() }
+                IconButton("doc.badge.plus", L("新規ショー: Footage もない空のショーを作る", "New show: an empty show with no Footage")) { model.newShow() }
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
