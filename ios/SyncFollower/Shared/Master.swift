@@ -78,6 +78,8 @@ final class Master {
     var ident: () -> Bool = { false }
     /// Seats the master has given to machines (name → seat name), sent in every beacon.
     var assign: () -> [String: String] = { [:] }
+    /// The screen each one-screen machine plays (machine name → screen id), sent in every beacon.
+    var screenAssign: () -> [String: String] = { [:] }
     /// The seat and screen the master is editing when it looks at another seat (seat name, screen id), sent in every beacon.
     var editing: () -> [String]? = { nil }
     /// This Mac's name and app version, sent in the beacon.
@@ -87,6 +89,8 @@ final class Master {
     struct Peer: Equatable { var name: String; var ver: String; var err: Double?; var warn: String?; var file: String?; var seat: String? = nil
         /// false: the follower says this seat is only its default (nil: it does not say, so treat it as chosen).
         var seatChosen: Bool? = nil
+        /// 1: a one-screen device (Pi box, iOS): it plays only the screen the master picks for it.
+        var screens: Int? = nil
         /// "mac", "win", "ios", "linux"; nil from a follower that does not say (a Mac before the Seat Map).
         var os: String? = nil
         var at: Double }
@@ -146,7 +150,7 @@ final class Master {
                 let os = (m.os ?? (ver.hasSuffix("-ios") ? "ios" : nil)).map { String($0.prefix(8)) }
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
-                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, os: os, at: t2)
+                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, screens: m.screens, os: os, at: t2)
                 self.lock.lock()
                 self.peerTable[key] = p
                 if Master.wantsUnicast(os: m.os, ver: m.ver) { self.unicastTo[key] = (UDPSocket.withPort(from, Ports.beacon), t2) }
@@ -218,6 +222,7 @@ final class Master {
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
         let a = assign(); if !a.isEmpty { m.sa = a }
+        let sa = screenAssign(); if !sa.isEmpty { m.ss = sa }
         if let e = editing() { m.se = e }
         if let r = sharedRef { m.sh = r }
         if showServer != nil { m.dv = Int(ShowShare.port) }

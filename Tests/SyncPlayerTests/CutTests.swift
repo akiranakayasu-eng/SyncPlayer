@@ -575,6 +575,23 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.deviceNames(inSeat: "B"), [])
     }
 
+    // E-10 A one-screen device plays the picked screen of its seat, else the first; a new seat starts at its first screen.
+    func testOneScreenDeviceScreen() {
+        let m = model()
+        m.isMaster = true
+        var o4 = OutputConfig(name: "Screen 2"); o4.id = "o4"
+        m.show.seats[1].outputs.append(o4)
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o3", "not picked: the first screen")
+        m.assignScreen(machine: "box-1", screen: o4)
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o4")
+        XCTAssertNil(m.screenOf(machine: "box-1", seat: "nope"))
+        m.assignSeat(machine: "box-1", seat: "B")
+        XCTAssertEqual(m.screenOf(machine: "box-1", seat: "B")?.id, "o3", "a new seat starts at its first screen")
+        var msg = Message(k: "b", s: nil)
+        msg.ss = ["box-1": "o4"]
+        XCTAssertEqual(Message.decode(msg.encoded())?.ss, ["box-1": "o4"])
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
