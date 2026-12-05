@@ -1698,6 +1698,7 @@ final class AppModel: ObservableObject {
     @Published var band: Band?
     private var bandBase: Set<String> = []
     private var bandStarted = false
+    private var lastBandHit: [String]?
 
     /// Drag from the empty part of a list: the rows the box touches get picked. ⇧ or ⌘ adds to what was picked.
     func bandSelect(layers: Bool, rect: CGRect, started: Bool) {
@@ -1710,12 +1711,18 @@ final class AppModel: ObservableObject {
                 : (clipPicks.isEmpty ? Set([selectedClip].compactMap { $0 }) : clipPicks)
             bandBase = add ? cur : []
         }
+        // A move event with no button down: the end was missed, so stop here.
+        if NSEvent.pressedMouseButtons & 1 == 0 { bandEnd(); return }
+        armBandEnd()
         band = Band(layers: layers, rect: rect)
         layerListActive = layers
         let frames = layers ? layerRowFrames : clipRowFrames
         let hit = Set(frames.filter { $0.value.intersects(rect) }.map(\.key)).union(bandBase)
         let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
         let ordered = order.filter { hit.contains($0) }
+        // Only when the rows under the box change (every mouse move used to redo the selection and the overlays).
+        if lastBandHit == ordered { return }
+        lastBandHit = ordered
         if layers {
             selectedLayerFolder = nil
             if let f = ordered.first {
@@ -1732,7 +1739,26 @@ final class AppModel: ObservableObject {
             arrowTarget = { [weak self] d in self?.stepClipRow(d) }
         }
     }
-    func bandEnd() { band = nil; bandStarted = false }
+    private var bandMonitor: Any?
+    private var bandResign: NSObjectProtocol?
+    /// The box must never stay on screen: SwiftUI does not send "ended" when AppKit takes the drag over (a row drag,
+    /// a file drop, the window losing focus), so the mouse-up, Esc and the window losing focus end it here too
+    /// (Akira 2026-12-05: the orange box stayed and the list felt frozen).
+    private func armBandEnd() {
+        guard bandMonitor == nil else { return }
+        bandMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseUp, .keyDown, .rightMouseDown]) { [weak self] e in
+            if e.type != .keyDown || e.keyCode == 53 { DispatchQueue.main.async { self?.bandEnd() } }
+            return e
+        }
+        bandResign = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.bandEnd()
+        }
+    }
+    func bandEnd() {
+        band = nil; bandStarted = false; lastBandHit = nil
+        if let m = bandMonitor { NSEvent.removeMonitor(m); bandMonitor = nil }
+        if let r = bandResign { NotificationCenter.default.removeObserver(r); bandResign = nil }
+    }
 
     var eyeDragTarget: Bool?
     var lastEyeAt = Date.distantPast
