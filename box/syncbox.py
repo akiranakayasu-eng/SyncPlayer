@@ -1142,6 +1142,11 @@ class Controller:
     SEAM_SPAN = 1.00      # ... for this long the lateness of the picture is measured
     SEAM_DEAD = 0.005     # a measured lateness below this is left alone (frames are read whole)
     SEAM_GAIN = 0.5
+    SEAM_SHORT = 10.0     # a loop shorter than this is corrected on the mean of several loops ...
+    SEAM_BATCH = 4        # ... this many; also the number of loops with the early seek judged together
+    SEAM_BAD = 0.020      # those loops have not settled when their mean is further out than this ...
+    SEAM_SPREAD = 0.025   # ... or they spread more than this;
+    SEAM_STRIKES = 2      # this many times in a row switches the correction off
     LAG_DEAD = 0.03       # after a start, a lateness below this is left to the speed control
     LAG_GAIN = 0.9
     LAG_MAX = 1.0
@@ -1162,6 +1167,19 @@ class Controller:
         self.measure_from = 0.0
         self.measure_until = 0.0
         self.measured: list[float] = []
+        # The two kinds of loop are learned apart, because they do not come out alike: on a Raspberry
+        # Pi 4 mpv's own loop was about 30 ms late, and a loop made by the seek was about as early as
+        # the seek was sent. Mpv's own loops only decide whether the seek is wanted at all; how much
+        # earlier it is sent is learned from the loops made by the seek, and never falls to nothing
+        # (that would be the other kind of loop again, and the two would be taken in turn). If the
+        # loops made by the seek do not settle, the correction is switched off (mpv's own loop) until
+        # the movie is replaced.
+        self.seek_loop = False            # the loop being measured was made by the early seek
+        self.own_means: list[float] = []
+        self.seek_means: list[float] = []
+        self.judged: list[float] = []
+        self.strikes = 0
+        self.seam_off = False
         # The start lag. With a real display (vo=gpu on the Raspberry Pi) the first picture comes
         # a good fraction of a second after the unpause, so a restart that unpauses on time is
         # that late, and the late start looks like a big error that causes another restart. The
@@ -1218,6 +1236,7 @@ class Controller:
             bounds = bounds[:-1]              # the way round is the common loop's, not the player's
         if new_epoch:
             self.measured = []
+            self.own_means, self.seek_means, self.judged = [], [], []
             self.measure_until = 0.0
             self.seam_sent = False
             self.bound_sent = {}
@@ -1234,6 +1253,7 @@ class Controller:
             if self.reload_pending:
                 self._reload()
                 return
+            self.seek_loop = self.seam_sent
             self.seam_sent = False
             self.measured = []
             self.measure_from = now + self.SEAM_SKIP
@@ -1293,7 +1313,7 @@ class Controller:
                     self.settle_until = self.now() + lead + self.SEAM_SKIP
                     return
 
-        if self.seam and not holds and not bounds and period > 0 and not self.seam_sent and self.seam_lead >= self.SEAM_MIN:
+        if self.seam and not self.seam_off and not holds and not bounds and period > 0 and not self.seam_sent and self.seam_lead >= self.SEAM_MIN:
             to_loop = period - want
             if 0 < to_loop - self.seam_lead <= self.TICK + 0.005 or 0 < to_loop <= self.seam_lead:
                 wait = to_loop - self.seam_lead - (self.now() - now)
@@ -1326,11 +1346,11 @@ class Controller:
                 self.start_lag = max(-0.5, min(self.LAG_MAX, self.start_lag - self.LAG_GAIN * err))
         self.ema = self.ema * 0.8 + err * 0.2
         self.stats.mean = self.ema
-        if self.seam and (not holds or bounds):
+        if self.seam and (bounds or (not holds and not self.seam_off)):
             if self.measure_from <= now <= self.measure_until:
                 self.measured.append(err)
             if self.measured and now > self.measure_until:
-                self._learn_seam()
+                self._learn_seam(period)
             if self.measure_from <= now <= self.measure_until:
                 # Not now: the speed would change the lateness that is being measured.
                 self.player.set_speed(1.0)
@@ -1364,9 +1384,15 @@ class Controller:
         self.correcting = False
         self.measured = []
         self.seam_sent = False
+        self.seam_lead = 0.0              # another movie: learn its seam from the start
+        self.seam_off = False
+        self.seek_loop = False
+        self.own_means, self.seek_means, self.judged = [], [], []
+        self.strikes = 0
+        self.bound_lead = {}
         self.lag_pending = False
 
-    def _learn_seam(self) -> None:
+    def _learn_seam(self, period: float) -> None:
         """How late was the picture after the loop point? Send the next loop seek that much earlier
         (or later, if it was early). Small errors are left alone: mpv reports whole frames, so the
         mean of a few readings is only good to about a third of a frame."""
@@ -1374,15 +1400,55 @@ class Controller:
         if len(errs) < 3:
             return
         mean = sum(errs) / len(errs)
-        if abs(mean) < self.SEAM_DEAD:
+        if self.measure_k is None:        # one movie looping
+            self._learn_loop(mean, self.SEAM_BATCH if period < self.SEAM_SHORT else 1)
             return
-        if self.measure_k is not None:
-            k = self.measure_k
-            cur = self.bound_lead.get(k, self.seam_lead)
-            self.bound_lead[k] = min(self.SEAM_MAX, max(0.0, cur - self.SEAM_GAIN * mean))
-            self.seam_lead = self.bound_lead[k]       # a start for the boundaries not measured yet
+        if abs(mean) < self.SEAM_DEAD:    # a change of movie in a sequence
             return
-        self.seam_lead = min(self.SEAM_MAX, max(0.0, self.seam_lead - self.SEAM_GAIN * mean))
+        k = self.measure_k
+        cur = self.bound_lead.get(k, self.seam_lead)
+        self.bound_lead[k] = min(self.SEAM_MAX, max(0.0, cur - self.SEAM_GAIN * mean))
+        self.seam_lead = self.bound_lead[k]       # a start for the boundaries not measured yet
+
+    def _learn_loop(self, mean: float, batch: int) -> None:
+        """One loop's lateness. `seam_lead` 0 means mpv's own loop."""
+        def lead(x: float) -> float:
+            return min(self.SEAM_MAX, max(self.SEAM_MIN, x))
+        if not self.seek_loop:
+            if self.seam_lead > 0:        # the seek was wanted but not sent: says nothing about it
+                return
+            self.own_means.append(mean)
+            if len(self.own_means) >= batch:
+                own = sum(self.own_means) / len(self.own_means)
+                self.own_means = []
+                if own < -self.SEAM_DEAD:         # mpv's own loop is late: try the early seek
+                    self.seam_lead = lead(-self.SEAM_GAIN * own)
+            return
+        self.judged.append(mean)
+        if len(self.judged) >= self.SEAM_BATCH:
+            self._judge_seam()
+            if self.seam_off:
+                return
+        self.seek_means.append(mean)
+        if len(self.seek_means) >= batch:
+            m = sum(self.seek_means) / len(self.seek_means)
+            self.seek_means = []
+            if abs(m) >= self.SEAM_DEAD:
+                self.seam_lead = lead(self.seam_lead - self.SEAM_GAIN * m)
+
+    def _judge_seam(self) -> None:
+        means, self.judged = self.judged, []
+        mean = sum(means) / len(means)
+        spread = math.sqrt(sum((m - mean) ** 2 for m in means) / len(means))
+        if abs(mean) <= self.SEAM_BAD and spread <= self.SEAM_SPREAD:
+            self.strikes = 0
+            return
+        self.strikes += 1
+        if self.strikes >= self.SEAM_STRIKES:
+            self.seam_off = True
+            self.seam_lead = 0.0
+            log("loop seam correction off: it did not settle (mean %+.0f ms, spread %.0f ms); "
+                "mpv's own loop is used" % (mean * 1000, spread * 1000))
 
     def restart(self) -> None:
         """Seek ahead, wait, unpause exactly when the timeline reaches that point."""

@@ -160,7 +160,9 @@ Seat と映像は設定ファイルの隣の `seat-state.json` に覚え、再�
 - mpv には「この時刻に再生を始める」呼び出しが無いので、頭出しは「少し先へ飛んで止め、その時刻に再生を始める」で行う（0.5 秒先）。
 - 走り出したあとは 0.05 秒ごとに再生位置と予定を比べ、ならしたずれが 4 ms を超えたら速さを 0.95〜1.05 倍の間で少し変えて戻す（mpv は速さを変えても止まらない）。1 回でも 0.25 秒を超えたら頭出しし直す。
 - mpv が返す再生位置は表示中のコマの時刻なので、半コマぶん足して比べる（`--pos-bias` で変えられる）。
-- 共通のループが自分の映像と同じ長さのときは mpv がそのままループする。ただし mpv のループは絵の再開が約 1 コマ遅れる（Pi 4・1080p の HEVC・30 fps で約 35 ms）。そこで、ループ点のあと 0.1〜0.6 秒の遅れを毎回測り、次の周からは、その分だけループ点の**前**に頭出し（先頭へ seek）を送る（最大 0.15 秒前。1 周目は mpv 自身のループで測るだけ）。遅れは約 35 ms から 5〜10 ms ほどになる。測りはコマ単位の読み値の平均なので、10 ms 未満は直さない（ずれのない環境で誤って学習しないため）。測っているあいだは速さで直さない。`"seam": false` か `--no-seam` で切れる。
+- 共通のループが自分の映像と同じ長さのときは mpv がそのままループする。ただし mpv のループは絵の再開が遅れる（Pi 4 で約 30 ms）。そこで、ループ点のあと 0.1〜1.1 秒の遅れを毎回測り、遅れていれば、次の周からループ点の**前**に頭出し（先頭へ seek）を送る（0.004〜0.15 秒前）。測っているあいだは速さで直さない。
+- **2 種類の周は別々に学習する。** mpv 自身のループと、早めの頭出しで回した周は出方が違う（box-1 の実測では、前者は約 32 ms 遅れ、後者はほぼ早めた時間ぶんだけ早い）。mpv 自身の周は「早出しを使うか」を決めるだけで、何秒早く送るかは早出しで回した周だけから学ぶ。早出し量は 0 には戻さない（戻すと 2 種類の周が交互になり、ずれが早い・遅いに揺れる）。5 ms 未満のずれは直さない。ループが 10 秒より短いときは 4 周の平均で直す。
+- 早出しで回した周が落ち着かないとき（4 周の平均が 20 ms を超えるか、ばらつきが 25 ms を超える、が 2 回続く）は、映像を入れ替えるまで補正を切って mpv 自身のループに戻し、ログに 1 行残す（ループの長さによらない）。`"seam": false` か `--no-seam` で最初から切れる。
 - 共通のループが自分の映像より長いときは、最後のコマで止めて待ち、ループの点の 0.2 秒前に頭のコマを出して、その時刻に再生を始める。
 
 ## 試し方（Mac も箱も無いところで）
@@ -344,7 +346,9 @@ Playing in order (`sequence`): `"sequence": ["a.mp4", "b.mp4"]` in `syncbox.json
 - mpv has no "start playing at this time" call, so a seek jumps a little ahead (0.5 s), stops, and starts at that time.
 - While playing, position and schedule are compared every 0.05 s. When the smoothed offset exceeds 4 ms the speed is changed slightly (0.95 to 1.05) to recover. A single offset above 0.25 s triggers a new seek.
 - mpv's position is the time of the frame being shown, so half a frame is added before comparing (`--pos-bias`).
-- When the common loop is as long as the movie, mpv loops by itself. Its loop resumes about a frame late (about 35 ms on a Pi 4 with 1080p HEVC at 30 fps), so the delay is measured after each loop point and from the next round a seek to the start is sent that much **before** the loop point (at most 0.15 s). This brings the delay from about 35 ms to 5 to 10 ms. Delays under 10 ms are not corrected. `"seam": false` or `--no-seam` turns it off.
+- When the common loop is as long as the movie, mpv loops by itself. Its loop resumes late (about 30 ms on a Pi 4), so the delay is measured 0.1 to 1.1 s after each loop point and, when it is late, a seek to the start is sent **before** the loop point from the next round (0.004 to 0.15 s before). The speed is left alone while measuring.
+- **The two kinds of loop are learned apart.** mpv's own loop and a loop made by the early seek do not come out alike (measured on box-1: the first about 32 ms late, the second early by about as much as the seek was sent early). mpv's own loops only decide whether the early seek is wanted; how early it is sent is learned from the loops made by the seek alone. The lead never returns to zero (the two kinds would be taken in turn and the picture would swing between early and late). Offsets under 5 ms are not corrected. A loop shorter than 10 s is corrected on the mean of 4 loops.
+- If the loops made by the seek do not settle (twice in a row: the mean of 4 loops is further out than 20 ms or they spread more than 25 ms), the correction is switched off until the movie is replaced, mpv's own loop is used and one line is logged (whatever the loop length). `"seam": false` or `--no-seam` turns it off from the start.
 - When the common loop is longer than the movie, the box waits on the last frame, shows the first frame 0.2 s before the loop point and starts at that time.
 
 ## Trying it without a Mac or a box
