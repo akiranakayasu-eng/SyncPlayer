@@ -547,7 +547,7 @@ struct TopBar: View {
                     .help(L("ショーを開く（⌘O）", "Open Show (⌘O)"))
                 Button { model.saveShowAs() } label: { Image(systemName: "square.and.arrow.down") }
                     .buttonStyle(BlenderButtonStyle())
-                    .help(L("ショーとして保存（⌘S）", "Save Show (⌘S)"))
+                    .help(L("別名で保存…（⌘S）。変更は開いているショーに自動で書き込まれます", "Save As… (⌘S). Changes are written to the open show automatically"))
                 Button { model.showCollectWindow() } label: { Image(systemName: "shippingbox") }
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("素材をまとめる（⇧⌘E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの Mac へ運ぶとき", "Collect Files (⇧⌘E): copy the show, clips and masks into one folder or zip, to carry to other Macs"))
@@ -845,7 +845,7 @@ struct Sidebar: View {
         }
         if !many {
             Button(L("名前を変える", "Rename")) { layerTarget(l.id); renameText = l.name ?? ""; renamingLayer = l.id }
-            Button(L("映像を替える…", "Replace Clip…")) { layerTarget(l.id); replaceFor = l.id }   // select the layer first, so Properties shows the layer that is being changed
+            Button(L("このレイヤーだけ映像を替える…", "Replace Clip in This Layer Only…")) { layerTarget(l.id); replaceFor = l.id }   // select the layer first, so Properties shows the layer that is being changed
             Button(L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(l.clipID) }
             Button { model.toggleLoopToClip(l.clipID) } label: {
                 let t = L("ループの長さをこの映像に合わせる", "Loop to This Clip's Length")
@@ -1094,7 +1094,7 @@ struct Sidebar: View {
             Button(L("選んだ \(model.clipPicks.count) 本を新しいレイヤーに出す", "Add \(model.clipPicks.count) Clips as New Layers")) { model.addLayers(clips: model.clipPicks) }
         }
         if !many {
-            Button(L("差し替え…（レイヤーの設定はそのまま）", "Replace Footage… (layer settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
+            Button(L("この素材を差し替える…（使っている全レイヤー・設定はそのまま）", "Replace Footage… (every layer that uses it; settings kept)")) { clipTarget(c.id); model.replaceClip(c.id) }
             if let lid = model.selectedLayer {
                 Button(L("選んだレイヤーに出す", "Use in Selected Layer")) { model.setLayerClip(lid, c.id) }
             }
@@ -1383,6 +1383,7 @@ struct TransportButton: View {
     let help: String
     var big = false
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
     init(_ icon: String, _ help: String, big: Bool = false, action: @escaping () -> Void) {
         self.icon = icon; self.help = help; self.big = big; self.action = action
     }
@@ -1394,7 +1395,8 @@ struct TransportButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(BlenderButtonStyle())
-        .help(help)
+        // Dimmed on a follower: say why (the group's own help does not reach a child that has its own).
+        .help(isEnabled ? help : L("マスターの Mac で操作します", "Use the master Mac to control playback"))
     }
 }
 
@@ -1851,7 +1853,7 @@ struct PreviewBar: View {
                 model.showLabels.toggle()
             }
             BarIcon("number.square", on: model.showIdent, L("Mac 名とディスプレイの番号（N）", "Mac names and display numbers (N)")) {
-                model.showIdent.toggle()
+                model.toggleIdent()
                 model.reveal("thisMac")
             }
             BarIcon("info.circle", on: model.infoShownNow, L("動作確認の文字（I）", "Info text (I)")) {
@@ -2381,7 +2383,7 @@ struct Inspector: View {
         StepLine(done: model.learnedSet.contains("added"), text: L("左の Footage の ＋ か、右クリックの「差し替え」で自分の映像を入れる", "Add your clips with + or right-click › Replace Footage in Footage"))
         StepLine(done: model.learnedSet.contains("adjusted"), text: L("Properties のタブで位置・大きさ・四隅などを変える（⌘Z で戻せる）", "Change position, scale, corners in the Properties tab (⌘Z undoes)"))
         StepLine(done: model.learnedSet.contains("mask"), text: L("自分のマスク画像を使う（なくてもよい）", "Use your own mask image (optional)"))
-        StepLine(done: model.showFile != nil, text: L("上の「保存…」でショーを保存する", "Save the show with the save button at the top"))
+        StepLine(done: model.showFile != nil, text: L("上の「別名で保存…」でショーを保存する", "Save the show with Save As… at the top"))
 
         StepHeader(title: "3. Sync several Macs", anchor: "step3")
         StepLine(done: model.learnedSet.contains("ident"), text: L("N で Mac の名前とディスプレイの番号を出す", "Press N to show Mac names and display numbers"))
@@ -2389,7 +2391,7 @@ struct Inspector: View {
 
         StepHeader(title: "4. Set up the exhibition", anchor: "step4")
         StepLine(done: model.openAtLogin, text: L("Setup のタブで「ログインしたら開く」を入れる（全台）", "In Setup, turn on Open at Login (all Macs)"))
-        StepLine(done: model.exhibitMaster, text: L("「展示のマスター」を 1 台だけに入れる（マスターの Mac で ✓）", "Turn on Exhibition Master on one Mac only (✓ on the master)"))
+        StepLine(done: model.exhibitMaster, text: L("「起動したらマスターで始める」を 1 台だけに入れる（マスターの Mac で ✓）", "Turn on \"Start as master at launch\" on one Mac only (✓ on the master)"))
         Toggle(L("電源を切って入れ直し、同じ状態に戻るのを見た", "Restarted and saw it come back the same"), isOn: $rebootChecked)
             .font(.callout)
 
@@ -2487,7 +2489,7 @@ struct Inspector: View {
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
             GridRow { Text(L("役", "Role")).foregroundColor(.secondary); Text(model.isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) }
-            GridRow { Text(L("展示のマスター", "Exhibition master")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
+            GridRow { Text(L("起動したらマスターで始める", "Start as master at launch")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
             GridRow { Text(L("操作の窓なしで開始", "Start without control window")).foregroundColor(.secondary); Text(model.startHidden ? L("はい", "Yes") : L("いいえ", "No")) }
             GridRow { Text(L("ログインで開く", "Open at login")).foregroundColor(.secondary); Text(model.openAtLogin ? L("はい", "Yes") : L("いいえ", "No")) }
             GridRow { Text(L("ショー", "Show")).foregroundColor(.secondary)
@@ -2504,7 +2506,7 @@ struct Inspector: View {
         Toggle(L("起動したとき操作の窓を出さない", "Start Without the Control Window"), isOn: $model.startHidden)
         Text(L("展示でフォロワーだけをする Mac に入れる。開くと前回のショーを、この Mac の Seat・全画面のまま開いて追従し、操作の窓は出ない。操作の窓は S で出し入れできる。", "For Macs that only follow in an exhibition. It opens the last show in this Mac's seat and full screen and follows the master, with no control window. S shows and hides the control window."))
             .font(.caption).foregroundColor(.secondary)
-        Toggle(L("この Mac を展示のマスターにする", "Make This Mac the Exhibition Master"), isOn: Binding(get: { model.exhibitMaster }, set: { model.setExhibitMaster($0) }))
+        Toggle(L("起動したらマスターで始める（展示用・1 台だけ）", "Start as master at launch (exhibition, one Mac only)"), isOn: Binding(get: { model.exhibitMaster }, set: { model.setExhibitMaster($0) }))
         Text(L("全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生する。ほかの Mac は何もしなくてもフォロワーになり、どちらが先に開いても数秒でそろう。マスターを開き直すと、全台が頭から始め直す（2〜3 秒止まる）。", "One Mac only. It becomes master now, and from then on starts as master and plays 3 s after opening. The other Macs become followers by themselves and sync within seconds in any order. Reopening the master restarts all Macs from the top (2–3 s pause)."))
             .font(.caption).foregroundColor(.secondary)
         }
@@ -2516,7 +2518,7 @@ struct Inspector: View {
                 .font(.caption).foregroundColor(.orange).warningHelp("can't reach the network")
             Button(L("ローカルネットワークの設定を開く", "Open Local Network Settings")) { model.openLocalNetworkSettings() }
         }
-        Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: $model.showIdent)
+        Toggle(L("名前とディスプレイの番号を大きく出す（N）", "Show Names and Display Numbers (N)"), isOn: Binding(get: { model.showIdent }, set: { on in if on != model.showIdent { model.toggleIdent() } }))
         Text(L("どの Mac のどのディスプレイかを確かめる。マスターで入れると全台に出る。", "Find which Mac and display is which. On the master it shows on all Macs.")).font(.caption).foregroundColor(.secondary)
         Toggle(L("動作確認の文字を出す（I）", "Show Info Text (I)"), isOn: Binding(get: { model.infoShownNow }, set: { model.setInfoShown($0) }))
         Text(L("Screen の窓に、ずれなどの数字を出す。展示中は消しておく。", "Shows sync numbers on the screens. Turn off during the exhibition.")).font(.caption).foregroundColor(.secondary)
