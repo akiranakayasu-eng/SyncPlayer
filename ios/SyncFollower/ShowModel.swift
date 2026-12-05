@@ -9,6 +9,8 @@ struct ShowFile {
     struct Output { var name: String; var layers: [Layer] }
     struct Seat { var id: String; var name: String; var outputs: [Output]; var audioClip: String?; var audioOn: Bool? }
     var id: String
+    /// The .syncshow file itself (handed out as it is, paths cut to names, when this device is the master).
+    var url: URL
     var folder: URL
     var title: String
     var clips: [Clip]
@@ -47,7 +49,7 @@ struct ShowFile {
                               outputs: outs, audioClip: s["audioClip"] as? String, audioOn: s["audioOn"] as? Bool))
         }
         if seats.isEmpty { return nil }
-        return ShowFile(id: (j["id"] as? String) ?? url.path, folder: url.deletingLastPathComponent(),
+        return ShowFile(id: (j["id"] as? String) ?? url.path, url: url, folder: url.deletingLastPathComponent(),
                         title: url.deletingPathExtension().lastPathComponent, clips: clips, seats: seats)
     }
 

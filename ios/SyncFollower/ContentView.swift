@@ -58,6 +58,18 @@ struct ContentView: View {
                             } label: { Label("Seat \(model.seatName)", systemImage: "rectangle.on.rectangle") }
                         }
                     }.font(.subheadline)
+                    // Be the master (no Mac needed): the others on this network follow this device.
+                    HStack(spacing: 14) {
+                        Button { model.isMaster ? model.stopMaster() : model.becomeMaster() } label: {
+                            Label(model.isMaster ? "Master ✓" : "Master", systemImage: "crown")
+                        }
+                        if model.isMaster {
+                            Button { model.jumpToStart() } label: { Image(systemName: "backward.end.fill") }
+                            Button { model.jump(by: -5) } label: { Image(systemName: "gobackward.5") }
+                            Button { model.togglePlay() } label: { Image(systemName: model.masterPlaying ? "pause.fill" : "play.fill") }
+                            Button { model.jump(by: 5) } label: { Image(systemName: "goforward.5") }
+                        }
+                    }.font(.title3).padding(.vertical, 2)
                     ForEach(Array(model.layerInfo.enumerated()), id: \.offset) { _, t in
                         Text("Layer " + t).font(.caption.monospacedDigit())
                     }

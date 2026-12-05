@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **iPhones and iPads find the master by themselves:** every master also announces itself by Bonjour, and sends its beacon straight to iPhones and iPads that ping it (they cannot hear broadcast). The iOS app no longer needs `--to <its IP>` on the master in the same network. The iOS app can now be the master for other iPhones and iPads (Master button: play, pause, jump; it hands out its show and footage like a Mac master). Macs and Windows PCs cannot follow an iOS master yet.
 - **Reopen after a crash (Mac, Setup):** a new switch "Reopen After a Crash (within ~20 s)", off by default and per Mac. It writes a small LaunchAgent that, every 20 s, opens the app if it is not running and did not end on purpose (⌘Q, Q, `kill`, restart and shut down leave a marker; a crash or force quit does not). Turn it off before force-quitting for good.
 - **Documentation:** align the Slice checks and feature map with layer ownership and preserve the expected behaviour for Replace Clip.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
@@ -77,6 +78,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **iPhone・iPad がマスターを自分で見つける:** マスターは Bonjour でも名乗り、ping してきた iPhone・iPad にはビーコンを直接送る（iPhone・iPad はブロードキャストを聞けないため）。同じネットワークなら、マスターに `--to <iPad の IP>` を付けなくてよい。iOS アプリ自身もほかの iPhone・iPad のマスターになれる（Master ボタン: 再生・止める・頭出し。Mac のマスターと同じくショーと素材を配る）。Mac・Windows はまだ iOS のマスターに追従できない。
 - **落ちたら開き直す（Mac、Setup）**: 新しいスイッチ「落ちたら 20 秒ほどで開き直す」（既定は切、Mac ごと）。小さな LaunchAgent が 20 秒おきに、アプリが動いておらず、しかも自分で終わったのでなければ開き直す（⌘Q・Q・`kill`・再起動・シャットダウンは印を残し、クラッシュや強制終了は残さない）。強制終了で止めたいときは先にスイッチを切る。
 - **ドキュメント:** Slice がレイヤーに属し、映像を差し替えても保持される仕様を、チェック項目表と機能地図に反映。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。

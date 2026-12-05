@@ -19,6 +19,12 @@ Rule: all machines in one show must speak the same *protocol number*. Mac app ve
 
 Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorHost` (master host seconds), `anchorMedia` (media seconds at anchorHost), `cycle` (optional common loop length in s).
 
+## Finding a master without broadcast (added 2026-12-05, still protocol 1)
+- iPhones and iPads cannot send or hear broadcast without an entitlement Apple grants on request. So every master (Mac, iOS) also announces itself by Bonjour: service type `_syncplayer._udp`, port = the clock port (47801), name `SyncPlayer <first 8 characters of mid>`.
+- The iOS app browses for it, and while it hears no master it sends a ping (`id` 0, `name`, `ver`, `os` "ios") to each master found, once a second. Pongs with `id` 0 are dropped.
+- A master sends its beacon by unicast to every device whose pings say `os` "ios" (or, from an older iOS app, whose `ver` ends with "-ios"), on the beacon port of the ping's source address, until that device has been silent for 10 s. Others keep hearing the broadcast.
+- `--to` still works and is still needed across networks (Tailscale).
+
 ## Clock sync (follower)
 `rtt = (t4 − t1) − (t3 − t2)`, `offset = ((t2 − t1) + (t3 − t4)) / 2` with t4 = follower receive time. Drop samples with rtt < 0 or ≥ 0.5 s. Keep the last 120 samples; offset = mean of the offsets of the 5 shortest-rtt samples. Ready after 8 samples. Ping every 0.1 s until 40 samples, then every 0.5 s. A pong whose `id` is not above the id at the time this master was adopted belongs to an earlier master: drop it.
 
