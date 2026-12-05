@@ -418,12 +418,38 @@ fn new_clip_id(clips: &[Value]) -> String {
     format!("c{n}")
 }
 
-/// Shows another movie on a layer (Show.swift replaceLayerClip, Mac #168): only the source changes;
-/// position, scale, corners, mesh, opacity and the given name stay. The Cut is the one exception: it
-/// belongs to the movie, so the layer takes the new movie's Cut, or none when it has none.
+/// Shows another movie on a layer (Show.swift replaceLayerClip, Mac #168/#183): only the source
+/// changes; position, scale, corners, mesh, opacity, the given name and the Cut stay. A layer without
+/// a Cut takes the new movie's.
 fn replace_layer_clip(doc: &mut Value, layer: &str, clip: &str) {
-    let Some(old_clip) = layer_mut(doc, layer).map(|l| text(l, "clipID").to_string()) else { return };
+    let Some((old_clip, cut_id)) = layer_mut(doc, layer).map(|l| (text(l, "clipID").to_string(), text(l, "cutID").to_string())) else { return };
     if old_clip == clip { return; }
+    // The layer keeps its Cut too (Mac #183, Akira 2026-12-05 "Cut も Properties"). One Cut per movie
+    // holds: onto the new movie when it has none and no other layer shows it, else onto another
+    // Footage entry of the same file, so no other layer changes.
+    if let Some(mut keep) = clip_cut(doc, &old_clip).filter(|k| !cut_id.is_empty() && text(k, "id") == cut_id) {
+        let taken: Vec<String> = clips_of(doc).flat_map(|c| c["cuts"].as_array().into_iter().flatten()).map(|k| text(k, "id").to_string()).collect();
+        let kid = new_cut_id(taken.iter().map(String::as_str));
+        keep["id"] = json!(kid);
+        let mut shared = false;
+        each_layer(doc, |l| shared |= text(l, "clipID") == clip && text(l, "id") != layer);
+        let target = if clip_cut(doc, clip).is_none() && !shared {
+            if let Some(c) = clip_mut(doc, clip) { c["cuts"] = json!([keep]); }
+            clip.to_string()
+        } else {
+            let id = new_clip_id(list_mut(doc, "clips"));
+            let Some(from) = clips_of(doc).find(|c| text(c, "id") == clip).cloned() else { return };
+            let mut c = json!({ "id": id, "path": from["path"].clone(), "cuts": [keep] });
+            if let Some(f) = from.get("folder") { c["folder"] = f.clone(); }
+            list_mut(doc, "clips").push(c);
+            id
+        };
+        if let Some(l) = layer_mut(doc, layer) {
+            l["clipID"] = json!(target);
+            set_cut_id(l, Some(&kid));
+        }
+        return;
+    }
     let now = cut_id_of(doc, clip);
     if let Some(l) = layer_mut(doc, layer) {
         l["clipID"] = json!(clip);
@@ -1057,11 +1083,23 @@ mod tests {
         let part = |x: f64| json!([{ "x": 0, "y": 0 }, { "x": x, "y": 0 }, { "x": x, "y": 1 }, { "x": 0, "y": 1 }]);
         let moved: Vec<f64> = (0..18).map(|i| if i == 8 { 0.1 } else { 0.0 }).collect();
         let look = json!({ "corners": [0,0,1,0,1,1,0,1], "mesh": moved, "meshTan": [0.1], "meshFitOn": true, "meshCols": 2, "meshRows": 2, "meshFit": [] });
-        let mut d = json!({ "clips": [ { "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(1.0) }] },
+        let mut d = json!({ "clips": [ { "id": "c0", "path": "z.mp4" },
+                { "id": "c1", "path": "a.mp4", "cuts": [{ "id": "k1", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(1.0) }] },
                 { "id": "c2", "path": "b.mp4", "cuts": [{ "id": "k2", "x": 0, "y": 0, "w": 1, "h": 1, "shape": part(0.5) }] } ],
-            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k1", "look": look.clone() }] }] }] });
+            "seats": [{ "outputs": [{ "layers": [{ "id": "l1", "clipID": "c1", "cutID": "k1", "look": look.clone() },
+                { "id": "l2", "clipID": "c0", "look": look.clone() }] }] }] });
+        // a layer with its own Cut keeps it (Mac #183): b.mp4 already has a Cut, so a copy of its entry takes it
         apply(&mut d, &Change::LayerClip { layer: "l1".into(), clip: "c2".into() }).unwrap();
         let l = layer_mut(&mut d, "l1").unwrap().clone();
+        let entry = d["clips"].as_array().unwrap().iter().find(|c| c["id"] == l["clipID"]).unwrap().clone();
+        assert_ne!(l["clipID"], "c2");
+        assert_eq!((entry["path"].as_str(), entry["cuts"][0]["id"].clone()), (Some("b.mp4"), l["cutID"].clone()));
+        assert_eq!(entry["cuts"][0]["shape"], part(1.0));
+        assert_eq!(d["clips"][2]["cuts"][0]["id"], "k2");
+        for key in ["corners", "mesh", "meshTan"] { assert_eq!(l["look"][key], look[key], "{key}"); }
+        // a layer without a Cut takes the new movie's, and its following lattice is made again from it
+        apply(&mut d, &Change::LayerClip { layer: "l2".into(), clip: "c2".into() }).unwrap();
+        let l = layer_mut(&mut d, "l2").unwrap().clone();
         assert_eq!(l["cutID"], "k2");
         for key in ["corners", "mesh", "meshTan"] { assert_eq!(l["look"][key], look[key], "{key}"); }
         // the lattice is the new Cut's: its right edge at the middle of the picture
@@ -1141,16 +1179,25 @@ mod tests {
                 { "id": "c3", "path": "c.mp4", "cuts": [other] }, { "id": "c4", "path": "d.mp4" } ],
             "seats": [ { "name": "A", "outputs": [ { "name": "Screen 1", "layers": [ { "id": "l1", "clipID": "c1", "cutID": "k1", "look": { "corners": [0,0,1,0,1,1,0,1] } }, { "id": "l2", "clipID": "c4" } ] } ] } ] });
         let to = |d: &mut Value, clip: &str| apply(d, &Change::LayerClip { layer: "l1".into(), clip: clip.into() }).unwrap();
-        // only the source changes (Mac #168): no Cut there, so the layer has none; the corners stay
+        // the layer keeps its Cut (Mac #183): no Cut there and nobody else on it, so it is copied there
         to(&mut d, "c2");
-        assert_eq!((layer(&d, 0).get("cutID"), d["clips"][1].get("cuts")), (None, None));
+        let k = layer(&d, 0)["cutID"].as_str().unwrap().to_string();
+        assert_ne!(k, "k1");
+        assert_eq!((d["clips"][1]["cuts"][0]["id"].as_str(), &d["clips"][1]["cuts"][0]["shape"]), (Some(k.as_str()), &d["clips"][0]["cuts"][0]["shape"]));
         assert_eq!(layer(&d, 0)["look"]["corners"].as_array().map(|a| a.len()), Some(8));
-        // a movie with a Cut of its own: that one
+        // a movie with a Cut of its own: another entry of the same file takes the layer's Cut, the old entry keeps its own
         to(&mut d, "c3");
-        assert_eq!((layer(&d, 0)["cutID"].as_str(), d["clips"][2]["cuts"].as_array().map(|a| a.len())), (Some("k9"), Some(1)));
-        // another layer uses it and it has no Cut: no Cut is put on it
-        to(&mut d, "c4");
-        assert_eq!((layer(&d, 0).get("cutID"), layer(&d, 1).get("cutID"), d["clips"][3].get("cuts")), (None, None, None));
+        let now = layer(&d, 0)["clipID"].as_str().unwrap().to_string();
+        let entry = d["clips"].as_array().unwrap().iter().find(|c| c["id"] == now.as_str()).unwrap().clone();
+        assert_eq!((entry["path"].as_str(), entry["cuts"][0]["id"] == layer(&d, 0)["cutID"]), (Some("c.mp4"), true));
+        assert_eq!(d["clips"][2]["cuts"][0]["id"], "k9");
+        // a layer without a Cut takes the movie's (another layer uses it, so nothing is put on it)
+        let mut e = d.clone();
+        layer_mut(&mut e, "l1").unwrap().as_object_mut().unwrap().remove("cutID");
+        apply(&mut e, &Change::LayerClip { layer: "l1".into(), clip: "c4".into() }).unwrap();
+        assert_eq!((layer(&e, 0).get("cutID"), e["clips"][3].get("cuts")), (None, None));
+        apply(&mut e, &Change::LayerClip { layer: "l1".into(), clip: "c3".into() }).unwrap();
+        assert_eq!(layer(&e, 0)["cutID"], "k9");
     }
     #[test]
     fn the_loop_stops_following_a_movie_with_its_last_layer() {

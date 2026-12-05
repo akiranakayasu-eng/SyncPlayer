@@ -1712,9 +1712,6 @@ fn replace_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
         if let Some(c) = chosen {
             if c != layer.clip_id {
                 out.push(Action::Edit(Change::LayerClip { layer: layer.id.clone(), clip: c.clone() }));
-                if shows_cut(v, layer) && v.clips.iter().find(|k| k.id == c).is_some_and(|k| k.cuts.is_empty()) {
-                    out.push(Action::Notify(l(p, "この映像には Cut が無いので、Cut なしに戻しました", "This clip has no Cut, so the layer is back to no Cut").to_string()));
-                }
             }
             e.replace_hover = None;
             ui.close();
