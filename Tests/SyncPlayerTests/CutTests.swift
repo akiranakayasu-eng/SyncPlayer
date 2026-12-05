@@ -379,3 +379,63 @@ final class CutTests: XCTestCase {
         check(look, "mesh")
     }
 }
+
+/// Editing another seat's screens from this Mac (Akira 2026-12-04 / 12-05): every change is written to the
+/// seat that is shown, and the pictures its layers need are decoded here so the Preview shows them.
+final class EditOtherSeatTests: XCTestCase {
+    private func model() -> AppModel {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        s.clips.append(Clip(id: "c9", path: "/m/new.mov"))
+        m.show = s
+        return m
+    }
+
+    // E-1 A layer added while seat B is shown goes to seat B, not to this Mac's seat A.
+    func testAddLayerGoesToTheShownSeat() {
+        let m = model()
+        let aBefore = m.show.seats[0]
+        m.viewSeat("sB")
+        XCTAssertTrue(m.isViewingOtherSeat)
+        XCTAssertEqual(m.selectedOutput, "o3")
+        m.addLayer(clip: "c9")
+        XCTAssertEqual(m.show.seats[1].outputs[0].layers.last?.clipID, "c9")
+        XCTAssertEqual(m.show.seats[0], aBefore, "this Mac's seat is not touched")
+        XCTAssertEqual(m.selectedOutputConfig?.layers.last?.clipID, "c9", "the Preview and the Layers list read the shown seat")
+        XCTAssertTrue(m.layersInListOrder.contains { $0.clipID == "c9" })
+        XCTAssertEqual(m.selectedLayerIndex.map { m.editOutputs[$0.o].layers[$0.l].clipID }, "c9")
+    }
+
+    // E-2 The Preview needs the picture of a clip only the shown seat uses: it is opened while shown, dropped after.
+    func testShownSeatClipsAreDecodedHere() {
+        let m = model()
+        XCTAssertNil(m.transport.frames["c9"])
+        m.viewSeat("sB")
+        m.addLayer(clip: "c9")
+        XCTAssertNotNil(m.transport.frames["c9"], "the master decodes the clip that only seat B uses")
+        XCTAssertFalse(m.transport.order.contains("c9"), "but it does not become one of this Mac's clips")
+        m.viewSeat(nil)
+        XCTAssertNil(m.transport.frames["c9"], "back on this Mac's own seat it is closed again")
+        XCTAssertFalse(m.isViewingOtherSeat)
+    }
+
+    // E-3 Footage added while another seat is shown also lands there (the Footage + path).
+    func testAddedFootageLayerGoesToTheShownSeat() {
+        let m = model()
+        m.viewSeat("sB")
+        m.addLayers(clips: ["c1", "c2"])
+        XCTAssertEqual(m.show.seats[1].outputs[0].layers.suffix(2).map(\.clipID).sorted(), ["c1", "c2"])
+        XCTAssertEqual(m.show.seats[0].outputs[0].layers.count, 2)
+        XCTAssertEqual(m.editOutputs[0].layers.count, m.show.seats[1].outputs[0].layers.count)
+    }
+
+    // E-4 On this Mac's own seat nothing changed: edits and the own windows' index agree.
+    func testOwnSeatUnchanged() {
+        let m = model()
+        XCTAssertEqual(m.editOutputIndex, m.selectedOutputIndex)
+        XCTAssertEqual(m.editOutputs, m.show.outputs)
+        m.addLayer(clip: "c9")
+        XCTAssertEqual(m.show.seats[0].outputs[0].layers.last?.clipID, "c9")
+    }
+}

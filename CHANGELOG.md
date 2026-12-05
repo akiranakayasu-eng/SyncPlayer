@@ -163,6 +163,7 @@ For exhibitions with many Macs.
 
 - **Seat ごとの音量と出力先**（Akira さんの決定 2026-12-02）: Seat に `audioVolume`（0〜1、無いときは 1）と `audioDevice`（出力デバイス。無いときはシステムの出力）を足した。Mac は音声欄の横のスライダーと出力先メニュー（`AVPlayer.volume` / `audioOutputDeviceUniqueID`、デバイスは CoreAudio の UID）、Windows は同じ欄のスライダーと出力先の選択（デバイス名）。その PC に無いデバイスを指すショーはシステムの出力で鳴る。iOS は OS が出力先を決めるので対象外。古い版は 2 つの項目を読み飛ばす。Mac はまだ手元でビルドしていない（実機で確認が要る）。
 - **別の Seat の Screen を、この Mac の Seat のまま編集できる（段階 2、Layers・プロパティ）**（Akira さんの依頼 2026-12-04、Mac）: Screens の見出しで別の Seat（例 B）を選ぶと、B の Screen のレイヤー一覧・位置・四隅・メッシュ・Cut・マスクなどの編集が、B の中身に書き込まれる。再生とプロジェクターの出力は、この Mac の Seat のまま変わらない。見出しに「編集中」と出る。Display・全画面・Screen の追加と削除は、この Mac の窓に関わるので、自分の Seat を選んでいるときだけ。まだ手元でビルドしていない（CI で確認）。
+- **別の Seat を編集中、Footage から足した映像が Master の Preview に出ない不具合を直した**（Akira さんの報告 2026-12-05、Mac）: Master は自分の Seat の映像しか読み込んでいなかったため、B だけが使う映像の絵が Master に無かった。見ている Seat の映像も読み込む（再生の時間や誤差には数えない）。レイヤー追加・Footage の追加・ドラッグの経路を自動テストで固めた（E-1〜E-4）。まだ手元でビルドしていない（CI で確認）。
 
 ## v0.3.9（2026-12-02）
 
