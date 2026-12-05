@@ -185,6 +185,19 @@ fn pick_log_folder(here: &std::path::Path, windows: &str, appdata: Option<std::p
 mod tests {
     use super::*;
 
+    /// Mac #206: sound only from a movie on the seat's layers.
+    #[test]
+    fn sound_comes_only_from_a_movie_on_the_layers() {
+        let on = vec!["c2".to_string(), "c3".to_string()];
+        assert_eq!(sound_clip(Some("c3"), &on).as_deref(), Some("c3"), "the chosen one, on a layer");
+        assert_eq!(sound_clip(Some("c1"), &on).as_deref(), Some("c2"), "not on a layer: the first on the layers");
+        assert_eq!(sound_clip(None, &on).as_deref(), Some("c2"));
+        assert_eq!(sound_clip(Some("c1"), &[]), None, "no layers: no sound");
+        let sh = show::ShowFile::parse(r#"{"clips":[{"id":"c1","path":"a.mp4"},{"id":"c2","path":"b.mp4"}],
+            "seats":[{"name":"A","outputs":[{"layers":[{"clipID":"c2"},{"clipID":"c1"},{"clipID":"c2"}]}]}]}"#, std::path::Path::new("x.syncshow")).unwrap();
+        assert_eq!(layer_clip_ids(&sh.seats[0]), ["c2", "c1"]);
+    }
+
     /// 回帰項目 19: a full screen opened by itself (login) has no words on it.
     #[test]
     fn a_full_screen_has_no_words_until_asked_for() {
@@ -564,15 +577,27 @@ impl Loaded {
             for b in full.bytes() { h = (h ^ b as u32).wrapping_mul(16_777_619); }
             format!("{} 本（{}… #{:x}）", sh.clips.len(), full.chars().take(60).collect::<String>(), h)
         };
-        // The chosen sound source, else the first clip (in the show's order) this seat uses.
-        let id = saved.and_then(|s| s["audioClip"].as_str()).map(String::from)
-            .or_else(|| sh.clips.iter().find(|c| seat.outputs.iter().any(|o| o.layers.iter().any(|l| l.clip_id == c.id))).or(sh.clips.first()).map(|c| c.id.clone()))
-            .unwrap_or_default();
+        // Sound comes only from a movie on this seat's layers (Mac #206, Akira 2026-12-05): the chosen one while
+        // a layer uses it, else the first on the layers, else none.
+        let id = sound_clip(saved.and_then(|s| s["audioClip"].as_str()), &layer_clip_ids(seat)).unwrap_or_default();
         let audio = Source { path: sh.clip_path(&id), len: length(&id), id };
         let audio_saved = saved.and_then(|s| s["audioOn"].as_bool());
         Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seat_id: seat.id.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, screens, layers, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
             outputs, clip_views, own_clips, other, serial, doc })
     }
+}
+
+/// The movies on a seat's layers, in order, without repeats (Show.swift layerClipIDs).
+fn layer_clip_ids(seat: &show::Seat) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for l in seat.outputs.iter().flat_map(|o| o.layers.iter()) { if !out.contains(&l.clip_id) { out.push(l.clip_id.clone()); } }
+    out
+}
+
+/// The movie a seat's sound comes from (Show.swift soundClip): the chosen one while a layer uses it, else the
+/// first on its layers, else none.
+fn sound_clip(chosen: Option<&str>, on_layers: &[String]) -> Option<String> {
+    chosen.filter(|c| on_layers.iter().any(|x| x == c)).map(String::from).or_else(|| on_layers.first().cloned())
 }
 
 impl App {

@@ -1136,8 +1136,11 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
         let caret = |ui: &Ui, rect: egui::Rect, w: &egui::style::WidgetVisuals, _open: bool| {
             ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, I_CARET_DOWN, egui::FontId::new(12.0, egui::FontFamily::Name(ICONS.into())), w.fg_stroke.color);
         };
+        // only the movies on this seat's layers (Mac #206)
+        let mut on_layers: Vec<&str> = vec![];
+        for l in v.outputs.iter().flat_map(|o| o.layers.iter()) { if !on_layers.contains(&l.clip_id.as_str()) { on_layers.push(&l.clip_id); } }
         egui::ComboBox::from_id_salt("audio source").width(110.0).truncate().icon(caret).selected_text(now).show_ui(ui, |ui| {
-            for c in &v.clips {
+            for c in v.clips.iter().filter(|c| on_layers.contains(&c.id.as_str())) {
                 if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
             }
         }).response.on_hover_text(l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)"));
@@ -1531,7 +1534,8 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
     let other = v.view_seat.is_some();
     let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own.clone());
-    ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong(), |ui| {
+    // anything that links with another seat is green; orange is only the ordinary choice (Mac #212, guide 4.5)
+    ui.menu_button(RichText::new(format!("Seat {now}  {I_CARET_DOWN}")).small().strong().color(t.seat_edit), |ui| {
         for (k, seat) in v.seat_rows.iter().enumerate() {
             let mine = k == v.seat_index;
             let on = match &v.view_seat { Some((id, _)) => *id == seat.id, None => mine };
@@ -1544,8 +1548,14 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
     }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Slice・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
         "Edit another seat's screens here, down to layers, properties, Slice and mask (written to that seat). This PC keeps playing and showing its own seat"));
     if other {
-        seat_tag(ui, v, p, t);
-        if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
+        // which seat is edited and the way back, big (Mac #212); the row wraps them when it is narrow
+        let name = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or_default();
+        egui::Frame::new().fill(t.seat_edit).corner_radius(6).inner_margin(egui::Margin::symmetric(10, 3))
+            .show(ui, |ui| ui.add(egui::Label::new(RichText::new(format!("Seat {name}")).size(t.body + 1.5).strong().color(t.seat_edit_text)).selectable(false)))
+            .response.on_hover_text(l(p, "いま編集している Seat", "The seat being edited"));
+        let back = egui::Button::new(RichText::new(format!("{I_BACK_TO}  {}", l(p, "この PC の Seat に戻る", "Back to this PC's seat"))).strong().color(t.seat_edit))
+            .stroke(egui::Stroke::new(1.5, t.seat_edit)).corner_radius(5).min_size(egui::vec2(0.0, 24.0));
+        if ui.add(back).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
     }
 }
 
@@ -1597,7 +1607,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         });
     }
     // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173)
-    if other { ui.horizontal(|ui| seat_chooser(ui, v, p, t, e, out)); return; }
+    if other { ui.horizontal_wrapped(|ui| seat_chooser(ui, v, p, t, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
