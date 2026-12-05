@@ -26,7 +26,9 @@
 | S-2 | 古いショー（Seat なし・版なし）が 1 つの Seat A として開く。古い既定の名前は Screen に、自分で付けた名前はそのまま | `testOldShowWithoutSeats`、`testTypedNameStays` |
 | S-3 | `clips` の無いファイルはショーとして読まない | `testClipsAreRequired` |
 | S-4 | 同じ id が重なっても落ちない。Seat・Screen・レイヤーは新しい id にして直す（F-2 は直した） | `testDuplicateSeatIDsAreFixed`、`testDuplicateLayerIDsAreFixed`、`testDuplicateClipIDsDoNotCrash` |
+| S-4b | 別のレイヤーに同じ Slice id があれば、後の Slice に未使用 id を振り、形を保つ / Repair later duplicate Slice IDs on load, preserving their geometry and edit targets | `testDuplicateInlineSliceIDsAreFixedOnRead` |
 | S-5 | フォルダ: 無いフォルダを指す映像・レイヤーはフォルダ無しに。同じフォルダのレイヤーは並びが隣どうし | `testDanglingFoldersAreCleared`、`testRegroupKeepsFolderLayersTogether` |
+| S-4c | 同じパスと id の Footage が重複しても、先頭の素材と各参照を保持する / Keep the first Footage record and its references when its path and ID repeat | `testOpeningDuplicateFootageRecordKeepsClipAndReferences` |
 | S-6 | ループ: 短すぎる固定長は最小に、消えた映像への追従は外す、負の値は 0 | `testLoopSettingsAreCleaned` |
 | S-7 | 新しい Seat の名前・映像の id は使われていない物 | `testNewSeatNameAndIDs` |
 | S-8 | 新しいショー（1 つなら全面、複数なら格子）。格子は重ならず 0〜1 に収まる（1〜20 枚） | `testMakeShow`、`testGridCornersTile` |
@@ -90,6 +92,15 @@
 | L-5 | フォルダのドロップは塊ごと動き、ほかのフォルダの中には入らない | `testDropFolder` |
 | L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
+
+### V: 映像の形式 HAP（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| V-1 | HAP（Hap1・Hap5・HapY）の mov を読み、種類・大きさ・コマ数・長さ・時刻からコマ番号を出せる。終わりを過ぎたら最後のコマ | `testHapContainerIsRead` |
+| V-2 | どのコマも画面 1 枚分に展開できる。4 つに分けて詰めた mov は、1 つで詰めた mov と同じ中身になる | `testHapFramesUnpackAndChunksAgree` |
+| V-3 | HAP でないファイルは HAP として扱わない。切れたコマ・壊れたコマは読まずに断る | `testNotHapAndDamagedFrames` |
+| V-4 | Snappy: 文字の並びと、自分に重なるコピーを展開できる。入りきらない・途中で切れたデータは断る | `testSnappy` |
 
 ### H: 配る・まとめる（自動）
 
@@ -186,7 +197,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 

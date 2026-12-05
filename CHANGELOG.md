@@ -9,6 +9,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
+- **HAP playback (Mac):** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed (BC1 / BC3) all the way to the GPU. Frames are read straight from the movie file and chosen from the playback schedule's time, so there is no player to drift. HAP Q is turned back into colours on the GPU and HAP Alpha's transparency works. No sound; HAP Q Alpha and HAP R are not supported; Windows, iOS and the box do not play HAP yet.
+- **Screen pictures:** Seat Map's Screen pick for a one-screen device is a popover with a small picture of each Screen (first frames of its visible layers); the Screens list also shows one per row.
 - **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
 - **Pi box presence (#263):** a follower broadcasts `h` every 2 s so Mac followers can list it in Seat Map when the master supplies no device list.
 - **Windows says it is on the network (presence, #262):** as a follower, the Windows player broadcasts a small `h` message every 2 s (docs/protocol.md "Presence"), and lists the machines it hears in its Seat Map when the master gives no device list. Not sent while it is the master.
@@ -21,7 +23,9 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Reopen after a crash (Mac, Setup):** a new switch "Reopen After a Crash (within ~20 s)", off by default and per Mac. It writes a small LaunchAgent that, every 20 s, opens the app if it is not running and did not end on purpose (⌘Q, Q, `kill`, restart and shut down leave a marker; a crash or force quit does not). Turn it off before force-quitting for good.
 - **Documentation:** align the Slice checks and feature map with layer ownership and preserve the expected behaviour for Replace Clip.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
+- **Mac:** repair duplicate Slice IDs when opening a show so edits reach the intended layer.
 - **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
+- **Mac:** retain the original Footage entry and its references when the show contains a duplicate record.
 
 ### v0.4.0 (2026-12-05)
 
@@ -88,6 +92,7 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
+- **HAP の再生（Mac）:** HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま（BC1・BC3）GPU に渡して再生する。コマは mov の中から直接読み、どのコマを出すかは再生の予約の時刻から決めるので、プレーヤーのずれが出ない。HAP Q は GPU で色を戻し、HAP Alpha は透明も効く。音は出ない。HAP Q Alpha・HAP R は未対応。Windows・iOS・箱は未対応。
 - **Pi の箱の存在放送（#263）:** フォロワーの箱は 2 秒おきに `h` を放送し、マスターが機器一覧を送らないときも Mac フォロワーの Seat Map に表示されます。
 - **Windows も「ここにいる」と知らせる（存在の放送、#262）:** フォロワーの Windows 版は 2 秒おきに小さな `h` を放送し（docs/protocol.md「Presence」）、マスターが機器一覧を出さないときは、聞こえた機器を Seat Map に出す。マスターのときは送らない。
 - **Raspberry Pi の箱（SyncBox、試作、`box/`）:** Raspberry Pi がマスターに合わせて（またはマスターになって）再生する。Seat の映像をマスターから取り、Screen 1 つを流し（空なら黒）、画面を差し替えると出し直し、状態ページを持つ。 / **Raspberry Pi box (SyncBox, prototype):** a Pi follows or leads, fetches its Seat's footage, plays one Screen (black when empty), reopens after a display change and has a status page.
@@ -100,7 +105,9 @@ For exhibitions with many Macs.
 - **落ちたら開き直す（Mac、Setup）**: 新しいスイッチ「落ちたら 20 秒ほどで開き直す」（既定は切、Mac ごと）。小さな LaunchAgent が 20 秒おきに、アプリが動いておらず、しかも自分で終わったのでなければ開き直す（⌘Q・Q・`kill`・再起動・シャットダウンは印を残し、クラッシュや強制終了は残さない）。強制終了で止めたいときは先にスイッチを切る。
 - **ドキュメント:** Slice がレイヤーに属し、映像を差し替えても保持される仕様を、チェック項目表と機能地図に反映。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
+- **Mac:** ショーを開くときに重複 Slice ID を修復し、意図したレイヤーを編集できるようにしました。
 - **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
+- **Mac:** ショーに重複する素材項目があるとき、最初の素材と参照を保持します。
 
 ## v0.4.0（2026-12-05）
 

@@ -60,14 +60,14 @@ struct FollowerCore {
     func masterAlive(now: Double) -> Bool { masterID != nil && now - lastBeacon < 5.0 }   // like the Windows player: ride out short Wi‑Fi gaps, stop after 5 s
 
     /// Called every 50 ms (`tick` counts calls): every call while learning, then every 5th (0.25 s).
-    mutating func pingDue(now: Double, name: String, ver: String, errMs: Double, dur: Double, screen: String? = nil, seat: String?, seatChosen: Bool? = nil, tick: Int) -> Message? {
+    mutating func pingDue(now: Double, name: String, ver: String, errMs: Double, dur: Double, screen: String? = nil, layerPick: [String]? = nil, seat: String?, seatChosen: Bool? = nil, tick: Int) -> Message? {
         guard masterID != nil else { return nil }
         if clock.count >= 40 && tick % 5 != 0 { return nil }
         pingID += 1
         var m = Message(k: "p")
         m.id = pingID; m.dur = dur > 0 ? dur : nil
         m.name = name; m.ver = ver; m.seat = seat; m.sc = seatChosen; m.err = errMs.isFinite ? errMs : nil
-        m.os = "ios"; m.scr = screen; m.screens = 1   // a one-screen device: plays only the screen the master picks
+        m.os = "ios"; m.scr = screen; m.lk = layerPick; m.screens = 1   // a one-screen device: plays only the screen the master picks
         m.t1 = now
         return m
     }

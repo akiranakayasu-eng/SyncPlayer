@@ -5,7 +5,7 @@ import Foundation
 /// (warp, crop, mask, edge blend, loop settings) is ignored for now.
 struct ShowFile {
     struct Clip { var id: String; var path: String }
-    struct Layer { var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
+    struct Layer { var id = ""; var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
     /// A Slice (docs/protocol.md "Slices"): the rectangle x, y, w, h of the movie (fractions, 0,0 top left) and
     /// its closed paths (fractions of that rectangle). Only closed paths cut; none = the whole rectangle.
     struct Cut: Equatable {
@@ -88,7 +88,7 @@ struct ShowFile {
                 let layers = ((o["layers"] as? [[String: Any]]) ?? []).compactMap { l -> Layer? in
                     guard let cid = l["clipID"] as? String else { return nil }
                     let cut = (l["cut"] as? [String: Any]).map(Cut.parse) ?? (l["cutID"] as? String).flatMap { oldCuts[$0] }
-                    return Layer(clipID: cid, visible: (l["visible"] as? Bool) ?? true,
+                    return Layer(id: (l["id"] as? String) ?? "", clipID: cid, visible: (l["visible"] as? Bool) ?? true,
                                  opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut)
                 }
                 return Output(id: (o["id"] as? String) ?? "", name: (o["name"] as? String) ?? "Screen", layers: layers)
