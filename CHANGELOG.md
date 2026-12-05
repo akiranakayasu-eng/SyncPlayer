@@ -59,6 +59,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Mac: ファイル ▸ 新規ショー…／いまのショーをクリア…、Layers の下のボタン（消しゴム＝クリア、書類＋＝新規ショー）**（Akira さん 2026-12-05）: クリアは、すべての Layer・Slice・位置・拡大・四隅・Seat の設定・音を消して Footage の素材は残す。⌘Z で戻せる（控えも backups/ に保存）。新規ショーは Footage もない空のショー（⌘Z では戻せないので、いまのショーの控えを backups/ に保存。保存済みのファイルは変えない）。どちらも確認が出る。 File ▸ New Show… / Clear This Show…, and buttons under Layers (eraser = clear, doc+ = new show): Clear removes all layers, Slices, positions, scales, corners, seat settings and sounds but keeps the Footage (⌘Z undoes; a copy goes to backups/); New Show is empty with no Footage (a copy of the current show goes to backups/; ⌘Z cannot undo). Both ask first.
 - **Windows: マスターが選んだ Layer もこの PC で選ぶ**（Mac の #197 と同じ）: ビーコンの `se` に Layer の id があれば、Screen に続けてその Layer を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Layer はマスターが次を選ぶまでそのまま。その Screen に無い id は無視する。
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
