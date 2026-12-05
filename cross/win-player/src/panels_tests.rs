@@ -2115,6 +2115,7 @@ fn several_picks_mean_nothing_to_adjust() {
     assert!(!u.find_all("Opacity").is_empty());
     // Footage: two movies picked, no details; one, details
     u.prefs.left_tab = 1;
+    u.prefs.clip_tab = 1; // the Info tab of the details
     u.edit.clip = Some("c1".into());
     u.edit.clip_picks = Picked { focus: Some("c1".into()), picks: ["c1".to_string(), "c2".to_string()].into_iter().collect() };
     u.frame(vec![]);
