@@ -174,10 +174,10 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         ui.add(egui::Label::new(icon(I_SCISSORS, 12.0).color(weak(ui))).selectable(false));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if let Some(k) = cut {
-                if tool(ui, I_MINUS, true, l(p, "Cut を消す（この映像を使うレイヤーは映像全体に戻る）", "Delete the Cut (layers using this movie show the whole movie again)")) {
+                if tool(ui, I_MINUS, true, l(p, "Slice を消す（このレイヤーは映像全体に戻る）", "Delete the Slice (this layer shows the whole movie again)")) {
                     out.push(Action::Edit(Change::RemoveCut { layer: owner.id.clone(), cut: k.id.clone() }));
                 }
-            } else if tool(ui, I_PLUS, true, l(p, "この映像に Cut（一部分を切り出す形）を作る。作るとすぐ、この映像を使うレイヤーに反映される", "Make a Cut (a part of the movie, shaped as you like) for this movie. It shows at once on every layer using this movie")) {
+            } else if tool(ui, I_PLUS, true, l(p, "このレイヤーに Slice（映像の一部分を切り出す形）を作る。同じ映像のほかのレイヤーには影響しない", "Make a Slice (a part of the movie, shaped as you like) for this layer. Other layers of the same movie are not changed")) {
                 let taken = v.clips.iter().flat_map(|c| c.cuts.iter().map(|k| k.id.as_str()));
                 let id = edit::new_cut_id(taken);
                 e.cuts.pick(None, false);
@@ -187,14 +187,12 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         });
     });
     let Some(k) = cut else {
-        ui.add(egui::Label::new(RichText::new(l(p, "＋で Cut を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。作ると、この映像を使うレイヤーにすぐ反映される。",
-            "Press + to make a Cut: a rectangle of the frame, shaped with polygon corners and Bezier curves. It shows at once on layers using this movie.")).small().color(weak(ui))).wrap());
+        ui.add(egui::Label::new(RichText::new(l(p, "＋で Slice を作る。長方形で切り出し、多角形やベジェ曲線で形も切れる。Slice はこのレイヤーだけのもの。",
+            "Press + to make a Slice: a rectangle of the frame, shaped with polygon corners and Bezier curves. The Slice is this layer's own.")).small().color(weak(ui))).wrap());
         return;
-    };    let mut name = k.name.clone();
-    if ui.add(egui::TextEdit::singleline(&mut name).hint_text("Name").desired_width(ui.available_width())).changed() {
-        put(out, &owner.id, Cut { name, ..k.clone() });
-    }
-    let tip = l(p, "この Cut の長方形（映像の枠に対する割合、左上が 0）", "The Cut's rectangle (fraction of the movie frame, 0 = top left)");
+    };
+    // no name field: a layer has one Slice (Akira 2026-12-05, Mac); the saved `name` stays for older versions
+    let tip = l(p, "この Slice の長方形（映像の枠に対する割合、左上が 0）", "The Slice's rectangle (fraction of the movie frame, 0 = top left)");
     let rows: [(&str, f64, f64, f64, fn(&mut Cut, f64)); 4] = [("X", k.x, 0.0, 0.0, |c, v| c.x = v), ("Y", k.y, 0.0, 0.0, |c, v| c.y = v),
         ("W", k.w, 1.0, 100.0, |c, v| c.w = v), ("H", k.h, 1.0, 100.0, |c, v| c.h = v)];
     for (label, now, min, default, change) in rows {
@@ -209,8 +207,8 @@ pub fn section(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     }
     let video = c.info.map(|(w, h, ..)| w as f64 / h.max(1) as f64).unwrap_or(16.0 / 9.0);
     editor(ui, v, p, t, &mut e.cuts, out, &owner.id, k, video, c.length, still);
-    ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Cut もコピーされ、別々に編集できる。",
-        "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Cut.")).small().color(weak(ui))).wrap());
+    ui.add(egui::Label::new(RichText::new(l(p, "別の形も欲しいときは、レイヤーを複製（右クリック → 複製）する。複製したレイヤーは Slice もコピーされ、別々に編集できる。",
+        "For another shape, duplicate the layer (right-click, Duplicate). The copy gets its own copy of the Slice.")).small().color(weak(ui))).wrap());
 }
 
 /// Draws and edits a Cut's outline on its part of the picture. Pen tool (Adobe's way): click for a
@@ -268,8 +266,8 @@ fn editor(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, s: &mut CutUi, out: &mut 
         let z = s.zoomed();
         let words = if (z - 1.0).abs() < 0.001 { l(p, "表示 全体", "View: all").to_string() } else if p.japanese { format!("表示 {:.0} %", z * 100.0) } else { format!("View {:.0} %", z * 100.0) };
         ui.label(RichText::new(words).small()).on_hover_text(l(p,
-            "編集窓の見え方だけ。Cut の形や Layers の大きさ（Scale）は変わらない。ホイールで拡大・縮小（50%〜1600%）、手のひらツールかホイールのボタンで動かす",
-            "Only how this editor shows the picture. The Cut's shape and the layer's Scale do not change. The wheel zooms (50 %–1600 %); the hand tool or the middle button moves"));
+            "編集窓の見え方だけ。Slice の形や Layers の大きさ（Scale）は変わらない。ホイールで拡大・縮小（50%〜1600%）、手のひらツールかホイールのボタンで動かす",
+            "Only how this editor shows the picture. The Slice's shape and the layer's Scale do not change. The wheel zooms (50 %–1600 %); the hand tool or the middle button moves"));
         let text = if s.hand { icon(I_HAND, 13.0).color(t.select) } else { icon(I_HAND, 13.0) };
         let hand = ui.add(egui::Button::new(text).frame(s.hand).min_size(vec2(24.0, 20.0)))
             .on_hover_text(l(p, "手のひらツール。左ドラッグで見る所を動かす。ダブルクリックで全体を表示", "Hand tool. A left drag moves the view. Double-click to show all"));
@@ -922,7 +920,7 @@ mod tests {
 
     fn square() -> Cut {
         let p = |x, y| CutPoint { x, y, out: None, inn: None };
-        Cut { id: "k1".into(), name: "Cut 1".into(), x: 0.0, y: 0.0, w: 0.5, h: 0.5, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] }
+        Cut { id: "k1".into(), name: "Slice 1".into(), x: 0.0, y: 0.0, w: 0.5, h: 0.5, invert: false, open: false, more: vec![], shape: vec![p(0.2, 0.2), p(0.8, 0.2), p(0.8, 0.8), p(0.2, 0.8)] }
     }
 
     #[test]

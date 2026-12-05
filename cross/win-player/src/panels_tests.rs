@@ -1250,7 +1250,7 @@ fn the_cut_of_a_layer_is_in_its_properties() {
     assert!(u.find_all("Cuts").is_empty() && u.find_all("Preview").len() == 1);
     assert_eq!(u.prefs.clip_tab, 0, "falls back to Preview");
     let right = |u: &Ui2, word: &str| *u.find_all(word).iter().find(|p| p.x > 900.0).unwrap_or_else(|| panic!("{word} is not at the right"));
-    let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Cut"), right(&u, "Transform"));
+    let (opacity, cut, transform) = (right(&u, "Opacity"), right(&u, "Slice"), right(&u, "Transform"));
     assert!(opacity.y < cut.y && cut.y < transform.y);
     assert!(off_the_bar(&u, I_SCISSORS).is_empty(), "closed at first");
     u.click(cut);
@@ -1410,7 +1410,7 @@ fn the_mesh_follows_the_cut_from_the_menu_and_the_properties() {
     let mut u = Ui2::new();
     u.height = 2000.0;
     u.time_passes();
-    let words = "Mesh Follows the Cut's Shape";
+    let words = "Mesh Follows the Slice's Shape";
     let ask = |u: &mut Ui2| {
         u.time_passes();
         let row = in_list(u, "bravo.mp4");
@@ -1472,7 +1472,7 @@ fn a_layer_with_a_cut_is_only_marked() {
     let mark = u.find(I_SCISSORS);
     u.frame(vec![Event::PointerMoved(mark)]);
     for _ in 0..3 { u.time_passes(); }
-    assert!(!u.find_all("This layer shows a Cut (a part of the movie)").is_empty(), "no words on hover");
+    assert!(!u.find_all("This layer shows a Slice (a part of the movie)").is_empty(), "no words on hover");
 }
 
 /// The line between Name and Duration (Layers and Footage, each its own width) and the lines of

@@ -513,15 +513,15 @@ impl App {
     /// The Cut paths mode of the preview on or off (Mac #167).
     pub fn toggle_cut_paths(&mut self) {
         if !self.cut_path_on && self.chosen_cut().is_none() {
-            let t = self.tr("Cut のあるレイヤーを選んでください", "Choose a layer with a Cut");
+            let t = self.tr("Slice のあるレイヤーを選んでください", "Choose a layer with a Slice");
             return self.notify(t);
         }
         self.cut_path_on = !self.cut_path_on;
         self.cut_picks.clear();
         self.cut_drag = None;
         if self.cut_path_on {
-            let t = self.tr("Cut のパスを編集中: 点とハンドルをドラッグ、Shift で複数選ぶ、Delete で点を消す、線をクリックで点を足す。新しいパスは Cut の編集窓のペンで",
-                "Editing the Cut's paths: drag points and handles, Shift picks several, Delete removes points, click the line to add one. New paths: the pen of the Cut editor");
+            let t = self.tr("Slice のパスを編集中: 点とハンドルをドラッグ、Shift で複数選ぶ、Delete で点を消す、線をクリックで点を足す。新しいパスは Slice の編集窓のペンで",
+                "Editing the Slice's paths: drag points and handles, Shift picks several, Delete removes points, click the line to add one. New paths: the pen of the Slice editor");
             self.notify(t);
         }
         self.dirty = true;
