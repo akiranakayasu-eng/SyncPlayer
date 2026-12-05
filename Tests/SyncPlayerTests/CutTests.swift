@@ -132,6 +132,28 @@ final class CutTests: XCTestCase {
         XCTAssertNil(s.layerPosition(cutID: "nope"))
     }
 
+    // S-4b A hand-edited show can repeat an inline Slice id across Seats.
+    func testDuplicateInlineSliceIDsAreFixedOnRead() throws {
+        let s = try Fixtures.decode(#"""
+        {"clips":[{"id":"c","path":"/a.mov"}],"seats":[
+          {"id":"a","outputs":[{"layers":[{"id":"first","clipID":"c","cut":{"id":"same","x":0.1,"w":0.5}}]}]},
+          {"id":"b","outputs":[{"layers":[
+            {"id":"second","clipID":"c","cut":{"id":"same","x":0.2,"w":0.5}},
+            {"id":"third","clipID":"c","cut":{"id":"k1","x":0.3,"w":0.5}}
+          ]}]}
+        ]}
+        """#)
+        let first = try XCTUnwrap(s.seats[0].outputs[0].layers[0].cut)
+        let second = try XCTUnwrap(s.seats[1].outputs[0].layers[0].cut)
+        let third = try XCTUnwrap(s.seats[1].outputs[0].layers[1].cut)
+        XCTAssertEqual(first.id, "same")
+        XCTAssertEqual(third.id, "k1")
+        XCTAssertEqual(Set([first.id, second.id, third.id]).count, 3)
+        XCTAssertEqual(second.x, 0.2)
+        XCTAssertEqual(s.layerPosition(cutID: second.id)?.k, 1)
+        XCTAssertEqual(try JSONDecoder().decode(Show.self, from: JSONEncoder().encode(s)).seats, s.seats)
+    }
+
     // C-9 Replacing a layer's movie keeps the layer's Cut (Akira 2026-12-05: the Cut is a property too).
     func testReplaceLayerClip() {
         var s = Fixtures.richShow()

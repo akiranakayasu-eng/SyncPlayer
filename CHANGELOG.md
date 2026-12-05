@@ -22,6 +22,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Reopen after a crash (Mac, Setup):** a new switch "Reopen After a Crash (within ~20 s)", off by default and per Mac. It writes a small LaunchAgent that, every 20 s, opens the app if it is not running and did not end on purpose (⌘Q, Q, `kill`, restart and shut down leave a marker; a crash or force quit does not). Turn it off before force-quitting for good.
 - **Documentation:** align the Slice checks and feature map with layer ownership and preserve the expected behaviour for Replace Clip.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
+- **Mac:** repair duplicate Slice IDs when opening a show so edits reach the intended layer.
 - **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
 
 ### v0.4.0 (2026-12-05)
@@ -101,6 +102,7 @@ For exhibitions with many Macs.
 - **落ちたら開き直す（Mac、Setup）**: 新しいスイッチ「落ちたら 20 秒ほどで開き直す」（既定は切、Mac ごと）。小さな LaunchAgent が 20 秒おきに、アプリが動いておらず、しかも自分で終わったのでなければ開き直す（⌘Q・Q・`kill`・再起動・シャットダウンは印を残し、クラッシュや強制終了は残さない）。強制終了で止めたいときは先にスイッチを切る。
 - **ドキュメント:** Slice がレイヤーに属し、映像を差し替えても保持される仕様を、チェック項目表と機能地図に反映。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
+- **Mac:** ショーを開くときに重複 Slice ID を修復し、意図したレイヤーを編集できるようにしました。
 - **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
 
 ## v0.4.0（2026-12-05）
