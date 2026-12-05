@@ -45,6 +45,20 @@ final class FollowerModel: ObservableObject {
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
     /// A one-screen device: plays only the Screen the master picks for this machine (beacon `ss`), else the seat's first Screen.
     private var wantScreen: String? = nil
+    /// Clips the user picked for a layer on this device (layer id -> clip id), shown at once; the master's show replaces them when it takes the pick.
+    private var clipOverride: [String: String] = [:]
+    private var lastPickSent: [String]? = nil
+    private var lastPickAt = Date.distantPast
+    struct LayerRow: Identifiable { let id: String; let text: String; let clipID: String }
+    @Published var layerRows: [LayerRow] = []
+    @Published var clipChoices: [ScreenItem] = []     // the show's movies (id, file name)
+    /// Replace the movie of one layer (Mac's "Layer clip"): shown here now, and sent to the master in the ping (`lk`); the later pick wins.
+    func pickLayerClip(_ layerID: String, _ clipID: String) {
+        guard !layerID.isEmpty else { return }
+        clipOverride[layerID] = clipID
+        lastPickSent = [layerID, clipID]; lastPickAt = Date()
+        reloadSeat()
+    }
     /// While this device is the master: the movie the common loop length follows (nil = the longest movie, like the Mac's "Longest Clip").
     @Published var loopClipID: String? = nil
     struct LoopItem: Identifiable { let id: String; let name: String; let seconds: Double }
@@ -239,7 +253,8 @@ final class FollowerModel: ObservableObject {
         let out = seat.outputs.first(where: { $0.id == wantScreen }) ?? seat.outputs.first
         playingScreen = out?.id ?? ""
         screenItems = seat.outputs.count > 1 ? seat.outputs.enumerated().map { ScreenItem(id: $1.id, name: "Screen \($0 + 1)") } : []
-        let used = (out?.layers ?? []).map(\.clipID)
+        let effLayers: [ShowFile.Layer] = (out?.layers ?? []).map { l in var m = l; if let c = clipOverride[l.id], sh.clips.contains(where: { $0.id == c }) { m.clipID = c }; return m }
+        let used = effLayers.map(\.clipID)
         var ids: [String] = []
         for c in used + (seat.audioClip.map { [$0] } ?? []) where !ids.contains(c) { ids.append(c) }
         if ids.isEmpty, let c = sh.clips.first { ids = [c.id] }
@@ -252,10 +267,15 @@ final class FollowerModel: ObservableObject {
             else { missing.append(sh.clips.first { $0.id == cid }?.path ?? cid) }
         }
         setNodes(made)
-        layers = (out?.layers ?? []).filter(\.visible).compactMap { l in
+        layers = effLayers.filter(\.visible).compactMap { l in
             made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity, cut: l.cut) }
         }
-        let all = out?.layers ?? []
+        let all = effLayers
+        clipChoices = sh.clips.map { ScreenItem(id: $0.id, name: ($0.path as NSString).lastPathComponent) }
+        layerRows = all.enumerated().reversed().map { i, l in
+            let nm = l.name ?? sh.clips.first { $0.id == l.clipID }.map { ($0.path as NSString).lastPathComponent } ?? l.clipID
+            return LayerRow(id: l.id, text: "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.cut == nil ? "" : "  Slice") + (l.visible ? "" : "  (hidden)"), clipID: l.clipID)
+        }
         layerInfo = all.enumerated().reversed().map { i, l in
             let nm = l.name ?? sh.clips.first { $0.id == l.clipID }.map { ($0.path as NSString).lastPathComponent } ?? l.clipID
             return "\(i + 1)  \(nm)  \(Int((l.opacity * 100).rounded()))%" + (l.cut == nil ? "" : "  Slice") + (l.visible ? "" : "  (hidden)")
@@ -469,7 +489,7 @@ final class FollowerModel: ObservableObject {
         }
         lock.lock()
         let ping = f.pingDue(now: now, name: deviceName, ver: Self.version,
-                             errMs: lastErr * 1000, dur: longest, screen: playingScreen.isEmpty ? nil : playingScreen, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
+                             errMs: lastErr * 1000, dur: longest, screen: playingScreen.isEmpty ? nil : playingScreen, layerPick: Date().timeIntervalSince(lastPickAt) < 10 ? lastPickSent : nil, seat: show == nil ? nil : seatName, seatChosen: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, tick: tick)
         let addr = masterAddr
         let alive = f.masterAlive(now: now)
         let ready = f.clock.ready, offset = f.clock.offset, rtt = f.clock.rtt, count = f.clock.count

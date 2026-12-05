@@ -768,6 +768,17 @@ final class AppModel: ObservableObject {
     /// The screen each one-screen machine last said it plays: a change means it was picked on the device, and the
     /// later pick wins, so the master takes it (the Seat Map's pulldown then shows it and the beacon `ss` agrees).
     private var reportedScreen: [String: String] = [:]
+    private var reportedLayerPick: [String: [String]] = [:]
+    /// A one-screen device picked another movie for a layer: give the layer that clip (same as the Layers list's movie chooser).
+    func followLayerPicks(_ ps: [Master.Peer]) {
+        for p in ps where p.screens == 1 {
+            // The device sends its pick for ~10 s only (so a restarted master never replays an old one); a pick is taken once.
+            guard let pick = p.layerPick, pick.count == 2 else { reportedLayerPick[p.name] = nil; continue }
+            let was = reportedLayerPick[p.name]
+            reportedLayerPick[p.name] = pick
+            if was != pick, show.clip(pick[1]) != nil { setLayerClip(pick[0], pick[1]) }
+        }
+    }
     func followScreenPicks(_ ps: [Master.Peer]) {
         for p in ps where p.screens == 1 {
             guard let s = p.screen else { continue }
@@ -3258,7 +3269,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps) }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {
