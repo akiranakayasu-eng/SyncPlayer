@@ -626,10 +626,9 @@ struct Show: Codable, Equatable {
         return clip(l.clipID)?.cuts.first { $0.id == k }
     }
 
-    /// Show another movie on a layer. One Cut per movie (Akira 2026-12-04): the layer takes the new
-    /// movie's Cut. When the layer had a Cut and the new movie has none (and no other layer uses it),
-    /// the Cut is copied over so replacing the movie keeps the shape. Returns false when the layer or
-    /// the movie is not there.
+    /// Show another movie on a layer. The layer keeps its Cut (Akira 2026-12-05: the Cut is a property of the
+    /// layer too); a layer that had none takes the new movie's Cut (one Cut per movie, Akira 2026-12-04).
+    /// Returns false when the layer or the movie is not there.
     @discardableResult
     mutating func replaceLayerClip(_ layerID: String, with clipID: String) -> Bool {
         guard let ni = clips.firstIndex(where: { $0.id == clipID }) else { return false }
@@ -638,8 +637,26 @@ struct Show: Codable, Equatable {
                 guard let l = seats[k].outputs[o].layers.firstIndex(where: { $0.id == layerID }) else { continue }
                 let layer = seats[k].outputs[o].layers[l]
                 if layer.clipID == clipID { return true }
-                // Only the source changes: position, scale, corners, mesh, opacity... stay. The Cut is the one
-                // exception: it belongs to the movie, so a movie without it leaves the layer with no Cut (Akira 2026-12-04).
+                // Only the source changes: position, scale, corners, mesh, opacity... stay, and so does the layer's
+                // Cut (Akira 2026-12-05: "Cut も Properties"). One Cut per movie still holds: when the new movie has
+                // no Cut and no other layer shows it, the layer's Cut is copied onto it; otherwise the copy goes onto
+                // a copy of the movie's entry, so no other layer changes. A layer without a Cut takes the movie's.
+                let old = layer.cutID.flatMap { id in clip(layer.clipID)?.cuts.first { $0.id == id } }
+                if var keep = old {
+                    keep.id = newCutID()
+                    let shared = seats.contains { $0.outputs.contains { $0.layers.contains { $0.id != layerID && $0.clipID == clipID } } }
+                    if clips[ni].cuts.isEmpty && !shared {
+                        clips[ni].cuts = [keep]
+                        seats[k].outputs[o].layers[l].clipID = clipID
+                    } else {
+                        var c = Clip(id: newClipID(), path: clips[ni].path, cuts: [keep])
+                        c.folder = clips[ni].folder
+                        clips.append(c)
+                        seats[k].outputs[o].layers[l].clipID = c.id
+                    }
+                    seats[k].outputs[o].layers[l].cutID = keep.id
+                    return true
+                }
                 seats[k].outputs[o].layers[l].clipID = clipID
                 seats[k].outputs[o].layers[l].cutID = clips[ni].cuts.first?.id
                 return true
