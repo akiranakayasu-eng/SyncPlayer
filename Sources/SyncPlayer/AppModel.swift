@@ -2364,7 +2364,7 @@ final class AppModel: ObservableObject {
     /// The movie cannot be opened (missing file or failed to load).
     func clipBroken(_ id: String) -> Bool {
         guard let n = transport.orderedNodes.first(where: { $0.id == id })?.node else { return false }
-        return n.items.contains(where: { $0.status == .failed }) || missingFiles().contains(n.url.path)
+        return n.failed || missingFiles().contains(n.url.path)
     }
 
     func clipName(_ id: String) -> String { show.clip(id)?.name ?? L("（なし）", "(none)") }

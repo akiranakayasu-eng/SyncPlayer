@@ -161,7 +161,7 @@ swift build -c release
 ## 既知の制限
 
 - ディスプレイの描画タイミングは揃わないので、最大 1 フレームの差は残る。
-- 素材はフレーム間圧縮の少ないもの（ProRes、または全フレームがキーの H.264）を推奨。飛び先の読み込みが遅いと予約に間に合わない。HAP は未対応。
+- 素材はフレーム間圧縮の少ないもの（ProRes、または全フレームがキーの H.264）を推奨。飛び先の読み込みが遅いと予約に間に合わない。HAP（HAP・HAP Alpha・HAP Q）は Mac で圧縮のまま GPU に渡して再生できる（音は出ない。HAP Q Alpha・HAP R は未対応）。
 - ディスプレイは「何番目のディスプレイか」で覚える。つなぐ順が変わると、Screen が別のディスプレイに出ることがある。
 - フォロワーの詳しい状態と札の末尾には、マスターと映像の名前が違うと知らせが出る。Mac ごとに別の映像を出す使い方では出続けるが、再生には関係しない（札は橙にならない）。
 - 同じ Mac の上で、マスターが動いたまま別の窓をマスターにすることはできない（ポートが 1 つのため）。
@@ -293,7 +293,7 @@ One-time macOS setup for exhibition Macs: automatic login (not available with Fi
 ### Known limitations
 
 - Display refresh timing cannot be aligned, so up to one frame of difference remains.
-- Footage with little inter-frame compression is recommended (ProRes, or H.264 with every frame a keyframe); slow seeks can miss the scheduled start. HAP is not supported.
+- Footage with little inter-frame compression is recommended (ProRes, or H.264 with every frame a keyframe); slow seeks can miss the scheduled start. HAP (HAP, HAP Alpha, HAP Q) plays on the Mac with the picture kept compressed on the GPU (no sound; HAP Q Alpha and HAP R are not supported).
 - Displays are remembered by index; if the connection order changes, a Screen may appear on a different display.
 - When the master and the footage name differ, a note appears in the follower's detailed status; it does not affect playback.
 - A second master window on the same Mac is not possible (one port).
