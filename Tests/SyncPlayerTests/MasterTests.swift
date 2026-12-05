@@ -71,4 +71,13 @@ final class MasterTests: XCTestCase {
         s.send(b.encoded(), to: UDPSocket.address("127.0.0.1", Ports.beacon))
         wait(for: [down], timeout: 3)
     }
+
+    /// N-10: iPhones and iPads find the master by Bonjour and get its beacon by unicast (no broadcast on iOS).
+    func testSendsTheBeaconStraightToIOSDevices() {
+        XCTAssertTrue(Master.wantsUnicast(os: "ios", ver: "0.3.0-ios"))
+        XCTAssertTrue(Master.wantsUnicast(os: nil, ver: "0.2.2-ios"), "an older iOS app says so only in its version")
+        XCTAssertFalse(Master.wantsUnicast(os: "mac", ver: "0.4.0"))
+        XCTAssertFalse(Master.wantsUnicast(os: "win", ver: "0.3.0"))
+        XCTAssertFalse(Master.wantsUnicast(os: nil, ver: nil))
+    }
 }

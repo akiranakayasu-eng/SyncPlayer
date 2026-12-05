@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **iPhones and iPads find the master by themselves:** every master also announces itself by Bonjour, and sends its beacon straight to iPhones and iPads that ping it (they cannot hear broadcast). The iOS app no longer needs `--to <its IP>` on the master in the same network. The iOS app can now be the master for other iPhones and iPads (Master button: play, pause, jump; it hands out its show and footage like a Mac master). Macs and Windows PCs cannot follow an iOS master yet.
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
 - **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
 
@@ -75,6 +76,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **iPhone・iPad がマスターを自分で見つける:** マスターは Bonjour でも名乗り、ping してきた iPhone・iPad にはビーコンを直接送る（iPhone・iPad はブロードキャストを聞けないため）。同じネットワークなら、マスターに `--to <iPad の IP>` を付けなくてよい。iOS アプリ自身もほかの iPhone・iPad のマスターになれる（Master ボタン: 再生・止める・頭出し。Mac のマスターと同じくショーと素材を配る）。Mac・Windows はまだ iOS のマスターに追従できない。
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
 - **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
 
