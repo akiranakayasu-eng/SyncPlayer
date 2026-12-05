@@ -9,6 +9,10 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Storage Location (Mac):** File ▸ Storage Location chooses the folder for the app's own files (autosaved show, backups, received shows and movies, practice files). The current ones are copied and nothing is deleted; a show file you saved yourself stays where it is, and the app's preferences stay where macOS keeps them. If the folder is missing at launch (a disk not plugged in), the standard place is used and said so.
+- **New Show and Clear This Show (Windows):** two buttons at the top (next to Open / Save / Collect) and under Layers. Clear This Show removes every layer, Slice, position, scale, corner, seat setting and sound and keeps the Footage (movies and folders); Ctrl+Z brings it back, and a copy is kept in backups first. New Show makes an empty show (no Footage, one "Screen 1") in its own file; the show in use is written and kept as a copy, its file is not touched. Both ask first (Mac #209).
+- **No Slice name field (Windows):** a layer has one Slice, so its Properties section no longer has a name box; the saved `name` is kept for older versions (as on the Mac).
+- **"Cut" is called "Slice" (Windows):** the Properties section, the editor, tooltips, the preview's path switch, the mesh switch and the delete confirmation say Slice (also in the Japanese UI); the + and − tips now say the Slice is this layer's own. Saved keys keep the word `cut` (Mac #196).
+- **A Slice belongs to its layer (Windows):** the Cut is now kept on the layer (`cut`), not on the movie: each layer has its own, edited and deleted on its own; Duplicate copies it with a new id, Replace Clip keeps it, deleting the layer takes it, a layer added from Footage starts with none. Older shows are converted when opened (each layer that showed a Cut gets its own copy, the movies' lists and `cutID` go; nothing looks different), and a show still in the old form is played as before. Footage now has one entry per file whatever the Slices (Mac #196). The on-screen word stays "Cut" for now.
 - **The master's chosen layer follows too (Windows):** when the beacon `se` also names a layer (`[seat, screen, layer]`), this PC chooses that layer after the Screen, once per new value; a layer chosen by hand stays until the master picks another, and an id the Screen does not have is ignored (Mac #197).
 - **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
@@ -61,6 +65,11 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **保存場所（Mac）:** ファイル ▸ 保存場所 で、アプリ自身のファイル（自動保存のショー・控え・受け取ったショーと映像・練習用の素材）を置くフォルダを選べる。いまの中身は写し、何も消さない。自分で保存したショーのファイルはそのままの場所で、アプリの設定は macOS の標準の場所のまま。起動時にフォルダが無ければ（ディスクが未接続など）、標準の場所を使い、そう知らせる。
+- **Windows: 「新規ショー」と「いまのショーをクリア」**（Mac の #209 と同じ）: 上の段（開く・保存・素材をまとめるの隣）と Layers の下にボタン。クリアは Layer・Slice・位置・拡大・四隅・Seat の設定・音を消し、Footage（素材とフォルダ）は残す。Ctrl+Z で戻せ、先に控えを backups に取る。新規ショーは Footage もない空のショー（Screen 1 だけ）を別のファイルに作る。いまのショーは書き込んで控えを取り、そのファイルは変えない。どちらも確認してから行う。
+- **Windows: Slice の名前の欄をなくした**（Mac と同じ。Akira さん「Slice は 1 レイヤーに 1 つなので名前は不要」）: Properties の Slice 節から名前の入力欄を外した。保存形式の `name` は古い版と読み合うため残す（画面には出さない）。
+- **Windows: 画面の「Cut」を「Slice」に**（Mac の #196 と同じ）: Properties の節、編集窓、ヒント、プレビューのパスのボタン、メッシュのスイッチ、削除の確認を Slice に直した（日本語の画面でも Slice）。＋と−のヒントは「このレイヤーだけの Slice」と言うようにした。保存形式のキー（`cut`）は変えない。
+- **Windows: Slice（Cut）はレイヤーが持つ**（Mac の #196 と同じ）: Cut を映像ではなくレイヤーの `cut` に持つ。レイヤーごとに別々に編集・削除でき、複製は新しい番号でコピー、映像の差し替えでは残り、レイヤーを消すと一緒に消え、Footage から足したレイヤーは Slice なしで始まる。古いショーは開くときに、Cut を使っていたレイヤーごとにコピーを写し、映像側の一覧と `cutID` を消す（見た目は変わらない）。古い形のままのショーも今まで通り再生する。Footage は Slice に関係なく同じファイル 1 項目になった。画面の呼び名はまだ Cut（次の変更で Slice にする）。
+- **Mac: Slice の名前の入力欄をなくした**（Akira さん 2026-12-05。Slice はレイヤーに 1 つだけなので名前は要らない）: Properties の Slice 節は「Slice」の行（＋/－）と、数字・形だけ。保存形式の `name` は古い版と読み合うため「Slice」固定で残るが、画面には出ない。 The Slice name field is gone (a layer has only one Slice); the saved `name` key stays for older versions but is never shown.
 - **Mac: ファイル ▸ 新規ショー…／いまのショーをクリア…、Layers の下のボタン（消しゴム＝クリア、書類＋＝新規ショー）**（Akira さん 2026-12-05）: クリアは、すべての Layer・Slice・位置・拡大・四隅・Seat の設定・音を消して Footage の素材は残す。⌘Z で戻せる（控えも backups/ に保存）。新規ショーは Footage もない空のショー（⌘Z では戻せないので、いまのショーの控えを backups/ に保存。保存済みのファイルは変えない）。どちらも確認が出る。 File ▸ New Show… / Clear This Show…, and buttons under Layers (eraser = clear, doc+ = new show): Clear removes all layers, Slices, positions, scales, corners, seat settings and sounds but keeps the Footage (⌘Z undoes; a copy goes to backups/); New Show is empty with no Footage (a copy of the current show goes to backups/; ⌘Z cannot undo). Both ask first.
 - **Windows: マスターが選んだ Layer もこの PC で選ぶ**（Mac の #197 と同じ）: ビーコンの `se` に Layer の id があれば、Screen に続けてその Layer を選ぶ。新しい値ごとに 1 回だけで、手で選んだ Layer はマスターが次を選ぶまでそのまま。その Screen に無い id は無視する。
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
@@ -191,6 +200,9 @@ For exhibitions with many Macs.
 - **Seat を編集中の色を橙から緑に変えた。帯のボタンの上下の余白をそろえた**（Akira さんの提案 2026-12-05、Mac）: 編集中の札・帯・見出しの Seat 札・Preview の枠は緑（警告の橙と区別できる。Light / Dark で別の値、`UIColors.seatEdit` の 1 か所）。帯の「Seat A に戻る」は高さを固定して縦中央に置き、上下の余白が同じになる。まだ手元でビルドしていない（CI で確認）。
 - **マスターが別の Seat で選んだ Layer も、その Seat の PC で選ばれる**（Akira さんの依頼 2026-12-05、Mac）: ビーコンの `se` に選んだ Layer の id を足した（3 つ目、なくても動く）。B の PC の Layers 一覧でも同じ行が選ばれる。手で選んだ Layer は、マスターが次を選ぶまで変わらない。まだ手元でビルドしていない（CI で確認）。
 - **Mac: 他の Seat を編集中は、音声の入／切・音声のもと・音量・出力先がその Seat に書かれ、その Seat の PC で鳴る**（Akira さんの「音声再生の対象の切り替えが、masterとseatで切り替わらない」。これまでは Master の Mac の Seat だけに効いていた）。
+- **Mac: Screens の行の「Seat B」札と「この Mac の Seat に戻る」を大きくした**（Akira さんの依頼 2026-12-05）: 札は文字 14pt・余白を増やし、戻るは枠つきボタン。パネルが狭いときは 2 行に折り返す。まだ手元でビルドしていない（CI で確認）。
+- **Mac: Seat に関わる表示は緑、橙は選択だけ**（Akira さんの指摘 2026-12-05）: Screens の「Seat B ▾」の選択ボタンと「この Mac の Seat に戻る」も緑にした（橙は選択中の行など選択の表示だけ）。
+- **Mac: 別の Seat に関わる UI は緑、と決めた**（Akira さん 2026-12-05）: 他の Seat を編集中は、音声の枠と「音声」の字も緑になる。決まりはガイド 4.5 に 1 行。⚠︎ の注意の橙と、選択中の行の橙はそのまま。
 
 ## v0.3.9（2026-12-02）
 

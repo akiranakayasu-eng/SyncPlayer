@@ -161,6 +161,9 @@ pub enum Action {
     Settings,
     DontAsk(ConfirmKind),
     QuitNow,
+    /// Clear This Show / New Show, after the question (Mac #209).
+    ClearShow,
+    NewShow,
     SetExhibitMaster(bool),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
@@ -428,6 +431,9 @@ const I_PAUSE: &str = "\u{e39e}";
 const I_OPEN: &str = "\u{e256}";
 const I_SAVE: &str = "\u{e248}";
 const I_PACKAGE: &str = "\u{e390}";
+/// Phosphor file-plus: New Show; broom: Clear This Show (Mac #209).
+const I_NEW_SHOW: &str = "\u{e236}";
+const I_CLEAR_SHOW: &str = "\u{ec54}";
 const I_MUTE: &str = "\u{e45a}";
 const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
@@ -491,7 +497,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
-        top_row(ui, v, p, &t, out);
+        top_row(ui, v, p, &t, e, out);
         ui.add_space(6.0);
         transport_row(ui, v, p, &t, e, out);
     });
@@ -544,7 +550,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
     // Ctrl+A with the outline pressed last: all its points.
     if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
-        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
+        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
     }
     crate::settings::question(ui, p, e, out);
     removed(e, out);
@@ -707,7 +713,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
         if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
         let has_cut = e.chosen_layer(v).is_some_and(|l| l.cut.is_some());
-        if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Cut のパス。選んだレイヤーの Cut のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Cut の編集窓のペンで", "Cut paths. Shows the chosen layer's Cut paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Cut editor")) { out.push(Action::CutPathMode); }
+        if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
@@ -1071,12 +1077,13 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
-fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, out: &mut Vec<Action>) {
+fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // Open / Save / Collect at the far left (Akira 2026-12-03).
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
+            show_buttons(ui, v, p, e, out);
         ui.separator();
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
@@ -1534,8 +1541,8 @@ fn seat_chooser(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: 
                 ui.close();
             }
         }
-    }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Cut・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
-        "Edit another seat's screens here, down to layers, properties, Cut and mask (written to that seat). This PC keeps playing and showing its own seat"));
+    }).response.on_hover_text(l(p, "別の Seat の Screen を、ここでレイヤー・プロパティ・Slice・マスクまで編集する（書き込み先はその Seat）。再生と出力はこの PC の Seat のまま",
+        "Edit another seat's screens here, down to layers, properties, Slice and mask (written to that seat). This PC keeps playing and showing its own seat"));
     if other {
         seat_tag(ui, v, p, t);
         if ui.link(RichText::new(l(p, "この PC の Seat に戻る", "Back to this PC's seat")).small()).clicked() { e.layer = None; out.push(Action::ViewSeat(None)); }
@@ -1643,13 +1650,15 @@ fn delete_pressed(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
         // The outline pressed last: its picked points go (not the footage row behind it).
         Some(List::PreviewCut) => out.push(Action::CutDelete),
         Some(List::CutPoints) => {
-            let shown = v.clips.iter().find_map(|c| c.cuts.first().filter(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| (c.id.clone(), k)));
-            if let (Some((clip, k)), false) = (shown, e.cuts.picks.is_empty()) {
+            // the Slice belongs to the chosen layer (Mac #196)
+            let owner = e.chosen_layer(v).filter(|l| l.cut.is_some() && l.cut == e.cuts.selected).map(|l| l.id.clone());
+            let shown = owner.and_then(|o| v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref())).map(|k| (o, k)));
+            if let (Some((layer, k)), false) = (shown, e.cuts.picks.is_empty()) {
                 // the path edited only (Mac #158): the others stay
                 let ap = e.cuts.ap.min(k.path_count() - 1);
                 let left = cuts::delete_points(&k.viewing(ap), &e.cuts.picks);
                 if left.shape.is_empty() { e.cuts.ap = 0; }
-                out.push(Action::Edit(Change::SetCut { clip, cut: Box::new(k.merged(ap, left)) }));
+                out.push(Action::Edit(Change::SetCut { layer, cut: Box::new(k.merged(ap, left)) }));
                 e.cuts.picks.clear();
                 e.cuts.picked = None;
             }
@@ -1705,6 +1714,16 @@ fn tool(ui: &mut Ui, glyph: &str, enabled: bool, tip: &str) -> bool {
 }
 
 /// The buttons under Layers (the Mac's ListBar: add, delete, forward, backward) and duplicate.
+/// New Show and Clear This Show (Mac #209, the File menu's and the buttons under Layers): each asks first.
+fn show_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    if ui.add_enabled(!v.busy, egui::Button::new(icon(I_NEW_SHOW, 16.0))).on_hover_text(l(p, "新規ショー…: Footage も Layer もない空のショーにする（確かめてから）", "New Show…: an empty show, no Footage, no layers (asks first)")).clicked() {
+        crate::settings::ask(p, e, out, crate::settings::new_show(p));
+    }
+    if ui.add_enabled(!v.busy, egui::Button::new(icon(I_CLEAR_SHOW, 16.0))).on_hover_text(l(p, "いまのショーをクリア…: Layer・Slice・Seat の設定・音を消し、Footage は残す（確かめてから。Ctrl+Z で戻せる）", "Clear This Show…: layers, Slices, seat settings and sounds go, the Footage stays (asks first; Ctrl+Z brings it back)")).clicked() {
+        crate::settings::ask(p, e, out, crate::settings::clear_show(p));
+    }
+}
+
 fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     let picked: Vec<String> = if e.layer_picks.picks.is_empty() { e.chosen_layer(v).map(|l| l.id.clone()).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() };
@@ -1741,6 +1760,8 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         if tool(ui, I_DOWN, !back, l(p, "選んだレイヤーを奥へ", "Send the chosen layer backward")) {
             if let Some(c) = &chosen { out.push(Action::Edit(Change::MoveLayer { layer: c.0.clone(), by: -1 })); }
         }
+        ui.add_space(6.0);
+        show_buttons(ui, v, p, e, out);
     });
 }
 
@@ -2420,7 +2441,7 @@ fn shows_cut(v: &View, layer: &LayerView) -> bool {
 }
 
 /// (Japanese, English)
-const MESH_FIT: (&str, &str) = ("メッシュを Cut の形に合わせる", "Mesh Follows the Cut's Shape");
+const MESH_FIT: (&str, &str) = ("メッシュを Slice の形に合わせる", "Mesh Follows the Slice's Shape");
 
 /// The switch can be turned on for a layer whose Cut has an outline (not swapped inside out); one
 /// that is on can always be turned off.
@@ -2429,7 +2450,7 @@ fn can_fit_mesh(v: &View, layer: &LayerView) -> bool {
         .is_some_and(|c| c.cuts.iter().any(|x| &x.id == k && !x.closed_paths().is_empty() && !x.invert)))
 }
 
-fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Cut（映像の一部分）を出しています", "This layer shows a Cut (a part of the movie)") }
+fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }
 
 fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
@@ -2450,10 +2471,10 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         });
         // As the Mac's Inspector: Source, Opacity, then the Cut of the footage (Akira 2026-12-04).
         number(ui, t, p, out, &layer.id, Field::Opacity, l(p, "不透明度", "Opacity"), layer.opacity * 100.0, 0.0..=100.0, 100.0, 0.5, 0, " %", 100.0);
-        section(ui, t, e, "cut", "Cut", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
+        section(ui, t, e, "cut", "Slice", |ui, e| match v.clips.iter().find(|c| c.id == layer.clip_id) {
             Some(c) => {
                 let still = v.cut_still.as_ref().filter(|(of, _)| *of == c.id).map(|(_, tex)| *tex);
-                cuts::section(ui, v, p, t, e, out, c, still);
+                cuts::section(ui, v, p, t, e, out, c, layer, still);
             }
             None => { ui.label(RichText::new(l(p, "このレイヤーには映像がありません", "This layer has no footage")).small().color(weak(ui))); }
         });
@@ -2462,7 +2483,7 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             number(ui, t, p, out, &layer.id, Field::PosY, l(p, "縦の位置", "Position Y"), layer.pos[1] * 100.0, -100.0..=100.0, 0.0, 0.2, 1, " %", 100.0);
             // not the Cut editor's view zoom (Mac #156): say so where it is pointed at
             ui.scope(|ui| number(ui, t, p, out, &layer.id, Field::Scale, l(p, "大きさ", "Scale"), layer.scale * 100.0, 10.0..=400.0, 100.0, 0.5, 0, " %", 100.0))
-                .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Cut 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Cut editor's \"View %\""));
+                .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Slice 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Slice editor's \"View %\""));
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
         });
@@ -2514,11 +2535,11 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             });
             let mut fit = layer.mesh_fit_on;
             if ui.add_enabled(can_fit_mesh(v, layer), egui::Checkbox::new(&mut fit, l(p, MESH_FIT.0, MESH_FIT.1)))
-                .on_hover_text(l(p, "形（多角形・ベジェ）を描いた Cut のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Cut has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves")).changed() {
+                .on_hover_text(l(p, "形（多角形・ベジェ）を描いた Slice のレイヤーで使える。メッシュの外側の点が形の輪郭に並び、点を動かすと形ごと曲がる。切り替えるとメッシュの動かした分は戻る", "For a layer whose Slice has an outline. The mesh's edge points sit on the outline; moving a point bends the shape with it. Switching resets the mesh's moves")).changed() {
                 out.push(Action::Edit(Change::MeshFit { layer: layer.id.clone(), on: fit }));
             }
             if layer.mesh_fit_on && layer.mesh_fit_trouble {
-                ui.add(egui::Label::new(RichText::new(l(p, "⚠ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Cut を 2 つのレイヤーに分けると直ります。",
+                ui.add(egui::Label::new(RichText::new(l(p, "⚠ この形は凹みが深く、点が輪郭の外に出たり、メッシュが折れたりします（4 辺の格子で 1 つの形を覆う方式の限界）。点の数を減らす・凹みを浅くする・Slice を 2 つのレイヤーに分けると直ります。",
                     "⚠ This shape's notch is too deep: points land outside the outline or the mesh folds (a limit of covering one shape with a four-sided lattice). Use fewer points, a shallower notch, or split it over two layers.")).small().color(t.warn)).wrap());
             }
         });

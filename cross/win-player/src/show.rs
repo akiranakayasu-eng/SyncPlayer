@@ -73,7 +73,7 @@ impl Cut {
         let more = v.get("paths").and_then(|a| a.as_array()).map(|a| a.iter().map(|q| CutPath {
             points: read_points(q.get("points")), open: q.get("open").and_then(|x| x.as_bool()).unwrap_or(false),
         }).collect()).unwrap_or_default();
-        let mut c = Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Cut").to_string(),
+        let mut c = Cut { id: v.get("id")?.as_str()?.to_string(), name: v.get("name").and_then(|x| x.as_str()).unwrap_or("Slice").to_string(),
             x: n("x", 0.0).clamp(0.0, 1.0 - w), y: n("y", 0.0).clamp(0.0, 1.0 - h), w, h,
             shape: read_points(v.get("shape")), invert: v.get("invert").and_then(|x| x.as_bool()).unwrap_or(false),
             open: v.get("open").and_then(|x| x.as_bool()).unwrap_or(false), more };
@@ -334,7 +334,10 @@ pub struct Layer {
     /// "" in a hand-written file without ids (edit.rs gives it one when the show is first read).
     pub id: String, pub clip_id: String, pub visible: bool, pub opacity: f64, pub name: Option<String>,
     pub look: Look, pub mask: Option<String>, pub mask_invert: bool,
-    /// Shows only this Cut of its movie (None = the whole movie).
+    /// The Slice this layer shows (None = the whole movie). The layer owns it (Show.swift `Layer.cut`);
+    /// shows before 0.3.10 kept the cuts on the clip and named one with `cutID` (read as a fallback).
+    pub cut: Option<Cut>,
+    /// The id of `cut` (or the legacy `cutID` when the cut is not found).
     pub cut_id: Option<String>,
 }
 
@@ -379,7 +382,8 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
                 look: Look::read(l.get("look")),
                 mask: l.get("mask").and_then(|v| v.as_str()).map(String::from),
                 mask_invert: l.get("maskInvert").and_then(|v| v.as_bool()).unwrap_or(false),
-                cut_id: l.get("cutID").and_then(|v| v.as_str()).map(String::from),
+                cut: l.get("cut").and_then(Cut::read),
+                cut_id: l.get("cut").and_then(|c| c.get("id")).or_else(|| l.get("cutID")).and_then(|v| v.as_str()).map(String::from),
             })
         }).collect()).unwrap_or_default();
         // A hand-written file may have no ids: each layer still needs its own (to be chosen by).
@@ -425,6 +429,12 @@ impl ShowFile {
             if !outs.is_empty() { seats.push(Seat { id: "A".into(), name: "A".into(), outputs: outs }); }
         }
         if seats.is_empty() { return Err("the show has no seats".into()); }
+        // An older show: the layer names one of its clip's cuts with `cutID`.
+        for l in seats.iter_mut().flat_map(|s| s.outputs.iter_mut()).flat_map(|o| o.layers.iter_mut()) {
+            if l.cut.is_some() { continue; }
+            let Some(k) = l.cut_id.as_deref() else { continue };
+            l.cut = clips.iter().find(|c| c.id == l.clip_id).and_then(|c| c.cuts.iter().find(|c| c.id == k)).cloned();
+        }
         Ok(ShowFile {
             folder: path.parent().map(Path::to_path_buf).unwrap_or_default(),
             title: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(),
@@ -438,10 +448,7 @@ impl ShowFile {
     pub fn clip(&self, id: &str) -> Option<&Clip> { self.clips.iter().find(|c| c.id == id) }
 
     /// The Cut a layer shows (None = the whole movie, or the Cut is gone).
-    pub fn cut(&self, l: &Layer) -> Option<&Cut> {
-        let k = l.cut_id.as_deref()?;
-        self.clip(&l.clip_id)?.cuts.iter().find(|c| c.id == k)
-    }
+    pub fn cut<'a>(&self, l: &'a Layer) -> Option<&'a Cut> { l.cut.as_ref() }
 
     /// Relative paths (a Collect Files folder) are next to the show; Mac absolute paths are looked
     /// up by file name next to the show and in its `movies` folder.

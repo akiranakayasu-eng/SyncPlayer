@@ -134,16 +134,13 @@ pub fn trouble(cut: &Cut, nodes: &[f64], cols: usize, rows: usize) -> usize {
 /// Every layer whose switch is on gets the lattice of its Cut's outline as it is now (an empty one
 /// when there is nothing to follow). A lattice that is already the same is left as written.
 pub fn refresh(doc: &mut Value) {
-    let clips = doc["clips"].clone();
     let Some(seats) = doc.get_mut("seats").and_then(Value::as_array_mut) else { return };
     for s in seats {
         for o in s.get_mut("outputs").and_then(Value::as_array_mut).into_iter().flatten() {
             for layer in o.get_mut("layers").and_then(Value::as_array_mut).into_iter().flatten() {
                 if layer["look"]["meshFitOn"].as_bool() != Some(true) { continue; }
-                let cut = clips.as_array().and_then(|a| a.iter().find(|c| c["id"] == layer["clipID"]))
-                    .and_then(|c| c["cuts"].as_array())
-                    .and_then(|a| a.iter().find(|k| k["id"] == layer["cutID"]))
-                    .and_then(Cut::read);
+                // the layer's own Slice (Mac #196)
+                let cut = layer.get("cut").and_then(Cut::read);
                 let size = |k: &str| layer["look"][k].as_i64().unwrap_or(4).clamp(0, 8) as usize;
                 let made = cut.and_then(|c| nodes(&c, size("meshCols"), size("meshRows"))).unwrap_or_default();
                 let now: Vec<f64> = layer["look"]["meshFit"].as_array().map(|a| a.iter().filter_map(Value::as_f64).collect()).unwrap_or_default();
@@ -197,11 +194,12 @@ mod tests {
 
     #[test]
     fn only_layers_with_the_switch_are_made_again() {
-        let mut doc = json!({ "clips": [{ "id": "c", "cuts": [{ "id": "k", "x": 0, "y": 0, "w": 1, "h": 1,
-                "shape": [{ "x": 0, "y": 0 }, { "x": 0.5, "y": 0 }, { "x": 0.5, "y": 1 }, { "x": 0, "y": 1 }] }] }],
+        let k = json!({ "id": "k", "x": 0, "y": 0, "w": 1, "h": 1,
+                "shape": [{ "x": 0, "y": 0 }, { "x": 0.5, "y": 0 }, { "x": 0.5, "y": 1 }, { "x": 0, "y": 1 }] });
+        let mut doc = json!({ "clips": [{ "id": "c" }],
             "seats": [{ "outputs": [{ "layers": [
-                { "clipID": "c", "cutID": "k", "look": { "meshFitOn": true, "meshCols": 2, "meshRows": 2 } },
-                { "clipID": "c", "cutID": "k", "look": { "meshCols": 2, "meshRows": 2 } },
+                { "clipID": "c", "cut": k, "look": { "meshFitOn": true, "meshCols": 2, "meshRows": 2 } },
+                { "clipID": "c", "cut": k, "look": { "meshCols": 2, "meshRows": 2 } },
                 { "clipID": "c", "look": { "meshFitOn": true, "meshFit": [0.5] } } ] }] }] });
         refresh(&mut doc);
         let layers = &doc["seats"][0]["outputs"][0]["layers"];

@@ -47,7 +47,7 @@ pub fn delete_layers(p: &Prefs, names: &[String], ids: Vec<String>) -> Question 
     };
     let change = if ids.len() == 1 { crate::edit::Change::RemoveLayer { layer: ids[0].clone() } } else { crate::edit::Change::RemoveLayers { layers: ids } };
     Question { kind: Some(ConfirmKind::Layer), title,
-        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます。ほかのレイヤーが使っていない映像の Cut も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the Cut of a movie no other layer uses (Ctrl+Z brings them back). Movie files are kept."),
+        detail: pick(ja, "調整（位置・四隅・メッシュ・マスクなど）も消えます。レイヤーの Slice も消えます（Ctrl+Z で戻せます）。映像のファイルは消えません。", "Their adjustments (transform, corners, mesh, mask…) go too, and so does the layer's Slice (Ctrl+Z brings them back). Movie files are kept."),
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(change), never_again: false }
 }
 
@@ -72,6 +72,24 @@ pub fn remove_clips(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
         ok: pick(ja, "外す", "Remove"), then: Action::Edit(change), never_again: false }
 }
 
+
+/// Clear This Show (Mac #209): one undo step, and a copy is kept first.
+pub fn clear_show(p: &Prefs) -> Question {
+    let ja = p.japanese;
+    Question { kind: None, title: pick(ja, "いまのショーをクリアしますか？", "Clear this show?"),
+        detail: pick(ja, "Layer・Slice・位置・拡大・四隅・Seat の設定・音など、すべてのプロパティを消します。Footage の素材は残ります。Ctrl+Z で元に戻せます（控えも保存します）。",
+            "All layers, Slices, positions, scales, corners, seat settings and sounds are cleared. The Footage stays. Ctrl+Z brings it back (a copy is also kept)."),
+        ok: pick(ja, "クリア", "Clear"), then: Action::ClearShow, never_again: false }
+}
+
+/// New Show (Mac #209): cannot be undone; the show in use is kept as a copy and its file is not touched.
+pub fn new_show(p: &Prefs) -> Question {
+    let ja = p.japanese;
+    Question { kind: None, title: pick(ja, "新規ショーを作りますか？", "Make a new show?"),
+        detail: pick(ja, "Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は Ctrl+Z で戻せません。",
+            "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). Ctrl+Z cannot bring it back."),
+        ok: pick(ja, "新規ショー", "New Show"), then: Action::NewShow, never_again: false }
+}
 
 pub fn quit(p: &Prefs) -> Question {
     let ja = p.japanese;

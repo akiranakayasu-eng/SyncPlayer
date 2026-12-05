@@ -134,6 +134,10 @@ extension AppModel {
             case "a" where cutSelectAll != nil && cutEditorClickAt >= lastClickAt && NSApp.keyWindow === control
                            && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 cutSelectAll?(); return true      // ⌘A in the Cut outline editor: all points (Illustrator)
+            case "c" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
+                copyLayers(); return true         // ⌘C in the Layers list (a text field never gets here)
+            case "v" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
+                pasteLayers(); return true
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true

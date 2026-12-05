@@ -542,12 +542,15 @@ impl Loaded {
             }).collect() }).collect() };
         let outputs = view_of(&seat.outputs, &place);
         let other = viewed.zip(other_screens).map(|(v, screens)| Other { seat_id: v.id.clone(), seat_name: v.name.clone(), screens, outputs: view_of(&v.outputs, &|_| (0, false)) });
+        let slices_of = |clip: &str| -> Vec<show::Cut> { sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter())
+            .filter(|l| l.clip_id == clip).filter_map(|l| l.cut.clone()).collect() };
         let clip_views = sh.clips.iter().map(|c| (c.id.clone(), panels::ClipView { folder: None, id: c.id.clone(), name: base(&c.path),
             path: sh.clip_path(&c.id).map(|p| p.display().to_string()).unwrap_or(c.path.clone()),
             length: length(&c.id), broken: !matches!(found(&c.id), Some(Ok(_))),
             info: match found(&c.id) { Some(Ok(m)) => Some((m.width, m.height, m.fps, m.vfr)), _ => None },
-            cut_uses: c.cuts.iter().map(|k| sh.seats.iter().flat_map(|s| s.outputs.iter()).flat_map(|o| o.layers.iter()).filter(|l| l.clip_id == c.id && l.cut_id.as_deref() == Some(k.id.as_str())).count()).collect(),
-            cuts: c.cuts.clone() })).collect();
+            // each layer owns its Slice: the clip lists the Slices of the layers showing it (one use each)
+            cut_uses: vec![1; slices_of(&c.id).len()],
+            cuts: slices_of(&c.id) })).collect();
         static SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let serial = SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Same label the Mac master announces (movie names in name order), so a mismatch can be seen.

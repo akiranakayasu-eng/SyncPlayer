@@ -320,13 +320,15 @@ struct EditSeatBadge: View {
 /// A small "Seat B" tag for a panel's title while another seat is being edited.
 struct SeatTag: View {
     @ObservedObject var model: AppModel
+    /// The big one on the Screens row (Akira 2026-12-05: "小さめ、もっと大きくしてよい").
+    var large = false
     var body: some View {
         if model.isViewingOtherSeat {
             Text("Seat " + model.viewSeatName)
-                .font(.system(size: 10, weight: .bold)).lineLimit(1).fixedSize()
+                .font(.system(size: large ? 14 : 10, weight: .bold)).lineLimit(1).fixedSize()
                 .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
+                .padding(.horizontal, large ? 10 : 6).padding(.vertical, large ? 3 : 1)
+                .background(RoundedRectangle(cornerRadius: large ? 6 : 4).fill(Color(nsColor: UIColors.seatEdit)))
                 .help(L("いま編集している Seat", "The seat being edited"))
         }
     }
@@ -404,7 +406,7 @@ struct SelectedLayerHeader: View {
                     Text(l.name ?? model.clipName(l.clipID))
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.cutName(of: l).isEmpty ? "" : " ・ ✂"))
+                    Text(L("レイヤー \(o.layers.count - ix.l) ・ \(o.name)", "Layer \(o.layers.count - ix.l) · \(o.name)") + (model.hasCut(l) ? " ・ ✂" : ""))
                         .font(.caption).foregroundColor(.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }
@@ -544,7 +546,7 @@ struct TopBar: View {
                     }
                     .buttonStyle(BlenderButtonStyle())
                     .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
-                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(.secondary)
+                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
                     Picker("", selection: Binding(get: { model.viewAudioClip },
                                                   set: { model.setAudioClip($0) })) {
                         ForEach(model.show.clips) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
@@ -556,7 +558,7 @@ struct TopBar: View {
                     AudioOutputControls(model: model)
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : Color.secondary.opacity(0.35), lineWidth: model.isViewingOtherSeat ? 1.5 : 1))
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
@@ -776,12 +778,14 @@ struct Sidebar: View {
     private func clickLayer(_ id: String) {
         if Date().timeIntervalSince(model.lastEyeAt) < 0.4 { return }   // a press on the eye column does not select the row
         let order = model.layersInListOrder.map(\.id)
+        model.layerListActive = true
         model.clickLayerRow(id, order: order)
         model.deleteTarget = { [weak m = model] in m?.removeLayer() }
         model.arrowTarget = { [weak m = model] d in m?.stepLayerRow(d) }
     }
 
     private func clickClip(_ id: String) {
+        model.layerListActive = false
         model.clickClipRow(id)
         model.deleteTarget = { [weak m = model] in m?.removeSelectedClips() }
         model.arrowTarget = { [weak m = model] d in m?.stepClipRow(d) }
