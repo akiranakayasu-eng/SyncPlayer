@@ -38,6 +38,9 @@
 | S-14 | ファイルに「この Mac の Seat」は入らない（2 台が別の Seat でも Seat の中身は同じバイト） | `testSeatChoiceIsNotInTheFile` |
 | S-15 | 読み書き: 映像が元の場所に無ければショーの隣・movies/ から探す、相対パス、壊れたファイルは nil | `testReadWriteOnDisk`、`testRelativePathsResolve` |
 | S-16 | 素材をまとめる: Seat だけに絞ると使う映像だけ、一覧に Seat 名と「見つからない」 | `testCollectScopeAndItems` |
+| S-17 | 保存場所: 選んだフォルダは在る間だけ使う。無ければ標準の場所（作り直さない） | `testResolveBase` |
+| S-18 | 保存場所を変えると中身を写す。元は消さず、行き先のファイルは上書きしない（今のショーは脇に残す） | `testCopyData` |
+| S-19 | いまの保存場所の中・外側のフォルダは断る | `testNested` |
 
 ### C: Slice・メッシュ・変形（自動）
 
@@ -175,7 +178,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-16 (show file), C-1 to C-14 (Slices, mesh, warp), N-1 to N-8 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-8 (sync and protocol), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 

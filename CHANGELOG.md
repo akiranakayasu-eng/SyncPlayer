@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Storage Location (Mac):** File ▸ Storage Location chooses the folder for the app's own files (autosaved show, backups, received shows and movies, practice files). The current ones are copied and nothing is deleted; a show file you saved yourself stays where it is, and the app's preferences stay where macOS keeps them. If the folder is missing at launch (a disk not plugged in), the standard place is used and said so.
 - **New Show and Clear This Show (Windows):** two buttons at the top (next to Open / Save / Collect) and under Layers. Clear This Show removes every layer, Slice, position, scale, corner, seat setting and sound and keeps the Footage (movies and folders); Ctrl+Z brings it back, and a copy is kept in backups first. New Show makes an empty show (no Footage, one "Screen 1") in its own file; the show in use is written and kept as a copy, its file is not touched. Both ask first (Mac #209).
 - **No Slice name field (Windows):** a layer has one Slice, so its Properties section no longer has a name box; the saved `name` is kept for older versions (as on the Mac).
 - **"Cut" is called "Slice" (Windows):** the Properties section, the editor, tooltips, the preview's path switch, the mesh switch and the delete confirmation say Slice (also in the Japanese UI); the + and − tips now say the Slice is this layer's own. Saved keys keep the word `cut` (Mac #196).
@@ -63,6 +64,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **保存場所（Mac）:** ファイル ▸ 保存場所 で、アプリ自身のファイル（自動保存のショー・控え・受け取ったショーと映像・練習用の素材）を置くフォルダを選べる。いまの中身は写し、何も消さない。自分で保存したショーのファイルはそのままの場所で、アプリの設定は macOS の標準の場所のまま。起動時にフォルダが無ければ（ディスクが未接続など）、標準の場所を使い、そう知らせる。
 - **Windows: 「新規ショー」と「いまのショーをクリア」**（Mac の #209 と同じ）: 上の段（開く・保存・素材をまとめるの隣）と Layers の下にボタン。クリアは Layer・Slice・位置・拡大・四隅・Seat の設定・音を消し、Footage（素材とフォルダ）は残す。Ctrl+Z で戻せ、先に控えを backups に取る。新規ショーは Footage もない空のショー（Screen 1 だけ）を別のファイルに作る。いまのショーは書き込んで控えを取り、そのファイルは変えない。どちらも確認してから行う。
 - **Windows: Slice の名前の欄をなくした**（Mac と同じ。Akira さん「Slice は 1 レイヤーに 1 つなので名前は不要」）: Properties の Slice 節から名前の入力欄を外した。保存形式の `name` は古い版と読み合うため残す（画面には出さない）。
 - **Windows: 画面の「Cut」を「Slice」に**（Mac の #196 と同じ）: Properties の節、編集窓、ヒント、プレビューのパスのボタン、メッシュのスイッチ、削除の確認を Slice に直した（日本語の画面でも Slice）。＋と−のヒントは「このレイヤーだけの Slice」と言うようにした。保存形式のキー（`cut`）は変えない。

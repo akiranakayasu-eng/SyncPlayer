@@ -796,11 +796,66 @@ struct Show: Codable, Equatable {
 ///   current.syncshow — the show in use, saved on every change
 /// (presets/ from v0.3 and older is no longer used and is left as it is.)
 enum ShowStore {
+    /// Where the app keeps its own files: the folder chosen in File ▸ Storage Location, else the standard one.
     static var base: URL {
+        resolveBase(custom: UserDefaults.standard.string(forKey: dataFolderKey), standard: standardBase)
+    }
+    static var standardBase: URL {
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SyncPlayer", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
+    }
+
+    // MARK: the chosen storage folder (kept per Mac)
+
+    static let dataFolderKey = "dataFolder"
+    /// What the app writes in its folder (and takes along when the folder changes).
+    static let dataItems = ["current.syncshow", "current.prev.syncshow", "backups", "received", "practice", "footage"]
+    static var customBase: String? {
+        UserDefaults.standard.string(forKey: dataFolderKey).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The chosen folder while it is there; a missing one (a disk not plugged in) is not made again.
+    static func resolveBase(custom: String?, standard: URL) -> URL {
+        var isDir: ObjCBool = false
+        guard let c = custom, !c.isEmpty, FileManager.default.fileExists(atPath: c, isDirectory: &isDir), isDir.boolValue
+        else { return standard }
+        return URL(fileURLWithPath: c, isDirectory: true)
+    }
+
+    /// One folder is inside the other (copying between them would copy into itself).
+    static func nested(_ a: URL, _ b: URL) -> Bool {
+        let x = a.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        let y = b.resolvingSymlinksInPath().standardizedFileURL.path + "/"
+        return x != y && (x.hasPrefix(y) || y.hasPrefix(x))
+    }
+
+    /// Copy the app's files to a new storage folder. Nothing is deleted at the old place and no file
+    /// at the new place is overwritten; a current.syncshow already there is kept beside as
+    /// current.before-switch.syncshow (the show in use is saved over it next).
+    static func copyData(from: URL, to: URL) throws {
+        let fm = FileManager.default
+        try fm.createDirectory(at: to, withIntermediateDirectories: true)
+        let there = to.appendingPathComponent("current.syncshow")
+        if fm.fileExists(atPath: there.path) {
+            let aside = to.appendingPathComponent("current.before-switch.syncshow")
+            if fm.fileExists(atPath: aside.path) { try fm.removeItem(at: aside) }
+            try fm.moveItem(at: there, to: aside)
+        }
+        func merge(_ src: URL, _ dst: URL) throws {
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: src.path, isDirectory: &isDir) else { return }
+            if isDir.boolValue {
+                try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+                for n in try fm.contentsOfDirectory(atPath: src.path) {
+                    try merge(src.appendingPathComponent(n), dst.appendingPathComponent(n))
+                }
+            } else if !fm.fileExists(atPath: dst.path) {
+                try fm.copyItem(at: src, to: dst)
+            }
+        }
+        for n in dataItems { try merge(from.appendingPathComponent(n), to.appendingPathComponent(n)) }
     }
     static var currentURL: URL { base.appendingPathComponent("current.syncshow") }
     static let fileType = UTType("com.nakayasu.syncshow") ?? UTType(filenameExtension: "syncshow", conformingTo: .json) ?? .json
