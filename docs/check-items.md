@@ -91,6 +91,15 @@
 | L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
 
+### V: 映像の形式 HAP（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| V-1 | HAP（Hap1・Hap5・HapY）の mov を読み、種類・大きさ・コマ数・長さ・時刻からコマ番号を出せる。終わりを過ぎたら最後のコマ | `testHapContainerIsRead` |
+| V-2 | どのコマも画面 1 枚分に展開できる。4 つに分けて詰めた mov は、1 つで詰めた mov と同じ中身になる | `testHapFramesUnpackAndChunksAgree` |
+| V-3 | HAP でないファイルは HAP として扱わない。切れたコマ・壊れたコマは読まずに断る | `testNotHapAndDamagedFrames` |
+| V-4 | Snappy: 文字の並びと、自分に重なるコピーを展開できる。入りきらない・途中で切れたデータは断る | `testSnappy` |
+
 ### H: 配る・まとめる（自動）
 
 | ID | 守ること | 試験 |
@@ -186,7 +195,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
