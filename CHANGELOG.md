@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **New Show and Clear This Show (Windows):** two buttons at the top (next to Open / Save / Collect) and under Layers. Clear This Show removes every layer, Slice, position, scale, corner, seat setting and sound and keeps the Footage (movies and folders); Ctrl+Z brings it back, and a copy is kept in backups first. New Show makes an empty show (no Footage, one "Screen 1") in its own file; the show in use is written and kept as a copy, its file is not touched. Both ask first (Mac #209).
 - **Cut editor play buttons (Windows):** the window's own play/stop and back-to-start buttons sit at the left of the position bar instead of in the toolbar (Mac #195).
 - **Box selection in Layers and Footage (Windows):** a drag from the empty part under the rows draws a box; the rows it touches are picked, and with Shift or Ctrl they are added to what was picked. A click there still picks nothing (Mac #192).
 - **One Footage entry per file (Windows):** adding a movie or choosing a layer's file reuses the entry of the same file (one without a Cut) instead of adding another; a show that has the same file twice without a Cut gets one entry when it is opened, and its layers, sound and loop follow (Mac #194).
@@ -58,6 +59,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 「新規ショー」と「いまのショーをクリア」**（Mac の #209 と同じ）: 上の段（開く・保存・素材をまとめるの隣）と Layers の下にボタン。クリアは Layer・Slice・位置・拡大・四隅・Seat の設定・音を消し、Footage（素材とフォルダ）は残す。Ctrl+Z で戻せ、先に控えを backups に取る。新規ショーは Footage もない空のショー（Screen 1 だけ）を別のファイルに作る。いまのショーは書き込んで控えを取り、そのファイルは変えない。どちらも確認してから行う。
 - **Mac: この Mac の `kill <PID>`（SIGTERM）では終了の確認を出さずに、普通の終了と同じ手順（ショー・設定の保存）で終わる**（Akira さん 2026-12-05。試験版の入れ替え用）: ⌘Q・メニュー・Q キーの確認は今のまま。ネットワークからは何も受けない。Windows には入れない。 On this Mac, `kill <PID>` (SIGTERM) quits without the confirmation, through the normal quit path so the show and settings are saved; ⌘Q, the menu and Q still ask. Nothing from the network can trigger it.
 - **Windows: Cut 編集窓の再生・戻るボタンを位置バーの隣へ**（Mac の #195 と同じ）: この窓だけの再生・停止と最初に戻るボタンを、ツールバーから再生位置のバーの左に移した。
 - **Windows: Layers・Footage の空白からドラッグで四角く選ぶ**（Mac の #192 と同じ）: 行の下の空白からドラッグすると枠が出て、触れた行をまとめて選ぶ。Shift か Ctrl を押していれば今の選択に足す。空白のクリックで全部外れるのはそのまま。

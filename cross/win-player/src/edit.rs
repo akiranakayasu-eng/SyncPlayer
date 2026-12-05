@@ -403,6 +403,9 @@ pub enum Change {
     SetCut { clip: String, cut: Box<crate::show::Cut> },
     /// The movie's layers show the whole movie again (removeCut).
     RemoveCut { clip: String, cut: String },
+    /// Clear This Show (Mac #209): every layer, Slice, place, size, corner, seat setting and sound goes;
+    /// the Footage (movies and folders) stays. `seat` (this PC's) is the one seat left, with one empty Screen.
+    ClearShow { seat: String },
 }
 
 /// A Cut id no clip of the show has yet (k1, k2 …).
@@ -489,6 +492,27 @@ fn replace_layer_clip(doc: &mut Value, layer: &str, clip: &str) {
     }
 }
 fn new_layer(id: &str, clip: &str) -> Value { json!({ "id": id, "clipID": clip, "visible": true, "opacity": 1.0, "maskInvert": false }) }
+
+/// An empty show (Show.make(paths: []) on the Mac): one seat (`seat`, this PC's, keeping its id and
+/// name) with one empty "Screen 1"; nothing else is kept. `keep_footage`: the same show (its id) with
+/// its Footage, movies and folders, still there (Clear This Show); else a new show (New Show).
+pub fn emptied(doc: &Value, seat: &str, keep_footage: bool) -> Value {
+    let seats = doc["seats"].as_array();
+    let s = seats.and_then(|a| a.iter().find(|s| text(s, "id") == seat).or_else(|| a.first()));
+    let id = s.map(|s| text(s, "id").to_string()).filter(|i| !i.is_empty()).unwrap_or_else(|| seat.to_string());
+    let name = s.map(|s| text(s, "name").to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "A".into());
+    let screen = json!({ "id": new_id(), "name": "Screen 1", "screen": 0, "fullscreen": false, "layers": [],
+        "blend": { "l": 0.0, "r": 0.0, "t": 0.0, "b": 0.0, "gamma": 2.2 } });
+    let mut d = json!({ "version": 3, "id": new_id(), "clips": [], "loopTogether": true, "loopLength": 0.0,
+        "seats": [ { "id": id, "name": name, "outputs": [screen] } ] });
+    if keep_footage {
+        d["id"] = doc["id"].clone();
+        let clips: Vec<Value> = clips_of(doc).map(|c| { let mut c = c.clone(); if let Some(o) = c.as_object_mut() { o.remove("cuts"); } c }).collect();
+        d["clips"] = json!(clips);
+        if let Some(f) = doc.get("footageFolders") { d["footageFolders"] = f.clone(); }
+    }
+    d
+}
 
 /// Applies one change. Err: it cannot be done (the show is left as it was).
 pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
@@ -666,6 +690,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             let v = list_mut(c, "cuts").iter_mut().find(|v| text(v, "id") == cut.id).ok_or_else(gone)?;
             cut.write(v);
         }
+        Change::ClearShow { seat } => *doc = emptied(doc, seat, true),
         Change::RemoveCut { clip, cut } => {
             // the layers follow (enforce_one_cut)
             let c = clip_mut(doc, clip).ok_or_else(gone)?;
@@ -1462,6 +1487,29 @@ mod tests {
         assert_eq!((f["audioVolume"].as_f64(), f["audioDevice"].as_str()), (Some(0.25), Some("HDMI")));
         apply(&mut d, &Change::AudioDevice { seat: "B".into(), device: None }).unwrap();
         assert_eq!(seat_audio(&d, "B").1, None);
+    }
+    #[test]
+    fn clearing_keeps_the_footage_and_a_new_show_is_empty() {
+        let mut d = sample();
+        normalize(&mut d).unwrap();
+        d["footageFolders"] = json!([{ "id": "f1", "name": "Act 1", "open": true }]);
+        d["clips"][0]["folder"] = json!("f1");
+        let me = text(&d["seats"][1], "id").to_string();
+        let before = d.clone();
+        apply(&mut d, &Change::ClearShow { seat: me.clone() }).unwrap();
+        // the movies and folders stay, the same show; one seat (this PC's), one empty Screen; no sound settings
+        assert_eq!((&d["id"], &d["clips"], &d["footageFolders"]), (&before["id"], &before["clips"], &before["footageFolders"]));
+        let seats = d["seats"].as_array().unwrap();
+        assert_eq!((seats.len(), text(&seats[0], "id"), text(&seats[0], "name")), (1, me.as_str(), "B"));
+        assert!(seats[0].get("audioClip").is_none());
+        let outs = seats[0]["outputs"].as_array().unwrap();
+        assert_eq!((outs.len(), text(&outs[0], "name"), outs[0]["layers"].as_array().map(|a| a.len())), (1, "Screen 1", Some(0)));
+        let read = crate::show::ShowFile::parse(&d.to_string(), std::path::Path::new("x.syncshow")).unwrap();
+        assert_eq!((read.clips.len(), read.seats.len()), (2, 1));
+        // a new show: nothing at all, another id
+        let n = emptied(&before, &me, false);
+        assert_eq!((n["clips"].as_array().map(|a| a.len()), n.get("footageFolders"), n["id"] == before["id"]), (Some(0), None, false));
+        assert_eq!(text(&n["seats"][0], "name"), "B");
     }
     #[test]
     fn a_file_is_in_footage_once() {

@@ -325,6 +325,8 @@ impl App {
             Action::SetFull(on) => self.set_full(on),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
+            Action::ClearShow => self.clear_show(),
+            Action::NewShow => self.new_show(),
             Action::Settings => self.want_settings = true,
             Action::DontAsk(kind) => { kind.set_asked(&mut self.prefs, false); save_prefs(&self.prefs); }
             Action::QuitNow => self.quit = true,

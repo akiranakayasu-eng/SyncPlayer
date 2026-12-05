@@ -302,6 +302,25 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
 }
 
+/// Mac #209: New Show and Clear This Show, at the top and under Layers, each ask first.
+#[test]
+fn new_show_and_clear_show_ask_first() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    for (glyph, then) in [(I_CLEAR_SHOW, Action::ClearShow), (I_NEW_SHOW, Action::NewShow)] {
+        let at = u.find_all(glyph);
+        assert_eq!(at.len(), 2, "at the top and under Layers");
+        for p in at {
+            u.edit.question = None;
+            u.click(p);
+            assert!(u.take().is_empty(), "nothing before the answer");
+            assert_eq!(u.edit.question.as_ref().map(|q| q.then.clone()), Some(then.clone()));
+        }
+    }
+}
+
 #[test]
 fn the_box_button_asks_for_collect_files() {
     let mut u = Ui2::new();
