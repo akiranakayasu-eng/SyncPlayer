@@ -18,7 +18,7 @@ SyncPlayer Windows 版 0.3.0（署名なし）。Mac 版 v0.4.0 と組んで使�
 1. zip の SHA256 を、このリリースの `.sha256` と照らし合わせる（PowerShell: `Get-FileHash .\SyncPlayer-0.3.0-Windows.zip`）。
 2. ノートンの「セキュリティ履歴」から止められたファイルを復元し、展開したフォルダを除外に入れる（「脅威を削除できません」と出てもファイルは消えていません）。
 3. 「調査のため送信しました、分析は数時間」と出たときは、分析が終わるか、上の除外を入れるまでブロックが続きます。
-4. 誤検知はノートンに報告します。署名つきの exe は、証明書を買ったあとの版で出します。
+4. 署名つきの exe は、証明書を買ったあとの版で出します。
 
 素材を配る機能は入っていません（Mac のマスターが配ります）。
 
@@ -40,6 +40,6 @@ SyncPlayer for Windows 0.3.0 (unsigned). Use it with the Mac version v0.4.0 (pro
 1. Check the zip's SHA256 against this release's `.sha256` file (PowerShell: `Get-FileHash .\SyncPlayer-0.3.0-Windows.zip`).
 2. Restore the blocked file from Norton's Security History and add the extracted folder to its exclusions ("could not remove the threat" does not mean the file is gone).
 3. If it says the file was sent for analysis (a few hours), the block stays until the analysis ends or the exclusion above is added.
-4. The false positive is being reported to Norton. A signed exe will come in a version after a certificate is bought.
+4. A signed exe will come in a version after a certificate is bought.
 
 This version does not distribute footage (the Mac master does).
