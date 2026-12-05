@@ -1070,19 +1070,22 @@ class ScreenWatchTests(unittest.TestCase):
         return [watch.step(s) for s in states]
 
     def test_the_same_screen_changes_nothing(self):
-        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.OLD, self.OLD, self.OLD, self.OLD), [False] * 4)
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD, settle=3), self.OLD, self.OLD, self.OLD, self.OLD), [False] * 4)
 
     def test_another_screen_counts_once_it_has_settled(self):
-        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.NEW, self.NEW, self.NEW), [False, False, True])
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD, settle=3), self.NEW, self.NEW, self.NEW), [False, False, True])
+
+    def test_a_new_screen_is_given_time_to_get_ready(self):
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), *[self.NEW] * 8), [False] * 7 + [True])
 
     def test_nothing_plugged_in_is_waited_out_and_plugging_in_again_counts(self):
-        w = sb.ScreenWatch(self.OLD)
+        w = sb.ScreenWatch(self.OLD, settle=3)
         self.assertEqual(self.looks(w, {}, {}, {}, {}), [False] * 4)
         self.assertEqual(self.looks(w, self.OLD, self.OLD, self.OLD), [False, False, True])
 
     def test_a_blink_of_the_contact_is_passed_over(self):
-        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), {}, self.OLD, self.OLD, self.OLD, self.OLD), [False] * 5)
-        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD), self.NEW, self.OLD, self.NEW, self.OLD), [False] * 4)
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD, settle=3), {}, self.OLD, self.OLD, self.OLD, self.OLD), [False] * 5)
+        self.assertEqual(self.looks(sb.ScreenWatch(self.OLD, settle=3), self.NEW, self.OLD, self.NEW, self.OLD), [False] * 4)
 
     def test_the_screens_are_read_with_what_they_say_about_themselves(self):
         d = tempfile.mkdtemp()

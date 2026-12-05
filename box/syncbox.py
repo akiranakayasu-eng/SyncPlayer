@@ -1479,9 +1479,10 @@ def connected_screens(sysfs: str = "/sys/class/drm") -> dict:
 class ScreenWatch:
     """Tells when the screen was changed or plugged in again, so the picture has to be opened again: mpv
     keeps the display mode of the screen it started with. A change counts when it has stayed the same for
-    a few looks; while nothing is plugged in, the box just goes on."""
+    a while (`settle` looks, one a second): opened at once, a screen just plugged in was seen not to be
+    ready, and mpv failed to start. While nothing is plugged in, the box just goes on."""
 
-    def __init__(self, start: dict, settle: int = 3, gone: int = 2) -> None:
+    def __init__(self, start: dict, settle: int = 8, gone: int = 2) -> None:
         self.start, self.settle, self.gone = start, settle, gone
         self.empty = self.same = 0
         self.unplugged = False
