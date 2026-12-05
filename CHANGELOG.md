@@ -24,6 +24,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Groundwork for an iOS master (code only):** the master (`Master.swift`) now runs on anything that gives it a `MasterClock` (the Mac Transport, later the iPhone/iPad player), and the part of show sharing that needs the Mac show model is in its own file, so the iOS app can share both as they are. CI also builds the iOS app for the simulator. No change in behaviour.
 - **Mac:** repair duplicate Slice IDs when opening a show so edits reach the intended layer.
 - **Wording and small hints (Mac; manual review 2026-12-05):** the Setup switch is "Start as master at launch (exhibition, one Mac only)"; the three replace commands say how far they reach ("Replace Clip in This Layer Only…", "Replace Footage… (every layer that uses it)"); the save button's help says Save As… and that changes are written automatically; the dimmed transport buttons on a follower say "Use the master Mac to control playback"; pressing N on a master that has followers asks first (Settings ⌘, can turn the question off); a version mismatch says to install the master's version and where to get it.
+- **Mac:** retain the original Footage entry and its references when the show contains a duplicate record.
 
 ### v0.4.0 (2026-12-05)
 
@@ -104,6 +105,7 @@ For exhibitions with many Macs.
 - **iOS のマスターの下準備（コードだけ）:** マスター（`Master.swift`）が `MasterClock`（Mac の Transport、のちに iPhone/iPad の再生）だけで動くようにし、ショーを配る部分の Mac のショーに頼る所を別のファイルに分けた。iOS アプリがそのまま使えるようにするため。CI で iOS アプリをシミュレーター向けに組み立てる確認も足した。動きは変わらない。
 - **Mac:** ショーを開くときに重複 Slice ID を修復し、意図したレイヤーを編集できるようにしました。
 - **言葉と小さな表示（Mac、マニュアル見直し 2026-12-05）**: Setup の切り替えを「起動したらマスターで始める（展示用・1 台だけ）」に。映像を替える 3 つの名前に効く範囲を書いた（「このレイヤーだけ映像を替える…」「この素材を差し替える…（使っている全レイヤー）」）。保存ボタンの説明は「別名で保存…」と自動で書き込まれること。フォロワーの薄い再生ボタンは「マスターの Mac で操作します」。マスターでフォロワーがいるときの N は先に確かめる（設定 ⌘, で止められる）。版ちがいは「マスターと同じ版を入れる」と入手先を出す。
+- **Mac:** ショーに重複する素材項目があるとき、最初の素材と参照を保持します。
 
 ## v0.4.0（2026-12-05）
 

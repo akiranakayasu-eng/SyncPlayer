@@ -68,6 +68,22 @@ final class ShowTests: XCTestCase {
         XCTAssertEqual(s.clips.count, 2)
     }
 
+    // S-4c A repeated copy of a Footage record must leave its references usable.
+    func testOpeningDuplicateFootageRecordKeepsClipAndReferences() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".syncshow")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let json = #"""
+        {"clips":[{"id":"c1","path":"/movie.mov"},{"id":"c1","path":"/movie.mov"},{"id":"c2","path":"/movie.mov"}],
+         "loopClip":"c2","seats":[{"audioClip":"c2","outputs":[{"layers":[{"clipID":"c1"},{"clipID":"c2"}]}]}]}
+        """#
+        try Data(json.utf8).write(to: url)
+        let show = try XCTUnwrap(ShowStore.read(url))
+        XCTAssertEqual(show.clips.map(\.id), ["c1"])
+        XCTAssertEqual(show.outputs[0].layers.map(\.clipID), ["c1", "c1"])
+        XCTAssertEqual(show.seat.audioClip, "c1")
+        XCTAssertEqual(show.loopClip, "c1")
+    }
+
     // S-5 Folders: a clip or layer in a folder that is gone is not in a folder.
     func testDanglingFoldersAreCleared() throws {
         let s = try Fixtures.decode(#"""
