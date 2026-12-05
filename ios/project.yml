@@ -14,7 +14,7 @@ targets:
     info:
       path: Info.plist
       properties:
-        NSBonjourServices: [_syncplayer._udp]
+        NSBonjourServices: [_syncplayer._udp, _syncplayer-here._udp]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.nakayasu.syncfollower
