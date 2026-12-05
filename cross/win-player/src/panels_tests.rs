@@ -1112,8 +1112,8 @@ fn a_screens_menu_moves_it_to_another_seat() {
     let menu = u.find("Move to Seat");
     u.click(menu);
     u.time_passes();
-    let other = u.find("Seat「A」");
-    assert!(u.find_all("Seat「B」").is_empty(), "not the seat it is in");
+    let other = u.find("Seat「A」 (free)");
+    assert!(u.find_all("Seat「B」 (free)").is_empty(), "not the seat it is in");
     u.take();
     u.click(other);
     assert_eq!(edits(&u.take()), vec![Change::MoveScreen { screen: "o2".into(), seat: "s0".into() }]);
