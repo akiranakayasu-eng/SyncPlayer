@@ -443,21 +443,22 @@ final class EditOtherSeatTests: XCTestCase {
         let m = model()
         m.viewSeat("sB")
         m.setAudio(true)
-        m.setAudioClip("c2")
+        let bClip = Show.layerClipIDs(of: m.show.seats[1]).last!
+        m.setAudioClip(bClip)
         m.setAudioVolume(0.4)
         m.setAudioDevice("dev-x")
-        XCTAssertEqual(m.viewAudioClip, "c2")
+        XCTAssertEqual(m.viewAudioClip, bClip)
         XCTAssertTrue(m.viewAudioOn)
         XCTAssertEqual(m.viewAudioVolume, 0.4, accuracy: 1e-9)
         XCTAssertEqual(m.viewAudioDevice, "dev-x")
         let b = m.show.seats[1]
-        XCTAssertEqual([b.audioClip, b.audioDevice], ["c2", "dev-x"])
+        XCTAssertEqual([b.audioClip, b.audioDevice], [bClip, "dev-x"])
         XCTAssertEqual(b.audioOn, true)
         XCTAssertEqual(m.show.seats[0].audioClip, "c1", "own seat untouched")
         XCTAssertNil(m.show.seats[0].audioDevice)
         XCTAssertEqual(m.show.seats[0].audioVolume, 0.8)
         m.viewSeat(nil)
-        XCTAssertNotEqual(m.viewAudioClip, "c2")
+        XCTAssertNotEqual(m.viewAudioClip, bClip)
         XCTAssertNil(m.viewAudioDevice)
     }
 
