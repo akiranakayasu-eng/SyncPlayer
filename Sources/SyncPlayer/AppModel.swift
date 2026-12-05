@@ -474,6 +474,7 @@ final class AppModel: ObservableObject {
         file.addItem(MenuAction.item(L("開く…", "Open…"), key: "o") { [weak self] in self?.openShow() })
         file.addItem(MenuAction.item(L("別名で保存…", "Save As…"), key: "s") { [weak self] in self?.saveShowAs() })
         file.addItem(.separator())
+        file.addItem(MenuAction.item(L("保存場所…", "Storage Location…"), key: "") { [weak self] in self?.chooseStorageFolder() })
         let col = MenuAction.item(L("素材をまとめる…", "Collect Files…"), key: "e") { [weak self] in self?.showCollectWindow() }
         col.keyEquivalentModifierMask = [.command, .shift]
         file.addItem(col)
@@ -2160,6 +2161,26 @@ final class AppModel: ObservableObject {
 
     // MARK: show files
 
+    /// File ▸ Storage Location…: where the working show, backups, received shows and fetched footage
+    /// are kept. Existing files are copied over (the old ones stay); movies you imported yourself stay
+    /// where they are (the show only points at them; ⇧⌘E Collect Files gathers them).
+    func chooseStorageFolder() {
+        let p = NSOpenPanel()
+        p.canChooseDirectories = true; p.canChooseFiles = false; p.canCreateDirectories = true
+        p.directoryURL = ShowStore.base
+        p.prompt = L("この場所にする", "Use This Folder")
+        p.message = L("ショー・設定・受け取った素材を保存する場所を選ぶ（今ある分は新しい場所にコピーします）\n今の場所: \(ShowStore.base.path)",
+                      "Choose where the show, settings and received footage are kept (current files are copied there)\nNow: \(ShowStore.base.path)")
+        guard runPanel(p) == .OK, let u = p.url else { return }
+        saveNow()
+        if ShowStore.moveBase(to: u) {
+            saveNow()   // write the working show into the new place
+            notify(L("保存場所を変えました: \(u.path)", "Storage location changed: \(u.path)"))
+        } else {
+            notify(L("保存場所を変えられませんでした（コピーに失敗）", "Couldn't change the storage location (copy failed)"))
+        }
+    }
+
     func openShow() {
         let p = NSOpenPanel()
         p.allowedContentTypes = [ShowStore.fileType, .json]
@@ -2249,7 +2270,7 @@ final class AppModel: ObservableObject {
                 let c = d.appendingPathComponent(name).path
                 if fm.fileExists(atPath: c) { return c }
             }
-            return (folders.first ?? ShowStore.base).appendingPathComponent(name).path
+            return (folders.first ?? ShowStore.footageFolder).appendingPathComponent(name).path
         }
         for i in t.clips.indices { t.clips[i].path = find(t.clips[i].path) }
         for k in t.seats.indices {

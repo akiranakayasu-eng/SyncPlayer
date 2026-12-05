@@ -796,12 +796,44 @@ struct Show: Codable, Equatable {
 ///   current.syncshow — the show in use, saved on every change
 /// (presets/ from v0.3 and older is no longer used and is left as it is.)
 enum ShowStore {
-    static var base: URL {
-        let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+    /// Where the show in use, backups, received shows and footage fetched from the master live.
+    /// Default ~/Library/Application Support/SyncPlayer/; File ▸ Storage Location… changes it
+    /// (kept in UserDefaults "dataFolder"). A folder that is gone falls back to the default.
+    static var defaultBase: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SyncPlayer", isDirectory: true)
+    }
+    static var base: URL {
+        var u = defaultBase
+        if let p = UserDefaults.standard.string(forKey: "dataFolder"), !p.isEmpty {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: p, isDirectory: &isDir), isDir.boolValue { u = URL(fileURLWithPath: p, isDirectory: true) }
+        }
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
+    /// Footage fetched from the master goes here when its own folder is unknown.
+    static var footageFolder: URL { base.appendingPathComponent("footage", isDirectory: true) }
+    /// Copies what is in the current storage folder to `to` (nothing is deleted from the old one),
+    /// then makes `to` the storage folder. Returns false when the copy failed.
+    static func moveBase(to: URL) -> Bool {
+        let fm = FileManager.default
+        let from = base.standardizedFileURL
+        let dst = to.standardizedFileURL
+        if from == dst { return true }
+        do {
+            try fm.createDirectory(at: dst, withIntermediateDirectories: true)
+            for name in (try? fm.contentsOfDirectory(atPath: from.path)) ?? [] where !name.hasPrefix(".") {
+                let d = dst.appendingPathComponent(name)
+                if fm.fileExists(atPath: d.path) { continue }   // never overwrite what is already there
+                try fm.copyItem(at: from.appendingPathComponent(name), to: d)
+            }
+        } catch { return false }
+        UserDefaults.standard.set(dst.path, forKey: "dataFolder")
+        return true
+    }
+    /// Back to the default folder (files in the custom one stay where they are).
+    static func resetBase() { UserDefaults.standard.removeObject(forKey: "dataFolder") }
     static var currentURL: URL { base.appendingPathComponent("current.syncshow") }
     static let fileType = UTType("com.nakayasu.syncshow") ?? UTType(filenameExtension: "syncshow", conformingTo: .json) ?? .json
 
