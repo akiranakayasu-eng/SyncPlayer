@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Screens: send a one-screen device to another Screen:** in the Screens list, a one-screen device (iPad, Pi box) of the Seat shown appears as an outlined "← name" button on the other Screen rows; pressing it makes that device play that Screen (beacon `ss`).
 - **Pi box presence (#263):** a follower broadcasts `h` every 2 s so Mac followers can list it in Seat Map when the master supplies no device list.
 - **Windows says it is on the network (presence, #262):** as a follower, the Windows player broadcasts a small `h` message every 2 s (docs/protocol.md "Presence"), and lists the machines it hears in its Seat Map when the master gives no device list. Not sent while it is the master.
 - **Raspberry Pi box (SyncBox, prototype, `box/`):** a Raspberry Pi follows a SyncPlayer master (or is the master), takes the footage of its Seat from the master, plays one Screen (black when it is empty), opens the picture again after the display is changed, and has a status page.
