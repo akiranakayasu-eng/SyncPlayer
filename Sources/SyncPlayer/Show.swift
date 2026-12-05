@@ -537,6 +537,20 @@ struct Show: Codable, Equatable {
     }
     private mutating func ensureSeat() { if seats.isEmpty { seats = [Seat(name: "A")]; seatID = seats[0].id } }
 
+    /// The sound clip actually played for a seat: its chosen clip while a layer of the seat uses it, else the first
+    /// clip on its layers, else none (sound comes only from what is on a layer, Akira 2026-12-05).
+    static func soundClip(of seat: Seat) -> String? {
+        let ids = layerClipIDs(of: seat)
+        if let a = seat.audioClip, ids.contains(a) { return a }
+        return ids.first
+    }
+    /// Clips on a seat's layers, in order, without repeats.
+    static func layerClipIDs(of seat: Seat) -> [String] {
+        var out: [String] = []
+        for id in seat.outputs.flatMap({ $0.layers.map(\.clipID) }) where !out.contains(id) { out.append(id) }
+        return out
+    }
+
     /// The clips this Mac plays: those on its seat's layers and its sound clip (the first clip when
     /// the seat uses none yet, so there is still a length and a clock to follow).
     var seatClips: [Clip] {

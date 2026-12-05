@@ -443,22 +443,41 @@ final class EditOtherSeatTests: XCTestCase {
         let m = model()
         m.viewSeat("sB")
         m.setAudio(true)
-        m.setAudioClip("c2")
+        let bClip = Show.layerClipIDs(of: m.show.seats[1]).last!
+        m.setAudioClip(bClip)
         m.setAudioVolume(0.4)
         m.setAudioDevice("dev-x")
-        XCTAssertEqual(m.viewAudioClip, "c2")
+        XCTAssertEqual(m.viewAudioClip, bClip)
         XCTAssertTrue(m.viewAudioOn)
         XCTAssertEqual(m.viewAudioVolume, 0.4, accuracy: 1e-9)
         XCTAssertEqual(m.viewAudioDevice, "dev-x")
         let b = m.show.seats[1]
-        XCTAssertEqual([b.audioClip, b.audioDevice], ["c2", "dev-x"])
+        XCTAssertEqual([b.audioClip, b.audioDevice], [bClip, "dev-x"])
         XCTAssertEqual(b.audioOn, true)
         XCTAssertEqual(m.show.seats[0].audioClip, "c1", "own seat untouched")
         XCTAssertNil(m.show.seats[0].audioDevice)
         XCTAssertEqual(m.show.seats[0].audioVolume, 0.8)
         m.viewSeat(nil)
-        XCTAssertNotEqual(m.viewAudioClip, "c2")
+        XCTAssertNotEqual(m.viewAudioClip, bClip)
         XCTAssertNil(m.viewAudioDevice)
+    }
+
+    // E-7 Sound comes only from clips on a layer of the seat: the menu lists those, a clip that left the layers falls back.
+    func testSoundOnlyFromLayerClips() {
+        let m = model()
+        let a = m.show.seats[0]
+        let ids = Show.layerClipIDs(of: a)
+        XCTAssertFalse(ids.isEmpty)
+        var s = a
+        s.audioClip = "not-on-a-layer"
+        XCTAssertEqual(Show.soundClip(of: s), ids.first, "footage-only clip is not played")
+        s.audioClip = ids.last
+        XCTAssertEqual(Show.soundClip(of: s), ids.last)
+        s.outputs = []
+        XCTAssertNil(Show.soundClip(of: s), "no layer, no sound")
+        XCTAssertEqual(m.viewAudioChoices.map(\.id), ids)
+        m.viewSeat("sB")
+        XCTAssertEqual(m.viewAudioChoices.map(\.id), Show.layerClipIDs(of: m.show.seats[1]))
     }
 
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.

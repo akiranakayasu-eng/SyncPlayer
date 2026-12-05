@@ -581,6 +581,7 @@ final class AppModel: ObservableObject {
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip
+            || Show.soundClip(of: show.seat) != Show.soundClip(of: old.seat)
             || show.audioVolume != old.audioVolume || show.audioDevice != old.audioDevice
         if show.audioOn != old.audioOn, let a = show.audioOn, a != audioOn, opts.audio == nil { audioOn = a; soundChanged = true }
         if soundChanged { applyAudio() }
@@ -2576,7 +2577,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyAudio() {
-        transport.setAudio(clipID: show.audioClip ?? show.seatClips.first?.id, on: audioOn,
+        transport.setAudio(clipID: Show.soundClip(of: show.seat), on: audioOn,
                            volume: show.audioVolume ?? 1, deviceUID: AudioDevices.resolve(show.audioDevice))
     }
 
@@ -2587,10 +2588,11 @@ final class AppModel: ObservableObject {
     }
     /// The shown seat's sound switch (another seat: its saved value, off when never set).
     var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
-    var viewAudioClip: String { (viewSeatIndex.map { show.seats[$0].audioClip } ?? show.audioClip) ?? viewSeatClipsFirst ?? "" }
-    private var viewSeatClipsFirst: String? {
-        guard let i = viewSeatIndex else { return show.seatClips.first?.id }
-        return show.seats[i].outputs.flatMap { $0.layers.map(\.clipID) }.first
+    var viewAudioClip: String { Show.soundClip(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) ?? "" }
+    /// The clips the sound menu offers: those on the shown seat's layers.
+    var viewAudioChoices: [Clip] {
+        let ids = Show.layerClipIDs(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat)
+        return ids.compactMap { id in show.clips.first { $0.id == id } }
     }
     var viewAudioVolume: Double { (viewSeatIndex.map { show.seats[$0].audioVolume } ?? show.audioVolume) ?? 1 }
     var viewAudioDevice: String? { viewSeatIndex.map { show.seats[$0].audioDevice } ?? show.audioDevice }
