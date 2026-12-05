@@ -223,7 +223,16 @@ final class AppModel: ObservableObject {
         if show.seat.name == seat { add(opts.name) }
         if isMaster { for p in peers where p.seat == seat { add(p.name) } }
         else if let all = masterDevices { for i in all where i.seat == seat { add(i.name) } }
+        else { for i in presenceDevices where i.seat == seat { add(i.name) } }   // no list from the master: the machines heard
         return out
+    }
+    /// A seat in a menu: its name and the machines in it, so a seat is known by its machine
+    /// ("Seat「B」— NAKA-MOUSE, box-1"; "Seat「C」（空き）" when none). Akira 2026-12-05.
+    func seatMenuTitle(_ st: Seat, thisMacNote: Bool = false) -> String {
+        let names = deviceNames(inSeat: st.name)
+        let who = names.isEmpty ? L("（空き）", " (free)") : " — " + names.joined(separator: ", ")
+        let note = thisMacNote && st.id == show.seatID ? L("（この Mac）", " (this Mac)") : ""
+        return "Seat「\(st.name)」" + who + note
     }
     /// The machines other than this Mac in the master's list (a follower's Connected Macs), master first.
     var otherDevices: [DeviceInfo] {

@@ -35,7 +35,7 @@ struct ScreensPanel: View {
                 // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
                 Menu {
                     ForEach(model.show.seats) { st in
-                        Button((st.id == model.show.seatID ? "● " : "") + "Seat「\(st.name)」" + (st.id == model.show.seatID ? L("（この Mac）", " (this Mac)") : "")) { model.viewSeat(st.id) }
+                        Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
                     }
                 } label: {
                     Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
@@ -92,7 +92,7 @@ struct ScreensPanel: View {
                     if model.isMaster, model.show.seats.count > 1, model.show.outputs.count > 1 {
                         Menu(L("別の Seat へ移す", "Move to Seat")) {
                             ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                                Button("Seat「\(st.name)」") { model.moveOutput(o.id, toSeat: st.id) }
+                                Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
                             }
                         }
                     }
