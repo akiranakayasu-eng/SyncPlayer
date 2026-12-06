@@ -145,10 +145,10 @@ struct ContentView: View {
                         // Role switch like the Seat menu: shows what this device is now; pick the other to change.
                         Menu {
                             Button { if model.isMaster { model.stopMaster() } } label: {
-                                if !model.isMaster { Label("Follower — follows another master", systemImage: "checkmark") } else { Text("Follower — follows another master") }
+                                if !model.isMaster { Label("Follower", systemImage: "checkmark") } else { Text("Follower") }
                             }
                             Button { if !model.isMaster { model.becomeMaster() } } label: {
-                                if model.isMaster { Label("Master — others follow this device", systemImage: "checkmark") } else { Text("Master — others follow this device") }
+                                if model.isMaster { Label("Master", systemImage: "checkmark") } else { Text("Master") }
                             }
                         } label: {
                             Label(model.isMaster ? "Master" : "Follower", systemImage: model.isMaster ? "crown" : "arrow.triangle.2.circlepath")
