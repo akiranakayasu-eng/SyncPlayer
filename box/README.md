@@ -94,6 +94,8 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 
 同じ LAN の Mac や iPad のブラウザで `http://box-1.local:8047/`（box-1 は箱のホスト名）を開くと、状態の言葉、マスター、ずれ（直近 3 分のグラフ）、再生位置、コマ落ち、温度、電源の注意、空き容量が見られる。「数秒ごとに表示する」を入れると、箱が解いたコマも出る（HDMI に出ている画面そのものではない）。
 
+`avahi-browse`（`avahi-utils`、`install.sh` が入れる）があれば、同じ LAN で Bonjour（`_syncplayer-here._udp`）で名乗っている iPhone・iPad を 5 秒おきに探し、「同じ LAN の機器（Bonjour）」の表（名前・OS・版・Seat・Screen 数・番地）に出す（聞くだけ。1 台も無ければ表は出ない）。`avahi-browse` が無いか失敗したときは「Bonjour 未対応」と出て、再生は止まらない。
+
 見るだけのページで、再生は操作できない。パスワードは無いので、同じネットワークの誰でも状態と映像のコマを見られる。展示や公演の専用ネットワークで使う（コマを出さないなら `"webFrame": false`、ページごと止めるなら `"web": 0`）。
 
 ## 素材の配布（マスターが映像を配る）
@@ -284,6 +286,8 @@ A follower box adds its name, kind (`linux`), offset, notes, Seat and movie name
 ## Status page
 
 Open `http://box-1.local:8047/` (box-1 being the box's host name) from a Mac or iPad on the same LAN to see the state, the master, the offset (graph of the last 3 minutes), the position, dropped frames, temperature, power notes and free space. Switching on the periodic display also shows the frame the box has decoded (not the HDMI output itself).
+
+With `avahi-browse` (`avahi-utils`, installed by `install.sh`) the box looks every 5 s for iPhones and iPads that announce themselves over Bonjour (`_syncplayer-here._udp`) and lists them in a "Machines on this LAN (Bonjour)" table (name, OS, version, Seat, Screen count, address). It only listens, and the table is hidden when there are none. Without `avahi-browse`, or when it fails, the page says "Bonjour not available" and playback goes on.
 
 The page is view only. **It has no password**, so anyone on the same network can see the state and the frames. Use it on a network of its own for the exhibition or show (`"webFrame": false` hides frames, `"web": 0` turns the page off).
 

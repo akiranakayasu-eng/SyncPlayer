@@ -1296,6 +1296,97 @@ class DisplayModeTests(unittest.TestCase):
         self.assertEqual(self.apply(named), named)                              # the settings win
 
 
+class BonjourTests(unittest.TestCase):
+    """The iPhones and iPads that say they are here over Bonjour (avahi-browse's output, parsed)."""
+
+    T = "_syncplayer-here._udp"
+    SAMPLE = (
+        "+;eth0;IPv4;iPad\\032mini;" + T + ";local\n"
+        "+;eth0;IPv6;iPad\\032mini;" + T + ";local\n"
+        "=;eth0;IPv6;iPad\\032mini;" + T + ";local;iPad-mini.local;fe80::1c2:3;47801;"
+        '"n=iPad mini" "os=ios" "ver=0.4.0" "seat=A" "sc=1" "screens=2"\n'
+        "=;eth0;IPv4;iPad\\032mini;" + T + ";local;iPad-mini.local;192.168.2.40;47801;"
+        '"n=iPad mini" "os=ios" "ver=0.4.0" "seat=A" "sc=1" "screens=2"\n'
+        "=;eth0;IPv4;iPhone;" + T + ";local;iPhone.local;192.168.2.41;47801;"
+        '"os=ios" "sc=0" "screens=x"\n'
+        "=;eth0;IPv4;other;_http._tcp;local;other.local;192.168.2.9;80;\n"
+        "garbage\n"
+    )
+
+    def test_a_resolved_line_becomes_a_machine(self):
+        ms = sb.parse_avahi(self.SAMPLE)
+        self.assertEqual([m["name"] for m in ms], ["iPad mini", "iPhone"])
+        pad, phone = ms
+        self.assertEqual((pad["os"], pad["ver"], pad["seat"], pad["sc"], pad["screens"]),
+                         ("ios", "0.4.0", "A", True, 2))
+        self.assertEqual(pad["address"], "192.168.2.40")        # IPv4 and IPv6 are one machine; IPv4 wins
+        self.assertEqual((phone["name"], phone["seat"], phone["sc"], phone["screens"], phone["address"]),
+                         ("iPhone", None, False, None, "192.168.2.41"))   # no n= : the service's name
+
+    def test_only_the_ipv6_address_is_used_when_there_is_no_other(self):
+        line = "=;eth0;IPv6;pad;" + self.T + ';local;pad.local;fe80::1;47801;"n=pad"\n'
+        self.assertEqual(sb.parse_avahi(line)[0]["address"], "fe80::1")
+
+    def test_a_service_that_went_away_is_taken_out(self):
+        gone = "-;eth0;IPv4;iPhone;" + self.T + ";local\n"
+        self.assertEqual([m["name"] for m in sb.parse_avahi(self.SAMPLE + gone)], ["iPad mini"])
+        self.assertEqual(sb.parse_avahi(""), [])
+        self.assertEqual(sb.parse_avahi("+;eth0;IPv4;x;" + self.T + ";local\n"), [])     # not resolved yet
+
+    def test_escapes_and_quotes_in_the_text_part(self):
+        line = ("=;eth0;IPv4;a\\032\\092b;" + self.T + ";local;h.local;10.0.0.5;47801;"
+                '"n=say \\"hi\\" \\195\\169" "seat=B;1"\n')
+        m = sb.parse_avahi(line)[0]
+        self.assertEqual((m["name"], m["seat"]), ('say "hi" é', "B;1"))
+
+    def test_a_missing_avahi_browse_gives_an_empty_list_and_a_reason(self):
+        def missing():
+            raise FileNotFoundError("avahi-browse")
+        watch = sb.BonjourWatch(run=missing)
+        watch.look()
+        d = watch.snapshot()
+        self.assertEqual((d["available"], d["machines"]), (False, []))
+        self.assertIn("not installed", d["reason"])
+
+    def test_a_failing_avahi_browse_empties_the_list_and_it_recovers(self):
+        outputs = [self.SAMPLE, RuntimeError("avahi-browse ended with 1"), self.SAMPLE]
+
+        def run():
+            x = outputs.pop(0)
+            if isinstance(x, Exception):
+                raise x
+            return x
+        watch = sb.BonjourWatch(run=run)
+        watch.look()
+        self.assertEqual((watch.snapshot()["available"], len(watch.snapshot()["machines"])), (True, 2))
+        watch.look()
+        self.assertEqual((watch.snapshot()["available"], watch.snapshot()["machines"]), (False, []))
+        watch.look()
+        self.assertEqual(len(watch.snapshot()["machines"]), 2)
+
+    def test_the_machines_are_in_the_status_and_the_page_has_a_table_for_them(self):
+        watch = sb.BonjourWatch(run=lambda: self.SAMPLE)
+        watch.look()
+        mpv = mock.Mock(alive=False)
+        tl = sb.Timeline()
+        d = sb.box_status(name="box-1", label="a.mp4", node=object(), timeline=tl, stats=sb.ControlStats(),
+                          mpv=mpv, system=sp.SystemInfo("/"), bonjour=watch)
+        self.assertEqual([m["name"] for m in d["bonjour"]["machines"]], ["iPad mini", "iPhone"])
+        web = sp.StatusServer(0, lambda: d)
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{web.port}/status.json", timeout=3) as r:
+                self.assertIn("iPad mini", r.read().decode())
+            with urllib.request.urlopen(f"http://127.0.0.1:{web.port}/", timeout=3) as r:
+                page = r.read().decode()
+        finally:
+            web.stop()
+        self.assertIn("同じ LAN の機器（Bonjour）", page)
+        self.assertIn("Bonjour 未対応", page)
+        self.assertNotIn("innerHTML", page)
+        self.assertIsNone(sb.box_status(name="b", label="a", node=object(), timeline=tl, stats=sb.ControlStats(),
+                                        mpv=mpv, system=sp.SystemInfo("/"))["bonjour"])
+
+
 class StatusPageTests(unittest.TestCase):
     """The read-only status page, over real HTTP on this machine."""
 

@@ -9,6 +9,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 apt-get update
 apt-get install -y mpv python3 ffmpeg
+# The status page lists iPhones and iPads over Bonjour with avahi-browse; without it the box plays all the same.
+apt-get install -y avahi-utils || echo "avahi-utils を入れられませんでした（状態ページに Bonjour の機器が出ないだけです）"
 
 install -d /opt/syncbox
 install -m 755 "$HERE/syncbox.py" /opt/syncbox/syncbox.py
