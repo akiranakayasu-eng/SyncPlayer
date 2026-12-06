@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import footage
+import sp2
 import statuspage
 
 VERSION = "0.2.0"
@@ -155,9 +156,15 @@ def udp_socket(port: int, reuse: bool = False, broadcast: bool = False) -> socke
     return s
 
 
+_SENDERS: dict = {}     # socket number -> sp2.Sender (protocol 2: one sender id and counter per socket)
+
+
 def send(sock: socket.socket, data: bytes, addr) -> None:
     """Never blocks: a datagram that cannot go out at once is dropped (as on the Mac)."""
     try:
+        if sp2.SESSION is not None:             # protocol 2: sign every datagram with the room's key
+            sender = _SENDERS.setdefault(sock.fileno(), sp2.Sender())
+            data = sp2.seal(sp2.SESSION, sender.id, sender.next(), data)
         sock.sendto(data, addr)
     except OSError:
         pass
@@ -197,11 +204,15 @@ class Reader(threading.Thread):
                 sock = key.fileobj
                 while True:
                     try:
-                        data, addr = sock.recvfrom(2048)
+                        data, addr = sock.recvfrom(4096)
                     except (BlockingIOError, InterruptedError):
                         break
                     except OSError:
                         break
+                    if sp2.RECEIVER is not None:    # protocol 2: only datagrams signed with this room's key get through
+                        data = sp2.RECEIVER.unwrap(data)
+                        if data is None:
+                            continue
                     t = host_now()
                     try:
                         key.data(data, addr, t)
@@ -318,7 +329,10 @@ def fetch_show(ref: tuple, timeout: float = 5.0) -> Optional[dict]:
     ref: (host, port, rev, size)."""
     host, port, rev, size = ref
     try:
-        with socket.create_connection((host, port), timeout=timeout) as s:
+        with socket.create_connection((host, port), timeout=timeout) as raw:
+            s = sp2.client_wrap(raw)            # protocol 2: handshake + encryption (the socket itself without a room)
+            if s is None:
+                return None
             s.settimeout(timeout)
             s.sendall(b"GET /show HTTP/1.0\r\n\r\n")
             data = b""
@@ -2215,6 +2229,8 @@ def parse_args(argv=None):
                    help="Sync: take part in sync (the default)")
     p.add_argument("--no-sync", dest="sync", action="store_false",
                    help="No-Sync: open no sync port, send and hear nothing, play the movie alone")
+    p.add_argument("--passphrase", default=None, help="the room's passphrase, XXXX-XXXX-XX (or `passphrase` in the settings file); "
+                   "Sync needs it, without it the box plays alone")
     p.add_argument("--web", type=int, default=None, help="status page port (default 8047; 0: off)")
     p.add_argument("--no-web-frame", action="store_true", help="no picture on the status page")
     p.add_argument("--version", action="version", version=VERSION)
@@ -2229,7 +2245,10 @@ def merged(args, cfg: dict) -> dict:
         "movie": pick("movie", args.movie),
         "sequence": [x for x in (args.sequence.split(",") if args.sequence else cfg.get("sequence", [])) if x],
         "role": role,
-        "sync": args.sync if args.sync is not None else cfg.get("sync", True) is not False,
+        "sync": (args.sync if args.sync is not None else cfg.get("sync", True) is not False)
+                and bool(args.passphrase or cfg.get("passphrase")),     # Sync needs the room's passphrase (protocol 2)
+        "syncWanted": args.sync if args.sync is not None else cfg.get("sync", True) is not False,
+        "passphrase": args.passphrase or cfg.get("passphrase") or None,
         "name": pick("name", args.name, socket.gethostname()),
         "broadcast": pick("broadcast", args.broadcast, DEFAULT_BROADCAST),
         "to": pick("to", args.to, []),
@@ -2366,6 +2385,12 @@ def main(argv=None) -> int:
         s, off, _ = timeline.snapshot()
         playing = bool(s is not None and off is not None and s.playing)
         return ((ctl.stats.mean * 1000 if ctl is not None and playing else None), bool(mpv.alive))
+
+    # Protocol 2: the room's passphrase decides who this box talks to (before any socket opens).
+    if o["sync"]:
+        sp2.set_session(o["passphrase"])
+    elif o["syncWanted"]:
+        log("Sync is set but there is no passphrase: the box plays alone (set `passphrase` in the settings file)")
 
     # No-Sync: nothing is shared or fetched, no Bonjour question is asked, no socket is opened.
     if not o["sync"]:
