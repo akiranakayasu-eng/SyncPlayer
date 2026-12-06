@@ -30,7 +30,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -119,7 +119,12 @@ impl Ui2 {
     }
 
     /// The loop's menu caret: the one beside the time, under the sound source's.
-    pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
+    /// The loop menu's ▾: the one on the row of "Loop Together" nearest to it (Open Recent Show has one too).
+    pub fn loop_menu(&self) -> Pos2 {
+        let toggle = self.find("Loop Together");
+        self.find_all(I_CARET_DOWN).into_iter().filter(|c| (c.y - toggle.y).abs() < 12.0)
+            .min_by(|a, b| (a.x - toggle.x).abs().total_cmp(&(b.x - toggle.x).abs())).expect("the loop menu")
+    }
 
     /// Every text drawn right of `x` (for a failing look-up's message).
     pub fn texts_right_of(&self, x: f32) -> Vec<String> {

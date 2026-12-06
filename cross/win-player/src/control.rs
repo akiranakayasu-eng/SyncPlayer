@@ -232,7 +232,7 @@ impl App {
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
-            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
+            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, recent: crate::recent::menu(&self.path, crate::store::backups_folder().as_deref()), show_info: self.info_shown_now(),
             map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
@@ -320,6 +320,20 @@ impl App {
             Action::SwitchSeat(name) => self.go_to_seat(name),
             Action::ViewSeat(id) => self.view_seat(id),
             Action::OpenShow => self.open_in_background(None, None),
+            Action::OpenRecent(p) => self.open_in_background(Some(p), None),
+            Action::OpenBackup(p) => {
+                // a copy, so saving never changes the backup (Mac #309)
+                let copies = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backup copies")).unwrap_or_else(std::env::temp_dir);
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                match crate::recent::copy_backup(&p, &copies, now) {
+                    Ok(copy) => {
+                        let t = self.tr("バックアップをコピーとして開きます（残すときは「ショーとして保存」で）", "Opening a backup as a copy (use Save Show As to keep it)");
+                        self.notify(t);
+                        self.open_in_background(Some(copy), None);
+                    }
+                    Err(e) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
+                }
+            }
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
