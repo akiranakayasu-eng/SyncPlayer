@@ -2314,6 +2314,8 @@ struct Inspector: View {
     @State private var openBlend = false
     @State private var openWarp = false
     @State private var openCut = false
+    /// The tab inside Properties: 0 = Layer, 1 = Screen (kept per Mac).
+    @AppStorage("ui.propTab") private var propTab = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -2328,9 +2330,17 @@ struct Inspector: View {
                     case 3: stepsSection
                     case 1: exhibitSection
                     default:
-                        // The selected thing's settings, like After Effects' Properties (Akira 2026-11-26):
-                        // the layer first (touched most), then the Screen it is on.
-                        if model.multipleLayersPicked {
+                        // Two tabs inside Properties (Akira 2026-12-06): what belongs to the selected Layer, and what
+                        // belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
+                        BlenderTabs(items: [(0, "Layer"), (1, "Screen")], selection: $propTab)
+                        if propTab == 1 {
+                            if model.selectedOutputConfig != nil {
+                                screenSection
+                            } else {
+                                Text(L("左の Screens で 1 つ選ぶと、ここで Edge Blend を調整できる", "Select a Screen at the left to adjust its Edge Blend here"))
+                                    .foregroundColor(.secondary)
+                            }
+                        } else if model.multipleLayersPicked {
                             Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
                                 .foregroundColor(.secondary)
                         } else if model.selectedLayerIndex == nil {
@@ -2338,10 +2348,6 @@ struct Inspector: View {
                                 .foregroundColor(.secondary)
                         } else {
                             layerSection
-                        }
-                        if model.selectedOutputConfig != nil {
-                            ThinLine()
-                            screenSection
                         }
                     }
                 }
@@ -2351,7 +2357,7 @@ struct Inspector: View {
             // A button under the preview: show where the same thing is set (Akira 2026-11-26).
             .onChange(of: model.inspectorReveal) { r in
                 switch r.place {
-                case "warp": tab = 0; openWarp = true
+                case "warp": tab = 0; propTab = 0; openWarp = true
                 case "thisMac": tab = 1; UserDefaults.standard.set(true, forKey: "ui.fold.thisMac")
                 default: return
                 }
@@ -2362,7 +2368,7 @@ struct Inspector: View {
             // Editing corners or the mesh: show where it is controlled.
             .onChange(of: model.editMode) { m in
                 guard m != .none else { return }
-                tab = 0; openWarp = true
+                tab = 0; propTab = 0; openWarp = true
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
                     withAnimation { proxy.scrollTo("warp", anchor: .bottom) }
                 }
