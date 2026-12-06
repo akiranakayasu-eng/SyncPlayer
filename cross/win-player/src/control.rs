@@ -349,18 +349,23 @@ impl App {
             Action::QuitNow => self.quit = true,
             Action::SetExhibitMaster(on) => { self.set_exhibit_master(on); self.exhibit_taken_over = false; }
             Action::SetOpenAtLogin(on) => self.set_login(on),
+            // Both take effect at once (apply_sync), as on the Mac: no reopening (Akira 2026-12-06).
             Action::SetSync(on) => {
                 self.prefs.sync = on; save_prefs(&self.prefs);
-                let t = if on && !crate::passphrase::exists() {
-                    self.tr("Sync を選びました。合言葉を入れて（Sync 設定の窓）、開き直すと効きます", "Sync chosen. Enter a passphrase (Sync Settings) and reopen SyncPlayer for it to take effect")
-                } else { self.tr("同期の設定を変えました。開き直すと効きます", "Sync setting changed. It takes effect when you reopen SyncPlayer") };
-                self.notify(t);
+                // the choice made here replaces --sync / --master / --follower given at launch
+                (self.args.sync, self.args.master, self.args.follower) = (Some(on), false, false);
+                let t = if on && !crate::passphrase::exists() && self.args.passphrase.is_none() {
+                    Some(self.tr("Sync を選びました。合言葉を入れると、すぐ Sync になります", "Sync chosen. Enter a passphrase and it switches to Sync at once"))
+                } else { self.apply_sync() };
+                if let Some(t) = t { self.notify(t); }
             }
             Action::SavePassphrase(pass) => {
-                let t = if crate::passphrase::save(&pass) {
-                    self.tr("合言葉を保存しました。開き直すと効きます", "Passphrase saved. It takes effect when you reopen SyncPlayer")
-                } else { self.tr("合言葉を保存できませんでした", "Could not save the passphrase") };
-                self.notify(t);
+                if crate::passphrase::save(&pass) {
+                    // the saved one now replaces --passphrase given at launch
+                    self.args.passphrase = None;
+                    let t = self.apply_sync().unwrap_or_else(|| self.tr("合言葉を保存しました", "Passphrase saved"));
+                    self.notify(t);
+                } else { let t = self.tr("合言葉を保存できませんでした", "Could not save the passphrase"); self.notify(t); }
             }
             Action::SetHideControl(on) => { self.prefs.hide_control = on; save_prefs(&self.prefs); }
             Action::Check => self.run_check(),

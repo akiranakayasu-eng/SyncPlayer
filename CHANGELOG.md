@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Windows: the menu bar is Windows' own menu:** the control window's File / Edit / View / Screens / Sync / Help menus are now a standard Windows menu bar (the same look as Notepad and other Windows apps, Alt and access keys such as File(F), F10 and the arrow keys), with the same items as before. Windows 版のメニューバーを Windows 本来のメニューに（見た目・Alt キー・ファイル(F) などの印・キー操作がふつうの Windows アプリと同じ）。
+- **Windows: Sync / No-Sync and the passphrase take effect at once:** no reopening; the network side is opened or closed in place and playback carries on. Windows 版の Sync / No-Sync と合言葉は、開き直さずにすぐ効く（再生は止まらない）。
 - **Windows: theme colour by role (as Mac #334):** a follower's chosen rows, tabs and switches are its seat's colour (After Effects labels, default Green); the master stays orange. Pick a seat's colour in Seat Map (the dot before its name, or right-click ▸ Seat Colour) on the master. Windows 版もフォロワーは Seat の色（標準は緑）、マスターは橙。
 - **Windows: No-Sync instead of a master switch that cannot be turned off:** in No-Sync the top bar says No-Sync (its tip says why; a click opens Sync Settings). No-Sync のときは上のバーに「No-Sync」と出す。
 

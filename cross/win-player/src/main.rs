@@ -161,6 +161,43 @@ fn parse_args() -> Result<Args, String> {
 /// Master at start: as --master / --follower say, else the exhibition master (AppModel.swift :321).
 /// Sync on for this run: --sync, else on with --master / --follower, else the setting (default off). --local never syncs.
 fn sync_wanted(a: &Args, p: &panels::Prefs) -> bool { !a.local && a.sync.unwrap_or(a.master || a.follower || p.sync) }
+/// The socket the master's beacons come to (Sync only).
+fn open_beacon(port: u16) -> Result<UdpSocket, String> {
+    let s = UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!(
+        "cannot listen on UDP {port} ({e}). Is another follower (follow.exe, win-player) running?"))?;
+    s.set_nonblocking(true).map_err(|e| format!("beacon socket: {e}"))?;
+    Ok(s)
+}
+
+type Pongs = std::sync::mpsc::Receiver<(Vec<u8>, f64)>;
+/// The follower's clock socket and the thread that reads its answers. Sync off: it stays on this PC
+/// (127.0.0.1), so Windows asks no firewall question. The flag stops the thread (the socket opened again).
+fn open_clock(sync_on: bool, start: Instant) -> Result<(UdpSocket, Pongs, std::sync::Arc<std::sync::atomic::AtomicBool>), String> {
+    use std::sync::atomic::Ordering;
+    let clock = UdpSocket::bind((if sync_on { "0.0.0.0" } else { "127.0.0.1" }, 0)).map_err(|e| format!("clock socket: {e}"))?;
+    let (ptx, pongs) = std::sync::mpsc::channel();
+    let reader = clock.try_clone().map_err(|e| format!("clock socket: {e}"))?;
+    let _ = reader.set_read_timeout(Some(std::time::Duration::from_millis(200)));
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let stop2 = stop.clone();
+    std::thread::spawn(move || {
+        let mut b = [0u8; 2048];
+        while !stop2.load(Ordering::SeqCst) {
+            match reader.recv_from(&mut b) {
+                Ok((n, _)) => {
+                    let t4 = start.elapsed().as_secs_f64();
+                    let Some(body) = syncplayer_proto::sp2_net::open_udp(&b[..n]) else { continue };
+                    if ptx.send((body, t4)).is_err() { break; }
+                }
+                // Windows reports a ping that met a closed port (a master that quit) as an error on
+                // the next receive (WSAECONNRESET). Keep reading: the next master's answers come here.
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(1)),
+            }
+        }
+    });
+    Ok((clock, pongs, stop))
+}
+
 fn start_role(a: &Args, p: &panels::Prefs) -> bool { if a.master || a.follower { a.master } else { p.exhibit_master && !a.local } }
 
 /// Whether a Screen (full screen or a window) shows the status text, as this PC was left.
@@ -367,10 +404,15 @@ struct App {
     sound: audio::Sound,
     missing: Vec<String>,
     // network
-    /// Sync is on for this run (else nothing is opened or sent and this PC plays alone); fixed at start.
+    /// Sync is on now (else nothing is opened or sent and this PC plays alone). Changed in place by
+    /// Sync Settings, without reopening (apply_sync, Akira 2026-12-06).
     sync: bool,
+    /// The room's passphrase in use (None in No-Sync).
+    room: Option<String>,
     beacon: Option<UdpSocket>,
     clock: UdpSocket,
+    /// Stops the clock socket's reader thread when the socket is opened again.
+    clock_stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// Pongs with their receive time, read on their own thread: drawing waits for the display's
     /// refresh, and a pong read late would look like a longer round trip.
     pongs: std::sync::mpsc::Receiver<(Vec<u8>, f64)>,
@@ -640,31 +682,8 @@ impl App {
         let room = passphrase::for_launch(args.passphrase.as_deref());
         let sync_on = sync_wanted(&args, &control::load_prefs()) && room.is_some();
         syncplayer_proto::sp2_net::set_current(if sync_on { room.as_deref() } else { None });
-        let beacon = if !sync_on { None } else {
-            let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
-                "cannot listen on UDP {} ({e}). Is another follower (follow.exe, win-player) running?", args.beacon_port)));
-            s.set_nonblocking(true).unwrap();
-            Some(s)
-        };
-        // Sync off: the clock socket stays on this PC (127.0.0.1), so Windows asks no firewall question.
-        let clock = UdpSocket::bind((if sync_on { "0.0.0.0" } else { "127.0.0.1" }, 0)).unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
-        let (ptx, pongs) = std::sync::mpsc::channel();
-        let reader = clock.try_clone().unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
-        std::thread::spawn(move || {
-            let mut b = [0u8; 2048];
-            loop {
-                match reader.recv_from(&mut b) {
-                    Ok((n, _)) => {
-                        let t4 = start.elapsed().as_secs_f64();
-                        let Some(body) = syncplayer_proto::sp2_net::open_udp(&b[..n]) else { continue };
-                        if ptx.send((body, t4)).is_err() { break; }
-                    }
-                    // Windows reports a ping that met a closed port (a master that quit) as an error on
-                    // the next receive (WSAECONNRESET). Keep reading: the next master's answers come here.
-                    Err(_) => std::thread::sleep(std::time::Duration::from_millis(1)),
-                }
-            }
-        });
+        let beacon = if !sync_on { None } else { Some(open_beacon(args.beacon_port).unwrap_or_else(|e| fail(&e))) };
+        let (clock, pongs, clock_stop) = open_clock(sync_on, start).unwrap_or_else(|e| fail(&e));
         let log = std::fs::File::create(log_folder().join("follow-log.csv")).ok().map(|mut f| {
             let _ = f.write_all(b"wall,host,offset_ms,rtt_ms,err_ms,max_abs_err_ms,resyncs,loops,epoch,playing,seat,clips,audio_err_ms,audio_delay_ms,audio_jumps\n");
             f
@@ -675,7 +694,7 @@ impl App {
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
-            sync: sync_on, beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
+            sync: sync_on, room: if sync_on { room } else { None }, beacon, clock, clock_stop, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
@@ -857,6 +876,65 @@ impl App {
             self.f = Follower::new();
             self.master_ip = None;
         }
+    }
+
+    /// Sync / No-Sync and the room's passphrase take effect at once, without reopening SyncPlayer
+    /// (Akira 2026-12-06: the Mac switches in place). Playback carries on from where it is.
+    /// Returns what to tell, or None when nothing changed.
+    fn apply_sync(&mut self) -> Option<String> {
+        use std::sync::atomic::Ordering;
+        if self.args.local { return None; }
+        let room = passphrase::for_launch(self.args.passphrase.as_deref());
+        let on = sync_wanted(&self.args, &self.prefs) && room.is_some();
+        let room = if on { room } else { None };
+        if on == self.sync && room == self.room { return None; }
+        if on && self.sync {
+            // Only the room changes: every datagram and connection reads the room as it goes; what was heard
+            // from the old room is forgotten (a master in the new room is learnt from the start).
+            syncplayer_proto::sp2_net::set_current(room.as_deref());
+            self.room = room;
+            if self.master.is_none() { self.f = Follower::new(); self.master_ip = None; }
+            self.footage = Default::default();
+            self.devlist = Default::default();
+            self.sharing = Default::default();
+            self.dirty = true;
+            return Some(self.tr("合言葉を変えました（この部屋の機器とつながります）", "Passphrase changed (this PC joins that room now)"));
+        }
+        // Sync <-> No-Sync: the network side is opened or closed again in place.
+        if let Some(m) = self.master.take() {
+            self.hold = Some(m.schedule.clone());
+            self.f = Follower::new();
+            self.master_ip = None;
+        }
+        self.sharing = Default::default();
+        self.footage = Default::default();
+        self.devlist = Default::default();
+        self.beacon = None;
+        if on {
+            match open_beacon(self.args.beacon_port) {
+                Ok(b) => self.beacon = Some(b),
+                Err(e) => {
+                    // the port is taken (another player): stay No-Sync and say why
+                    if let Err(e) = self.become_master() { println!("{e}"); }
+                    return Some(format!("{}{e}", self.tr("Sync にできません: ", "Can't switch to Sync: ")));
+                }
+            }
+        }
+        syncplayer_proto::sp2_net::set_current(room.as_deref());
+        match open_clock(on, self.start) {
+            Ok((c, p, s)) => { self.clock_stop.store(true, Ordering::SeqCst); (self.clock, self.pongs, self.clock_stop) = (c, p, s); }
+            Err(e) => println!("{e}"),
+        }
+        self.sync = on;
+        self.room = room;
+        // No-Sync: always a master with no network. Sync: the exhibition master (or --master) leads, else follow.
+        if !on || start_role(&self.args, &self.prefs) {
+            if let Err(e) = self.become_master() { self.notify(e); }
+        }
+        self.next_status = 0.0;
+        self.dirty = true;
+        println!("sync now {}", if on { "on" } else { "off" });
+        Some(if on { self.tr("Sync にしました", "Switched to Sync") } else { self.tr("No-Sync にしました（この PC だけで再生します）", "Switched to No-Sync (this PC plays alone)") })
     }
 
     /// Frame length of the first clip, for the ← → keys.
@@ -1160,8 +1238,8 @@ impl ApplicationHandler for App {
         // Sync chosen but no passphrase on this PC: No-Sync until one is entered (docs/design/sync-onoff-passphrase.md)
         if !self.sync && sync_wanted(&self.args, &self.prefs) {
             println!("sync wanted but no passphrase: staying No-Sync");
-            let t = self.tr("Sync を選んでいますが、合言葉がないので No-Sync で動いています。Sync ▸ Sync 設定… で合言葉を入れて、開き直してください",
-                "Sync is chosen, but there is no passphrase, so this PC runs No-Sync. Enter one in Sync ▸ Sync Settings… and reopen");
+            let t = self.tr("Sync を選んでいますが、合言葉がないので No-Sync で動いています。Sync ▸ Sync 設定… で合言葉を入れると、すぐ Sync になります",
+                "Sync is chosen, but there is no passphrase, so this PC runs No-Sync. Enter one in Sync ▸ Sync Settings… and it switches to Sync at once");
             self.notify(t);
         }
     }
@@ -1308,7 +1386,7 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("z") && self.shift && !repeat => if let Some(c) = &mut self.control { c.fit_layer(); },
             Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
-                if !self.sync { let t = self.tr("同期が切なので、マスター・フォロワーは切り替えられません（設定で同期を入れて、開き直す）", "Sync is off, so the role can't change (turn sync on in Settings and restart)"); self.notify(t); }
+                if !self.sync { let t = self.tr("No-Sync なので、マスター・フォロワーは切り替えられません（Sync ▸ Sync 設定… で Sync にする）", "No-Sync, so the role can't change (switch to Sync in Sync ▸ Sync Settings…)"); self.notify(t); }
                 else if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
                 self.next_status = 0.0;

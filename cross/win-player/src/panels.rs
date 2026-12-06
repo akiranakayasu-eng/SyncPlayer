@@ -55,7 +55,7 @@ pub struct View {
     pub is_master: bool,
     /// false with --local: there is no network role to switch.
     pub can_switch_role: bool,
-    /// Sync is on for this run (chosen and a passphrase was there at start); fixed until reopened.
+    /// Sync is on now (chosen and a passphrase is there); changed in place by Sync Settings.
     pub sync_live: bool,
     /// This seat's label colour (theme::LABELS index; None = Green): the follower's chosen rows (Mac #334).
     pub seat_color: Option<u8>,
@@ -171,9 +171,9 @@ pub enum Action {
     ClearShow,
     NewShow,
     SetExhibitMaster(bool),
-    /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect when SyncPlayer is reopened.
+    /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect at once.
     SetSync(bool),
-    /// Keep this room's passphrase on this PC (Sync window); takes effect when reopened.
+    /// Keep this room's passphrase on this PC (Sync window); takes effect at once.
     SavePassphrase(String),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
@@ -1132,7 +1132,7 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
 }
 
 /// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
-/// it takes effect when SyncPlayer is reopened. Opened from the menu bar or Setup.
+/// it takes effect at once (no reopening, Akira 2026-12-06). Opened from the menu bar or Setup.
 /// The words for this PC's sync state (as the Mac's Sync Settings): on for this run, or why not.
 fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> &'static str {
     if v.sync_live { l(p, "Sync（ほかの機器とつながっている）", "Sync (connected to other devices)") }
@@ -1177,7 +1177,7 @@ fn passphrase_part(ui: &mut Ui, p: &Prefs, has_pass: bool, out: &mut Vec<Action>
         }
         3 => {
             ui.label(RichText::new(&s.shown).monospace().size(24.0).strong());
-            ui.label(l(p, "同じ部屋に入れる機器の Sync 設定に、この合言葉を入れます。アプリを開き直すと効きます。", "Enter it in Sync Settings on the machines that join this room. It takes effect when the app is reopened."));
+            ui.label(l(p, "同じ部屋に入れる機器の Sync 設定に、この合言葉を入れます。入れたらすぐ効きます。", "Enter it in Sync Settings on the machines that join this room. It takes effect at once."));
             ui.horizontal(|ui| {
                 if ui.button(l(p, "コピーして閉じる", "Copy and close")).clicked() { ui.ctx().copy_text(s.shown.clone()); s = PassUi::default(); }
                 if ui.button(l(p, "閉じる", "Close")).clicked() { s = PassUi::default(); }
@@ -1193,8 +1193,8 @@ fn passphrase_part(ui: &mut Ui, p: &Prefs, has_pass: bool, out: &mut Vec<Action>
             });
         }
     }
-    ui.add(egui::Label::new(RichText::new(l(p, "同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
-        "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app.")).small().color(weak(ui))).wrap());
+    ui.add(egui::Label::new(RichText::new(l(p, "同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉は保存するとすぐ効く（開き直さなくてよい）。",
+        "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. A passphrase takes effect as soon as it is saved (no reopening).")).small().color(weak(ui))).wrap());
     ui.data_mut(|d| d.insert_temp(id, s));
 }
 
@@ -1239,7 +1239,7 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
                     l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
                 });
                 ui.horizontal(|ui| {
-                    if ui.button(if pick { l(p, "Sync にする（開き直すと効く）", "Switch to Sync (on reopen)") } else { l(p, "No-Sync にする（開き直すと効く）", "Switch to No-Sync (on reopen)") }).clicked() {
+                    if ui.button(if pick { l(p, "Sync にする", "Switch to Sync") } else { l(p, "No-Sync にする", "Switch to No-Sync") }).clicked() {
                         out.push(Action::SetSync(pick)); close = true;
                     }
                     if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
@@ -1313,8 +1313,8 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 }
             } else {
                 let tip = if p.sync {
-                    l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れて開き直すと、マスター・フォロワーを選べます",
-                        "No-Sync: there is no passphrase, so this PC plays alone. Enter one in Sync ▸ Sync Settings… and reopen to choose master or follower")
+                    l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れると、すぐ Sync になり、マスター・フォロワーを選べます",
+                        "No-Sync: there is no passphrase, so this PC plays alone. Enter one in Sync ▸ Sync Settings… and it switches to Sync at once, with master or follower")
                 } else {
                     l(p, "No-Sync: この PC だけで再生しています（マスター・フォロワーはありません）。Sync ▸ Sync 設定… で変えられます",
                         "No-Sync: this PC plays alone (no master or follower). Change it in Sync ▸ Sync Settings…")
@@ -2988,7 +2988,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         if ui.checkbox(&mut on, l(p, "起動したとき操作の窓を出さない", "Start Without the Control Window")).changed() { out.push(Action::SetHideControl(on)); }
         note(ui, l(p, "展示でフォロワーだけをする PC に入れる。操作の窓は S で出し入れできます。", "For machines that only follow. S shows and hides the control window."));
         // Sync / No-Sync is shown here, and changed only in its own window with a confirmation (Akira 2026-12-06:
-        // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect when reopened.
+        // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect at once.
         ui.horizontal(|ui| {
             ui.label(format!("{}: {}", l(p, "同期", "Sync"), sync_state(v, p, crate::passphrase::exists())));
             if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
