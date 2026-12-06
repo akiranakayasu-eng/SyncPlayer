@@ -1,4 +1,4 @@
-# SyncBox（Raspberry Pi 用の再生の箱、試作）
+# SyncBox 0.2.0（Raspberry Pi 用の再生の箱）
 
 日本語 | [English](#english)
 
@@ -87,7 +87,7 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 - Seat Map は、ずれが 1 ms を超えると橙色にする。箱は mpv の位置を 30 fps の 1 コマ（約 33 ms）ずつ読むので、ならした値でも 1 ms 以下に収まらないことが多い。
 - フォロワーの箱は存在を知らせる `h` を 2 秒おきに放送する。マスターが機器一覧を送らないときも、受信した Mac フォロワーの Seat Map に箱が出る。
 - 注意に出る言葉は、mpv が止まったときと、電圧不足・速度低下・温度制限が「いま」起きているときだけ。
-- 版は `syncbox-0.1.0` と送る。Setup の一覧は、Mac の版と違う機器に「版がちがう」と出す（Seat Map は Linux の版を比べない）。
+- 版は `syncbox-0.2.0` と送る。Setup の一覧は、Mac の版と違う機器に「版がちがう」と出す（Seat Map は Linux の版を比べない）。
 - 箱がマスターのとき、フォロワーの名前などは受け取って覚えるが、まだどこにも表示しない。
 
 ## 状態ページ
@@ -193,7 +193,7 @@ python3 -m unittest box/test_syncbox.py box/test_footage.py
 
 ## English
 
-# SyncBox (a playback box on a Raspberry Pi, prototype)
+# SyncBox 0.2.0 (a playback box on a Raspberry Pi)
 
 SyncBox turns a Raspberry Pi into a "box" that plays in sync with SyncPlayer on Macs. Power it on and it loops one movie full screen, matched to the SyncPlayer on the same LAN. Macs and boxes can be mixed in one installation, and boxes also work among themselves (make one of them the master).
 
@@ -280,7 +280,7 @@ A follower box adds its name, kind (`linux`), offset, notes, Seat and movie name
 - The Seat Map turns orange when the offset is above 1 ms. The box reads mpv's position one 30 fps frame (about 33 ms) at a time, so even the smoothed value often does not get below 1 ms.
 - A follower box broadcasts its presence (`h`) every 2 s. Mac followers that hear it can list the box in Seat Map even when the master supplies no device list.
 - Notes appear only when mpv has stopped, or while under-voltage, throttling or a temperature limit is happening.
-- The version is sent as `syncbox-0.1.0`. The Setup list marks machines whose version differs from the Mac's.
+- The version is sent as `syncbox-0.2.0`. The Setup list marks machines whose version differs from the Mac's.
 - When the box is the master it records the followers' names but does not show them anywhere yet.
 
 ## Status page
