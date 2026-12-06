@@ -245,6 +245,8 @@ pub struct Prefs {
     pub hide_right: bool,
     pub left_tab: u8,
     pub right_tab: u8,
+    /// The tab inside Properties: 0 = Layer, 1 = Screen (Mac #307's ui.propTab).
+    pub prop_tab: u8,
     /// The tab under the preview: 0 = Screens, 1 = Seat Map, 2 = Debug.
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
@@ -720,7 +722,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e0a2}", e.zoom.level.is_none(), true, l(p, "全体を表示", "Fit")) { e.zoom = Default::default(); }
         if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
         ui.add_space(4.0);
-        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; p.prop_tab = 0; }
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         background_button(ui, t, p);
         // the hand: a press picks it, a double press shows all (the first press is taken back; Mac, Akira 2026-12-04)
@@ -734,10 +736,10 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
-        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; p.prop_tab = 0; }
         let has_cut = e.one_layer(v).is_some_and(|l| l.cut.is_some());
         if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
-        if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; p.prop_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
         if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
@@ -2576,7 +2578,26 @@ fn mesh_fit_blocker(p: &Prefs, v: &View, layer: &LayerView) -> Option<&'static s
 
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }
 
-fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+/// Properties (ControlView.swift :2335, Mac #307): two tabs, what belongs to the selected Layer and what
+/// belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
+fn properties(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    choice(ui, &mut p.prop_tab, &["Layer", "Screen"]);
+    ui.separator();
+    let p = &*p;
+    if p.prop_tab == 1 {
+        match v.shown() {
+            Some(o) => screen_properties(ui, o, p, t, e, out),
+            None => { ui.add(egui::Label::new(RichText::new(l(p, "左の Screens で 1 つ選ぶと、ここで Edge Blend を調整できます", "Select a Screen at the left to adjust its Edge Blend here")).color(weak(ui))).wrap()); }
+        }
+    } else {
+        layer_properties(ui, v, p, t, e, out);
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
+}
+
+/// The Layer tab: the selected layer's clip, opacity, Slice, transform, crop, mask, corner pin and mesh.
+fn layer_properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     if e.many_layers() {
         let n = e.layer_picks.picks.len();
@@ -2672,7 +2693,21 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             }
         });
     }
-    section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
+}
+
+/// The Screen tab: a card with the Screen's name and Display, then its Edge Blend.
+fn screen_properties(ui: &mut Ui, o: &OutputView, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(icon(I_MONITOR, 16.0));
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(RichText::new(&o.name).strong()).truncate());
+                ui.label(RichText::new(format!("Screen · Display {}", o.display + 1)).small().color(weak(ui)));
+            });
+        });
+    });
+    section(ui, t, e, "blend", "Edge Blend", |ui, _| {
         let sides = [(Edge::Left, l(p, "左", "Left")), (Edge::Right, l(p, "右", "Right")), (Edge::Top, l(p, "上", "Top")), (Edge::Bottom, l(p, "下", "Bottom"))];
         for (k, (edge, name)) in sides.into_iter().enumerate() {
             if let Some(x) = slider_row(ui, t, p, name, o.blend[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0) {
@@ -2682,9 +2717,9 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         if let Some(x) = slider_row(ui, t, p, l(p, "ガンマ", "Gamma"), o.blend[4], 0.5..=4.0, 2.2, 0.01, 2, "", 1.0) {
             out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge: Edge::Gamma, value: x }));
         }
+        ui.add(egui::Label::new(RichText::new(l(p, "Screen の縁を暗くする（2 台のプロジェクターが重なる所）。Screen の幅（高さ）に対する割合で、この Screen のすべてのレイヤーに効く。レイヤーの縁をぼかすのは Crop の「ぼかし」。",
+            "Darkens the Screen's edges where two projectors overlap, as a fraction of the Screen's width (height). Applies to every layer on this Screen. To soften a layer's edge, use Feather under Crop.")).small().color(weak(ui))).wrap());
     });
-    ui.add_space(6.0);
-    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
 }
 
 

@@ -263,6 +263,9 @@ impl App {
         self.handle_drag = None;
         self.gesture = None;
         if self.edit_mode != Mode::None {
+            // show where it is controlled: Properties ▸ Layer (Mac #307)
+            self.prefs.right_tab = 0;
+            self.prefs.prop_tab = 0;
             let what = match self.edit_mode {
                 Mode::Corners => self.tr("変形を編集中（素材の中をドラッグで移動、角の外で回転）", "Transform (drag inside to move, outside a corner to turn)"),
                 Mode::Bezier => self.tr("Bezier を編集中（点を押すとハンドルが出る）", "Editing the mesh with Bezier handles (pick a point to show them)"),

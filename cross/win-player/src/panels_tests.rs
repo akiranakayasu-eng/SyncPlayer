@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2139,4 +2139,27 @@ fn several_picks_mean_nothing_to_adjust() {
     u.frame(vec![]);
     u.frame(vec![]);
     assert!(!u.find_all("Frame rate").is_empty(), "details with one");
+}
+/// Properties has a Layer and a Screen tab (Mac #307): the Screen's card and Edge Blend are on the Screen
+/// tab, the tab is kept, and Transform (E) goes back to the Layer tab.
+#[test]
+fn properties_has_layer_and_screen_tabs() {
+    let mut u = Ui2::new();
+    (u.prefs.right_tab, u.height) = (0, 1000.0);
+    for _ in 0..2 { u.frame(vec![]); }
+    assert!(u.find_all("Gamma").is_empty(), "Edge Blend is on the Screen tab");
+    let tab = *u.find_all("Screen").first().expect("the Screen tab");
+    u.click(tab);
+    assert_eq!(u.prefs.prop_tab, 1);
+    u.find("Screen · Display 1");
+    u.find("Gamma");
+    let at = u.find("Layer"); u.click(at);
+    assert_eq!(u.prefs.prop_tab, 0);
+    assert!(u.find_all("Gamma").is_empty());
+    // Transform (E) on the preview's bar shows where it is controlled
+    u.prefs.prop_tab = 1;
+    u.edit.layer = Some("l1".into());
+    for _ in 0..2 { u.frame(vec![]); }
+    let e = u.find("\u{ebe6}"); u.click(e);
+    assert_eq!(u.prefs.prop_tab, 0);
 }
