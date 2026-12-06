@@ -83,6 +83,7 @@
 | N-12 | 箱（SyncBox）: 継ぎ目の補正は mpv 自身の周と早出しの周を別々に学習し（交互にならない）、短いループは数周の平均、落ち着かなければ切る（`box/test_syncbox.py`） | `test_the_two_kinds_of_loop_are_learned_apart`、`test_a_short_loop_is_corrected_on_the_mean_of_several_loops`、`test_a_correction_that_does_not_settle_is_switched_off` |
 | N-13 | 箱（SyncBox）: 映像 1 本は繰り返しリストで切れ目なく回り、位置は新しいコマの通知から数える。共通のループが長いときは最後のコマで待つ / A box plays one movie as a repeated list without a stop, takes the position from new-picture reports and still holds the last frame in a longer loop（`box/test_syncbox.py`） | `box/test_syncbox.py: GaplessTests` |
 | N-14 | 箱（SyncBox）: 状態ページに Bonjour（`_syncplayer-here._udp`）の iPhone・iPad を出す。avahi-browse の出力を解く（IPv4 と IPv6 は 1 台、消えたサービスは外す）、無い・失敗したときは空の一覧と「Bonjour 未対応」 / The box's status page lists iPhones and iPads over Bonjour; the avahi-browse parser merges IPv4/IPv6 and drops vanished services, a missing or failing avahi-browse gives an empty list and "Bonjour not available" | `box/test_syncbox.py: BonjourTests` |
+| N-15 | 同期が切の Mac はポート 47800・47801・47802 も Bonjour も開かず、何も送らず・聞かず、この Mac だけで再生・頭出しができる。標準は切 / A Mac with sync off opens no port or Bonjour, sends and hears nothing, and still plays and jumps on its own clock; off by default | `MasterTests: testSyncOffOpensNoPortAndStillPlays` |
 
 ### L: レイヤーの順番とフォルダ（自動）
 

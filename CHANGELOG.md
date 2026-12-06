@@ -6,6 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Sync ON/OFF (Mac):** a new Setup switch "Sync with other devices" (off by default; `--sync on|off`; `--master`/`--follower` count as on). Off: no port is opened, no Bonjour, nothing sent or heard, this Mac plays alone. 同期の ON/OFF（標準は切）。切のときはネットワークに何も出さず、何も聞かず、この Mac だけで再生する。Design: docs/design/sync-onoff-passphrase.md.
+
 ### v0.4.2 (2026-12-06)
 
 - **Windows: Layer / Screen tabs in Properties (Mac #307):** Layer holds the selected layer's settings; Screen holds the selected Screen's card (name, display) and Edge Blend. The tab is remembered; E or W returns to Layer.

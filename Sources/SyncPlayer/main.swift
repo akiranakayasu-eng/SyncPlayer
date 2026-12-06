@@ -40,6 +40,9 @@ struct Options {
     var control: ControlPort.Mode?
     var controlPort: UInt16?
     var controlKey: String?
+    /// --sync on|off: sync for this launch (else the setting kept on this Mac, default off; --master or --follower
+    /// given means on, so scripts and tests keep working). docs/design/sync-onoff-passphrase.md.
+    var sync: Bool?
 
     init(_ args: [String]) {
         var i = 1
@@ -48,6 +51,7 @@ struct Options {
             switch args[i] {
             case "--master": master = true; roleGiven = true
             case "--follower": master = false; roleGiven = true
+            case "--sync": sync = ["on": true, "off": false][next().lowercased()]
             case "--name": name = next()
             case "--fullscreen": fullscreen = true
             case "--screen": screen = Int(next())

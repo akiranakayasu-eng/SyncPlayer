@@ -213,10 +213,10 @@ final class AppModel: ObservableObject {
         return m
     }
     func startPresence() {
-        guard presenceTimer == nil else { return }
+        guard presenceTimer == nil, syncEnabled else { return }   // sync off: no broadcast, no Bonjour
         presenceBrowser.start()
         let t = Timer.scheduledTimer(withTimeInterval: PresenceSender.every, repeats: true) { [weak self] _ in
-            guard let self, !self.isMaster else { return }
+            guard let self, !self.isMaster, self.syncEnabled else { return }
             self.presenceSender.send(self.presenceMessage)
         }
         RunLoop.main.add(t, forMode: .common)
@@ -453,6 +453,8 @@ final class AppModel: ObservableObject {
         let startMaster = opts.roleGiven ? opts.master : exhibitMaster
         audioOn = opts.audio ?? show0.audioOn ?? startMaster
 
+        // Sync (docs/design/sync-onoff-passphrase.md): off unless this launch or the setting says on.
+        syncEnabled = opts.sync ?? (opts.roleGiven ? true : UserDefaults.standard.bool(forKey: "syncEnabled"))
         buildControlWindow()
         tellMissingDataFolder()
         watchUse()
@@ -1411,7 +1413,7 @@ final class AppModel: ObservableObject {
     }
 
     private func outputTitle(_ o: OutputConfig) -> String {
-        "SyncPlayer \(AppModel.version) — \(o.name) — " + (isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) + " — \(opts.name)"
+        "SyncPlayer \(AppModel.version) — \(o.name) — " + roleWord + " — \(opts.name)"
     }
 
     /// One full-screen output per display (Akira 2026-11-26: people do things they did not mean to).
@@ -2758,9 +2760,12 @@ final class AppModel: ObservableObject {
     // MARK: role & audio
 
     func setRole(master wantMaster: Bool) {
+        // Sync off: this Mac is a master with no network (it plays on its own clock), never a follower.
+        if !syncEnabled && !wantMaster { setRole(master: true); return }
         if wantMaster {
             if master == nil {
-                let initial = follower?.localSchedule()
+                let initial = follower?.localSchedule() ?? carriedSchedule
+                carriedSchedule = nil
                 // Outrank every master heard so far, whatever this Mac's wall clock says.
                 let since = max(Date().timeIntervalSince1970, (follower?.highestSince ?? 0) + 0.001)
                 follower?.stop(); follower = nil
@@ -2769,7 +2774,8 @@ final class AppModel: ObservableObject {
                     let m = try Master(transport: transport, broadcast: opts.broadcast, extraTargets: opts.extra,
                                        initial: initial, since: since,
                                        fileLabel: { [weak self] in self?.show.fileLabel ?? "" },
-                                       loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) })
+                                       loopPolicy: { [weak self] in (self?.show.loopTogether ?? true, self?.show.loopLength ?? 0) },
+                                       networked: syncEnabled)
                     m.ident = { [weak self] in self?.showIdent ?? false }
                     m.assign = { [weak self] in self?.seatAssign ?? [:] }
                     m.screenAssign = { [weak self] in self?.screenAssign ?? [:] }
@@ -2788,7 +2794,7 @@ final class AppModel: ObservableObject {
                     master = m
                     receivedURL = nil
                     updateShare()
-                    notify(L("マスターになりました", "This Mac is now the master"))
+                    if syncEnabled { notify(L("マスターになりました", "This Mac is now the master")) }
                 } catch {
                     notify(L("マスターになれません（この Mac で別のマスターが動いていませんか）", "Can't become master (is another master running on this Mac?)"))
                     setRole(master: false)
@@ -2838,10 +2844,13 @@ final class AppModel: ObservableObject {
     private func refreshTitles() {
         for (i, o) in show.outputs.enumerated() { outputs[o.id]?.apply(o, index: i, title: outputTitle(o)) }
         // The version and build (commit) in the title, so each Mac shows which one it runs (Akira 2026-11-26).
-        control?.title = L("SyncPlayer \(AppModel.version) — 操作 — ", "SyncPlayer \(AppModel.version) — Control — ") + (isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) + " — \(opts.name)"
+        control?.title = L("SyncPlayer \(AppModel.version) — 操作 — ", "SyncPlayer \(AppModel.version) — Control — ") + roleWord + " — \(opts.name)"
     }
 
-    func toggleRole() { setRoleByHand(master: master == nil) }
+    func toggleRole() {
+        if !syncEnabled { notify(L("同期が切なので、マスター・フォロワーは切り替えられません（設定で同期を入れる）", "Sync is off, so the role can't change (turn sync on in Setup)")); return }
+        setRoleByHand(master: master == nil)
+    }
 
     /// Role changed by hand (M, the switch): the "taken over" notice no longer applies.
     func setRoleByHand(master m: Bool) {
@@ -2858,6 +2867,37 @@ final class AppModel: ObservableObject {
 
     /// Another master took over while this Mac is the exhibition master (shown in the status).
     var exhibitTakenOver = false
+
+    // MARK: sync on/off (docs/design/sync-onoff-passphrase.md)
+
+    /// Off (the start value): this Mac opens no port, advertises and browses nothing, sends nothing and plays
+    /// on its own clock. The setting is kept per Mac; --sync on|off (or --master / --follower) overrides it for one launch.
+    @Published private(set) var syncEnabled = false
+    private var carriedSchedule: Schedule?
+    private var roleWord: String {
+        if !syncEnabled { return L("同期なし", "No sync") }
+        return isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")
+    }
+
+    /// Turn sync on or off by hand: remembered for this Mac. Playback carries on from where it is.
+    func setSyncEnabled(_ on: Bool) {
+        guard on != syncEnabled else { return }
+        UserDefaults.standard.set(on, forKey: "syncEnabled")
+        carriedSchedule = master?.schedule ?? follower?.localSchedule()
+        master?.stop(); master = nil
+        follower?.stop(); follower = nil
+        footage.stop(); pendingSwaps = [:]
+        masterDevices = nil
+        syncEnabled = on
+        if on {
+            startPresence()
+        } else {
+            presenceTimer?.invalidate(); presenceTimer = nil
+            presenceBrowser.stop()
+        }
+        setRole(master: on ? exhibitMaster : true)
+        notify(on ? L("同期を入れました", "Sync is on") : L("同期を切りました（この Mac だけで再生します）", "Sync is off (this Mac plays alone)"))
+    }
 
     func setExhibitMaster(_ on: Bool) {
         exhibitMaster = on
@@ -3557,6 +3597,10 @@ final class AppModel: ObservableObject {
 
     private func roleHeadline() -> (String, Int) {
         let playing = transport.schedule?.playing ?? false
+        if isMaster && !syncEnabled {
+            return playing ? (L("再生中 ・ 同期は切（この Mac だけで再生）", "Playing ・ sync off (this Mac only)"), 1)
+                           : (L("停止中 ・ 同期は切（この Mac だけ。space で再生）", "Stopped ・ sync off (this Mac only; space to play)"), 0)
+        }
         if isMaster {
             let n = peers.isEmpty ? L("フォロワーはまだ見えない", "no followers yet") : L("フォロワー \(peers.count) 台", "\(peers.count) follower(s)")
             return playing ? (L("再生中 ・ この Mac がマスター ・ \(n)", "Playing ・ this Mac is master ・ \(n)"), 1) : (L("停止中 ・ この Mac がマスター（space で再生） ・ \(n)", "Stopped ・ this Mac is master (space to play) ・ \(n)"), 0)
@@ -3580,6 +3624,7 @@ final class AppModel: ObservableObject {
     /// A small datagram to the broadcast address every 5 s: if it cannot go out, this Mac cannot
     /// reach the others (no Local Network permission, or no network).
     private func probeNetwork() {
+        guard syncEnabled else { if netBlocked { netBlocked = false }; return }
         if probe == nil { probe = try? UDPSocket(port: 0, broadcast: true) }
         guard let p = probe else { return }
         p.send(Message(k: "x").encoded(), to: UDPSocket.address(opts.broadcast, Ports.beacon))

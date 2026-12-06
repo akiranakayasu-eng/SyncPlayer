@@ -29,6 +29,27 @@ final class MasterTests: XCTestCase {
         }
     }
 
+    /// Sync off (docs/design/sync-onoff-passphrase.md): a master with `networked: false` still plays and jumps on
+    /// its own clock, but holds neither the clock port nor the beacon port, so the ports can be bound afterwards.
+    func testSyncOffOpensNoPortAndStillPlays() throws {
+        let clock = FakeClock()
+        let m = try Master(transport: clock, broadcast: "127.0.0.1", extraTargets: [], initial: nil, since: hostNow(),
+                           fileLabel: { "test.mp4" }, loopPolicy: { (true, 0) }, networked: false)
+        defer { m.stop() }
+        XCTAssertFalse(m.networked)
+        XCTAssertTrue(m.peers.isEmpty)
+        // An exclusive bind (no SO_REUSEPORT) fails if the master held the port.
+        let a = try UDPSocket(port: Ports.clock)
+        let b = try UDPSocket(port: Ports.beacon)
+        a.close(); b.close()
+        m.play()
+        XCTAssertTrue(m.schedule.playing)
+        XCTAssertEqual(clock.schedule, m.schedule, "the player still gets every schedule")
+        m.pause()
+        m.jump(to: 3)
+        XCTAssertEqual(m.schedule.anchorMedia, 3, accuracy: 1e-9)
+    }
+
     func testStartsFromThePlayerAndControlsTheSchedule() throws {
         let clock = FakeClock()
         let m = try makeMaster(clock)
