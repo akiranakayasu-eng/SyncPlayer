@@ -5,7 +5,8 @@ import Foundation
 /// (warp, crop, mask, edge blend, loop settings) is ignored for now.
 struct ShowFile {
     struct Clip { var id: String; var path: String }
-    struct Layer { var id = ""; var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil }
+    struct Layer { var id = ""; var clipID: String; var visible: Bool; var opacity: Double; var name: String?; var cut: Cut? = nil
+                 var look = DisplaySettings(); var mask: String? = nil; var maskInvert = false }
     /// A Slice (docs/protocol.md "Slices"): the rectangle x, y, w, h of the movie (fractions, 0,0 top left) and
     /// its closed paths (fractions of that rectangle). Only closed paths cut; none = the whole rectangle.
     struct Cut: Equatable {
@@ -35,7 +36,10 @@ struct ShowFile {
             return c
         }
     }
-    struct Output { var id: String; var name: String; var layers: [Layer] }
+    /// The Screen's edge blend (fractions of each side, and the gamma).
+    struct Blend: Equatable { var l = 0.0, r = 0.0, t = 0.0, b = 0.0, gamma = 2.2
+        var isOn: Bool { l + r + t + b > 0 } }
+    struct Output { var id: String; var name: String; var layers: [Layer]; var blend = Blend() }
     struct Seat { var id: String; var name: String; var outputs: [Output]; var audioClip: String?; var audioOn: Bool? }
     var id: String
     /// The .syncshow file itself (handed out as it is, paths cut to names, when this device is the master).
@@ -53,6 +57,16 @@ struct ShowFile {
         var cands: [URL] = []
         if !c.path.hasPrefix("/") { cands.append(folder.appendingPathComponent(c.path)) }
         cands += [folder.appendingPathComponent(name), folder.appendingPathComponent("movies").appendingPathComponent(name)]
+        if let f = ShowFile.footageDir { cands.append(f.appendingPathComponent(name)) }
+        return cands.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// An image of the show (a mask) by its file name: next to the show, in its folders, or in Documents/footage.
+    func assetURL(_ path: String) -> URL? {
+        let name = (path as NSString).lastPathComponent
+        let fm = FileManager.default
+        var cands = [folder.appendingPathComponent(name), folder.appendingPathComponent("masks").appendingPathComponent(name),
+                     folder.appendingPathComponent("movies").appendingPathComponent(name)]
         if let f = ShowFile.footageDir { cands.append(f.appendingPathComponent(name)) }
         return cands.first { fm.fileExists(atPath: $0.path) }
     }
@@ -88,10 +102,20 @@ struct ShowFile {
                 let layers = ((o["layers"] as? [[String: Any]]) ?? []).compactMap { l -> Layer? in
                     guard let cid = l["clipID"] as? String else { return nil }
                     let cut = (l["cut"] as? [String: Any]).map(Cut.parse) ?? (l["cutID"] as? String).flatMap { oldCuts[$0] }
+                    var look = DisplaySettings()
+                    if let lj = l["look"], JSONSerialization.isValidJSONObject(lj),
+                       let d = try? JSONSerialization.data(withJSONObject: lj),
+                       let v = try? JSONDecoder().decode(DisplaySettings.self, from: d) { look = v }
                     return Layer(id: (l["id"] as? String) ?? "", clipID: cid, visible: (l["visible"] as? Bool) ?? true,
-                                 opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut)
+                                 opacity: (l["opacity"] as? Double) ?? 1, name: l["name"] as? String, cut: cut,
+                                 look: look, mask: l["mask"] as? String, maskInvert: (l["maskInvert"] as? Bool) ?? false)
                 }
-                return Output(id: (o["id"] as? String) ?? "", name: (o["name"] as? String) ?? "Screen", layers: layers)
+                var blend = Blend()
+                if let b = o["blend"] as? [String: Any] {
+                    func n(_ k: String, _ d: Double) -> Double { (b[k] as? NSNumber)?.doubleValue ?? d }
+                    blend = Blend(l: n("l", 0), r: n("r", 0), t: n("t", 0), b: n("b", 0), gamma: min(4, max(0.5, n("gamma", 2.2))))
+                }
+                return Output(id: (o["id"] as? String) ?? "", name: (o["name"] as? String) ?? "Screen", layers: layers, blend: blend)
             }
             seats.append(Seat(id: (s["id"] as? String) ?? "seat\(k)", name: (s["name"] as? String) ?? "A",
                               outputs: outs, audioClip: s["audioClip"] as? String, audioOn: s["audioOn"] as? Bool))

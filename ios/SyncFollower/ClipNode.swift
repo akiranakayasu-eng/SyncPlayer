@@ -5,6 +5,8 @@ import AVFoundation
 final class ClipNode {
     let id: String
     let player = AVPlayer()
+    /// The GPU frames of this clip (made on first use, for the Metal Stage view).
+    lazy var tap: VideoTap? = VideoTap(player: player)
     private(set) var duration = 0.0
     var errEMA = 0.0
     private(set) var lastErr = 0.0
