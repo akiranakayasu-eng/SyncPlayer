@@ -274,6 +274,8 @@ impl App {
         // A jump to the very end would wrap to the start.
         let last = (self.duration() - 0.001).max(0.0);
         match a {
+            // No-Sync has no roles: this PC plays alone (Mac #344); the role changes only in Sync.
+            Action::SetMaster(_) if !self.sync => { let t = self.tr("No-Sync なので、マスター・フォロワーは切り替えられません（Sync ▸ Sync 設定… で Sync にする）", "No-Sync, so the role can't change (switch to Sync in Sync ▸ Sync Settings…)"); self.notify(t); }
             Action::SetMaster(true) => if let Err(e) = self.become_master() { self.notify(e); },
             Action::SetMaster(false) => self.step_down(now),
             Action::TogglePlay => if let Some(m) = &mut self.master { m.toggle(now); },

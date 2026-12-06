@@ -1302,8 +1302,8 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             ui.separator();
             // RoleSwitch (ControlView.swift:206): one fixed word, amber when on. In No-Sync this PC plays alone, always
             // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
-            // OFF にできない" when NAKA-MOUSE had no passphrase yet).
-            if v.sync_live || !v.is_master {
+            // OFF にできない" when NAKA-MOUSE had no passphrase yet). The switch shows only in Sync (as Mac #344).
+            if v.sync_live {
                 let word = RichText::new(l(p, "マスター", "Master"));
                 let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
                 ui.label(word);
