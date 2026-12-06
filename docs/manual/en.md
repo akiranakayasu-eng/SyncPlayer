@@ -85,8 +85,8 @@ Note: keep every device on the **same version**. A different version turns the b
 |---|---|---|---|
 | Mac | master / follower | everything | reference version |
 | Windows | follower, anonymous master | same screens and features as the Mac (goal) | unsigned: SmartScreen "More info → Run anyway", allow the firewall for private networks, watch for antivirus false positives |
-| iOS | follower only | choose your Seat | no sound, no footage distribution |
-| Pi 4 box | follower | no screen | in preparation |
+| iOS (0.3.0, TestFlight) | follower (can lead other iPhones and iPads) | choose your Seat; Mac-like GPU drawing (display only) | fetches footage from the master; one sound only; external distribution and App Store in preparation |
+| Pi 4 box (SyncBox 0.2.0) | follower (the box can also lead) | no screen; plays one Screen full screen in a loop | newest `syncbox-v` release; no authentication or encryption, use a closed exhibition LAN; Pi 5 not tried |
 
 Version numbers differ per platform; install the version that matches the master Mac.
 
