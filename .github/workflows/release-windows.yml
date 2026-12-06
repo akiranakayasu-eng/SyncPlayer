@@ -108,7 +108,12 @@ jobs:
             gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer for Windows ${{ inputs.version }}" \
               --notes-file tools/release-notes-windows.md
           fi
-          gh release edit "$T" --notes-file tools/release-notes-windows.md
+          # a draft made again from a newer main points at the commit the zip was built from
+          if [ "$(gh release view "$T" --json isDraft --jq .isDraft)" = "true" ]; then
+            gh release edit "$T" --target "$GITHUB_SHA" --notes-file tools/release-notes-windows.md
+          else
+            gh release edit "$T" --notes-file tools/release-notes-windows.md
+          fi
           gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
           if [ "${{ inputs.publish }}" = "true" ]; then
             gh release edit "$T" --draft=false

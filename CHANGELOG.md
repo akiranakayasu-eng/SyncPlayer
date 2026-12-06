@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.3 (2026-12-06)
 
 - **Menu bar (Windows):** the control window has a menu bar under its title bar with the Mac's menus (File, Edit, View, Screens, Sync, Help), including Open Recent Show, Gather All Screens on Display and Sync ▸ Sync Settings…. Windows 版の操作の窓のタイトルバーの下に、Mac と同じメニューバー（ファイル・編集・表示・Screens・Sync・ヘルプ）。「すべての Screen をディスプレイに集める」と「Sync ▸ Sync 設定…」も入った。
 - **iOS: Sync / No-Sync:** the app starts in No-Sync (no network port, no Bonjour, nothing sent or heard; plays alone as a master with no network). A button on the info panel shows the state and opens Sync Settings (choose, "Change…", confirm; effective when the app is reopened). iOS の Sync / No-Sync: 標準は No-Sync（ポートも Bonjour も開かず、何も送らず・聞かず、単独で再生）。情報パネルのボタンで今の状態を見て、Sync 設定の画面で（選ぶ → 変更する… → 確認）変える。開き直すと効く。
@@ -123,6 +123,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## v0.4.3（2026-12-06）
+
+- **同期の ON/OFF（Sync / No-Sync）**（Mac・Windows）: 同期は Sync と No-Sync の 2 状態になり、標準は No-Sync。メニューバーの Sync ▸ Sync 設定…（Windows は Setup の Sync 設定…）のスライドスイッチで、確認つきで変える。No-Sync のときはネットワークに何も出さず、何も聞かず、この機だけで再生する。`--sync on|off`、`--master` / `--follower` の起動は Sync として動く。既存の展示は各機で 1 回 Sync にする必要がある。詳しい項目は上の English の v0.4.3 を参照。
 
 ## v0.4.2（2026-12-06）
 
