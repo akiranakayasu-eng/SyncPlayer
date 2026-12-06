@@ -1931,10 +1931,141 @@ def apply_display_mode(o: dict, movie: str) -> None:
     log(f"display mode: {pick.label()} (movie {vw}x{vh} at {fps} fps; screen has {len(modes)} modes)")
 
 
+# ---------------------------------------------------------------- Bonjour (machines that cannot broadcast)
+
+BONJOUR_TYPE = "_syncplayer-here._udp"    # docs/protocol.md "Presence over Bonjour"
+BONJOUR_EVERY = 5.0                        # seconds between two looks
+BONJOUR_TIMEOUT = 8.0
+
+
+def _unescape(text: str) -> str:
+    """avahi-browse -p writes a byte it escapes as \\DDD (decimal) and a backslash or quote with a backslash."""
+    out, i = bytearray(), 0
+    raw = text.encode("utf-8", "replace")
+    while i < len(raw):
+        c = raw[i]
+        if c == 0x5C and i + 1 < len(raw):
+            if raw[i + 1:i + 4].isdigit() and len(raw[i + 1:i + 4]) == 3:
+                out.append(min(255, int(raw[i + 1:i + 4])))
+                i += 4
+                continue
+            out.append(raw[i + 1])
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return out.decode("utf-8", "replace")
+
+
+def _txt_fields(text: str) -> dict:
+    """The "key=value" strings of a resolved line's TXT part (each in double quotes)."""
+    fields, i = {}, 0
+    while i < len(text):
+        if text[i] != '"':
+            i += 1
+            continue
+        j, item = i + 1, []
+        while j < len(text) and text[j] != '"':
+            if text[j] == "\\" and j + 1 < len(text):
+                item.append(text[j:j + 2])
+                j += 2
+            else:
+                item.append(text[j])
+                j += 1
+        i = j + 1
+        key, eq, value = _unescape("".join(item)).partition("=")
+        if eq and key and key not in fields:
+            fields[key] = value
+    return fields
+
+
+def parse_avahi(output: str) -> list:
+    """The machines in the output of `avahi-browse -rpt _syncplayer-here._udp`, one entry for each
+    service name (a machine on several interfaces, or as IPv4 and IPv6, is one). Lines that start
+    with `=` are resolved services; `-` lines (a service that went away) take it out again; the rest
+    is left alone. Each entry: name, os, ver, seat, sc (bool or None), screens (int or None), address."""
+    found: dict = {}
+    for line in output.splitlines():
+        parts = line.split(";", 9)
+        if line.startswith("-;") and len(parts) >= 5:
+            found.pop(_unescape(parts[3]), None)
+            continue
+        if not line.startswith("=;") or len(parts) < 9 or parts[4] != BONJOUR_TYPE:
+            continue
+        service = _unescape(parts[3])
+        txt = _txt_fields(parts[9]) if len(parts) > 9 else {}
+        address = parts[7]
+        e = found.setdefault(service, {"name": None, "os": None, "ver": None, "seat": None, "sc": None,
+                                       "screens": None, "address": None, "_v4": False})
+        e["name"] = txt.get("n") or e["name"] or service
+        for key in ("os", "ver", "seat"):
+            if txt.get(key):
+                e[key] = txt[key]
+        if txt.get("sc") in ("0", "1"):
+            e["sc"] = txt["sc"] == "1"
+        if txt.get("screens", "").isdigit():
+            e["screens"] = int(txt["screens"])
+        v4 = parts[2] == "IPv4"
+        if address and (e["address"] is None or (v4 and not e["_v4"])):
+            e["address"], e["_v4"] = address, v4
+    machines = []
+    for e in found.values():
+        e.pop("_v4")
+        machines.append(e)
+    return sorted(machines, key=lambda m: (m["name"] or "").lower())
+
+
+class BonjourWatch:
+    """Looks for the iPhones and iPads that say they are here over Bonjour (they cannot broadcast `h`),
+    every few seconds, with avahi-browse. Listening only. Without avahi-browse, or when it fails,
+    the list is empty and `available` is False; playing goes on whatever happens here."""
+
+    def __init__(self, run: Optional[Callable[[], str]] = None) -> None:
+        self.run = run or self._avahi
+        self.lock = threading.Lock()
+        self.available = False
+        self.machines: list = []
+        self.reason = "not looked yet"
+
+    @staticmethod
+    def _avahi() -> str:
+        r = subprocess.run(["avahi-browse", "-rpt", BONJOUR_TYPE], capture_output=True, text=True,
+                           timeout=BONJOUR_TIMEOUT)
+        if r.returncode != 0:
+            raise RuntimeError(f"avahi-browse ended with {r.returncode}")
+        return r.stdout
+
+    def look(self) -> None:
+        try:
+            machines = parse_avahi(self.run())
+            ok, reason = True, ""
+        except FileNotFoundError:
+            machines, ok, reason = [], False, "avahi-browse is not installed"
+        except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as e:
+            machines, ok, reason = [], False, str(e)[:100]
+        with self.lock:
+            self.machines, self.available, self.reason = machines, ok, reason
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {"available": self.available, "reason": self.reason,
+                    "machines": [dict(m) for m in self.machines]}
+
+    def loop(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            try:
+                self.look()
+            except Exception as e:      # whatever it is, it must not reach the player
+                with self.lock:
+                    self.machines, self.available, self.reason = [], False, str(e)[:100]
+            stop.wait(BONJOUR_EVERY)
+
+
 # ---------------------------------------------------------------- status page (data)
 
 def box_status(*, name: str, label: str, node, timeline: Timeline, stats: ControlStats, mpv,
-               system, footage_info: Callable[[], Optional[dict]] = lambda: None) -> dict:
+               system, footage_info: Callable[[], Optional[dict]] = lambda: None,
+               bonjour: Optional[BonjourWatch] = None) -> dict:
     """What the status page shows. Only reads; the player is not touched."""
     s, _, dur = timeline.snapshot()
     pos = timeline.loop_position(host_now())
@@ -1962,6 +2093,10 @@ def box_status(*, name: str, label: str, node, timeline: Timeline, stats: Contro
         d["footage"] = footage_info()
     except Exception:
         d["footage"] = None
+    try:
+        d["bonjour"] = bonjour.snapshot() if bonjour is not None else None
+    except Exception:
+        d["bonjour"] = None
     return d
 
 
@@ -2335,14 +2470,18 @@ def main(argv=None) -> int:
 
     # The status page is an extra: if it cannot start, the movie plays all the same.
     web = None
+    watch_bonjour = None
     if o["web"]:
+        watch_bonjour = BonjourWatch()
+        threading.Thread(target=watch_bonjour.loop, args=(stop,), daemon=True, name="bonjour").start()
         try:
             frames = (statuspage.Frames(lambda path: grab_frame(mpv, path), mpv.dir)
                       if o["webFrame"] else None)
             web = statuspage.StatusServer(
                 int(o["web"]),
                 lambda: box_status(name=o["name"], label=label, node=role["node"], timeline=timeline,
-                                   stats=ctl.stats, mpv=mpv, system=system, footage_info=footage_info),
+                                   stats=ctl.stats, mpv=mpv, system=system, footage_info=footage_info,
+                                   bonjour=watch_bonjour),
                 frames, sample=lambda: sync_sample(role["node"], timeline, ctl.stats))
             log(f"status page: http://{socket.gethostname()}.local:{web.port}/")
         except (OSError, ValueError, OverflowError) as e:

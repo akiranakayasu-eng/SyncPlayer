@@ -230,6 +230,8 @@ h1{font-size:18px;margin:0}h2{font-size:13px;margin:0 0 8px;color:var(--sub)}
 canvas{width:100%;height:150px;display:block}
 img{max-width:100%;border-radius:6px;background:#000;display:block}
 .note{font-size:12px;color:var(--sub);margin:8px 0 0}
+table{width:100%;border-collapse:collapse}th{font-size:12px;font-weight:400;color:var(--sub);text-align:left}
+td,th{padding:4px 8px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 </style></head><body><main>
 <div class="card"><h1 id="name">SyncBox</h1><p style="margin:8px 0 0"><span id="state">読み込み中</span></p></div>
 <div class="card"><h2>同期</h2><div class="grid" id="sync"></div></div>
@@ -241,6 +243,9 @@ img{max-width:100%;border-radius:6px;background:#000;display:block}
 <p class="note" id="framenote">Pi が解いたコマです。HDMI に出ている画面そのものではありません。表示中は Pi の仕事が少し増えます。</p></div>
 <div class="card" id="footagecard" hidden><h2>素材</h2><div class="grid" id="footage"></div></div>
 <div class="card"><h2>再生と本体</h2><div class="grid" id="box"></div></div>
+<div class="card" id="lancard" hidden><h2>同じ LAN の機器（Bonjour）</h2>
+<table id="lan"><thead><tr><th>名前</th><th>OS</th><th>版</th><th>Seat</th><th>Screen 数</th><th>番地</th></tr></thead><tbody></tbody></table>
+<p class="note" id="lannote"></p></div>
 </main><script>
 const $ = id => document.getElementById(id);
 function fill(el, rows){
@@ -277,6 +282,19 @@ function graph(h){
     pen ? g.lineTo(x, y(v)) : g.moveTo(x, y(v)); pen = true;
   });
   g.stroke();
+}
+function lan(b){
+  const machines = (b && b.machines) || [];
+  $('lancard').hidden = !b || (machines.length === 0 && b.available);
+  $('lan').hidden = machines.length === 0;
+  $('lannote').textContent = b && !b.available ? 'Bonjour 未対応（' + text(b.reason) + '）。iPhone・iPad は一覧に出ません。' : '';
+  $('lan').tBodies[0].replaceChildren(...machines.map(m => {
+    const tr = document.createElement('tr');
+    for (const v of [m.name, m.os, m.ver, m.seat, m.screens, m.address]) {
+      const td = document.createElement('td'); td.textContent = text(v); tr.append(td);
+    }
+    return tr;
+  }));
 }
 async function update(){
   try {
@@ -316,6 +334,7 @@ async function update(){
       }
       fill($('footage'), rows);
     }
+    lan(s.bonjour);
     graph(s.history || []);
     $('picture').hidden = !s.frames;
   } catch (e) {
