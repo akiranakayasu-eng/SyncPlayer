@@ -1257,7 +1257,7 @@ struct Sidebar: View {
                 .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
                 }
                 ListBar {
-                    IconButton("plus", L("映像を足す…（ファイルを選ぶ）", "Add clips… (choose files)")) { model.addClips() }
+                    IconButton("plus", L("映像を Footage に足す…（ファイルを選ぶ。Layers には入らない）", "Add clips to Footage… (choose files; they do not go on a Layer)")) { model.addClips() }
                     IconButton("folder.badge.plus", L("フォルダを作る（選んだ映像はその中へ）。映像をドラッグして入れる。Layers のフォルダとは別", "New folder (picked clips go in). Drag clips onto it. Separate from the Layers folders")) {
                         let picks = model.clipPicks.isEmpty ? Set([model.selectedClip].compactMap { $0 }) : model.clipPicks
                         folderRenaming = model.newFootageFolder(with: picks); folderText = L("新しいフォルダ", "New Folder")

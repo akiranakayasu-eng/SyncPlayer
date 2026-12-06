@@ -2305,14 +2305,13 @@ final class AppModel: ObservableObject {
     func addClips() {
         let urls = pickMovies(message: L("足す映像を選んでください（複数選べます）", "Choose clips to add (several allowed)"), multiple: true)
         guard !urls.isEmpty else { return }
+        // Footage is the show's shelf: a movie read in lands there only. It goes on a Layer when Akira puts it there
+        // (drag, right-click "Add as New Layer"), never by itself (Akira 2026-12-06).
         var s = show
-        for u in urls {
-            let cid = s.clipReusing(path: u.path)   // the same file is in Footage once
-            if let o = editOutputIndex { withEdit(&s) { $0[o].layers.append(Layer(clipID: cid)) } }
-        }
+        for u in urls { _ = s.clipReusing(path: u.path) }   // the same file is in Footage once
         show = s
         learned("added")
-        notify(L("映像を \(urls.count) つ足しました", "Added \(urls.count) clip(s)"))
+        notify(L("映像を Footage に \(urls.count) つ足しました（Layers へは、右クリックの「新しいレイヤーに出す」かドラッグで）", "Added \(urls.count) clip(s) to Footage (put them in Layers with right-click “Add as New Layer” or by dragging)"))
     }
 
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
