@@ -4,9 +4,8 @@ import Foundation
 // Foundation and Darwin, so iOS can use it as it is.
 extension ShowShare {
     /// The show as served: every movie and mask path cut to its file name (no home folder names leave
-    /// this Mac; the follower looks the files up by name). nil when it cannot be served (no clips, over 1 MB).
+    /// this Mac; the follower looks the files up by name). nil when it cannot be served (over 1 MB; a show with no clips is served too).
     static func payload(for show: Show) -> Payload? {
-        guard !show.clips.isEmpty else { return nil }
         var s = show
         func cut(_ p: String) -> String { (p as NSString).lastPathComponent }
         for i in s.clips.indices { s.clips[i].path = cut(s.clips[i].path) }

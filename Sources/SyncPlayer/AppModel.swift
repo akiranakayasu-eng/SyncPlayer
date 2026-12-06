@@ -390,7 +390,8 @@ final class AppModel: ObservableObject {
                 s = Show.make(paths: paths, look: s?.outputs.first?.layers.first?.look ?? DisplaySettings())
             }
         }
-        let missing = s.map { !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
+        // A saved show with no clips at all is a valid (empty) show; only clips whose files are all gone ask for new ones.
+        let missing = s.map { !$0.clips.isEmpty && !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
         if missing {
             NSApp.activate(ignoringOtherApps: true)
             let n = s?.clips.count ?? 0
@@ -442,8 +443,8 @@ final class AppModel: ObservableObject {
         guard var show0 = s else { exit(1) }
         if opts.preset != nil { print("--preset: presets were removed; a show file holds every seat (--show, --seat)") }
         show0 = chooseSeat(show0, asking: opts.seat == nil && !opts.roleGiven)
-        if show0.outputs.isEmpty, let c = show0.clips.first {
-            show0.outputs = [OutputConfig(name: L("Screen 1", "Screen 1"), layers: [Layer(clipID: c.id)])]
+        if show0.outputs.isEmpty {   // an empty Footage gives an empty Screen: black until a Layer is added
+            show0.outputs = [OutputConfig(name: L("Screen 1", "Screen 1"), layers: show0.clips.first.map { [Layer(clipID: $0.id)] } ?? [])]
         }
         if let sc = opts.screen { show0.outputs[0].screen = sc }
         if opts.fullscreen { show0.outputs[0].fullscreen = true }
@@ -2356,15 +2357,7 @@ final class AppModel: ObservableObject {
     func removeClips(_ given: Set<String>) {
         let ids = given.filter { id in show.clips.contains { $0.id == id } }
         guard !ids.isEmpty else { return }
-        guard show.clips.count > ids.count else {
-            // Shown as a window, not a passing toast: this looked like "Delete does nothing" (Akira 2026-12-05).
-            let a = NSAlert()
-            a.messageText = L("ショーから外せません", "Can't remove")
-            a.informativeText = L("ショーには映像が 1 つ以上要ります。残す映像を 1 つ選び外して、それ以外を外してください。", "A show needs at least one clip. Leave one clip out of the selection and remove the others.")
-            a.addButton(withTitle: "OK")
-            a.runModal()
-            return
-        }
+        // Footage may end up empty: a show needs no movie (Akira 2026-12-06); the Screens stay and play black.
         let users = show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { ids.contains($0.clipID) }.count }
         // Where they are used: seat, output and layer number (1 = front), so it is clear what goes.
         var places: [String] = []
@@ -2591,7 +2584,7 @@ final class AppModel: ObservableObject {
     /// Follower: use the show the master handed out. The footage is looked up by file name where this
     /// Mac's own show keeps it; a movie that is not there shows up as "素材がない" in the ping.
     func receiveShow(_ data: Data, ref: ShowRef) {
-        guard master == nil, var t = try? JSONDecoder().decode(Show.self, from: data), !t.clips.isEmpty else { return }
+        guard master == nil, var t = try? JSONDecoder().decode(Show.self, from: data) else { return }
         // This Mac's seat: the one chosen for this show before, else the same one as now (same show or same name).
         let remembered = ShowStore.rememberedSeat(t)
         t = chooseSeat(t, asking: false)
