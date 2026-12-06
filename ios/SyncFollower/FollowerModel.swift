@@ -474,6 +474,8 @@ final class FollowerModel: ObservableObject {
     /// Publish only when changed, so SwiftUI does not rebuild (and dismiss open menus) 20 times a second.
     private func setText(_ s: String, _ d: String) {
         if status != s { status = s }
+        var d = d
+        if useStage, let r = stageRenderer { d += "  GPU \(Int(r.drawRate.rounded())) fps \(layers.count)L" }
         if detail != d { detail = d }
     }
 
