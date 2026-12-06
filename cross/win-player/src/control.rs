@@ -226,7 +226,7 @@ impl App {
         let footage_folders = crate::folders::decorate_clips(&self.doc, &mut clips);
         View {
             seats: self.seats.clone(), seat_index: self.seats.iter().position(|s| s == &self.seat_name).unwrap_or(0),
-            headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local && self.sync,
+            headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local && self.sync, sync_live: self.sync,
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
@@ -350,7 +350,15 @@ impl App {
             Action::SetOpenAtLogin(on) => self.set_login(on),
             Action::SetSync(on) => {
                 self.prefs.sync = on; save_prefs(&self.prefs);
-                let t = self.tr("同期の設定を変えました。開き直すと効きます", "Sync setting changed. It takes effect when you reopen SyncPlayer");
+                let t = if on && !crate::passphrase::exists() {
+                    self.tr("Sync を選びました。合言葉を入れて（Sync 設定の窓）、開き直すと効きます", "Sync chosen. Enter a passphrase (Sync Settings) and reopen SyncPlayer for it to take effect")
+                } else { self.tr("同期の設定を変えました。開き直すと効きます", "Sync setting changed. It takes effect when you reopen SyncPlayer") };
+                self.notify(t);
+            }
+            Action::SavePassphrase(pass) => {
+                let t = if crate::passphrase::save(&pass) {
+                    self.tr("合言葉を保存しました。開き直すと効きます", "Passphrase saved. It takes effect when you reopen SyncPlayer")
+                } else { self.tr("合言葉を保存できませんでした", "Could not save the passphrase") };
                 self.notify(t);
             }
             Action::SetHideControl(on) => { self.prefs.hide_control = on; save_prefs(&self.prefs); }

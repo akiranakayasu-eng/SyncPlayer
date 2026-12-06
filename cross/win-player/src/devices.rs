@@ -123,7 +123,7 @@ impl App {
         }
         let err = self.shown.is_some().then_some(self.tick_err * 1000.0);
         let m = presence_message(&self.args.name, crate::VERSION, &self.seat_name, self.seats.len(), self.seat_chosen, err, self.own_problem());
-        let data = m.encode();
+        let data = syncplayer_proto::sp2_net::seal_udp(&crate::net::room::PRESENCE, &m.encode());
         if let Some(sock) = &self.devlist.presence_sock {
             for a in &self.devlist.presence_to { let _ = sock.send_to(&data, (*a, self.args.beacon_port)); }
             // iPhones and iPads say they are here over Bonjour: ask (a one-shot mDNS question, answered to this socket).

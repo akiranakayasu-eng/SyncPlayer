@@ -55,6 +55,8 @@ pub struct View {
     pub is_master: bool,
     /// false with --local: there is no network role to switch.
     pub can_switch_role: bool,
+    /// Sync is on for this run (chosen and a passphrase was there at start); fixed until reopened.
+    pub sync_live: bool,
     pub playing: bool,
     pub position: f64,
     pub duration: f64,
@@ -169,6 +171,8 @@ pub enum Action {
     SetExhibitMaster(bool),
     /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect when SyncPlayer is reopened.
     SetSync(bool),
+    /// Keep this room's passphrase on this PC (Sync window); takes effect when reopened.
+    SavePassphrase(String),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
     ShowInfo(bool),
@@ -528,7 +532,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     egui::Panel::top("menu bar").show_separator_line(false).frame(area(&t, 2)).show(ui, |ui| menu_bar(ui, v, p, e, out));
-    sync_window(ui, p, out);
+    sync_window(ui, v, p, out);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
         top_row(ui, v, p, &t, e, out);
         ui.add_space(6.0);
@@ -1120,12 +1124,81 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
 
 /// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
 /// it takes effect when SyncPlayer is reopened. Opened from the menu bar or Setup.
-fn sync_window(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>) {
+/// The words for this PC's sync state (as the Mac's Sync Settings): on for this run, or why not.
+fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> &'static str {
+    if v.sync_live { l(p, "Sync（ほかの機器とつながっている）", "Sync (connected to other devices)") }
+    else if p.sync && !has_pass { l(p, "No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)") }
+    else { l(p, "No-Sync（この PC だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this PC only; nothing goes on the network)") }
+}
+
+/// The passphrase part of the Sync window: 0 = the buttons, 1 = confirm a new room, 2 = enter one, 3 = show one.
+#[derive(Clone, Default)]
+struct PassUi { mode: u8, text: String, shown: String, bad: bool }
+
+fn passphrase_part(ui: &mut Ui, p: &Prefs, has_pass: bool, out: &mut Vec<Action>) {
+    let id = egui::Id::new("sync_pass");
+    let mut s: PassUi = ui.data(|d| d.get_temp(id)).unwrap_or_default();
+    ui.label(RichText::new(l(p, "合言葉", "Passphrase")).strong());
+    if has_pass { ui.colored_label(egui::Color32::from_rgb(40, 160, 70), l(p, "設定済み（この PC に、Windows の保護をかけて保存）", "Set (kept on this PC, protected by Windows)")); }
+    else { ui.colored_label(egui::Color32::from_rgb(230, 150, 40), l(p, "未設定。Sync には合言葉が要ります", "Not set. Sync needs a passphrase")); }
+    let new_room = |s: &mut PassUi, out: &mut Vec<Action>| {
+        let pass = crate::passphrase::generate();
+        out.push(Action::SavePassphrase(pass.clone()));
+        *s = PassUi { mode: 3, shown: pass, ..Default::default() };
+    };
+    match s.mode {
+        1 => {
+            ui.colored_label(egui::Color32::from_rgb(230, 150, 40), l(p, "新しい部屋を作りますか？ 今の合言葉は消えます。同じ部屋だったほかの機器とは、新しい合言葉を入れるまでつながりません。",
+                "Create a new room? The current passphrase is replaced. Other machines of the old room do not connect until they get the new passphrase."));
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "作る", "Create")).clicked() { new_room(&mut s, out); }
+                if ui.button(l(p, "やめる", "Cancel")).clicked() { s = PassUi::default(); }
+            });
+        }
+        2 => {
+            ui.label(l(p, "10 文字（例 K7QM-4XNP-R2）。大文字小文字とハイフンは気にしません。", "10 characters (like K7QM-4XNP-R2). Case and hyphens do not matter."));
+            ui.add(egui::TextEdit::singleline(&mut s.text).hint_text("XXXX-XXXX-XX").font(egui::TextStyle::Monospace).desired_width(220.0));
+            if s.bad { ui.colored_label(egui::Color32::from_rgb(220, 60, 60), l(p, "合言葉が正しくありません。英数字 10 文字で入れてください。", "That passphrase is not valid. Enter 10 letters or digits.")); }
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "保存", "Save")).clicked() {
+                    if crate::passphrase::is_valid(&s.text) { out.push(Action::SavePassphrase(s.text.clone())); s = PassUi::default(); } else { s.bad = true; }
+                }
+                if ui.button(l(p, "やめる", "Cancel")).clicked() { s = PassUi::default(); }
+            });
+        }
+        3 => {
+            ui.label(RichText::new(&s.shown).monospace().size(24.0).strong());
+            ui.label(l(p, "同じ部屋に入れる機器の Sync 設定に、この合言葉を入れます。アプリを開き直すと効きます。", "Enter it in Sync Settings on the machines that join this room. It takes effect when the app is reopened."));
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "コピーして閉じる", "Copy and close")).clicked() { ui.ctx().copy_text(s.shown.clone()); s = PassUi::default(); }
+                if ui.button(l(p, "閉じる", "Close")).clicked() { s = PassUi::default(); }
+            });
+        }
+        _ => {
+            ui.horizontal(|ui| {
+                if ui.button(l(p, "新しい部屋を作る…", "Create a room…")).clicked() { if has_pass { s.mode = 1; } else { new_room(&mut s, out); } }
+                if ui.button(l(p, "合言葉を入れる…", "Enter a passphrase…")).clicked() { s = PassUi { mode: 2, ..Default::default() }; }
+                if ui.add_enabled(has_pass, egui::Button::new(l(p, "合言葉を見る…", "Show passphrase…"))).clicked() {
+                    if let Some(k) = crate::passphrase::load() { s = PassUi { mode: 3, shown: crate::passphrase::display(&k), ..Default::default() }; }
+                }
+            });
+        }
+    }
+    ui.add(egui::Label::new(RichText::new(l(p, "同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
+        "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app.")).small().color(weak(ui))).wrap());
+    ui.data_mut(|d| d.insert_temp(id, s));
+}
+
+fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     let id = egui::Id::new("sync_win");
     if let Some((true, mut pick, mut armed)) = ui.data(|d| d.get_temp::<(bool, bool, bool)>(id)) {
         let (mut open, mut close) = (true, false);
-        egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
-            ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
+        egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).default_width(460.0).max_width(460.0).open(&mut open).show(ui.ctx(), |ui| {
+            let has_pass = crate::passphrase::exists();
+            ui.label(RichText::new(l(p, "今の状態", "Current state")).strong());
+            ui.colored_label(if v.sync_live { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+            ui.separator();
+            ui.label(RichText::new(l(p, "変える", "Change")).strong());
             ui.horizontal(|ui| {
                 // A slide switch: No-Sync on the left, Sync on the right (click or drag); the chosen side is a solid blue track.
                 let accent = egui::Color32::from_rgb(0, 95, 215);
@@ -1163,8 +1236,8 @@ fn sync_window(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>) {
                     if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
                 });
             }
-            ui.add_space(4.0);
-            ui.add(egui::Label::new(RichText::new(l(p, "合言葉は次の版で、この窓に追加されます。", "The passphrase will be added to this window in the next version.")).small().color(weak(ui))).wrap());
+            ui.separator();
+            passphrase_part(ui, p, has_pass, out);
         });
         ui.data_mut(|d| if open && !close { d.insert_temp(id, (true, pick, armed)) } else { d.insert_temp(id, (false, pick, false)) });
     }
@@ -2972,7 +3045,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         // Sync / No-Sync is shown here, and changed only in its own window with a confirmation (Akira 2026-12-06:
         // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect when reopened.
         ui.horizontal(|ui| {
-            ui.label(format!("{}: {}", l(p, "同期", "Sync"), if p.sync { "Sync" } else { "No-Sync" }));
+            ui.label(format!("{}: {}", l(p, "同期", "Sync"), sync_state(v, p, crate::passphrase::exists())));
             if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
         });
         note(ui, l(p, "変えるのは、メニューバーの Sync ▸ Sync 設定…（ここのボタンも同じ窓を開く）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
