@@ -1115,6 +1115,7 @@ final class AppModel: ObservableObject {
     }
     private var settingsWindow: NSWindow?
     var syncSettingsWindow: NSWindow?
+    var boxSetupWindow: NSWindow?
 
     /// Point a missing movie or mask at its file (in every seat that uses it).
     func relink(_ item: Collect.Item) {

@@ -6,6 +6,8 @@ final class UDPSocket {
     let fd: Int32
     private var source: DispatchSourceRead?
     var onReceive: ((Data, sockaddr_in) -> Void)?
+    /// Box setup (UDP 47803) talks before there is a room: no signing on this socket.
+    var plain = false
     private let sp2Sender = Sp2Session.Sender()   // protocol 2: this socket's sender id and counter
 
     /// port 0 = any free port. reusePort lets several processes on one Mac share the beacon port.
@@ -65,7 +67,7 @@ final class UDPSocket {
             }
             guard n > 0 else { return }
             var d = Data(buf[0..<n])
-            if let session = Sp2Session.current {      // protocol 2: only datagrams signed with this room's key get through
+            if !self.plain, let session = Sp2Session.current {      // protocol 2: only datagrams signed with this room's key get through
                 guard let body = session.unwrap(d) else { return }
                 d = body
             }
@@ -84,7 +86,7 @@ final class UDPSocket {
     func send(_ data: Data, to addr: sockaddr_in) {
         guard !closed else { return }
         var a = addr
-        let data = Sp2Session.current.map { $0.wrap(data, from: sp2Sender) } ?? data
+        let data = plain ? data : (Sp2Session.current.map { $0.wrap(data, from: sp2Sender) } ?? data)
         let r = data.withUnsafeBytes { raw in
             withUnsafePointer(to: &a) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

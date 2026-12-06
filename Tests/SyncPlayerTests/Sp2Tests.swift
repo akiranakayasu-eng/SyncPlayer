@@ -83,4 +83,22 @@ final class Sp2Tests: XCTestCase {
         Darwin.close(c2)
         wait(for: [bad], timeout: 10)
     }
+
+    /// box/setupmode.py made this ct (docs/design/box-setup-vector.json); the Mac side must open it the way the box does.
+    func testBoxSetupMatchesTheBoxVector() throws {
+        let boxPriv = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: BoxSetupCrypto.unhex("0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20")!)
+        let epk = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: BoxSetupCrypto.unhex("5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b")!)
+        let shared = try boxPriv.sharedSecretFromKeyAgreement(with: epk).withUnsafeBytes { Data($0) }
+        let key = BoxSetupCrypto.key(shared: shared, code: "123456", nonce: BoxSetupCrypto.unhex("000102030405060708090a0b0c0d0e0f")!)
+        let ct = BoxSetupCrypto.unhex("2a048d30085073071de3931cd84cad896849ff17f29a32be734b110f86150c9948550ec0325d088ada46e0ccec617b4289bbbf91607c9897fc")!
+        let box = try ChaChaPoly.SealedBox(nonce: ChaChaPoly.Nonce(data: Data(count: 12)), ciphertext: ct.dropLast(16), tag: ct.suffix(16))
+        XCTAssertEqual(String(data: try ChaChaPoly.open(box, using: key), encoding: .utf8), #"{"sync":true,"passphrase":"K7QM-4XNP-R2"}"#)
+        // and the request the Mac builds opens on the box side
+        let eph = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: BoxSetupCrypto.unhex("2122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f40")!)
+        let req = try BoxSetupCrypto.request(boxPK: BoxSetupCrypto.unhex("07a37cbc142093c8b755dc1b10e86cb426374ad16aa853ed0bdfc0b2b86d1c7c")!, nonce: BoxSetupCrypto.unhex("000102030405060708090a0b0c0d0e0f")!,
+                                             code: "123456", payload: Data(#"{"sync":true,"passphrase":"K7QM-4XNP-R2"}"#.utf8), eph: eph)
+        let m = try XCTUnwrap(JSONSerialization.jsonObject(with: req) as? [String: String])
+        XCTAssertEqual(m["epk"], "5869aff450549732cbaaed5e5df9b30a6da31cb0e5742bad5ad4a1a768f1a67b")
+        XCTAssertEqual(m["ct"], "2a048d30085073071de3931cd84cad896849ff17f29a32be734b110f86150c9948550ec0325d088ada46e0ccec617b4289bbbf91607c9897fc")
+    }
 }

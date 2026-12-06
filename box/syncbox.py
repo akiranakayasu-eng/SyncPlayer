@@ -34,6 +34,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 import footage
+import setupmode
 import sp2
 import statuspage
 
@@ -2391,6 +2392,43 @@ def main(argv=None) -> int:
         sp2.set_session(o["passphrase"])
     elif o["syncWanted"]:
         log("Sync is set but there is no passphrase: the box plays alone (set `passphrase` in the settings file)")
+
+    # Setup mode: for 10 minutes after power-up the box shows a 6-digit number and waits for a Mac's "Box setup"
+    # (Sync Settings) to send Sync / No-Sync and the passphrase. Outside those 10 minutes port 47803 is closed.
+    if args.config:
+        def show_code(code: str) -> None:
+            for cmd in (("set_property", "osd-font-size", 90),
+                        ("show-text", f"SyncPlayer box setup\n{code}", 600000)):
+                try:
+                    mpv.command(*cmd)
+                except Exception:
+                    pass
+
+        def apply_setup(cfg: dict) -> None:
+            pw = sp2.normalize(str(cfg.get("passphrase", "")))
+            new = {}
+            if isinstance(cfg.get("sync"), bool):
+                new["sync"] = cfg["sync"]
+            if len(pw) == 10 and pw.isalnum():
+                new["passphrase"] = f"{pw[:4]}-{pw[4:8]}-{pw[8:]}"
+            if not new:
+                return
+            path = os.path.abspath(os.path.expanduser(args.config))
+            with open(path, encoding="utf-8") as f:
+                cur = json.load(f)
+            cur.update(new)
+            tmp = path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(cur, f, indent=2, ensure_ascii=False)
+                f.write("\n")
+            os.replace(tmp, path)
+            log("setup mode: settings written; restarting")
+            stop.set()                      # the service restarts the box with the new settings
+
+        try:
+            setupmode.SetupMode(o["name"], o["broadcast"], apply_setup, show_code, log=log).start()
+        except OSError as e:
+            log("setup mode could not open its port:", e)
 
     # No-Sync: nothing is shared or fetched, no Bonjour question is asked, no socket is opened.
     if not o["sync"]:
