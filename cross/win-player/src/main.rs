@@ -57,6 +57,7 @@ mod memory;
 mod net;
 mod panels;
 mod picks;
+mod recent;
 mod screens;
 mod seatmap;
 mod seats;

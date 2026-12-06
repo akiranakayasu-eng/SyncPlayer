@@ -75,14 +75,29 @@ pub fn remember_show(show: &std::path::Path) {
     if crate::sharing::is_received(show) { return; }
     let mut v = load();
     v["lastShow"] = json!(show.to_string_lossy().to_string());
+    note_recent(&mut v, show);
     save(&v);
+}
+
+/// The shows opened or saved lately, newest first (Open Recent Show, Mac #309).
+pub fn recent() -> Vec<crate::recent::Entry> { recent_of(&load()) }
+
+fn recent_of(v: &Value) -> Vec<crate::recent::Entry> {
+    v.get("recent").and_then(|r| r.as_array()).into_iter().flatten().filter_map(|e| Some(crate::recent::Entry {
+        path: PathBuf::from(e.get("path")?.as_str()?), at: e.get("at")?.as_f64()? })).collect()
+}
+
+fn note_recent(v: &mut Value, show: &std::path::Path) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+    let list = crate::recent::noted(recent_of(v), show, now);
+    v["recent"] = json!(list.iter().map(|e| json!({ "path": e.path.to_string_lossy(), "at": e.at })).collect::<Vec<_>>());
 }
 
 /// Remember this show (by its full path) and its seat.
 pub fn remember(show: &std::path::Path, id: &str, name: &str) {
     let mut v = load();
     let key = show.to_string_lossy().to_string();
-    if !crate::sharing::is_received(show) { v["lastShow"] = json!(key); }
+    if !crate::sharing::is_received(show) { v["lastShow"] = json!(key); note_recent(&mut v, show); }
     note_seat(&mut v, &key, id, name);
     save(&v);
 }

@@ -97,6 +97,8 @@ pub struct View {
     pub version: String,
     pub show_name: String,
     pub opens_at_login: bool,
+    /// File ▸ Open Recent Show (Mac #309).
+    pub recent: crate::recent::Menu,
     pub show_info: bool,
     pub show_ident: bool,
     /// The Seat Map, when its tab under the preview is the one shown.
@@ -184,6 +186,9 @@ pub enum Action {
     /// The answer to "which seat is this PC" (None: later).
     ChoseSeat(Option<String>),
     OpenShow,
+    /// File ▸ Open Recent Show (Mac #309): a recent show, or a backup opened as a copy.
+    OpenRecent(std::path::PathBuf),
+    OpenBackup(std::path::PathBuf),
     /// Save the show under a name (the file dialog).
     SaveAs,
     /// A change to the show (edit.rs).
@@ -1099,6 +1104,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         // New Show, Open / Save / Collect, Clear Properties at the far left (Akira 2026-12-03; Mac #222).
             new_show_button(ui, v, p, e, out);
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
+            recent_menu(ui, v, p, out);
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
             clear_show_button(ui, v, p, e, out);
@@ -1131,6 +1137,30 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate()).on_hover_text(&v.headline);
             });
         });
+    });
+}
+
+/// Open Recent Show (RecentShows.swift, Mac #309): "name — 2026-12-06 12:30", newest first, a check on the
+/// show open now; under a line, the automatic backups, opened as a copy.
+fn recent_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
+    ui.add_enabled_ui(!v.busy, |ui| {
+        ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
+            ui.label(RichText::new(l(p, "最近のショー", "Recent Shows")).small().color(weak(ui)));
+            if v.recent.shows.is_empty() { ui.add_enabled(false, egui::Button::new(l(p, "（まだありません）", "(none yet)"))); }
+            for r in &v.recent.shows {
+                let words = if r.current { format!("✓ {}", r.title) } else { format!("   {}", r.title) };
+                if ui.button(words).on_hover_text(r.path.to_string_lossy()).clicked() { out.push(Action::OpenRecent(r.path.clone())); ui.close(); }
+            }
+            if !v.recent.backups.is_empty() {
+                ui.separator();
+                ui.label(RichText::new(l(p, "以前の保存（自動バックアップ）", "Earlier saves (automatic backups)")).small().color(weak(ui)));
+                for r in &v.recent.backups {
+                    if ui.button(format!("   {}", r.title)).on_hover_text(l(p, "コピーとして開く（保存しても、このバックアップは変わらない）", "Opens as a copy (saving never changes this backup)")).clicked() {
+                        out.push(Action::OpenBackup(r.path.clone())); ui.close();
+                    }
+                }
+            }
+        }).response.on_hover_text(l(p, "最近のショーを開く", "Open Recent Show"));
     });
 }
 

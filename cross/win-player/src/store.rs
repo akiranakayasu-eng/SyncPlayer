@@ -30,7 +30,7 @@ impl Store {
     }
 }
 
-fn backups_folder() -> Option<PathBuf> {
+pub fn backups_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backups"))
 }
 

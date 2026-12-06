@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Windows: Open Recent Show (Mac #309):** the ▾ beside Open lists the shows opened or saved lately as "name — 2026-12-06 12:30" (newest first, up to 20, the folder added when name and minute are the same, a check on the open show), then the automatic backups, opened as a copy.
 - **Windows (Mac #299, #300):** adding movies puts them in Footage only (no layer; right-click "Add as New Layer" or drag); a show may have no movie (the last one can be removed, an empty show opens and is shared); the same movie is in Footage once (real path, or same name and size for a file that is there; merged whenever the show changes, layers/sound/loop follow); one Duration width for Layers and Footage.
 - **Text on the orange selection:** the "can't open" mark, the layer-number badge and the Display text of a selected Screen row use the dark selection text colour instead of red, white or grey.
 - **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
@@ -112,6 +113,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **Windows: 最近のショーを開く（Mac #309）:** 「開く」の右の ▾ に、開いた・保存したショーを「ショー名 — 2026-12-06 12:30」で新しい順に出す（最大 20、同名同分は (フォルダ)、今のショーに ✓）。下に自動バックアップを日時つきで並べ、コピーとして開く。
 - **Windows（Mac #299・#300）:** 映像を足すと Footage にだけ入る（Layer は足さない。右クリックの「新しいレイヤーに出す」かドラッグで）。映像 0 本のショーを許す（最後の映像も外せる、空のショーも開ける・配れる）。同じ映像は Footage に 1 つ（実パス、ある映像は同名・同サイズで判定。ショーが変わるたびにまとめ、Layer・音・ループは残る方を指す）。Duration の列の幅は Layers と Footage で 1 つ。
 - **Windows: 映像の窓の上のバーも色に合わせる:** 「ダーク」のとき、全画面でない映像の窓の上のバーも暗くなる（Windows 0.3.1 は操作の窓などだけだった）。
 
