@@ -12,10 +12,7 @@ struct SyncSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sync Settings").font(.title2.bold())
             Text("Current state: \(FollowerModel.syncOn ? "Sync" : "No-Sync")").font(.headline)
-            HStack(spacing: 10) {
-                choice("No-Sync", on: !pick) { pick = false }
-                choice("Sync", on: pick) { pick = true }
-            }
+            SyncSlideSwitch(on: $pick)
             Text("No-Sync: opens no network port, asks no Bonjour question, sends and hears nothing, and plays alone. Use this on shared networks such as a university (default).\nSync: for a closed exhibition network, on every device that takes part.")
                 .font(.caption).foregroundColor(.secondary)
             if done { Text("Changed. Close the app and open it again to apply.").foregroundColor(.orange) }
@@ -40,18 +37,24 @@ struct SyncSettingsView: View {
                       : "This device will drop its connection to other devices and play alone.")
         }
     }
+}
 
-    private func choice(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                Text(title).fontWeight(on ? .bold : .regular)
+/// A slide switch: No-Sync on the left, Sync on the right. Tap or drag the knob; the chosen side is a solid accent track.
+struct SyncSlideSwitch: View {
+    @Binding var on: Bool
+    var body: some View {
+        HStack(spacing: 12) {
+            Text("No-Sync").fontWeight(on ? .regular : .bold).foregroundColor(on ? .secondary : .primary)
+            ZStack(alignment: on ? .trailing : .leading) {
+                Capsule().fill(on ? Color.accentColor : Color.gray.opacity(0.55)).frame(width: 68, height: 34)
+                Circle().fill(Color.white).shadow(radius: 1).frame(width: 28, height: 28).padding(3)
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
-            .foregroundColor(on ? .white : .primary)
-            .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.accentColor : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Color.accentColor : Color.secondary, lineWidth: on ? 2 : 1))
+            .contentShape(Capsule())
+            .animation(.easeInOut(duration: 0.15), value: on)
+            .gesture(DragGesture(minimumDistance: 0).onEnded { v in
+                on = abs(v.translation.width) > 8 ? v.translation.width > 0 : !on
+            })
+            Text("Sync").fontWeight(on ? .bold : .regular).foregroundColor(on ? .primary : .secondary)
         }
-        .buttonStyle(.plain)
     }
 }

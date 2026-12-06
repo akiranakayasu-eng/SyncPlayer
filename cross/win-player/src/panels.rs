@@ -2813,16 +2813,20 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
             egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
                 ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
                 ui.horizontal(|ui| {
-                    // The chosen one is a solid accent block with a check mark; the other is an outline (Akira 2026-12-06).
-                    for (is_sync, name) in [(false, "No-Sync"), (true, "Sync")] {
-                        let on = pick == is_sync;
-                        let accent = egui::Color32::from_rgb(0, 95, 215);
-                        let text = if on { RichText::new(format!("\u{2713} {name}")).strong().color(egui::Color32::WHITE) } else { RichText::new(name) };
-                        let b = egui::Button::new(text).min_size(egui::vec2(120.0, 30.0))
-                            .fill(if on { accent } else { egui::Color32::TRANSPARENT })
-                            .stroke(egui::Stroke::new(if on { 2.0 } else { 1.0 }, if on { accent } else { weak(ui) }));
-                        if ui.add(b).clicked() { pick = is_sync; armed = false; }
+                    // A slide switch: No-Sync on the left, Sync on the right (click or drag); the chosen side is a solid blue track.
+                    let accent = egui::Color32::from_rgb(0, 95, 215);
+                    ui.label(if pick { RichText::new("No-Sync").color(weak(ui)) } else { RichText::new("No-Sync").strong() });
+                    let (rect, resp) = ui.allocate_exact_size(egui::vec2(68.0, 34.0), egui::Sense::click_and_drag());
+                    if resp.clicked() { pick = !pick; armed = false; }
+                    else if resp.dragged() {
+                        let x = resp.interact_pointer_pos().map(|q| q.x).unwrap_or(rect.center().x);
+                        let want = x > rect.center().x;
+                        if want != pick { pick = want; armed = false; }
                     }
+                    ui.painter().rect_filled(rect, 17.0, if pick { accent } else { egui::Color32::from_gray(110) });
+                    let cx = if pick { rect.right() - 17.0 } else { rect.left() + 17.0 };
+                    ui.painter().circle_filled(egui::pos2(cx, rect.center().y), 14.0, egui::Color32::WHITE);
+                    ui.label(if pick { RichText::new("Sync").strong() } else { RichText::new("Sync").color(weak(ui)) });
                 });
                 ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
                     "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
