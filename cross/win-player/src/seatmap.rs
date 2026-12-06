@@ -30,7 +30,9 @@ const I_INFO: &str = "\u{e2ce}";
 
 /// A seat of the show: its Screens' names and how many layers they have together.
 #[derive(Debug, Clone, PartialEq)]
-pub struct SeatInfo { pub id: String, pub name: String, pub screens: Vec<String>, pub layers: usize }
+pub struct SeatInfo { pub id: String, pub name: String, pub screens: Vec<String>, pub layers: usize,
+    /// The seat's colour (theme::LABELS index; None = Green): its follower's chosen rows (Mac #334).
+    pub color: Option<u8> }
 
 /// A machine, as it is heard (or as this PC is).
 #[derive(Debug, Clone, Default)]
@@ -212,6 +214,7 @@ fn add_seat(e: &mut Edit, out: &mut Vec<Action>) {
 /// A seat's actions: the ⋯ menu and the right-click menu share them.
 fn seat_menu(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo) {
     let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    ui.menu_button(l("Seat の色", "Seat Colour"), |ui| color_items(ui, v, out, seat));
     if ui.add_enabled(v.is_master, egui::Button::new(l("名前を変える", "Rename"))).clicked() { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); ui.close(); }
     if ui.add_enabled(v.is_master, egui::Button::new(l("複製", "Duplicate"))).clicked() {
         let id = edit::new_id();
@@ -228,6 +231,30 @@ fn seat_menu(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
         crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
         ui.close();
     }
+}
+
+/// The seat's colour: what its follower's chosen rows are drawn in (After Effects' label colours, Mac #334).
+/// Chosen on the master (a follower's request to the master is not made on Windows yet).
+fn color_items(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
+    let now = seat.color.unwrap_or(theme::DEFAULT_LABEL);
+    for (i, (ja, en, ..)) in theme::LABELS.iter().enumerate() {
+        let i = i as u8;
+        let mut job = egui::text::LayoutJob::default();
+        let font = egui::TextStyle::Button.resolve(ui.style());
+        job.append("● ", 0.0, egui::TextFormat::simple(font.clone(), theme::label_color(i)));
+        job.append(&format!("{}{}", if i == now { "✓ " } else { "" }, if v.japanese { ja } else { en }), 0.0, egui::TextFormat::simple(font, ui.visuals().text_color()));
+        if ui.add_enabled(v.is_master, egui::Button::new(job)).clicked() {
+            if i != now { out.push(Action::Edit(Change::SeatColor { seat: seat.id.clone(), color: i })); }
+            ui.close();
+        }
+    }
+}
+
+/// The dot before a seat's name: its colour; a click chooses it (on the master).
+fn color_dot(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
+    let c = theme::label_color(seat.color.unwrap_or(theme::DEFAULT_LABEL));
+    let tip = if v.japanese { "この Seat の色（フォロワーの画面の色）。押すと選べる（標準は緑）" } else { "This seat's colour (its follower's window). Click to choose (default: green)" };
+    let _ = ui.menu_button(RichText::new("●").color(c), |ui| color_items(ui, v, out, seat)).response.on_hover_text(tip);
 }
 
 /// The ⇄ (this PC becomes the seat) and the bin, as on a card and at the end of a row.
@@ -252,6 +279,7 @@ fn seat_name(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, seat
         }
         return None;
     }
+    color_dot(ui, v, out, seat);
     let r = ui.add(egui::Label::new(text).truncate().selectable(false).sense(egui::Sense::click()));
     if r.double_clicked() && v.is_master { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); }
     Some(r.on_hover_text(if v.japanese { "ダブルクリックで名前を変える" } else { "Double-click to rename" }))
@@ -531,7 +559,7 @@ impl App {
             let outputs = list(&s["outputs"]);
             SeatInfo { id: s["id"].as_str().unwrap_or("").to_string(), name: s["name"].as_str().unwrap_or("?").to_string(),
                 screens: outputs.iter().map(|o| o["name"].as_str().unwrap_or("Screen").to_string()).collect(),
-                layers: outputs.iter().map(|o| list(&o["layers"]).len()).sum() }
+                layers: outputs.iter().map(|o| list(&o["layers"]).len()).sum(), color: theme::seat_label(s) }
         }).collect()
     }
 
@@ -631,7 +659,7 @@ mod tests {
     use egui::{pos2, Rect, Shape};
 
     fn seats() -> Vec<SeatInfo> {
-        ["A", "B", "C"].iter().map(|n| SeatInfo { id: n.to_lowercase(), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 2 }).collect()
+        ["A", "B", "C"].iter().map(|n| SeatInfo { id: n.to_lowercase(), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 2, color: None }).collect()
     }
     fn machine(name: &str, os: &str, seat: Option<&str>, err: Option<f64>, ver: &str) -> Machine {
         Machine { name: name.into(), os: Some(os.into()), seat: seat.map(String::from), err, ver: ver.into(), ..Default::default() }

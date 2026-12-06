@@ -57,6 +57,8 @@ pub struct View {
     pub can_switch_role: bool,
     /// Sync is on for this run (chosen and a passphrase was there at start); fixed until reopened.
     pub sync_live: bool,
+    /// This seat's label colour (theme::LABELS index; None = Green): the follower's chosen rows (Mac #334).
+    pub seat_color: Option<u8>,
     pub playing: bool,
     pub position: f64,
     pub duration: f64,

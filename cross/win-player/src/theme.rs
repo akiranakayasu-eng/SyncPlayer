@@ -45,7 +45,49 @@ pub struct Theme {
 
 const fn rgb(v: u32) -> Color32 { Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
 
+/// After Effects' layer label colours, as the Mac's (UIColors.labels, Mac #334): a follower's theme colour is
+/// its seat's one (`color` in the show's seat, an index here; none = Green). Japanese, English, dark, light.
+pub const LABELS: [(&str, &str, u32, u32); 16] = [
+    ("赤", "Red", 0xe8625c, 0xf08a85), ("黄", "Yellow", 0xe6c43a, 0xf1d56a), ("水", "Aqua", 0x5fd0d0, 0x8fe0e0),
+    ("桃", "Pink", 0xf08ac0, 0xf5aed4), ("藤", "Lavender", 0xb9a2e8, 0xd0c0f2), ("橙桃", "Peach", 0xf4b08a, 0xf8caaf),
+    ("海泡", "Sea Foam", 0x7fd9b0, 0xa6e6c8), ("青", "Blue", 0x5b8fe8, 0x86adf0), ("緑", "Green", 0x4cc97f, 0x6fd89a),
+    ("紫", "Purple", 0x9b5fd9, 0xb68ae6), ("橙", "Orange", 0xe87d0d, 0xf5a040), ("茶", "Brown", 0xa8754a, 0xc09468),
+    ("赤紫", "Fuchsia", 0xe85ad1, 0xf088de), ("空", "Cyan", 0x3fb9e8, 0x76d0f0), ("砂", "Sandstone", 0xc8b48a, 0xdccaa8),
+    ("深緑", "Dark Green", 0x3a9a5a, 0x5fb87c)];
+/// Green: a seat's colour when none is chosen.
+pub const DEFAULT_LABEL: u8 = 8;
+/// No label: the master's orange.
+const MASTER: u8 = u8::MAX;
+static ROLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(MASTER);
+
+/// A label's swatch colour (as drawn in the dark set, as the Mac's dot).
+pub fn label_color(i: u8) -> Color32 { LABELS.get(i as usize).map(|c| rgb(c.2)).unwrap_or(Color32::GRAY) }
+
+/// The seat's colour as written in the show (`color`, an index into LABELS), or None.
+pub fn seat_label(seat: &serde_json::Value) -> Option<u8> {
+    seat.get("color").and_then(|c| c.as_u64()).filter(|&i| (i as usize) < LABELS.len()).map(|i| i as u8)
+}
+
+/// The chosen rows, tabs and switches: orange on the master, the seat's label colour on a follower
+/// (Akira 2026-12-06, Mac #334). Changes the look at once when the role or the colour changes.
+pub fn set_role(ctx: &egui::Context, follower_label: Option<u8>) {
+    let want = follower_label.filter(|&i| (i as usize) < LABELS.len()).unwrap_or(MASTER);
+    if ROLE.swap(want, std::sync::atomic::Ordering::Relaxed) != want { apply(ctx); ctx.request_repaint(); }
+}
+
+fn select(dark: bool) -> Color32 {
+    match LABELS.get(ROLE.load(std::sync::atomic::Ordering::Relaxed) as usize) {
+        Some(c) => rgb(if dark { c.2 } else { c.3 }),
+        None => if dark { rgb(0xe87d0d) } else { rgb(0xf5a040) },
+    }
+}
+
 pub fn theme(dark: bool) -> Theme {
+    let t = base(dark);
+    Theme { select: select(dark), ..t }
+}
+
+fn base(dark: bool) -> Theme {
     if dark {
         Theme { panel: rgb(0x303030), gap: rgb(0x161616), well: rgb(0x262626), line: rgb(0x424242), header: rgb(0x3d3d3d),
             text: rgb(0xe0e0e0), weak: rgb(0x9e9e9e), button: rgb(0x545454), hover: rgb(0x656565), active: rgb(0x767676),
@@ -132,6 +174,28 @@ mod tests {
                 let c = contrast(ink, back);
                 assert!(c >= least, "{what} ({}): contrast {c:.2} < {least}", if dark { "dark" } else { "light" });
             }
+            // a follower's chosen row in its seat's colour (Mac #334)
+            for (ja, _, d, li) in LABELS {
+                let c = contrast(t.select_text, rgb(if dark { d } else { li }));
+                assert!(c >= 4.3, "chosen row in {ja}: contrast {c:.2}");
+            }
         }
+    }
+
+    /// 回帰項目 113: the master's chosen rows are orange, a follower's are its seat's colour (Green when none).
+    #[test]
+    fn the_role_colours_what_is_chosen() {
+        let ctx = egui::Context::default();
+        assert_eq!(theme(true).select, rgb(0xe87d0d));
+        set_role(&ctx, Some(DEFAULT_LABEL));
+        assert_eq!(theme(true).select, rgb(0x4cc97f));
+        assert_eq!(theme(false).select, rgb(0x6fd89a));
+        set_role(&ctx, Some(7));
+        assert_eq!(theme(true).select, rgb(0x5b8fe8));
+        set_role(&ctx, None);
+        assert_eq!(theme(true).select, rgb(0xe87d0d));
+        assert_eq!(seat_label(&serde_json::json!({ "color": 3 })), Some(3));
+        assert_eq!(seat_label(&serde_json::json!({ "color": 40 })), None);
+        assert_eq!(seat_label(&serde_json::json!({})), None);
     }
 }

@@ -344,6 +344,8 @@ pub enum Change {
     DuplicateSeat { seat: String, id: String },
     RenameSeat { seat: String, name: String },
     RemoveSeat { seat: String },
+    /// The seat's theme colour (an index into theme::LABELS; Green = none written), as the Mac's Seat.color (#334).
+    SeatColor { seat: String, color: u8 },
     /// A Screen's layers in a grid, the front one first (Show.swift arrangeGrid).
     Tile { screen: String },
     Mask { layer: String, path: Option<String> },
@@ -587,6 +589,13 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             if !seats.iter().any(|s| text(s, "id") == seat) { return Err(gone()); }
             if seats.len() < 2 { return Err("a show needs at least one seat".into()); }
             seats.retain(|s| text(s, "id") != seat);
+        }
+        Change::SeatColor { seat, color } => {
+            let color = *color;
+            if color as usize >= crate::theme::LABELS.len() { return Err("no such colour".into()); }
+            let s = list_mut(doc, "seats").iter_mut().find(|s| text(s, "id") == seat).ok_or_else(gone)?;
+            let o = s.as_object_mut().ok_or_else(gone)?;
+            if color == crate::theme::DEFAULT_LABEL { o.remove("color"); } else { o.insert("color".into(), json!(color)); }
         }
         Change::Tile { screen } => {
             let layers = list_mut(screen_mut(doc, screen).ok_or_else(gone)?, "layers");
@@ -1377,6 +1386,12 @@ mod tests {
         assert!(apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: "A".into() }).is_err());
         apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: " Wall ".into() }).unwrap();
         assert_eq!(d["seats"][1]["name"], "Wall");
+        // the seat's colour (Mac #334): written as an index, Green writes nothing
+        apply(&mut d, &Change::SeatColor { seat: b.clone(), color: 7 }).unwrap();
+        assert_eq!(d["seats"][1]["color"], 7);
+        apply(&mut d, &Change::SeatColor { seat: b.clone(), color: crate::theme::DEFAULT_LABEL }).unwrap();
+        assert!(d["seats"][1].get("color").is_none());
+        assert!(apply(&mut d, &Change::SeatColor { seat: b.clone(), color: 16 }).is_err());
         let screen = first_screen(&d, 1);
         apply(&mut d, &Change::Tile { screen }).unwrap();
         // two layers: side by side, the front one (last in the file) on the left
