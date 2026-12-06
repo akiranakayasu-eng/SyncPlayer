@@ -123,6 +123,10 @@ For exhibitions with many Macs.
 
 ---
 
+## v0.4.3（2026-12-06）
+
+- **同期の ON/OFF（Sync / No-Sync）**（Mac・Windows）: 同期は Sync と No-Sync の 2 状態になり、標準は No-Sync。メニューバーの Sync ▸ Sync 設定…（Windows は Setup の Sync 設定…）のスライドスイッチで、確認つきで変える。No-Sync のときはネットワークに何も出さず、何も聞かず、この機だけで再生する。`--sync on|off`、`--master` / `--follower` の起動は Sync として動く。既存の展示は各機で 1 回 Sync にする必要がある。詳しい項目は上の English の v0.4.3 を参照。
+
 ## v0.4.2（2026-12-06）
 
 - **Windows: Properties に Layer / Screen タブ（Mac #307）:** Layer は選んだレイヤーの設定（映像・不透明度・Slice・位置・切り取り・マスク・四隅と曲面）、Screen は選んだ Screen の札（名前・Display）と Edge Blend。タブは覚えておき、E・W で Layer に戻る。
