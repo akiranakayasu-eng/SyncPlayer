@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.1 (2026-12-06)
 
 - **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
 - **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
@@ -97,7 +97,7 @@ For exhibitions with many Macs.
 
 ---
 
-## 未リリース
+## v0.4.1（2026-12-06）
 
 - **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
 - **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
