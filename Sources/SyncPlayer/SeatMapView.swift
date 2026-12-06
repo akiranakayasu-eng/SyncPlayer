@@ -300,6 +300,7 @@ struct SeatMapView: View {
             HStack(spacing: 5) {
                 if renamingSeat == seat.id {
                     TextField("", text: $renameText)
+                        .renameFieldStyle()
                         .font(.headline)
                         .focused($renameFocused)
                         .onSubmit { finishRename(seat.id) }
@@ -494,6 +495,7 @@ struct SeatMapView: View {
     @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool, clash: Bool = false) -> some View {
         if renamingSeat == seat.id {
             TextField("", text: $renameText)
+                .renameFieldStyle()
                 .focused($renameFocused)
                 .onSubmit { finishRename(seat.id) }
                 .onExitCommand { renamingSeat = nil }

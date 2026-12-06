@@ -44,6 +44,7 @@ struct ScreensPanel: View {
             // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
             if renamingOutput == o.id {
                 TextField("", text: $renameText)
+                    .renameFieldStyle()
                     .focused($renameFocused)
                     .onSubmit { finishRename(o.id) }
                     .onExitCommand { renamingOutput = nil }
@@ -79,7 +80,7 @@ struct ScreensPanel: View {
                 .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
             }
             Spacer()
-            Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
+            Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
         }
         .frame(height: 30)
