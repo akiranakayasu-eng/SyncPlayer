@@ -386,12 +386,21 @@ struct SeatEditBand: View {
 
 struct RoleSwitch: View {
     let isMaster: Bool
+    /// In No-Sync this Mac plays alone: there is no master or follower, so the switch is replaced by the word "No-Sync"
+    /// (the same as Windows; click it to open Sync Settings).
+    var sync: Bool = true
+    var openSyncSettings: () -> Void = {}
     let set: (Bool) -> Void
     /// Amber for the master (Akira 2026-11-25: not blue; blue is for numbers to type, green/red for state).
     static let masterColor = Color(red: 0.96, green: 0.70, blue: 0.0)
     /// An on/off switch labelled only "Master" (Akira 2026-11-25): on = this Mac is the master (amber),
     /// off = follower (grey).
     var body: some View {
+        if !sync {
+            Button(action: openSyncSettings) { Text("No-Sync").font(.system(size: 12, weight: .bold)) }
+                .buttonStyle(.plain)
+                .help(L("No-Sync: この Mac だけで再生しています（マスター・フォロワーはありません）。クリックで Sync 設定を開く", "No-Sync: this Mac plays alone (no master or follower). Click to open Sync Settings"))
+        } else {
         HStack(spacing: 6) {
             Toggle("", isOn: Binding(get: { isMaster }, set: { set($0) }))
                 .toggleStyle(.switch).labelsHidden().controlSize(.small)
@@ -402,6 +411,7 @@ struct RoleSwitch: View {
                 .foregroundColor(isMaster ? Color(nsColor: UIColors.masterText) : .secondary)
         }
         .fixedSize()
+        }
     }
 }
 
@@ -565,7 +575,7 @@ struct TopBar: View {
                     .help(L("プロパティのクリア: ショー全体をクリア。全 Seat・全 Screen の Layer・Slice・設定・音をすべて消す（Footage は残る。⌘Z で戻せる）。この Screen だけではありません", "Clear Properties: clear the whole show: every layer, Slice, setting and sound of ALL seats and screens (Footage stays; ⌘Z undoes). Not just this screen"))
                 Divider().frame(height: 18)
                 EditSeatBadge(model: model)
-                RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
+                RoleSwitch(isMaster: model.isMaster, sync: model.syncEnabled, openSyncSettings: { model.showSyncSettingsWindow() }) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
@@ -2502,7 +2512,7 @@ struct Inspector: View {
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
             GridRow { Text(L("同期", "Sync")).foregroundColor(.secondary); Text(model.syncEnabled ? "Sync" : "No-Sync") }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
-            GridRow { Text(L("役", "Role")).foregroundColor(.secondary); Text(model.isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) }
+            GridRow { Text(L("役", "Role")).foregroundColor(.secondary); Text(!model.syncEnabled ? "No-Sync" : model.isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) }
             GridRow { Text(L("起動したらマスターで始める", "Start as master at launch")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
             GridRow { Text(L("操作の窓なしで開始", "Start without control window")).foregroundColor(.secondary); Text(model.startHidden ? L("はい", "Yes") : L("いいえ", "No")) }
             GridRow { Text(L("ログインで開く", "Open at login")).foregroundColor(.secondary); Text(model.openAtLogin ? L("はい", "Yes") : L("いいえ", "No")) }
