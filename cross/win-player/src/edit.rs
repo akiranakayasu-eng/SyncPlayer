@@ -1392,7 +1392,8 @@ mod tests {
     fn several_rows_go_as_one_step_and_a_layer_gets_a_movie_of_its_own() {
         let mut d = sample();
         let before = d.clone();
-        assert!(apply(&mut d, &Change::RemoveClips { clips: vec!["c1".into(), "c2".into()] }).is_err(), "one clip stays");
+        // all or nothing: a movie that is gone part way leaves the show as it was (every movie may go: Mac #300)
+        assert!(apply(&mut d, &Change::RemoveClips { clips: vec!["c1".into(), "gone".into()] }).is_err());
         assert_eq!(d, before);
         let (a, b) = (id(&d, 1, 0), id(&d, 1, 1));
         apply(&mut d, &Change::LayerNewClip { layer: a.clone(), path: "new.mp4".into() }).unwrap();
