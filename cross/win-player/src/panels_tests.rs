@@ -2168,3 +2168,26 @@ fn properties_has_layer_and_screen_tabs() {
     let e = u.find("\u{ebe6}"); u.click(e);
     assert_eq!(u.prefs.prop_tab, 0);
 }
+/// The menu bar under the title bar has the Mac's menus (Akira 2026-12-06): each item does what its key does, and
+/// Sync ▸ Sync Settings… opens the one window that changes Sync / No-Sync.
+#[test]
+fn the_menu_bar_has_the_macs_menus() {
+    let mut u = Ui2::new();
+    for menu in ["File", "Edit", "View", "Screens", "Sync", "Help"] { u.find(menu); }
+    let at = u.find("File"); u.click(at);
+    let at = u.find("Save As…"); u.click(at);
+    assert_eq!(u.take(), vec![Action::SaveAs]);
+    let at = u.find("Edit"); u.click(at);
+    let at = u.find("Undo"); u.click(at);
+    assert_eq!(u.take(), vec![Action::Undo(false)]);
+    let at = u.find("View"); u.click(at);
+    let at = u.find("Hide / Show Left Column"); u.click(at);
+    assert!(u.prefs.hide_left);
+    let at = u.find("Help"); u.click(at);
+    let at = u.find("Keyboard Shortcuts"); u.click(at);
+    assert_eq!(u.take(), vec![Action::KeyList]);
+    let at = u.find("Sync"); u.click(at);
+    let at = u.find("Sync Settings…"); u.click(at);
+    u.frame(vec![]);
+    u.find("Current state: No-Sync");
+}

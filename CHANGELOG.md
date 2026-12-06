@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Menu bar (Windows):** the control window has a menu bar under its title bar with the Mac's menus (File, Edit, View, Screens, Sync, Help), including Open Recent Show, Gather All Screens on Display and Sync ▸ Sync Settings…. Windows 版の操作の窓のタイトルバーの下に、Mac と同じメニューバー（ファイル・編集・表示・Screens・Sync・ヘルプ）。「すべての Screen をディスプレイに集める」と「Sync ▸ Sync 設定…」も入った。
 - **Sync / No-Sync (Mac and Windows):** Sync is now either Sync or No-Sync, and the default is No-Sync: nothing is opened, sent or heard on the network and the machine plays alone. It is changed only in a settings window with a confirmation (Mac: menu bar ▸ Sync ▸ Sync Settings…; Windows: Setup ▸ Sync Settings…, effective after reopening); the other screens only show the state. `--sync on|off` sets it for one launch; `--master` / `--follower` count as Sync. Existing exhibitions: switch each machine to Sync once. 同期は Sync / No-Sync の 2 状態になり、標準は No-Sync（ネットワークに何も出さず、何も聞かず、その機器だけで再生）。変えるのは確認つきの設定窓だけ（Mac はメニューバーの Sync ▸ Sync 設定…、Windows は Setup の Sync 設定…で、開き直すと効く）。ほかの画面は状態の表示だけ。既存の展示は、各機で 1 回 Sync にする。合言葉は次の版。Design: docs/design/sync-onoff-passphrase.md.
 
 ### v0.4.2 (2026-12-06)

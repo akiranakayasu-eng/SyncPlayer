@@ -193,6 +193,13 @@ pub enum Action {
     OpenBackup(std::path::PathBuf),
     /// Save the show under a name (the file dialog).
     SaveAs,
+    /// The menu bar (Mac's menus, under the title bar; Akira 2026-12-06): undo (true = redo), the keys window,
+    /// quit (with the usual question), Ctrl+C / Ctrl+V / Ctrl+A as the keys do.
+    Undo(bool),
+    KeyList,
+    Quit,
+    CopyLayers(bool),
+    SelectAll,
     /// A change to the show (edit.rs).
     Edit(Change),
     /// Movies to add / to put in place of a clip (the file dialog).
@@ -516,6 +523,8 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     }
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
+    egui::Panel::top("menu bar").show_separator_line(false).frame(area(&t, 2)).show(ui, |ui| menu_bar(ui, v, p, e, out));
+    sync_window(ui, p, out);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
         top_row(ui, v, p, &t, e, out);
         ui.add_space(6.0);
@@ -1105,6 +1114,143 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
     if ui.selectable_label(!*hidden, glyph).on_hover_text(tip).clicked() { *hidden = !*hidden; }
 }
 
+/// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
+/// it takes effect when SyncPlayer is reopened. Opened from the menu bar or Setup.
+fn sync_window(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>) {
+    let id = egui::Id::new("sync_win");
+    if let Some((true, mut pick, mut armed)) = ui.data(|d| d.get_temp::<(bool, bool, bool)>(id)) {
+        let (mut open, mut close) = (true, false);
+        egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
+            ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
+            ui.horizontal(|ui| {
+                if ui.selectable_label(!pick, "No-Sync").clicked() { pick = false; armed = false; }
+                if ui.selectable_label(pick, "Sync").clicked() { pick = true; armed = false; }
+            });
+            ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
+                "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
+            ui.add_space(4.0);
+            if pick == p.sync {
+                ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
+            } else if !armed {
+                if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
+            } else {
+                ui.colored_label(egui::Color32::from_rgb(230, 150, 40), if pick {
+                    l(p, "Sync に変えます。この PC は同じネットワークの機器と自動でつながり、マスターの命令・素材・設定を受け付けます。共有ネットワークでは No-Sync のままに。",
+                        "Switch to Sync? This PC will connect to machines on the same network by itself and accept the master's commands, footage and settings. On shared networks stay on No-Sync.")
+                } else {
+                    l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
+                });
+                ui.horizontal(|ui| {
+                    if ui.button(if pick { l(p, "Sync にする（開き直すと効く）", "Switch to Sync (on reopen)") } else { l(p, "No-Sync にする（開き直すと効く）", "Switch to No-Sync (on reopen)") }).clicked() {
+                        out.push(Action::SetSync(pick)); close = true;
+                    }
+                    if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
+                });
+            }
+            ui.add_space(4.0);
+            ui.add(egui::Label::new(RichText::new(l(p, "合言葉は次の版で、この窓に追加されます。", "The passphrase will be added to this window in the next version.")).small().color(weak(ui))).wrap());
+        });
+        ui.data_mut(|d| if open && !close { d.insert_temp(id, (true, pick, armed)) } else { d.insert_temp(id, (false, pick, false)) });
+    }
+}
+
+/// Opens the Sync Settings window.
+fn open_sync_window(ui: &Ui, p: &Prefs) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
+}
+
+/// The menu bar under the title bar: the Mac's menus (AppModel.swift buildMenu; Akira 2026-12-06 "Windows 版は上バーの
+/// 下にメニューを出せる"). File, Edit, View, Screens, Sync, Help; each item does what its key or button does.
+fn menu_bar(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    // a menu item with its key at the right
+    fn item(ui: &mut Ui, enabled: bool, words: &str, key: &str) -> bool {
+        let b = egui::Button::new(words).shortcut_text(key).min_size(egui::vec2(220.0, 0.0));
+        let hit = ui.add_enabled(enabled, b).clicked();
+        if hit { ui.close(); }
+        hit
+    }
+    ui.horizontal(|ui| {
+        ui.menu_button(l(p, "ファイル", "File"), |ui| {
+            if item(ui, !v.busy, l(p, "新規ショー…", "New Show…"), "") { crate::settings::ask(p, e, out, crate::settings::new_show(p)); }
+            if item(ui, !v.busy, l(p, "開く…", "Open…"), "Ctrl+O") { out.push(Action::OpenShow); }
+            ui.add_enabled_ui(!v.busy, |ui| ui.menu_button(l(p, "最近のショーを開く", "Open Recent Show"), |ui| recent_items(ui, v, p, out)));
+            if item(ui, !v.busy, l(p, "いまのショーをクリア…", "Clear This Show…"), "") { crate::settings::ask(p, e, out, crate::settings::clear_show(p)); }
+            if item(ui, !v.busy, l(p, "別名で保存…", "Save As…"), "Ctrl+S") { out.push(Action::SaveAs); }
+            ui.separator();
+            if item(ui, !v.busy, l(p, "素材をまとめる…", "Collect Files…"), "Ctrl+Shift+E") { out.push(Action::Collect); }
+            ui.separator();
+            if item(ui, true, l(p, "設定…", "Settings…"), "Ctrl+,") { out.push(Action::Settings); }
+            ui.separator();
+            if item(ui, true, l(p, "SyncPlayer を終了", "Quit SyncPlayer"), "Ctrl+Q") { out.push(Action::Quit); }
+        });
+        ui.menu_button(l(p, "編集", "Edit"), |ui| {
+            if item(ui, true, l(p, "取り消す", "Undo"), "Ctrl+Z") { out.push(Action::Undo(false)); }
+            if item(ui, true, l(p, "やり直す", "Redo"), "Ctrl+Shift+Z") { out.push(Action::Undo(true)); }
+            ui.separator();
+            if item(ui, true, l(p, "コピー（Layers で選んだレイヤー）", "Copy (layers picked in Layers)"), "Ctrl+C") { out.push(Action::CopyLayers(false)); }
+            if item(ui, true, l(p, "ペースト（複製）", "Paste (duplicate)"), "Ctrl+V") { out.push(Action::CopyLayers(true)); }
+            if item(ui, true, l(p, "すべてを選択（Slice の形の点）", "Select All (Slice outline points)"), "Ctrl+A") { out.push(Action::SelectAll); }
+        });
+        ui.menu_button(l(p, "表示", "View"), |ui| {
+            if item(ui, true, l(p, "左の欄を隠す／出す", "Hide / Show Left Column"), "Ctrl+0") { p.hide_left = !p.hide_left; }
+            if item(ui, true, l(p, "右の欄を隠す／出す", "Hide / Show Right Column"), "Ctrl+Alt+0") { p.hide_right = !p.hide_right; }
+            if item(ui, true, l(p, "詳しい状態を隠す／出す", "Hide / Show Status Panel"), "Ctrl+Shift+Y") { p.hide_status = !p.hide_status; }
+            ui.separator();
+            if item(ui, true, "Seat Map", "Ctrl+Shift+M") { out.push(Action::SeatMap); }
+        });
+        ui.menu_button("Screens", |ui| screens_menu(ui, v, p, e, out));
+        ui.menu_button("Sync", |ui| {
+            if item(ui, true, l(p, "Sync 設定…", "Sync Settings…"), "") { open_sync_window(ui, p); }
+        });
+        ui.menu_button(l(p, "ヘルプ", "Help"), |ui| {
+            if item(ui, true, l(p, "キー一覧", "Keyboard Shortcuts"), "Ctrl+/") { out.push(Action::KeyList); }
+        });
+    });
+}
+
+/// Screens (Mac ScreensMenu.swift): pick a Screen, send the chosen one to a display, gather all on one display.
+fn screens_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    let head = if v.seats.len() > 1 { format!("Seat {}", v.seats.get(v.seat_index).cloned().unwrap_or_default()) } else { l(p, "Screen を選ぶ", "Select Screen").to_string() };
+    ui.label(RichText::new(head).small().color(weak(ui)));
+    let chosen = v.shown().map(|o| o.id.clone());
+    for o in &v.outputs {
+        let words = format!("{} {}", if chosen.as_ref() == Some(&o.id) { "✓" } else { "   " }, o.name);
+        if ui.button(words).clicked() {
+            if chosen.as_ref() != Some(&o.id) { e.layer = None; out.push(Action::SelectScreen(o.id.clone())); }
+            ui.close();
+        }
+    }
+    ui.separator();
+    // the displays: the connected ones, and any a Screen is set to
+    let count = v.outputs.iter().map(|o| o.display + 1).max().unwrap_or(0).max(v.displays.len());
+    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
+    let own = v.view_seat.is_none();
+    ui.add_enabled_ui(own && chosen.is_some(), |ui| ui.menu_button(l(p, "選んだ Screen をディスプレイへ移動", "Send Selected Screen to Display"), |ui| {
+        let Some(o) = v.shown() else { return };
+        for i in 0..count {
+            if ui.button(format!("{} {}", if o.display == i { "✓" } else { "   " }, name(i))).clicked() {
+                if o.display != i { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
+                ui.close();
+            }
+        }
+    }));
+    ui.add_enabled_ui(own, |ui| ui.menu_button(l(p, "すべての Screen をディスプレイに集める", "Gather All Screens on Display"), |ui| {
+        for i in 0..count {
+            if ui.button(name(i)).clicked() {
+                for o in v.outputs.iter().filter(|o| o.display != i) {
+                    out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 }));
+                }
+                let n = name(i);
+                out.push(Action::Notify(if p.japanese { format!("すべての Screen を「{n}」に集めました") } else { format!("Gathered all screens on \u{201c}{n}\u{201d}") }));
+                ui.close();
+            }
+        }
+    }));
+    if !own {
+        ui.label(RichText::new(l(p, "別の Seat を見ているときは、その Seat の PC で行う", "While viewing another seat, do this on that seat's PC")).small().color(weak(ui)));
+    }
+}
+
 fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {
         // New Show, Open / Save / Collect, Clear Properties at the far left (Akira 2026-12-03; Mac #222).
@@ -1150,24 +1296,27 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
 /// show open now; under a line, the automatic backups, opened as a copy.
 fn recent_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     ui.add_enabled_ui(!v.busy, |ui| {
-        ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
-            ui.label(RichText::new(l(p, "最近のショー", "Recent Shows")).small().color(weak(ui)));
-            if v.recent.shows.is_empty() { ui.add_enabled(false, egui::Button::new(l(p, "（まだありません）", "(none yet)"))); }
-            for r in &v.recent.shows {
-                let words = if r.current { format!("✓ {}", r.title) } else { format!("   {}", r.title) };
-                if ui.button(words).on_hover_text(r.path.to_string_lossy()).clicked() { out.push(Action::OpenRecent(r.path.clone())); ui.close(); }
-            }
-            if !v.recent.backups.is_empty() {
-                ui.separator();
-                ui.label(RichText::new(l(p, "以前の保存（自動バックアップ）", "Earlier saves (automatic backups)")).small().color(weak(ui)));
-                for r in &v.recent.backups {
-                    if ui.button(format!("   {}", r.title)).on_hover_text(l(p, "コピーとして開く（保存しても、このバックアップは変わらない）", "Opens as a copy (saving never changes this backup)")).clicked() {
-                        out.push(Action::OpenBackup(r.path.clone())); ui.close();
-                    }
-                }
-            }
-        }).response.on_hover_text(l(p, "最近のショーを開く", "Open Recent Show"));
+        ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| recent_items(ui, v, p, out)).response.on_hover_text(l(p, "最近のショーを開く", "Open Recent Show"));
     });
+}
+
+/// The recent shows, then the backups (the ▾ beside Open and File ▸ Open Recent Show).
+fn recent_items(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
+    ui.label(RichText::new(l(p, "最近のショー", "Recent Shows")).small().color(weak(ui)));
+    if v.recent.shows.is_empty() { ui.add_enabled(false, egui::Button::new(l(p, "（まだありません）", "(none yet)"))); }
+    for r in &v.recent.shows {
+        let words = if r.current { format!("✓ {}", r.title) } else { format!("   {}", r.title) };
+        if ui.button(words).on_hover_text(r.path.to_string_lossy()).clicked() { out.push(Action::OpenRecent(r.path.clone())); ui.close(); }
+    }
+    if !v.recent.backups.is_empty() {
+        ui.separator();
+        ui.label(RichText::new(l(p, "以前の保存（自動バックアップ）", "Earlier saves (automatic backups)")).small().color(weak(ui)));
+        for r in &v.recent.backups {
+            if ui.button(format!("   {}", r.title)).on_hover_text(l(p, "コピーとして開く（保存しても、このバックアップは変わらない）", "Opens as a copy (saving never changes this backup)")).clicked() {
+                out.push(Action::OpenBackup(r.path.clone())); ui.close();
+            }
+        }
+    }
 }
 
 /// The speaker button and the sound's source (ControlView.swift :364). Laid out right to left.
@@ -2801,47 +2950,10 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect when reopened.
         ui.horizontal(|ui| {
             ui.label(format!("{}: {}", l(p, "同期", "Sync"), if p.sync { "Sync" } else { "No-Sync" }));
-            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() {
-                ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
-            }
+            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
         });
-        note(ui, l(p, "変えるのは「Sync 設定…」の窓だけ（ここは表示）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
-            "Change it only in the Sync Settings window (this is a display). In No-Sync this PC sends and hears nothing on the network and plays alone (default)."));
-        let id = egui::Id::new("sync_win");
-        if let Some((true, mut pick, mut armed)) = ui.data(|d| d.get_temp::<(bool, bool, bool)>(id)) {
-            let (mut open, mut close) = (true, false);
-            egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
-                ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
-                ui.horizontal(|ui| {
-                    if ui.selectable_label(!pick, "No-Sync").clicked() { pick = false; armed = false; }
-                    if ui.selectable_label(pick, "Sync").clicked() { pick = true; armed = false; }
-                });
-                ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
-                    "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
-                ui.add_space(4.0);
-                if pick == p.sync {
-                    ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
-                } else if !armed {
-                    if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
-                } else {
-                    ui.colored_label(egui::Color32::from_rgb(230, 150, 40), if pick {
-                        l(p, "Sync に変えます。この PC は同じネットワークの機器と自動でつながり、マスターの命令・素材・設定を受け付けます。共有ネットワークでは No-Sync のままに。",
-                            "Switch to Sync? This PC will connect to machines on the same network by itself and accept the master's commands, footage and settings. On shared networks stay on No-Sync.")
-                    } else {
-                        l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
-                    });
-                    ui.horizontal(|ui| {
-                        if ui.button(if pick { l(p, "Sync にする（開き直すと効く）", "Switch to Sync (on reopen)") } else { l(p, "No-Sync にする（開き直すと効く）", "Switch to No-Sync (on reopen)") }).clicked() {
-                            out.push(Action::SetSync(pick)); close = true;
-                        }
-                        if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
-                    });
-                }
-                ui.add_space(4.0);
-                ui.add(egui::Label::new(RichText::new(l(p, "合言葉は次の版で、この窓に追加されます。", "The passphrase will be added to this window in the next version.")).small().color(weak(ui))).wrap());
-            });
-            ui.data_mut(|d| if open && !close { d.insert_temp(id, (true, pick, armed)) } else { d.insert_temp(id, (false, pick, false)) });
-        }
+        note(ui, l(p, "変えるのは、メニューバーの Sync ▸ Sync 設定…（ここのボタンも同じ窓を開く）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
+            "To change it: menu bar ▸ Sync ▸ Sync Settings… (this button opens the same window). In No-Sync this PC sends and hears nothing on the network and plays alone (default)."));
         let mut on = p.exhibit_master;
         if ui.checkbox(&mut on, l(p, "この PC を展示のマスターにする", "Make This PC the Exhibition Master")).changed() { out.push(Action::SetExhibitMaster(on)); }
         note(ui, l(p, "全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生します。",
