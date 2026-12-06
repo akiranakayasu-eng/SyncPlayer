@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
 - **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
 - **Seat edits from a follower:** adding, copying, renaming and deleting seats work on a follower too (ping `rq`): the master, whose show the followers copy, does it and sends the changed show back, so nothing is overwritten. A delete asks for confirmation on the follower. The master must be this version.
 - **Move a machine from a follower's Seat Map:** the ⇄ beside iPhone, iPad, Windows and boxes now also shows on a follower (when the master gives its device list); it asks the master (ping `mv`), which moves the machine through `sa` as before. Needs the master to be this version.
