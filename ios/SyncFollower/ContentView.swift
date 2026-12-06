@@ -88,6 +88,7 @@ struct ContentView: View {
     @ObservedObject var model: FollowerModel
     @State private var showInfo = true
     @State private var picking = false
+    @State private var showSync = false
     var body: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
@@ -116,6 +117,9 @@ struct ContentView: View {
                     Text(model.status).font(.headline)
                     Text(model.detail).font(.caption.monospacedDigit())
                     HStack {
+                        Button { showSync = true } label: {
+                            Label(FollowerModel.syncOn ? "Sync" : "No-Sync", systemImage: "arrow.triangle.2.circlepath")
+                        }
                         Menu {
                             ForEach(model.shows, id: \.self) { u in
                                 Button(u.deletingPathExtension().lastPathComponent) { model.openShow(u) }
@@ -207,6 +211,7 @@ struct ContentView: View {
         }
         .onTapGesture(count: 3) { showInfo.toggle(); model.listShown = showInfo }
         .statusBarHidden(true)
+        .sheet(isPresented: $showSync) { SyncSettingsView() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { r in
             if case .success(let u) = r { model.importFolder(u) }
         }
