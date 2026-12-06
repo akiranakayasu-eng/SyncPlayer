@@ -619,6 +619,220 @@ class SequenceTests(unittest.TestCase):
             sb.subprocess.Popen, sb.Mpv._connect = real_popen, real_connect
 
 
+class ListMpv:
+    """The part of Mpv that GaplessPlayer uses: a list of one movie over and over, playing on a fake
+    clock. `time_pos` is the last new picture and the moment it came, as mpv's property events give."""
+
+    def __init__(self, clock, length, fps=24.0, drift=1.0):
+        self.c, self.length, self.fps, self.drift = clock, length, fps, drift
+        self.v0, self.t0, self.paused, self.speed = 0.0, clock.now(), True, 1.0
+        self.moved = clock.now()          # when the picture last changed while standing
+        self.jump = 0.0                   # the picture is this far on as soon as it is unpaused
+        self.path, self.alive, self.commands = "/x/repeat.ffconcat", True, []
+        self.frozen = None
+        self.told = None
+
+    def raw(self):
+        return self.v0 + (0.0 if self.paused else (self.c.now() - self.t0) * self.speed * self.drift)
+
+    @property
+    def time_pos(self):
+        if self.told == "none":
+            return None
+        if self.frozen is not None:
+            return self.frozen
+        v = self.raw()
+        pts = int(v * self.fps + 1e-6) / self.fps
+        at = self.moved if self.paused else self.c.now() - max(0.0, v - pts) / (self.speed * self.drift)
+        return (max(at, self.moved), pts)
+
+    @time_pos.setter
+    def time_pos(self, value):
+        pass
+
+    def get(self, prop):
+        return {"time-pos": self.raw(), "duration": self.length * 100, "container-fps": self.fps,
+                "path": self.path}.get(prop)
+
+    def set(self, prop, val):
+        self.v0, self.t0 = self.raw(), self.c.now()
+        if prop == "pause":
+            if self.paused and not val:
+                self.v0 += self.jump
+            self.paused, self.moved = bool(val), self.c.now()
+        elif prop == "speed":
+            self.speed = float(val)
+
+    def command(self, *cmd, timeout=2.0):
+        self.commands.append(cmd)
+        if cmd[0] == "seek":
+            self.v0, self.t0, self.moved = float(cmd[1]), self.c.now(), self.c.now() + 1e-6
+        elif cmd[0] == "loadfile":
+            self.path, self.v0, self.t0 = cmd[1], 0.0, self.c.now()
+
+
+class GaplessTests(unittest.TestCase):
+    def player(self, length=4.05, **kw):
+        c = Clock()
+        m = ListMpv(c, length, **kw)
+        return c, m, sb.GaplessPlayer(m, "/x/a.mp4", "/x/repeat.ffconcat", length, 100, now=c.now)
+
+    def test_the_list_is_the_movie_over_and_over_with_its_length(self):
+        with tempfile.TemporaryDirectory() as d:
+            listing = os.path.join(d, "r.ffconcat")
+            n = sb.write_repeats(listing, "/x/it's a movie.mp4", 4.05)
+            with open(listing, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            self.assertEqual(n, 10000)
+            self.assertEqual(lines[0], "ffconcat version 1.0")
+            self.assertEqual(lines[1:3], ["file '/x/it'\\''s a movie.mp4'", "duration 4.050000"])
+            self.assertEqual(len(lines), 1 + 2 * n)
+            self.assertEqual(sb.write_repeats(listing, "/x/a.mp4", 600.0), 144)     # a day of a long one
+            self.assertEqual(sb.write_repeats(listing, "/x/a.mp4", 100000.0), 2)
+            with self.assertRaises(ValueError):
+                sb.write_repeats(listing, "/x/a\nb.mp4", 4.0)
+
+    def test_the_position_comes_from_the_moment_of_a_new_picture(self):
+        c, m, p = self.player()
+        c.sleep(1)
+        p.set_paused(False)
+        c.sleep(1.01)                                   # 10 ms after... the picture at 1.0 s
+        self.assertAlmostEqual(p.position(), 1.01, places=3)    # not the whole picture (1.0)
+        c.sleep(4.05)                                   # in the second repeat
+        self.assertAlmostEqual(p.position(), 1.01, places=3)
+
+    def test_a_report_from_before_a_seek_is_not_used(self):
+        c, m, p = self.player()
+        p.set_paused(False)
+        c.sleep(1)
+        m.frozen = m.time_pos
+        p.seek(2.0)
+        c.sleep(0.5)
+        self.assertIsNone(p.position())
+        c.sleep(1.0)                                    # still nothing new: it counts as standing still
+        self.assertAlmostEqual(p.position(), m.frozen[1])
+
+    def test_a_picture_that_stands_still_falls_behind(self):
+        c, m, p = self.player()
+        p.set_paused(False)
+        c.sleep(2)
+        m.frozen = m.time_pos
+        c.sleep(0.1)
+        self.assertAlmostEqual(p.position(), m.frozen[1] + 0.1, places=3)    # carried forward
+        c.sleep(2)
+        self.assertAlmostEqual(p.position(), m.frozen[1])
+
+    def test_a_seek_goes_to_the_nearest_repeat(self):
+        c, m, p = self.player()
+        p.set_paused(True)
+        p.seek(1.0)
+        self.assertAlmostEqual(m.commands[-1][1], 1.0)
+        p.seek(10 * 4.05 + 0.01)                        # (beyond the length: as asked)
+        m.v0 = 10 * 4.05 + 0.01                         # just gone over into the eleventh repeat
+        p.seek(4.049)                                   # hold the last frame: the repeat before,
+        last = 4.05 - 1.5 / 24                          # and not past its last picture (4.0 s)
+        self.assertAlmostEqual(m.commands[-1][1], 9 * 4.05 + last)
+        m.v0 = 9 * 4.05 + 4.049
+        p.seek(0.0)                                     # and on to the next one's start
+        self.assertAlmostEqual(m.commands[-1][1], 10 * 4.05)
+        m.v0 = 98 * 4.05 + 1.0                          # near the end of the list: from its start
+        p.seek(1.0)
+        self.assertAlmostEqual(m.commands[-1][1], 1.0)
+        p.video_end = 3.0                               # the sound goes on after the picture
+        p.seek(4.049)
+        self.assertAlmostEqual(m.commands[-1][1] % 4.05, 3.0 - 1.5 / 24)
+
+    def test_the_start_after_a_held_frame_is_learned(self):
+        c, m, p = self.player()
+        m.jump = 0.040
+        tl = make(c, 4.05, sb.Schedule(1, True, c.now(), 0.0, cycle=6.0))
+        ctl = sb.Controller(tl, p, now=c.now, sleep=c.sleep, seam=False)
+        errs = []
+        for loop in range(1, 8):
+            run(ctl, c, 1000.0 + 6.0 * loop + 1.0 - c.now())
+            errs.append(m.raw() % 4.05 - tl.loop_position(c.now()))
+        self.assertGreater(errs[0], 0.02)
+        self.assertLess(abs(errs[-1]), 0.012)
+
+    def test_the_controller_goes_round_without_a_restart(self):
+        c, m, p = self.player(drift=1.0003)
+        tl = make(c, 4.05, sb.Schedule(1, True, c.now(), 0.0))
+        ctl = sb.Controller(tl, p, now=c.now, sleep=c.sleep, seam=False)
+        run(ctl, c, 3)
+        errs = []
+        for _ in range(800):                            # 40 s: about ten loops
+            ctl.tick()
+            c.sleep(sb.Controller.TICK)
+            e = (m.raw() - tl.loop_position(c.now()) + 4.05 / 2) % 4.05 - 4.05 / 2
+            errs.append(abs(e))
+        self.assertEqual(ctl.stats.restarts, 1)
+        self.assertLess(max(errs), 0.008)
+        self.assertEqual(sum(1 for x in m.commands if x[0] == "seek"), 1)
+
+    def test_a_longer_common_loop_holds_the_last_frame(self):
+        c, m, p = self.player()
+        tl = make(c, 4.05, sb.Schedule(1, True, c.now(), 0.0, cycle=6.0))
+        ctl = sb.Controller(tl, p, now=c.now, sleep=c.sleep, seam=False)
+        for loop in range(3):
+            run(ctl, c, 1000.0 + 6.0 * loop + 5.0 - c.now())
+            self.assertTrue(p.paused())
+            self.assertGreater(m.raw() % 4.05, 3.9)
+            run(ctl, c, 1000.0 + 6.0 * loop + 7.0 - c.now())
+            self.assertFalse(p.paused())
+            self.assertAlmostEqual(m.raw() % 4.05, tl.loop_position(c.now()), delta=0.01)
+
+    def test_a_replaced_movie_is_listed_again(self):
+        with tempfile.TemporaryDirectory() as d:
+            movie = os.path.join(d, "a.mp4")
+            m = ListMpv(Clock(), 4.0)
+            p = sb.GaplessPlayer(m, movie, os.path.join(d, "repeat.ffconcat"), 4.0, 100)
+            real = sb.probe_duration
+            sb.probe_duration = lambda path: 5.0
+            try:
+                self.assertEqual(p.reload(), 5.0)
+                self.assertEqual(p.reload(), 5.0)
+            finally:
+                sb.probe_duration = real
+            self.assertEqual((p.length, p.duration()), (5.0, 5.0))
+            self.assertTrue(m.path.endswith("repeat.ffconcat.2"), m.path)
+            with open(m.path, encoding="utf-8") as f:
+                self.assertIn("duration 5.000000", f.read())
+
+    def test_without_a_length_the_movie_is_looped_by_mpv_itself(self):
+        real = sb.probe_duration
+        sb.probe_duration = lambda path: None
+        try:
+            self.assertIsNone(sb.open_gapless({}, "/x/a.mp4", "/x"))
+        finally:
+            sb.probe_duration = real
+
+    def test_mpvs_reports_of_new_pictures_are_kept(self):
+        ours, theirs = socket.socketpair()
+        real_popen, real_connect = sb.subprocess.Popen, sb.Mpv._connect
+        sb.subprocess.Popen = lambda args, **kw: None
+        sb.Mpv._connect = lambda self: ours
+        try:
+            m = sb.Mpv("/x/a.mp4", mpv_args=[], audio=False, loop_file=True)
+        finally:
+            sb.subprocess.Popen, sb.Mpv._connect = real_popen, real_connect
+        before = sb.host_now()
+        theirs.sendall(b'{"event":"property-change","id":1,"name":"time-pos","data":1.25}\n'
+                       b'{"event":"property-change","id":1,"name":"time-pos"}\n')
+        for _ in range(200):
+            if m.time_pos:
+                break
+            time.sleep(0.01)
+        self.assertEqual(m.time_pos[1], 1.25)
+        self.assertGreaterEqual(m.time_pos[0], before)
+        theirs.close()
+        ours.close()
+
+    def test_the_options(self):
+        self.assertTrue(sb.merged(sb.parse_args([]), {})["gapless"])
+        self.assertFalse(sb.merged(sb.parse_args(["--no-gapless"]), {})["gapless"])
+        self.assertFalse(sb.merged(sb.parse_args([]), {"gapless": False})["gapless"])
+
+
 class MessageTests(unittest.TestCase):
     def test_schedule_without_cycle_leaves_it_out(self):
         d = sb.Schedule(3, True, 1.5, 2.0).to_json()
