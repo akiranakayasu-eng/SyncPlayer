@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Several sounds per seat (Mac):** the top bar's "Audio" opens a list of sound rows. Each row sets its own movie, volume, output device and mute (e.g. sound A at 80% to speaker 1, sound B at 50% to speaker 2); "Add a sound" and − change the rows. Only movies on the seat's layers play. The list is saved with the seat and travels with the show (the first row is also written to the old single-sound fields for older versions). Devices are per machine, so a PC without that output uses its default. Windows, iOS and the box still play one sound.
 - **Resize the Screens list:** drag the line under the Screens list up or down (it turns blue; double-click goes back to automatic). The height is kept, like the Layers and Footage lists.
 - **Send / Gather brings the Screens to the front:** after "Send to Display" or "Gather All Screens on Display", the moved Screens' windows are put in front of other windows.
 - **iOS: layers drawn on the GPU like the Mac (view only):** position / scale / rotation, crop, feather, mask image, Slice, corner pin, mesh warp and the Screen's edge blend, several layers at once. Used only when a layer or the Screen needs it; plain shows keep the old player.
@@ -114,6 +115,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **音声を複数に（Mac）:** 上のバーの「音声」を押すと、音の行の一覧が開く。行ごとに映像・音量・出力先・ミュートを決められ（例: 音 A はスピーカー 1 に 80%、音 B はスピーカー 2 に 50%）、「音を足す」と − で増減する。音が出るのは、その Seat の Layer にある映像だけ。一覧は Seat の保存に入り、ショーと一緒にほかの機器へ届く（古い版のために、最初の行は従来の項目にも書く）。出力先は機器ごとの ID なので、その機器が無い PC では標準の出力になる。Windows・iOS・箱はまだ 1 つの音だけ。
 - **iOS: レイヤーを Mac と同じく GPU で描く（表示のみ）:** 位置・拡大・回転、切り抜き、ぼかし、マスク画像、Slice、四隅、メッシュ、Screen のエッジブレンド、複数レイヤー同時。レイヤーか Screen が必要とするときだけ使い、通常のショーは従来のプレーヤーのまま。
 
 - **Windows: 映像の窓の上のバーも色に合わせる:** 「ダーク」のとき、全画面でない映像の窓の上のバーも暗くなる（Windows 0.3.1 は操作の窓などだけだった）。
