@@ -6,6 +6,11 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Storage Location (Windows):** File ▸ Storage Location shows where this PC keeps the app's own files (backups, received shows and footage, practice files, new shows); Choose Folder… copies them to another folder (nothing deleted or overwritten), Show in Explorer, Use the Standard Location. Windows 版にもファイル ▸ 保存場所（フォルダを選ぶ・エクスプローラーで開く・標準の場所に戻す）。
+- **Menu bar (Windows):** the control window has a menu bar under its title bar with the Mac's menus (File, Edit, View, Screens, Sync, Help), including Open Recent Show, Gather All Screens on Display and Sync ▸ Sync Settings…. Windows 版の操作の窓のタイトルバーの下に、Mac と同じメニューバー（ファイル・編集・表示・Screens・Sync・ヘルプ）。「すべての Screen をディスプレイに集める」と「Sync ▸ Sync 設定…」も入った。
+
 ### v0.4.3 (2026-12-06)
 
 - **iOS: Sync / No-Sync:** the app starts in No-Sync (no network port, no Bonjour, nothing sent or heard; plays alone as a master with no network). A button on the info panel shows the state and opens Sync Settings (choose, "Change…", confirm; effective when the app is reopened). iOS の Sync / No-Sync: 標準は No-Sync（ポートも Bonjour も開かず、何も送らず・聞かず、単独で再生）。情報パネルのボタンで今の状態を見て、Sync 設定の画面で（選ぶ → 変更する… → 確認）変える。開き直すと効く。

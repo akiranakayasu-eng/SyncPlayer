@@ -185,7 +185,7 @@ pub fn check_list(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
 const COLORS: [&str; 4] = ["0xCC4040", "0x338C4D", "0x3859BF", "0xBF9926"];
 const SIZE: (u32, u32) = (640, 360);
 
-pub fn practice_folder() -> Option<PathBuf> { std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("practice")) }
+pub fn practice_folder() -> Option<PathBuf> { Some(crate::storage::base().join("practice")) }
 
 /// Black with a white ellipse: the movie shows only inside it.
 fn write_mask(to: &Path) -> Result<(), String> {
