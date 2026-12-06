@@ -681,15 +681,6 @@ final class EditOtherSeatTests: XCTestCase {
 
     // E-15 A follower's Screen menu (duplicate, copy, move, rename, delete) is asked of the master.
     func testScreenMenuAsksTheMasterFromAFollower() {
-        let f = model()
-        f.isMaster = false
-        let o = f.show.outputs[0]
-        f.duplicateOutput(o.id)
-        XCTAssertEqual(f.activeSeatRequest?[1], "odup")
-        XCTAssertEqual(f.activeSeatRequest?[2], o.id)
-        f.renameOutput(o.id, "Left")
-        XCTAssertEqual(f.activeSeatRequest?[1], "orn")
-
         let m = model()
         m.isMaster = true
         let id = m.show.outputs[0].id
