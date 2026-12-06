@@ -2813,8 +2813,16 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
             egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
                 ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(!pick, "No-Sync").clicked() { pick = false; armed = false; }
-                    if ui.selectable_label(pick, "Sync").clicked() { pick = true; armed = false; }
+                    // The chosen one is a solid accent block with a check mark; the other is an outline (Akira 2026-12-06).
+                    for (is_sync, name) in [(false, "No-Sync"), (true, "Sync")] {
+                        let on = pick == is_sync;
+                        let accent = egui::Color32::from_rgb(0, 95, 215);
+                        let text = if on { RichText::new(format!("\u{2713} {name}")).strong().color(egui::Color32::WHITE) } else { RichText::new(name) };
+                        let b = egui::Button::new(text).min_size(egui::vec2(120.0, 30.0))
+                            .fill(if on { accent } else { egui::Color32::TRANSPARENT })
+                            .stroke(egui::Stroke::new(if on { 2.0 } else { 1.0 }, if on { accent } else { weak(ui) }));
+                        if ui.add(b).clicked() { pick = is_sync; armed = false; }
+                    }
                 });
                 ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
                     "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());

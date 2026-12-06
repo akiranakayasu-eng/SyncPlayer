@@ -66,6 +66,7 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 | `log` | 1 秒ごとにずれ・速さ・往復時間を出す（`journalctl -u syncbox -f` で見る） |
 | `seam` | mpv 自身のループの継ぎ目の補正（標準 true。繰り返しリストで再生しないときだけ使う） |
 | `gapless` | 映像 1 本は、同じ映像を並べたリストで切れ目なく繰り返す（標準 true。false で mpv 自身のループ） |
+| `sync` | `true`（Sync、標準）か `false`（No-Sync）。No-Sync は同期のポート（47800・47801・47802）も Bonjour も開かず、何も送らず・聞かず、映像を単独で再生する。起動引数 `--sync` / `--no-sync` が設定に勝つ |
 | `web` | 状態ページの番号（標準 8047。0 で出さない） |
 | `webFrame` | 状態ページに映像のコマを出せるようにする（標準 true） |
 | `shareDir` | マスターのとき、このフォルダのファイルを、フォロワーに配る（素材の配布。標準は配らない）。フォルダの直下のふつうのファイルだけ。`.` で始まるもの、`.part`、フォルダは配らない |
@@ -259,6 +260,7 @@ The table is for a Pi 5. A Pi 4 takes a 5.1V 3A USB-C supply (official 15W) and 
 | `log` | Print offset, speed and round-trip time every second (see with `journalctl -u syncbox -f`) |
 | `seam` | Correction at the loop seam of mpv's own loop (default true; used only when the movie is not played as a repeated list) |
 | `gapless` | One movie is played as a list of itself, without a stop at the loop point (default true; false uses mpv's own loop) |
+| `sync` | `true` (Sync, default) or `false` (No-Sync). No-Sync opens no sync port (47800, 47801, 47802) or Bonjour, sends and hears nothing, and plays the movie alone. The argument `--sync` / `--no-sync` beats the config file |
 | `web` | Port of the status page (default 8047; 0 turns it off) |
 | `webFrame` | Let the status page show movie frames (default true) |
 | `shareDir` | As master, hand the files of this folder to followers (default: no sharing). Only ordinary files directly in the folder; nothing starting with `.`, no `.part`, no folders |

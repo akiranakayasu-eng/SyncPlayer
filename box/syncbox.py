@@ -462,6 +462,17 @@ def make_report(*, name: str, file_label: str, seat, version: str,
 
 # ---------------------------------------------------------------- roles (Roles.swift)
 
+class Standalone:
+    """No-Sync (docs/design/sync-onoff-passphrase.md): no socket, no beacon, no master. The movie plays from 0 on this
+    box's own clock; nothing is opened, sent or heard on the network."""
+
+    def __init__(self, timeline: Timeline) -> None:
+        timeline.set(Schedule(int(time.time()), True, host_now(), 0.0), 0.0)
+
+    def stop(self) -> None:
+        pass
+
+
 class Master:
     """Owns the schedule, answers clock pings, announces the schedule every 0.2 s."""
 
@@ -2070,7 +2081,8 @@ def box_status(*, name: str, label: str, node, timeline: Timeline, stats: Contro
     s, _, dur = timeline.snapshot()
     pos = timeline.loop_position(host_now())
     d = {"name": name, "version": VERSION, "movie": label,
-         "role": "follower" if isinstance(node, Follower) else "master",
+         "role": "follower" if isinstance(node, Follower) else "standalone" if isinstance(node, Standalone) else "master",
+         "sync": not isinstance(node, Standalone),
          "playing": bool(s is not None and s.playing),
          "position": pos, "loop": timeline.period(s, dur) if dur > 0 else None,
          "meanMs": stats.mean * 1000, "errorMs": stats.error * 1000, "speed": stats.speed,
@@ -2199,6 +2211,10 @@ def parse_args(argv=None):
     p.add_argument("--fetch-all", action="store_true", help="follower: take every file the master lists")
     p.add_argument("--mode", help="screen mode: auto (default), preferred, or a mode such as 1920x1080@60")
     p.add_argument("--seat", help="the seat this box is, when the show has several (shown on the Macs)")
+    p.add_argument("--sync", dest="sync", action="store_true", default=None,
+                   help="Sync: take part in sync (the default)")
+    p.add_argument("--no-sync", dest="sync", action="store_false",
+                   help="No-Sync: open no sync port, send and hear nothing, play the movie alone")
     p.add_argument("--web", type=int, default=None, help="status page port (default 8047; 0: off)")
     p.add_argument("--no-web-frame", action="store_true", help="no picture on the status page")
     p.add_argument("--version", action="version", version=VERSION)
@@ -2213,6 +2229,7 @@ def merged(args, cfg: dict) -> dict:
         "movie": pick("movie", args.movie),
         "sequence": [x for x in (args.sequence.split(",") if args.sequence else cfg.get("sequence", [])) if x],
         "role": role,
+        "sync": args.sync if args.sync is not None else cfg.get("sync", True) is not False,
         "name": pick("name", args.name, socket.gethostname()),
         "broadcast": pick("broadcast", args.broadcast, DEFAULT_BROADCAST),
         "to": pick("to", args.to, []),
@@ -2350,6 +2367,11 @@ def main(argv=None) -> int:
         playing = bool(s is not None and off is not None and s.playing)
         return ((ctl.stats.mean * 1000 if ctl is not None and playing else None), bool(mpv.alive))
 
+    # No-Sync: nothing is shared or fetched, no Bonjour question is asked, no socket is opened.
+    if not o["sync"]:
+        o["shareDir"], o["fetch"] = None, False
+        log("No-Sync: nothing is opened, sent or heard on the network; the movie plays alone")
+
     # Footage sharing: a master hands out the files of its share folder; a follower takes its movie.
     store = fsrv = fetcher = None
     if o["shareDir"]:
@@ -2413,7 +2435,9 @@ def main(argv=None) -> int:
                                 report=report, name=o["name"], broadcast=o["broadcast"])
         log("now a follower")
 
-    if o["role"] == "master":
+    if not o["sync"]:
+        role["node"] = Standalone(timeline)
+    elif o["role"] == "master":
         role["node"] = start_master()
         if o["autoplay"]:
             time.sleep(0.3)
@@ -2472,8 +2496,9 @@ def main(argv=None) -> int:
     web = None
     watch_bonjour = None
     if o["web"]:
-        watch_bonjour = BonjourWatch()
-        threading.Thread(target=watch_bonjour.loop, args=(stop,), daemon=True, name="bonjour").start()
+        if o["sync"]:
+            watch_bonjour = BonjourWatch()
+            threading.Thread(target=watch_bonjour.loop, args=(stop,), daemon=True, name="bonjour").start()
         try:
             frames = (statuspage.Frames(lambda path: grab_frame(mpv, path), mpv.dir)
                       if o["webFrame"] else None)

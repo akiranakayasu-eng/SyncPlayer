@@ -1,6 +1,7 @@
 {
   "movie": "movie.mp4",
   "role": "follower",
+  "sync": true,
   "name": "box-1",
   "autoplay": true,
   "audio": false,

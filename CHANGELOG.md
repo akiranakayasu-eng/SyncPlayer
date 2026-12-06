@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Pi box: Sync / No-Sync (`sync`, `--sync` / `--no-sync`):** `"sync": false` (No-Sync) opens no sync port, sends and hears nothing, asks no Bonjour question, shares and fetches nothing, and plays the movie alone from 0; default `true` (Sync) as before. The status page shows `"role": "standalone"`, `"sync": false`. 箱の Sync / No-Sync: `sync` を false にすると、同期のポートを開かず、何も送らず・聞かず、Bonjour も素材の配信・取得もせず、映像を単独で再生する。標準は true（Sync）のまま。
 - **Sync / No-Sync (Mac and Windows):** Sync is now either Sync or No-Sync, and the default is No-Sync: nothing is opened, sent or heard on the network and the machine plays alone. It is changed only in a settings window with a confirmation (Mac: menu bar ▸ Sync ▸ Sync Settings…; Windows: Setup ▸ Sync Settings…, effective after reopening); the other screens only show the state. `--sync on|off` sets it for one launch; `--master` / `--follower` count as Sync. Existing exhibitions: switch each machine to Sync once. 同期は Sync / No-Sync の 2 状態になり、標準は No-Sync（ネットワークに何も出さず、何も聞かず、その機器だけで再生）。変えるのは確認つきの設定窓だけ（Mac はメニューバーの Sync ▸ Sync 設定…、Windows は Setup の Sync 設定…で、開き直すと効く）。ほかの画面は状態の表示だけ。既存の展示は、各機で 1 回 Sync にする。合言葉は次の版。Design: docs/design/sync-onoff-passphrase.md.
 
 ### v0.4.2 (2026-12-06)

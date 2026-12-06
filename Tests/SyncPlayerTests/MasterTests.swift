@@ -39,9 +39,19 @@ final class MasterTests: XCTestCase {
         XCTAssertFalse(m.networked)
         XCTAssertTrue(m.peers.isEmpty)
         // An exclusive bind (no SO_REUSEPORT) fails if the master held the port.
-        let a = try UDPSocket(port: Ports.clock)
-        let b = try UDPSocket(port: Ports.beacon)
-        a.close(); b.close()
+        // The previous test's master gives its ports back asynchronously: retry for up to 2 s.
+        let until = Date().addingTimeInterval(2)
+        var bound = false
+        while !bound {
+            do {
+                let a = try UDPSocket(port: Ports.clock)
+                let b = try UDPSocket(port: Ports.beacon)
+                a.close(); b.close()
+                bound = true
+            } catch let e as NSError where e.code == Int(EADDRINUSE) && Date() < until {
+                Thread.sleep(forTimeInterval: 0.05)
+            }
+        }
         m.play()
         XCTAssertTrue(m.schedule.playing)
         XCTAssertEqual(clock.schedule, m.schedule, "the player still gets every schedule")
