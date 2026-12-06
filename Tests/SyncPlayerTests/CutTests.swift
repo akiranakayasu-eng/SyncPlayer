@@ -679,6 +679,21 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.show.outputs[0].id, o.id, "the original stays")
     }
 
+    // E-15 A follower's Screen menu (duplicate, copy, move, rename, delete) is asked of the master.
+    func testScreenMenuAsksTheMasterFromAFollower() {
+        let m = model()
+        m.isMaster = true
+        let id = m.show.outputs[0].id
+        let n = m.show.outputs.count
+        func peer(_ r: [String]) -> Master.Peer { Master.Peer(name: "pro", ver: "1", err: nil, warn: nil, file: nil, seatReq: r, at: 0) }
+        m.followSeatRequests([peer(["a1", "odup", id, ""])])
+        XCTAssertEqual(m.show.outputs.count, n + 1)
+        m.followSeatRequests([peer(["a2", "orn", id, "Left"])])
+        XCTAssertEqual(m.show.outputs[0].name, "Left")
+        m.followSeatRequests([peer(["a3", "odel", m.show.outputs[1].id, ""])])
+        XCTAssertEqual(m.show.outputs.count, n)
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()

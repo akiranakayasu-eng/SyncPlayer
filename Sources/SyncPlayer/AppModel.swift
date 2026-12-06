@@ -819,6 +819,10 @@ final class AppModel: ObservableObject {
             case "dup": if let st { duplicateSeat(st.id) }
             case "ren": if let st { renameSeat(st.id, r[3]) }
             case "del": if let st { deleteSeat(st.id, confirmed: true) }
+            case "omv": moveOutput(r[2], toSeat: r[3])
+            case "odup": duplicateOutput(r[2], toSeat: r[3].isEmpty ? nil : r[3])
+            case "odel": deleteOutputAnywhere(r[2])
+            case "orn": renameOutput(r[2], r[3])
             default: break
             }
         }
@@ -964,9 +968,9 @@ final class AppModel: ObservableObject {
     /// Master only: a screen (with its layers and adjustments) goes from this Mac's seat to another seat,
     /// so one show built on one Mac can be shared out: some screens stay, the rest go to the other PC (Akira 2026-12-04).
     func moveOutput(_ outputID: String, toSeat seatID: String) {
-        guard isMaster else { notify(L("Screen を別の Seat へ移せるのはマスターの Mac だけ", "Only the master can move a screen to another seat")); return }
-        guard seatID != show.seatID, let to = show.seats.firstIndex(where: { $0.id == seatID }),
-              let from = show.seats.firstIndex(where: { $0.id == show.seatID }),
+        guard isMaster else { askMasterSeat("omv", seat: outputID, arg: seatID, what: L("Screen を別の Seat へ移す", "move a screen to another seat")); return }
+        guard let to = show.seats.firstIndex(where: { $0.id == seatID }),
+              let from = show.seats.firstIndex(where: { $0.outputs.contains { $0.id == outputID } }), from != to,
               let o = show.seats[from].outputs.firstIndex(where: { $0.id == outputID }) else { return }
         guard show.seats[from].outputs.count > 1 else { notify(L("Seat には Screen が 1 つ以上要ります", "A seat needs at least one screen")); return }
         var s = show
@@ -980,8 +984,8 @@ final class AppModel: ObservableObject {
     /// A copy of a screen (with its layers, folders and Slices) in this Mac's seat (toSeat nil) or another seat; the
     /// original stays. The copy gets new ids (a Slice id is unique in the whole show) and sits next to the original.
     func duplicateOutput(_ outputID: String, toSeat seatID: String? = nil) {
-        guard isMaster else { notify(L("Screen を複製できるのはマスターの Mac だけ", "Only the master can duplicate a screen")); return }
-        guard let from = show.seats.firstIndex(where: { $0.id == show.seatID }),
+        guard isMaster else { askMasterSeat("odup", seat: outputID, arg: seatID ?? "", what: L("Screen を複製", "duplicate a screen")); return }
+        guard let from = show.seats.firstIndex(where: { $0.outputs.contains { $0.id == outputID } }),
               let o = show.seats[from].outputs.firstIndex(where: { $0.id == outputID }) else { return }
         let to = seatID.flatMap { id in show.seats.firstIndex(where: { $0.id == id }) } ?? from
         var s = show
@@ -1007,7 +1011,7 @@ final class AppModel: ObservableObject {
         while names.contains(c.name) { c.name = base + " \(n)"; n += 1 }
         if to == from { s.seats[to].outputs.insert(c, at: o + 1) } else { s.seats[to].outputs.append(c) }
         show = s
-        if to == from { selectedOutput = c.id }
+        if to == from, s.seats[from].id == show.seatID { selectedOutput = c.id }
         notify(L("Screen「\(base)」を複製して「\(c.name)」にしました（Seat「\(s.seats[to].name)」。⌘Z で戻せます）", "Duplicated screen “\(base)” as “\(c.name)” (seat “\(s.seats[to].name)”; ⌘Z undoes)"))
     }
 
@@ -1698,8 +1702,24 @@ final class AppModel: ObservableObject {
         let name = show.outputs[o].name, oid = show.outputs[o].id
         guard confirm(L("Screen「\(name)」を消しますか？", "Delete screen “\(name)”?"), L("この Screen のレイヤーと、その調整（四隅・メッシュなど）も消えます（⌘Z で戻せます）。", "Its layers and their adjustments (corners, mesh…) are deleted too (⌘Z brings them back)."), ok: L("消す", "Delete"), skip: .output),
               show.outputs.count > 1, let o2 = show.outputs.firstIndex(where: { $0.id == oid }) else { return }
+        guard isMaster else { askMasterSeat("odel", seat: oid, what: L("Screen「\(name)」を消す", "delete screen “\(name)”")); return }
         show.outputs.remove(at: o2)
         notify(L("Screen「\(name)」を消しました", "Deleted screen “\(name)”"))
+    }
+    /// Delete a screen wherever it is (a follower's request, already confirmed there).
+    func deleteOutputAnywhere(_ oid: String) {
+        guard let si = show.seats.firstIndex(where: { $0.outputs.contains { $0.id == oid } }), show.seats[si].outputs.count > 1 else { return }
+        show.seats[si].outputs.removeAll { $0.id == oid }
+        notify(L("Screen を消しました（フォロワーの頼み）", "Deleted a screen (asked by a follower)"))
+    }
+    /// Rename a screen; a follower asks the master.
+    func renameOutput(_ oid: String, _ name: String) {
+        let t = name.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return }
+        guard isMaster else { askMasterSeat("orn", seat: oid, arg: t, what: L("Screen を「\(t)」に改名", "rename a screen to “\(t)”")); return }
+        guard let si = show.seats.firstIndex(where: { $0.outputs.contains { $0.id == oid } }),
+              let i = show.seats[si].outputs.firstIndex(where: { $0.id == oid }), show.seats[si].outputs[i].name != t else { return }
+        show.seats[si].outputs[i].name = t
     }
 
     func selectNextOutput() {

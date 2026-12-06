@@ -13,7 +13,7 @@ struct ScreensPanel: View {
         let t = renameText.trimmingCharacters(in: .whitespaces)
         renamingOutput = nil
         if !t.isEmpty, let i = model.editOutputs.firstIndex(where: { $0.id == id }), model.editOutputs[i].name != t {
-            model.editOutputs[i].name = t
+            model.renameOutput(id, t)
         }
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
@@ -105,10 +105,8 @@ struct ScreensPanel: View {
                 .contextMenu {
                     if !model.isViewingOtherSeat {
                     Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                    if model.isMaster {
                         Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
-                    }
-                    if model.isMaster, model.show.seats.count > 1 {
+                    if model.show.seats.count > 1 {
                         if model.show.outputs.count > 1 {
                             Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
                                 ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
