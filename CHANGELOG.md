@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Sync ON/OFF (Windows):** No-Sync by default (nothing sent or heard on the network, this PC plays alone, no firewall prompt); only Setup → "Sync Settings…" changes it, after reopening; existing installations must be set to Sync once on each machine; `--master` / `--follower` count as Sync. 同期は Sync / No-Sync（標準は No-Sync、変えるのは Setup の「Sync 設定…」、開き直すと効く。今までの展示の機械は各機で 1 回 Sync にする。`--master` / `--follower` で起動すると Sync）。
 - **Sync ON/OFF (Mac):** a new Menu bar "Sync ▸ Sync Settings…" changes Sync / No-Sync (No-Sync by default, a confirmation on every change; the screens only show the state; `--sync on|off`; `--master`/`--follower` count as on). Off: no port is opened, no Bonjour, nothing sent or heard, this Mac plays alone. 同期は Sync / No-Sync（標準は No-Sync、メニューバーの Sync ▸ Sync 設定… で確認つきで変える）。No-Sync のときはネットワークに何も出さず、何も聞かず、この Mac だけで再生する。Design: docs/design/sync-onoff-passphrase.md.
 
 ### v0.4.2 (2026-12-06)
