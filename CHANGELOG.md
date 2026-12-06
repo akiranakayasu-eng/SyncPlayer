@@ -6,6 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
+
 ### v0.4.1 (2026-12-06)
 
 - **Screen menu on a follower:** Duplicate Screen, Copy to Seat, Move to Seat, Rename and Delete in the Screens list also work on a follower: it asks the master (ping `rq`, ops `odup` `omv` `orn` `odel`), which does it and sends the changed show back. Delete asks for confirmation on the follower.
@@ -99,6 +103,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## 未リリース
+
+- **Windows: 映像の窓の上のバーも色に合わせる:** 「ダーク」のとき、全画面でない映像の窓の上のバーも暗くなる（Windows 0.3.1 は操作の窓などだけだった）。
 
 ## v0.4.1（2026-12-06）
 

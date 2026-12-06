@@ -1175,6 +1175,8 @@ impl ApplicationHandler for App {
         self.step();
         if self.windows_dirty { self.sync_windows(el); }
         if self.gpu.is_some() { self.watch_displays(el); }
+        let theme = self.prefs.theme;
+        for w in &mut self.wins { w.follow_theme(theme); }
         if self.dirty { for w in &self.wins { w.window.request_redraw(); } }
         if self.want_seat_map { self.show_seat_map(el); }
         if self.want_collect { self.show_collect(el); }
