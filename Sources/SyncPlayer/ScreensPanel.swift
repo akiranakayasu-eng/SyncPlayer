@@ -5,6 +5,8 @@ import AppKit
 /// Preview with Seat Map and Debug (Akira 2026-12-04; it was in the left column).
 struct ScreensPanel: View {
     @ObservedObject var model: AppModel
+    @AppStorage("ui.h.screens") private var hScreens: Double = 0
+    private var screensAuto: CGFloat { CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 16 }
     @State private var renamingOutput: String?
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
@@ -150,7 +152,7 @@ struct ScreensPanel: View {
                 outputRow(o)
             }
         }
-        .frame(height: CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 16)
+        .frame(height: hScreens > 0 ? CGFloat(hScreens) : screensAuto)
         .scrollContentBackground(.hidden)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
         ListBar {
@@ -159,6 +161,7 @@ struct ScreensPanel: View {
             IconButton("minus", L("選んだ Screen を消す", "Delete the selected screen")) { model.removeOutput() }
                 .disabled(model.isViewingOtherSeat)
         }
+        HeightHandle(height: $hScreens, auto: screensAuto, range: 60...900)
         if model.selectedOutputConfig != nil && !model.isViewingOtherSeat {
             Picker("", selection: model.outputBinding(\.screen, 0)) {
                 ForEach(screenChoices, id: \.self) { i in
