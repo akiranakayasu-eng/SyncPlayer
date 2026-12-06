@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Text on the orange selection:** the "can't open" mark, the layer-number badge and the Display text of a selected Screen row use the dark selection text colour instead of red, white or grey.
 - **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
 - **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
 

@@ -416,7 +416,7 @@ struct SelectedLayerHeader: View {
                 SeatTag(model: model)
                 Text("\(o.layers.count - ix.l)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundColor(.white)
+                    .foregroundColor(Color(nsColor: UIColors.selectText))
                     .frame(minWidth: 26, minHeight: 26)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.accentColor))
                 VStack(alignment: .leading, spacing: 0) {
@@ -1197,7 +1197,7 @@ struct Sidebar: View {
     @ViewBuilder private func clipRow(_ c: Clip, inFolder: Bool) -> some View {
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
-                                Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor(.red)
+                                Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor((model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) ? Color(nsColor: UIColors.selectText) : Color.red)
                                     .warningHelp("can't open")
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
