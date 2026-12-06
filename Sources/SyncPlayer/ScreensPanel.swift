@@ -23,6 +23,97 @@ struct ScreensPanel: View {
         return Array(0..<n)
     }
 
+    /// Right-click: send this Screen to a display, or gather every Screen of the seat on one display.
+    @ViewBuilder private func displayMenus(_ o: OutputConfig) -> some View {
+        let n = max(model.screenShort.count, 1)
+        Menu(L("このディスプレイへ移動", "Send to Display")) {
+            ForEach(0..<n, id: \.self) { i in
+                Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)")) { model.sendOutputs([o.id], toDisplay: i) }
+            }
+        }
+        Menu(L("すべての Screen をディスプレイに集める", "Gather All Screens on Display")) {
+            ForEach(0..<n, id: \.self) { i in
+                Button(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)") { model.sendOutputs(toDisplay: i) }
+            }
+        }
+    }
+
+    @ViewBuilder private func outputRow(_ o: OutputConfig) -> some View {
+        HStack {
+            ScreenThumb(output: o, clips: model.show.clips, width: 40)
+            // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
+            if renamingOutput == o.id {
+                TextField("", text: $renameText)
+                    .focused($renameFocused)
+                    .onSubmit { finishRename(o.id) }
+                    .onExitCommand { renamingOutput = nil }
+                    .onChange(of: renameFocused) { f in if !f && renamingOutput == o.id { if FieldEsc.recent { renamingOutput = nil } else { finishRename(o.id) } } }
+                    .onAppear { renameFocused = true }
+            } else {
+                Text(o.name).lineLimit(1).truncationMode(.tail)
+                    .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
+                    .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
+                    .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+            }
+            // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
+            let boxes = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
+                && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id == o.id }.map(\.name) : []
+            if !boxes.isEmpty {
+                Text(boxes.joined(separator: ", ")).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                    .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
+                    .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
+            }
+            // Same Seat's one-screen devices playing another Screen: press to send that device to this Screen.
+            let others = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
+                && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id != o.id }.map(\.name) : []
+            ForEach(others, id: \.self) { dev in
+                Button { model.assignScreen(machine: dev, screen: o) } label: {
+                    Text(L("← \(dev)", "← \(dev)")).font(.system(size: 10, weight: .bold)).lineLimit(1)
+                        .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+                .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
+            }
+            Spacer()
+            Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
+                .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+        }
+        .frame(height: 30)
+        .listRowInsets(EdgeInsets(top: 3, bottom: 3, leading: 8, trailing: 8))
+        .tag(Optional(o.id))
+        // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
+        .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
+        .contextMenu {
+            if !model.isViewingOtherSeat {
+            Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
+                Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
+            if model.show.seats.count > 1 {
+                if model.show.outputs.count > 1 {
+                    Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                        ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                            Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
+                        }
+                    }
+                }
+                Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
+                    ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                        Button(model.seatMenuTitle(st)) { model.duplicateOutput(o.id, toSeat: st.id) }
+                    }
+                }
+            }
+            Divider()
+            displayMenus(o)
+            Divider()
+            Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
+                .disabled(model.show.outputs.count < 2)
+            }
+        }
+    }
+
     var body: some View {
         ScrollView { content }
     }
@@ -55,77 +146,7 @@ struct ScreensPanel: View {
         }
         List {
             ForEach(model.viewSeatOutputs) { o in
-                HStack {
-                    ScreenThumb(output: o, clips: model.show.clips, width: 40)
-                    // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
-                    if renamingOutput == o.id {
-                        TextField("", text: $renameText)
-                            .focused($renameFocused)
-                            .onSubmit { finishRename(o.id) }
-                            .onExitCommand { renamingOutput = nil }
-                            .onChange(of: renameFocused) { f in if !f && renamingOutput == o.id { if FieldEsc.recent { renamingOutput = nil } else { finishRename(o.id) } } }
-                            .onAppear { renameFocused = true }
-                    } else {
-                        Text(o.name).lineLimit(1).truncationMode(.tail)
-                            .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                            .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
-                            .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    }
-                    // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
-                    let boxes = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
-                        && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id == o.id }.map(\.name) : []
-                    if !boxes.isEmpty {
-                        Text(boxes.joined(separator: ", ")).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                            .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                            .padding(.horizontal, 5).padding(.vertical, 1)
-                            .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
-                            .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
-                    }
-                    // Same Seat's one-screen devices playing another Screen: press to send that device to this Screen.
-                    let others = model.isMaster ? model.peers.filter { $0.screens == 1 && $0.seat == model.viewSeatName
-                        && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id != o.id }.map(\.name) : []
-                    ForEach(others, id: \.self) { dev in
-                        Button { model.assignScreen(machine: dev, screen: o) } label: {
-                            Text(L("← \(dev)", "← \(dev)")).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                                .foregroundColor(Color(nsColor: UIColors.seatEdit))
-                                .padding(.horizontal, 5).padding(.vertical, 1)
-                                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
-                    }
-                    Spacer()
-                    Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
-                        .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
-                }
-                .frame(height: 30)
-                .listRowInsets(EdgeInsets(top: 3, bottom: 3, leading: 8, trailing: 8))
-                .tag(Optional(o.id))
-                // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-                .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
-                .contextMenu {
-                    if !model.isViewingOtherSeat {
-                    Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                        Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
-                    if model.show.seats.count > 1 {
-                        if model.show.outputs.count > 1 {
-                            Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
-                                ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                                    Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
-                                }
-                            }
-                        }
-                        Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
-                            ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                                Button(model.seatMenuTitle(st)) { model.duplicateOutput(o.id, toSeat: st.id) }
-                            }
-                        }
-                    }
-                    Divider()
-                    Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
-                        .disabled(model.show.outputs.count < 2)
-                    }
-                }
+                outputRow(o)
             }
         }
         .frame(height: CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 16)

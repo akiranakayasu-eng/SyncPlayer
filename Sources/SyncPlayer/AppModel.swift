@@ -1697,6 +1697,19 @@ final class AppModel: ObservableObject {
         notify(L("Screen「\(o.name)」を足しました（Display \(screen + 1)）", "Added screen “\(o.name)” (display \(screen + 1))"))
     }
 
+    /// Send one Screen to a display (0-based), or every Screen of the seat (`all`). The seat of this Mac only.
+    func sendOutputs(_ ids: [String]? = nil, toDisplay d: Int) {
+        guard !isViewingOtherSeat else { return }
+        var n = 0
+        for i in editOutputs.indices where ids == nil || ids!.contains(editOutputs[i].id) {
+            if editOutputs[i].screen != d { editOutputs[i].screen = d; n += 1 }
+        }
+        let name = d < screenShort.count ? screenShort[d] : "Display \(d + 1)"
+        notify(ids == nil ? L("すべての Screen を「\(name)」に集めました", "Gathered all screens on “\(name)”")
+                          : L("Screen を「\(name)」に移しました", "Moved the screen to “\(name)”"))
+        _ = n
+    }
+
     func removeOutput() {
         guard show.outputs.count > 1, let o = selectedOutputIndex else { notify(L("Screen は 1 つ以上要ります", "At least one screen is needed")); return }
         let name = show.outputs[o].name, oid = show.outputs[o].id
