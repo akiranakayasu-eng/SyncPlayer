@@ -125,7 +125,8 @@ pub fn download(master: SocketAddr, file: &RemoteFile, part: &Path, dest: &Path,
     let mut have = std::fs::metadata(part).map(|m| m.len()).unwrap_or(0);
     if have > file.size { let _ = std::fs::remove_file(part); have = 0; }
     if have < file.size {
-        let mut s = TcpStream::connect_timeout(&master, Duration::from_secs(3)).map_err(other)?;
+        let s = TcpStream::connect_timeout(&master, Duration::from_secs(3)).map_err(other)?;
+        let mut s = crate::sp2_net::client(s).map_err(other)?;
         let idle = Some(Duration::from_secs(IDLE_SECS));
         s.set_read_timeout(idle).map_err(other)?;
         s.set_write_timeout(idle).map_err(other)?;

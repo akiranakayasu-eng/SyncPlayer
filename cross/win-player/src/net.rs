@@ -111,3 +111,17 @@ mod tests {
         println!("{all:?}\n{:?}", subnet_broadcasts(&all));
     }
 }
+
+/// Protocol 2 (docs/design/sync-onoff-passphrase.md §4): one signing Sender per socket, so each socket's counter only goes up.
+pub mod room {
+    use std::sync::LazyLock;
+    use syncplayer_proto::sp2_net::Sender;
+    /// The follower's clock socket (pings to the master).
+    pub static CLOCK: LazyLock<Sender> = LazyLock::new(Sender::new);
+    /// The master's socket (beacons and clock answers).
+    pub static MASTER: LazyLock<Sender> = LazyLock::new(Sender::new);
+    /// The presence socket (`h`).
+    pub static PRESENCE: LazyLock<Sender> = LazyLock::new(Sender::new);
+    /// The one-shot network probe.
+    pub static PROBE: LazyLock<Sender> = LazyLock::new(Sender::new);
+}

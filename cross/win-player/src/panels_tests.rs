@@ -25,7 +25,7 @@ pub fn sample_view() -> View {
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
-        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true,
+        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true, sync_live: false,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
@@ -2189,5 +2189,16 @@ fn the_menu_bar_has_the_macs_menus() {
     let at = u.find("Sync"); u.click(at);
     let at = u.find("Sync Settings…"); u.click(at);
     u.frame(vec![]);
-    u.find("Current state: No-Sync");
+    u.find("Current state");
+    u.find("No-Sync (plays on this PC only; nothing goes on the network)");
+    // the passphrase part (protocol 2): none on this PC yet, so a new room is made at once and shown
+    u.find("Not set. Sync needs a passphrase");
+    u.find("Enter a passphrase…");
+    let at = u.find("Create a room…"); u.click(at);
+    u.frame(vec![]);
+    let got = u.take();
+    let Some(Action::SavePassphrase(pass)) = got.last() else { panic!("no passphrase saved: {got:?}") };
+    assert!(crate::passphrase::is_valid(pass));
+    u.find(pass);
+    u.find("Copy and close");
 }

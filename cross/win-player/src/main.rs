@@ -33,6 +33,7 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod passphrase;
 mod clip;
 mod collect;
 mod cols;
@@ -94,13 +95,15 @@ const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-win");
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
     master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool,
     /// --sync on|off: sync for this launch (else the setting, default off; --master / --follower mean on).
-    sync: Option<bool> }
+    sync: Option<bool>,
+    /// --passphrase XXXX-XXXX-XX: the room's passphrase for this launch only (tests, automation); not saved.
+    passphrase: Option<String> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false, multi: false, sync: None };
+        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false, multi: false, sync: None, passphrase: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -115,6 +118,7 @@ fn parse_args() -> Result<Args, String> {
             "--no-save" => out.no_save = true,
             "--audio" => out.audio = Some(true),
             "--follower" => out.follower = true,
+            "--passphrase" => out.passphrase = Some(a.next().filter(|p| passphrase::is_valid(p)).ok_or("--passphrase wants 10 letters or digits, like K7QM-4XNP-R2")?),
             "--sync" => out.sync = match a.next().unwrap_or_default().to_lowercase().as_str() { "on" => Some(true), "off" => Some(false), _ => return Err("--sync wants on or off".into()) },
             "--no-ask" => out.no_ask = true,
             // A test launch that may run beside the real one (its own --beacon-port / --no-save / --local).
@@ -629,7 +633,11 @@ impl App {
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
         let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
 
-        let sync_on = sync_wanted(&args, &control::load_prefs());
+        // Protocol 2: Sync needs the room's passphrase (kept on this PC, or --passphrase for this launch). Without it
+        // this PC stays No-Sync (as the Mac, AppModel.swift); every datagram and connection is then in that room.
+        let room = passphrase::for_launch(args.passphrase.as_deref());
+        let sync_on = sync_wanted(&args, &control::load_prefs()) && room.is_some();
+        syncplayer_proto::sp2_net::set_current(if sync_on { room.as_deref() } else { None });
         let beacon = if !sync_on { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
                 "cannot listen on UDP {} ({e}). Is another follower (follow.exe, win-player) running?", args.beacon_port)));
@@ -646,7 +654,8 @@ impl App {
                 match reader.recv_from(&mut b) {
                     Ok((n, _)) => {
                         let t4 = start.elapsed().as_secs_f64();
-                        if ptx.send((b[..n].to_vec(), t4)).is_err() { break; }
+                        let Some(body) = syncplayer_proto::sp2_net::open_udp(&b[..n]) else { continue };
+                        if ptx.send((body, t4)).is_err() { break; }
                     }
                     // Windows reports a ping that met a closed port (a master that quit) as an error on
                     // the next receive (WSAECONNRESET). Keep reading: the next master's answers come here.
@@ -863,7 +872,8 @@ impl App {
         let mut got = vec![];
         if let Some(b) = &self.beacon {
             while let Ok((n, from)) = b.recv_from(&mut buf) {
-                if let Some(m) = Message::decode(&buf[..n]) { got.push((m, from.ip(), self.host())); }
+                let Some(body) = syncplayer_proto::sp2_net::open_udp(&buf[..n]) else { continue };
+                if let Some(m) = Message::decode(&body) { got.push((m, from.ip(), self.host())); }
             }
         }
         for (m, ip, now) in got {
@@ -932,7 +942,7 @@ impl App {
                 p.sc = self.seat_chosen;
                 p.file = Some(self.file_label.clone());
                 p.warn = self.own_problem().map(|w| w.chars().take(60).collect());
-                if let Some(ip) = self.master_ip { let _ = self.clock.send_to(&p.encode(), (ip, CLOCK_PORT)); }
+                if let Some(ip) = self.master_ip { let _ = self.clock.send_to(&syncplayer_proto::sp2_net::seal_udp(&crate::net::room::CLOCK, &p.encode()), (ip, CLOCK_PORT)); }
             }
         }
 
@@ -1143,6 +1153,13 @@ impl ApplicationHandler for App {
         if let Some(c) = storage::missing() {
             println!("storage folder not found: {c}");
             let t = format!("{}{c}", self.tr("保存場所が見つからないので、標準の場所を使います: ", "Storage location not found, using the standard one: "));
+            self.notify(t);
+        }
+        // Sync chosen but no passphrase on this PC: No-Sync until one is entered (docs/design/sync-onoff-passphrase.md)
+        if !self.sync && sync_wanted(&self.args, &self.prefs) {
+            println!("sync wanted but no passphrase: staying No-Sync");
+            let t = self.tr("Sync を選んでいますが、合言葉がないので No-Sync で動いています。Sync ▸ Sync 設定… で合言葉を入れて、開き直してください",
+                "Sync is chosen, but there is no passphrase, so this PC runs No-Sync. Enter one in Sync ▸ Sync Settings… and reopen");
             self.notify(t);
         }
     }

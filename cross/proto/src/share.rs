@@ -111,7 +111,7 @@ impl ShowServer {
                         busy.fetch_add(1, Ordering::SeqCst);
                         let (cur, dev, foot, busy) = (cur.clone(), dev.clone(), foot.clone(), busy.clone());
                         std::thread::spawn(move || {
-                            let _ = answer(sock, &cur, &dev, &foot);
+                            if let Ok(sock) = crate::sp2_net::server(sock) { let _ = answer(sock, &cur, &dev, &foot); }
                             busy.fetch_sub(1, Ordering::SeqCst);
                         });
                     }
@@ -218,7 +218,8 @@ fn answer(mut sock: TcpStream, cur: &Mutex<Option<(String, Vec<u8>)>>, dev: &Mut
 pub(crate) fn get(addr: SocketAddr, path: &str, max: usize) -> Result<Vec<u8>, String> {
     // One deadline for the whole fetch (as the Mac and iOS do), so a slow master cannot stall it.
     let end = Instant::now() + Duration::from_secs(5);
-    let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let s = TcpStream::connect_timeout(&addr, Duration::from_secs(2)).map_err(|e| e.to_string())?;
+    let mut s = crate::sp2_net::client(s).map_err(|e| e.to_string())?;
     write_by(&mut s, end, format!("GET {path} HTTP/1.0\r\n\r\n").as_bytes()).map_err(|e| e.to_string())?;
     let mut all = Vec::new();
     read_until(&mut s, end, &mut all, max + 4096, |_| false).map_err(|e| e.to_string())?;

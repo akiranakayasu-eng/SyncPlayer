@@ -28,6 +28,18 @@ pub fn current() -> Option<Arc<Session>> {
     CURRENT.read().unwrap().clone()
 }
 
+/// A new room's passphrase: 10 of 2-9 and A-Z without I and O, shown as XXXX-XXXX-XX (about 50 bits; Mac SyncPassphrase).
+pub fn generate_passphrase() -> String {
+    const ALPHABET: &[u8] = b"23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+    let mut out = String::new();
+    for (i, b) in random::<10>().iter().enumerate() {
+        if i == 4 || i == 8 { out.push('-'); }
+        // 256 is a multiple of 32, so every symbol is equally likely
+        out.push(ALPHABET[(*b as usize) % ALPHABET.len()] as char);
+    }
+    out
+}
+
 fn random<const N: usize>() -> [u8; N] {
     let mut b = [0u8; N];
     getrandom::getrandom(&mut b).expect("random");
@@ -81,6 +93,27 @@ impl Session {
         last.insert(o.sender, o.n);
         Some(o.body)
     }
+}
+
+/// Server side for this process's room: the tunnel when a passphrase is set, else the connection as it is (protocol 1).
+pub fn server(outer: TcpStream) -> io::Result<TcpStream> {
+    outer.set_nonblocking(false)?;
+    match current() { Some(s) => wrap_server(outer, &s), None => Ok(outer) }
+}
+
+/// Client side for this process's room (see `server`).
+pub fn client(outer: TcpStream) -> io::Result<TcpStream> {
+    match current() { Some(s) => wrap_client(outer, &s), None => Ok(outer) }
+}
+
+/// A UDP datagram to send: signed for this room, or the body as it is (protocol 1).
+pub fn seal_udp(sender: &Sender, body: &[u8]) -> Vec<u8> {
+    match current() { Some(s) => s.wrap(sender, body), None => body.to_vec() }
+}
+
+/// A received UDP datagram's body, or None when it is not from this room (protocol 1 passes everything).
+pub fn open_udp(datagram: &[u8]) -> Option<Vec<u8>> {
+    match current() { Some(s) => s.unwrap(datagram), None => Some(datagram.to_vec()) }
 }
 
 fn read_exact_timeout(s: &mut TcpStream, n: usize) -> io::Result<Vec<u8>> {
@@ -196,6 +229,18 @@ mod tests {
         let a = TcpStream::connect(l.local_addr().unwrap()).unwrap();
         let (b, _) = l.accept().unwrap();
         (a, b)
+    }
+
+    #[test]
+    fn a_new_passphrase_has_the_room_form() {
+        let p = generate_passphrase();
+        assert_eq!(p.len(), 12);
+        assert_eq!(p.as_bytes()[4], b'-');
+        assert_eq!(p.as_bytes()[9], b'-');
+        let n = sp2::normalize(&p);
+        assert_eq!(n.len(), 10);
+        assert!(n.chars().all(|c| "23456789ABCDEFGHJKLMNPQRSTUVWXYZ".contains(c)));
+        assert_ne!(generate_passphrase(), generate_passphrase());
     }
 
     #[test]

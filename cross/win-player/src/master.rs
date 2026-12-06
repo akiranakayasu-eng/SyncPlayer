@@ -102,12 +102,13 @@ impl Master {
             while !stop2.load(Ordering::SeqCst) {
                 let Ok((n, from)) = reader.recv_from(&mut buf) else { continue };
                 let t2 = host();
-                let Some(m) = Message::decode(&buf[..n]) else { continue };
+                let Some(body) = syncplayer_proto::sp2_net::open_udp(&buf[..n]) else { continue };
+                let Some(m) = Message::decode(&body) else { continue };
                 if m.k != "p" { continue; }
                 let mut q = Message::new("q");
                 q.id = m.id; q.t1 = m.t1; q.t2 = Some(t2);
                 q.t3 = Some(host());
-                let _ = reader.send_to(&q.encode(), from);
+                let _ = reader.send_to(&syncplayer_proto::sp2_net::seal_udp(&crate::net::room::MASTER, &q.encode()), from);
                 let key = from.to_string();
                 if let Ok(mut h) = h2.lock() {
                     if let Some(d) = m.dur.filter(|d| d.is_finite() && *d > 0.0 && *d < 86_400.0) { h.reported.insert(key.clone(), (d, t2)); }
@@ -238,7 +239,7 @@ impl Master {
         m.sh = self.sh.clone();
         m.dv = self.dv;
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
-        let d = m.encode();
+        let d = syncplayer_proto::sp2_net::seal_udp(&crate::net::room::MASTER, &m.encode());
         if self.sock.is_none() { return; }
         for t in self.all_targets(now) { if let Some(s) = &self.sock { let _ = s.send_to(&d, t); } }
     }

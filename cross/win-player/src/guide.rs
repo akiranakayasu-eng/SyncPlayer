@@ -347,7 +347,8 @@ fn network_reaches(to: Option<std::net::Ipv4Addr>) -> bool {
     let targets = to.map(crate::net::Broadcast::To).unwrap_or(crate::net::Broadcast::Adapters).targets();
     std::net::UdpSocket::bind(("0.0.0.0", 0)).and_then(|s| {
         s.set_broadcast(true)?;
-        for a in &targets { s.send_to(br#"{"k":"x"}"#, (*a, syncplayer_proto::BEACON_PORT))?; }
+        let probe = syncplayer_proto::sp2_net::seal_udp(&crate::net::room::PROBE, br#"{"k":"x"}"#);
+        for a in &targets { s.send_to(&probe, (*a, syncplayer_proto::BEACON_PORT))?; }
         Ok(())
     }).is_ok()
 }
