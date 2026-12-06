@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.2 (2026-12-06)
 
 - **Several sounds per seat (Mac):** the top bar's "Audio" opens a list of sound rows. Each row sets its own movie, volume, output device and mute (e.g. sound A at 80% to speaker 1, sound B at 50% to speaker 2); "Add a sound" and − change the rows. Only movies on the seat's layers play. The list is saved with the seat and travels with the show (the first row is also written to the old single-sound fields for older versions). Devices are per machine, so a PC without that output uses its default. Windows, iOS and the box still play one sound.
 - **Resize the Screens list:** drag the line under the Screens list up or down (it turns blue; double-click goes back to automatic). The height is kept, like the Layers and Footage lists.
@@ -114,7 +114,7 @@ For exhibitions with many Macs.
 
 ---
 
-## 未リリース
+## v0.4.2（2026-12-06）
 
 - **音声を複数に（Mac）:** 上のバーの「音声」を押すと、音の行の一覧が開く。行ごとに映像・音量・出力先・ミュートを決められ（例: 音 A はスピーカー 1 に 80%、音 B はスピーカー 2 に 50%）、「音を足す」と − で増減する。音が出るのは、その Seat の Layer にある映像だけ。一覧は Seat の保存に入り、ショーと一緒にほかの機器へ届く（古い版のために、最初の行は従来の項目にも書く）。出力先は機器ごとの ID なので、その機器が無い PC では標準の出力になる。Windows・iOS・箱はまだ 1 つの音だけ。
 - **iOS: レイヤーを Mac と同じく GPU で描く（表示のみ）:** 位置・拡大・回転、切り抜き、ぼかし、マスク画像、Slice、四隅、メッシュ、Screen のエッジブレンド、複数レイヤー同時。レイヤーか Screen が必要とするときだけ使い、通常のショーは従来のプレーヤーのまま。

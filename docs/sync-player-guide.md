@@ -1,6 +1,6 @@
 # SyncPlayer ガイド（AI に読ませる用・全部入り）
 
-- 対象の版: v0.4.1（2026-12-06）。版の違いは「版の履歴」の節。「Cut」は v0.4.0 から「Slice」と呼ぶ。
+- 対象の版: v0.4.2（2026-12-06）。版の違いは「版の履歴」の節。「Cut」は v0.4.0 から「Slice」と呼ぶ。
 - 公式の場所: 使い方のページ https://lecture.nakayasu.com/syncplayer/ ／ ダウンロード https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest
 - このファイルの最新版: https://lecture.nakayasu.com/syncplayer/sync-player-guide.md
 
