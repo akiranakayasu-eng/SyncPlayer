@@ -49,7 +49,10 @@ final class FollowerModel: ObservableObject {
 
     private var master: Master?
     private let masterClock = Clock()
-    private let finder = MasterFinder()
+    /// Sync (docs/design/sync-onoff-passphrase.md): off (No-Sync, the default) opens no socket, asks no Bonjour
+    /// question, advertises nothing, and plays alone. Read at launch; changed in Sync Settings, effective after reopening.
+    static var syncOn: Bool { UserDefaults.standard.bool(forKey: "syncEnabled") }
+    private let finder: MasterFinder? = FollowerModel.syncOn ? MasterFinder() : nil
     private var amMaster = false            // guarded by lock (read on the network queue)
     private var nextHello = 0.0
     // Footage from the master (docs/protocol.md "Footage sharing"): only for a show received from it.
@@ -99,8 +102,8 @@ final class FollowerModel: ObservableObject {
     private var nodes: [ClipNode] = []
     private var audioNodeID: String?
 
-    private let beaconSock: UDPSocket
-    private let clockSock: UDPSocket
+    private let beaconSock: UDPSocket?
+    private let clockSock: UDPSocket?
     private let queue = DispatchQueue(label: "follower.net", qos: .userInteractive)
     private let lock = NSLock()
     private var f = FollowerCore()          // guarded by lock
@@ -139,13 +142,17 @@ final class FollowerModel: ObservableObject {
     var seatName: String { seats.first(where: { $0.id == seatID })?.name ?? "test" }
 
     init() {
-        beaconSock = (try? UDPSocket(port: Ports.beacon, reusePort: true)) ?? { fatalError("beacon port") }()
-        clockSock = (try? UDPSocket(port: 0)) ?? { fatalError("clock socket") }()
+        if Self.syncOn {
+            beaconSock = (try? UDPSocket(port: Ports.beacon, reusePort: true)) ?? { fatalError("beacon port") }()
+            clockSock = (try? UDPSocket(port: 0)) ?? { fatalError("clock socket") }()
+        } else {
+            beaconSock = nil; clockSock = nil
+        }
         try? AVAudioSession.sharedInstance().setCategory(.playback)
         try? AVAudioSession.sharedInstance().setActive(true)
         UIApplication.shared.isIdleTimerDisabled = true
         openLog()
-        beaconSock.onReceive = { [weak self] data, from in
+        beaconSock?.onReceive = { [weak self] data, from in
             guard let self, let m = Message.decode(data), m.k == "b" else { return }
             let host = UDPSocket.hostString(from), now = hostNow()
             self.lock.lock()
@@ -177,13 +184,13 @@ final class FollowerModel: ObservableObject {
                 }
             }
         }
-        clockSock.onReceive = { [weak self] data, _ in
+        clockSock?.onReceive = { [weak self] data, _ in
             let t4 = hostNow()
             guard let self, let m = Message.decode(data), m.k == "q" else { return }
             self.lock.lock(); self.f.onPong(m, t4: t4); self.lock.unlock()
         }
-        beaconSock.start(queue: queue)
-        clockSock.start(queue: queue)
+        beaconSock?.start(queue: queue)
+        clockSock?.start(queue: queue)
         myIPs = Self.localIPs().joined(separator: "  ")
         footage.onStatus = { [weak self] st in self?.footageStatus = st }
         footage.onFile = { [weak self] _ in self?.reloadSeat() }
@@ -198,6 +205,7 @@ final class FollowerModel: ObservableObject {
         }
         timer = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in self?.step() }
         RunLoop.main.add(timer!, forMode: .common)
+        if !Self.syncOn { becomeMaster() }   // No-Sync: this device plays alone, as a master with no network
     }
 
     // MARK: shows and seats
@@ -337,13 +345,14 @@ final class FollowerModel: ObservableObject {
         masterClock.clips = { [weak self] in self?.nodes ?? [] }
         do {
             let m = try Master(transport: masterClock, broadcast: "255.255.255.255", extraTargets: [], initial: initial, since: since,
-                               fileLabel: { [weak self] in self?.fileLabel ?? "" }, loopPolicy: { [weak self] in (true, self?.loopFixed ?? 0) })
+                               fileLabel: { [weak self] in self?.fileLabel ?? "" }, loopPolicy: { [weak self] in (true, self?.loopFixed ?? 0) },
+                               networked: Self.syncOn)
             m.name = deviceName; m.ver = Self.version
             m.assign = { [:] }
             m.onDemote = { [weak self] in self?.stopMaster(status: "Another master took over") }
             footage.stop(); footageWants = []; pendingSwaps = []
             master = m
-            finder.ownName = "SyncPlayer " + String(m.id.prefix(8))
+            finder?.ownName = "SyncPlayer " + String(m.id.prefix(8))
             lock.lock(); amMaster = true; lock.unlock()
             isMaster = true
             shareShow()
@@ -356,7 +365,7 @@ final class FollowerModel: ObservableObject {
     func stopMaster(status s: String? = nil) {
         guard let m = master else { return }
         m.stop(); master = nil
-        finder.ownName = nil
+        finder?.ownName = nil
         lock.lock(); amMaster = false; lock.unlock()
         isMaster = false; masterPlaying = false; masterClock.schedule = nil
         nodes.forEach { $0.idle() }
@@ -498,10 +507,10 @@ final class FollowerModel: ObservableObject {
         if now >= nextHello {
             nextHello = now + 1
             lock.lock(); let alive = f.masterAlive(now: now); lock.unlock()
-            if !alive, !finder.addresses.isEmpty {
+            if !alive, let finder = finder, let s = clockSock, !finder.addresses.isEmpty {
                 var hello = Message(k: "p")
                 hello.id = 0; hello.t1 = now; hello.name = deviceName; hello.ver = Self.version; hello.os = "ios"
-                let data = hello.encoded(), s = clockSock
+                let data = hello.encoded()
                 for a in finder.addresses { queue.async { s.send(data, to: a) } }
             }
         }
@@ -529,14 +538,14 @@ final class FollowerModel: ObservableObject {
             if show != nil, !seatID.isEmpty { reloadSeat() }
         }
         let sig = "\(deviceName)|\(show == nil ? "" : seatName)|\(seatIsChosen)|\(show?.seats.count ?? 0)"
-        if sig != advertSig {
+        if Self.syncOn, sig != advertSig {
             advertSig = sig
             advert.update(name: deviceName, os: "ios", ver: Self.version, seat: (show?.seats.count ?? 0) > 1 ? seatName : nil,
                           sc: (show?.seats.count ?? 0) > 1 ? seatIsChosen : nil, screens: 1)
         }
         let card = ident ? "\(UIDevice.current.name)\n\(myIPs)" + (show == nil ? "" : "\nSeat \(seatName)") : nil
         if identText != card { identText = card }
-        if let ping, let addr { let s = clockSock; queue.async { s.send(ping.encoded(), to: addr) } }
+        if let ping, let addr, let s = clockSock { queue.async { s.send(ping.encoded(), to: addr) } }
 
         guard alive else {
             setText("Waiting for a master…", "Looking for one on this network. Or press Master to be the master.   IP: \(myIPs)")
