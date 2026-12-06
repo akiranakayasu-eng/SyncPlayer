@@ -12,6 +12,8 @@ from __future__ import annotations
 import argparse
 import hashlib
 import http.client
+
+import sp2
 import json
 import os
 import re
@@ -60,6 +62,17 @@ def sha256_file(path: str, stop: Optional[threading.Event] = None) -> Optional[s
 
 
 # ---------------------------------------------------------------- master: what is shared
+
+class _RoomConnection(http.client.HTTPConnection):
+    """HTTPConnection that speaks protocol 2 (handshake + encryption) when the box is in a room."""
+
+    def connect(self):
+        super().connect()
+        wrapped = sp2.client_wrap(self.sock)
+        if wrapped is None:
+            raise OSError("not in this room")
+        self.sock = wrapped
+
 
 class Store:
     """The files of the footage folder. A thread keeps a snapshot: new files are hashed there, never in
@@ -151,6 +164,24 @@ class _Server(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         pass
+
+    # Protocol 2: the handshake and decryption happen in the request's own thread; the handler then
+    # talks plain bytes to the tunnel. The relay keeps its own copy of the connection, so closing is all that is done here.
+    def finish_request(self, request, client_address) -> None:
+        if sp2.SESSION is not None:
+            request = sp2.server_wrap(request)
+            if request is None:
+                return
+        super().finish_request(request, client_address)
+
+    def shutdown_request(self, request) -> None:
+        if sp2.SESSION is not None:
+            try:
+                request.close()
+            except OSError:
+                pass
+        else:
+            super().shutdown_request(request)
 
 
 class _DualStack(_Server):
@@ -395,7 +426,7 @@ class Fetcher:
 
     def _get_manifest(self, host: str, port: int) -> Optional[dict]:
         try:
-            c = http.client.HTTPConnection(host, port, timeout=5)
+            c = _RoomConnection(host, port, timeout=5)
             try:
                 c.request("GET", "/footage")
                 r = c.getresponse()
@@ -448,7 +479,7 @@ class Fetcher:
         self._set(name, self.FETCHING, done=have, total=total)
         t0, got0 = time.monotonic(), have
         try:
-            c = http.client.HTTPConnection(host, port, timeout=IDLE)
+            c = _RoomConnection(host, port, timeout=IDLE)
             try:
                 c.request("GET", "/footage/" + urllib.parse.quote(name),
                           headers={"Range": f"bytes={have}-"} if have else {})

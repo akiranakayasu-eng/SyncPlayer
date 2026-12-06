@@ -55,6 +55,7 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 | --- | --- |
 | `movie` | 映像のファイル（このファイルからの相対でよい） |
 | `role` | `follower`（標準、マスターに合わせる）か `master` |
+| `passphrase` | 部屋の合言葉（`XXXX-XXXX-XX`、Mac の Sync 設定で「新しい部屋を作る」と出るもの）。Sync には必要で、無いと箱は単独で再生する。同じ合言葉の機器とだけつながる / The room's passphrase. Sync needs it; without it the box plays alone. It only connects to machines with the same passphrase |
 | `name` | 名前（マスターのとき Mac の札に出る） |
 | `seat` | この箱の Seat 名（「Seat」の節を見る） |
 | `autoplay` | マスターのとき、起動したら再生する（標準 true） |

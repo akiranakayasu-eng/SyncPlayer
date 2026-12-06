@@ -42,3 +42,54 @@ class Sp2Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NetTests(unittest.TestCase):
+    def test_receiver_rejects_replay_and_other_room(self):
+        a = sp2.derive("K7QM-4XNP-R2", 1000)
+        b = sp2.derive("AAAA-BBBB-CC", 1000)
+        s = sp2.Sender()
+        d1 = sp2.seal(a, s.id, s.next(), b'{"k":"b"}')
+        d2 = sp2.seal(a, s.id, s.next(), b'{"k":"b"}')
+        r = sp2.Receiver(a)
+        self.assertEqual(r.unwrap(d1), b'{"k":"b"}')
+        self.assertIsNone(r.unwrap(d1))
+        self.assertEqual(r.unwrap(d2), b'{"k":"b"}')
+        self.assertIsNone(r.unwrap(d1))
+        self.assertIsNone(sp2.Receiver(b).unwrap(d2))
+        self.assertIsNone(r.unwrap(b'{"k":"b"}'))
+
+    def test_tunnel(self):
+        import socket, threading
+        keys = sp2.derive("K7QM-4XNP-R2", 1000)
+        a, b = socket.socketpair()
+        big = bytes(i & 0xFF for i in range(200_000))
+        out = {}
+
+        def serve():
+            c = sp2.server_wrap(b, keys)
+            out["hello"] = sp2._read_exact(c, 5)
+            c.sendall(big)
+            c.close()
+        t = threading.Thread(target=serve); t.start()
+        io = sp2.client_wrap(a, keys)
+        io.sendall(b"hello")
+        got = sp2._read_exact(io, len(big))
+        t.join(5)
+        self.assertEqual(out["hello"], b"hello")
+        self.assertEqual(got, big)
+
+    def test_tunnel_other_room(self):
+        import socket, threading
+        a, b = socket.socketpair()
+        res = {}
+        def serve():
+            res["s"] = sp2.server_wrap(b, sp2.derive("K7QM-4XNP-R2", 1000))
+            if res["s"] is None:
+                b.close()                       # what a caller does on a failed handshake
+        t = threading.Thread(target=serve)
+        t.start()
+        res["c"] = sp2.client_wrap(a, sp2.derive("AAAA-BBBB-CC", 1000))
+        t.join(5)
+        self.assertIsNone(res["s"])
+        self.assertIsNone(res["c"])

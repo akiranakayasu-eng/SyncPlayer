@@ -80,7 +80,19 @@ final class AppModel: ObservableObject {
     /// Bezier mode: the mesh point whose handles show.
     var bezierAnchor = 0
     @Published var selectedHandle = 0 { didSet { redrawOverlays() } }
-    @Published var isMaster = false
+    @Published var isMaster = false { didSet { refreshTheme() } }
+    /// Bumped when the theme colour changes (the role, or this seat's label colour): the control window redraws.
+    @Published var themeRev = 0
+    func refreshTheme() {
+        let t: Int? = isMaster ? nil : (show.seat.color ?? UIColors.defaultLabel)
+        if t != UIColors.themeIndex { UIColors.themeIndex = t; themeRev += 1 }
+    }
+    /// Master: pick a seat's theme colour; a follower asks the master.
+    func setSeatColor(_ id: String, _ index: Int) {
+        guard let i = show.seats.firstIndex(where: { $0.id == id }), UIColors.labels.indices.contains(index) else { return }
+        guard isMaster else { askMasterSeat("scol", seat: show.seats[i].name, arg: String(index), what: L("Seat「\(show.seats[i].name)」の色を変える", "change the colour of seat “\(show.seats[i].name)”")); return }
+        show.seats[i].color = index == UIColors.defaultLabel ? nil : index
+    }
     @Published var audioOn = false
     /// The .syncshow opened or saved; changes are written to it as well as to current.syncshow.
     @Published var showFile: String? = nil {
@@ -667,6 +679,7 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        refreshTheme()
         // The same movie is in Footage once, whatever the way it got there (pick, replace, a show received...).
         var dedup = show
         if dedup.mergeDuplicateClips() {
@@ -859,6 +872,7 @@ final class AppModel: ObservableObject {
             case "dup": if let st { duplicateSeat(st.id) }
             case "ren": if let st { renameSeat(st.id, r[3]) }
             case "del": if let st { deleteSeat(st.id, confirmed: true) }
+            case "scol": if let st, let n = Int(r[3]) { setSeatColor(st.id, n) }
             case "omv": moveOutput(r[2], toSeat: r[3])
             case "odup": duplicateOutput(r[2], toSeat: r[3].isEmpty ? nil : r[3])
             case "odel": deleteOutputAnywhere(r[2])
@@ -1115,6 +1129,7 @@ final class AppModel: ObservableObject {
     }
     private var settingsWindow: NSWindow?
     var syncSettingsWindow: NSWindow?
+    var boxSetupWindow: NSWindow?
 
     /// Point a missing movie or mask at its file (in every seat that uses it).
     func relink(_ item: Collect.Item) {

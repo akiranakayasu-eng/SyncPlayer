@@ -44,8 +44,30 @@ enum UIColors {
     static let header = dynamic(dark: 0x3d3d3d, light: 0xc6c6c6)
     /// Buttons and number boxes.
     static let button = dynamic(dark: 0x545454, light: 0xf2f2f2)
-    /// The chosen row, tab or switch: orange, with dark text on it.
-    static let select = dynamic(dark: 0xe87d0d, light: 0xf5a040)
+    /// The master's chosen row, tab or switch: orange, with dark text on it. A follower uses its seat's label colour
+    /// instead (Akira 2026-12-06): `themeIndex` is nil on the master, else the index into `labels`.
+    static var themeIndex: Int? = nil
+    private static let masterSelect = dynamic(dark: 0xe87d0d, light: 0xf5a040)
+    static var select: NSColor {
+        guard let i = themeIndex, labels.indices.contains(i) else { return masterSelect }
+        return dynamic(dark: labels[i].dark, light: labels[i].light)
+    }
+    /// After Effects' layer label colours: the follower's theme colour is one of these (default Green).
+    static let defaultLabel = 8
+    static let labels: [(ja: String, en: String, dark: UInt32, light: UInt32)] = [
+        ("赤", "Red", 0xe8625c, 0xf08a85), ("黄", "Yellow", 0xe6c43a, 0xf1d56a), ("水", "Aqua", 0x5fd0d0, 0x8fe0e0),
+        ("桃", "Pink", 0xf08ac0, 0xf5aed4), ("藤", "Lavender", 0xb9a2e8, 0xd0c0f2), ("橙桃", "Peach", 0xf4b08a, 0xf8caaf),
+        ("海泡", "Sea Foam", 0x7fd9b0, 0xa6e6c8), ("青", "Blue", 0x5b8fe8, 0x86adf0), ("緑", "Green", 0x4cc97f, 0x6fd89a),
+        ("紫", "Purple", 0x9b5fd9, 0xb68ae6), ("橙", "Orange", 0xe87d0d, 0xf5a040), ("茶", "Brown", 0xa8754a, 0xc09468),
+        ("赤紫", "Fuchsia", 0xe85ad1, 0xf088de), ("空", "Cyan", 0x3fb9e8, 0x76d0f0), ("砂", "Sandstone", 0xc8b48a, 0xdccaa8),
+        ("深緑", "Dark Green", 0x3a9a5a, 0x5fb87c)]
+    static func labelSwatch(_ i: Int) -> NSImage {
+        let c = labels.indices.contains(i) ? rgb(labels[i].dark) : rgb(0x888888)
+        let img = NSImage(size: NSSize(width: 12, height: 12), flipped: false) { r in
+            c.setFill(); NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill(); return true }
+        img.isTemplate = false
+        return img
+    }
     static let selectText = dynamic(dark: 0x151515, light: 0x151515)
     /// Editing another seat (badge, band, panel tags, Preview frame): green, so it is not read as a warning's orange.
     /// One place; the Windows player uses the same values (Akira 2026-12-05).

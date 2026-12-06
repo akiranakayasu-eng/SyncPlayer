@@ -358,16 +358,24 @@ class ControllerTests(unittest.TestCase):
 class SyncSettingTests(unittest.TestCase):
     """Sync / No-Sync (docs/design/sync-onoff-passphrase.md): the `sync` setting, and what No-Sync does."""
 
-    def test_sync_is_the_default(self):
-        self.assertTrue(sb.merged(sb.parse_args([]), {})["sync"])
-        self.assertTrue(sb.merged(sb.parse_args([]), {"sync": True})["sync"])
+    PW = {"passphrase": "K7QM-4XNP-R2"}
+
+    def test_sync_is_the_default_with_a_passphrase(self):
+        self.assertTrue(sb.merged(sb.parse_args([]), dict(self.PW))["sync"])
+        self.assertTrue(sb.merged(sb.parse_args([]), {"sync": True, **self.PW})["sync"])
+
+    def test_sync_needs_a_passphrase(self):
+        o = sb.merged(sb.parse_args([]), {})
+        self.assertFalse(o["sync"])
+        self.assertTrue(o["syncWanted"])
+        self.assertTrue(sb.merged(sb.parse_args(["--passphrase", "K7QM-4XNP-R2"]), {})["sync"])
 
     def test_config_file_can_say_no_sync(self):
         self.assertFalse(sb.merged(sb.parse_args([]), {"sync": False})["sync"])
 
     def test_the_argument_wins_over_the_config_file(self):
-        self.assertFalse(sb.merged(sb.parse_args(["--no-sync"]), {"sync": True})["sync"])
-        self.assertTrue(sb.merged(sb.parse_args(["--sync"]), {"sync": False})["sync"])
+        self.assertFalse(sb.merged(sb.parse_args(["--no-sync"]), {"sync": True, **self.PW})["sync"])
+        self.assertTrue(sb.merged(sb.parse_args(["--sync"]), {"sync": False, **self.PW})["sync"])
 
     def test_no_sync_plays_alone_and_opens_no_socket(self):
         import socket as _socket

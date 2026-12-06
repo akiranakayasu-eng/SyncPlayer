@@ -72,3 +72,153 @@ def seal_record(key, counter, plain, direction=0):
 def open_record(key, counter, ct, direction=0):
     """ct = ciphertext+tag (without the 4-byte length). Raises on tampering."""
     return _aead(key).decrypt(_nonce(counter, direction), ct, None)
+
+
+# ---------------------------------------------------------------- session (UDP) and tunnel (TCP)
+import os
+import socket
+import threading
+import time
+
+SESSION = None      # the room this process speaks in (None = protocol 1); set once at launch
+RECEIVER = None
+
+
+def set_session(passphrase):
+    global SESSION, RECEIVER
+    SESSION = derive(passphrase) if passphrase else None
+    RECEIVER = Receiver(SESSION) if SESSION else None
+    return SESSION
+
+
+class Sender:
+    """One per socket: the counter counts wall-clock microseconds, so it never goes back across restarts."""
+
+    def __init__(self):
+        self.id = os.urandom(8)
+        self.n = 0
+        self.lock = threading.Lock()
+
+    def next(self):
+        with self.lock:
+            self.n = max(self.n + 1, int(time.time() * 1_000_000))
+            return self.n
+
+
+class Receiver:
+    """Remembers the last counter per sender id; rejects replays."""
+
+    def __init__(self, keys):
+        self.keys = keys
+        self.last = {}
+        self.lock = threading.Lock()
+
+    def unwrap(self, datagram):
+        o = open_datagram(self.keys, datagram)
+        if o is None:
+            return None
+        sender, n, body = o
+        with self.lock:
+            if n <= self.last.get(sender, -1):
+                return None
+            if len(self.last) > 512:
+                self.last.clear()
+            self.last[sender] = n
+        return body
+
+
+def _read_exact(s, n):
+    buf = b""
+    while len(buf) < n:
+        chunk = s.recv(n - len(buf))
+        if not chunk:
+            return None
+        buf += chunk
+    return buf
+
+
+def _start_tunnel(outer, key, send_dir, recv_dir):
+    app, relay = socket.socketpair()
+    outer = outer.dup()             # the relay keeps its own copy: the caller may close its socket at once
+    outer.settimeout(120)
+
+    def outer_to_app():
+        counter = 0
+        try:
+            while True:
+                head = _read_exact(outer, 4)
+                if head is None:
+                    break
+                n = struct.unpack(">I", head)[0]
+                if not 16 <= n <= 64 * 1024 + 16:
+                    break
+                body = _read_exact(outer, n)
+                if body is None:
+                    break
+                relay.sendall(open_record(key, counter, body, recv_dir))
+                counter += 1
+        except Exception:
+            pass
+        try:
+            relay.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    def app_to_outer():
+        counter = 0
+        try:
+            while True:
+                data = relay.recv(60 * 1024)
+                if not data:
+                    break
+                outer.sendall(seal_record(key, counter, data, send_dir))
+                counter += 1
+        except Exception:
+            pass
+        try:
+            outer.shutdown(socket.SHUT_WR)
+        except OSError:
+            pass
+
+    threading.Thread(target=outer_to_app, daemon=True).start()
+    threading.Thread(target=app_to_outer, daemon=True).start()
+    return app
+
+
+def client_wrap(outer, keys=None):
+    """The plain end of an encrypted tunnel over the connected socket `outer`; None when the handshake fails.
+    With no session it returns `outer` itself (protocol 1)."""
+    keys = keys or SESSION
+    if keys is None:
+        return outer
+    try:
+        outer.settimeout(3)
+        c = os.urandom(16)
+        outer.sendall(b"SP2T" + keys["room"] + c)
+        sv = _read_exact(outer, 32)
+        if sv is None or not hmac.compare_digest(sv[16:], server_proof(keys, c, sv[:16])):
+            return None
+        outer.sendall(client_proof(keys, c, sv[:16]))
+        return _start_tunnel(outer, session_key(keys, c, sv[:16]), 0, 1)
+    except OSError:
+        return None
+
+
+def server_wrap(outer, keys=None):
+    """Server side (used by tests and, later, a Pi that serves)."""
+    keys = keys or SESSION
+    if keys is None:
+        return outer
+    try:
+        outer.settimeout(3)
+        hello = _read_exact(outer, 28)
+        if hello is None or hello[:4] != b"SP2T" or hello[4:12] != keys["room"]:
+            return None
+        c, s = hello[12:], os.urandom(16)
+        outer.sendall(s + server_proof(keys, c, s))
+        proof = _read_exact(outer, 16)
+        if proof is None or not hmac.compare_digest(proof, client_proof(keys, c, s)):
+            return None
+        return _start_tunnel(outer, session_key(keys, c, s), 1, 0)
+    except OSError:
+        return None

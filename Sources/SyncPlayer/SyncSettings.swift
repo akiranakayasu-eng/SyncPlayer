@@ -41,6 +41,8 @@ struct SyncSettingsView: View {
                 Button(L("合言葉を入れる…", "Enter a passphrase…")) { enterPassphrase() }
                 Button(L("合言葉を見る…", "Show passphrase…")) { showPassphrase() }.disabled(!model.hasPassphrase)
             }
+            Button(L("箱の設定…", "Box setup…")) { model.showBoxSetupWindow() }
+                .help(L("Pi の箱を設定待ち（電源を入れてから 10 分）にして、画面の 6 桁の数字で、Sync と合言葉を送る", "Send Sync and the passphrase to a Pi box in setup mode (10 minutes after power-up), with the 6-digit number on its screen"))
             Text(L("同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
                    "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app."))
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -122,7 +124,7 @@ extension AppModel {
     /// Menu bar ▸ Sync ▸ Sync Settings…
     func showSyncSettingsWindow() {
         let w = syncSettingsWindow ?? {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 470),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 520),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             syncSettingsWindow = w

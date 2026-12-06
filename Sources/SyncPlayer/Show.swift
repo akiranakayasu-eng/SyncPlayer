@@ -191,6 +191,8 @@ extension OutputConfig {
 struct Seat: Codable, Equatable, Identifiable {
     var id = UUID().uuidString
     var name: String
+    /// The follower's theme colour: an index into UIColors.labels (After Effects' label colours); nil = Green. Added 0.4.4.
+    var color: Int?
     var outputs: [OutputConfig] = []
     /// The clip whose sound this seat plays (nil = the first clip it uses).
     var audioClip: String?
