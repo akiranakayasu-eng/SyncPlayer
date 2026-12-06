@@ -6,6 +6,11 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Windows: the menu bar is Windows' own menu:** the control window's File / Edit / View / Screens / Sync / Help menus are now a standard Windows menu bar (the same look as Notepad and other Windows apps, Alt and access keys such as File(F), F10 and the arrow keys), with the same items as before. Windows 版のメニューバーを Windows 本来のメニューに（見た目・Alt キー・ファイル(F) などの印・キー操作がふつうの Windows アプリと同じ）。
+- **Windows: No-Sync instead of a master switch that cannot be turned off:** in No-Sync the top bar says No-Sync (its tip says why; a click opens Sync Settings). No-Sync のときは上のバーに「No-Sync」と出す。
+
 ### v0.5.0 (2026-12-06)
 
 - **Passphrase (protocol 2; Mac and Windows):** Sync now needs the room's **passphrase** (10 characters, shown as `XXXX-XXXX-XX`). In Sync Settings press "Create a room…" on one machine; it shows the passphrase once, and you type the same passphrase on every other machine of the room ("Enter a passphrase…"; "Show passphrase…" shows it again). The passphrase is kept in the Mac's Keychain (Windows: a DPAPI-protected file). A machine with another passphrase, or none, is not heard and hears nothing, even on the same network, so several classes or exhibitions can share one network. Without a passphrase, choosing Sync still runs as No-Sync. Changing the passphrase takes effect after the app is reopened; `--passphrase XXXX-XXXX-XX` sets it for one launch (tests). Beacons, clock pings and presence are signed; the show, devices and footage transfers are encrypted. パスフレーズ（合言葉、プロトコル 2）: Sync には部屋の合言葉（10 文字、`XXXX-XXXX-XX`）が要る。Sync 設定の「新しい部屋を作る…」で 1 台が合言葉を出し、同じ部屋の全台に「合言葉を入れる…」で同じ合言葉を入れる（「合言葉を見る…」で再表示）。Mac はキーチェーン、Windows は DPAPI で包んだファイルに保存。合言葉が違う・無い機器とは、同じネットワークでもつながらず何も聞こえない。合言葉がないと、Sync を選んでも No-Sync で動く。変えたあとは開き直すと効く。ビーコン・時計・存在の通信は署名、ショー・機器一覧・素材の受け渡しは暗号化。

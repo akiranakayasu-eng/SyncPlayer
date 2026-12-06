@@ -504,7 +504,7 @@ fn icon(glyph: &str, size: f32) -> RichText {
 }
 
 /// L("日本語", "English"), as Lang.swift.
-fn l<'a>(p: &Prefs, ja: &'a str, en: &'a str) -> &'a str { if p.japanese { ja } else { en } }
+pub(crate) fn l<'a>(p: &Prefs, ja: &'a str, en: &'a str) -> &'a str { if p.japanese { ja } else { en } }
 
 fn weak(ui: &Ui) -> Color32 { ui.visuals().weak_text_color() }
 
@@ -531,7 +531,14 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     }
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
-    egui::Panel::top("menu bar").show_separator_line(false).frame(area(&t, 2)).show(ui, |ui| menu_bar(ui, v, p, e, out));
+    // The menu bar is Windows' own (menu.rs / winmenu.rs): what it shows next, and what was chosen in it.
+    // taken once per frame; a frame egui draws twice pushes the actions again (the list starts empty each pass)
+    let first = ui.ctx().current_pass_index() == 0;
+    let chosen_id = egui::Id::new("menu chosen");
+    let chosen: Vec<crate::menu::Cmd> = if first { let c = crate::menu::take(); ui.data_mut(|d| d.insert_temp(chosen_id, c.clone())); c }
+        else { ui.data(|d| d.get_temp(chosen_id)).unwrap_or_default() };
+    for c in chosen { run_menu(ui, c, first, v, p, e, out); }
+    crate::menu::publish(crate::menu::model(v, p));
     sync_window(ui, v, p, out);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
         top_row(ui, v, p, &t, e, out);
@@ -1248,104 +1255,27 @@ fn open_sync_window(ui: &Ui, p: &Prefs) {
     ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
 }
 
-/// The menu bar under the title bar: the Mac's menus (AppModel.swift buildMenu; Akira 2026-12-06 "Windows 版は上バーの
-/// 下にメニューを出せる"). File, Edit, View, Screens, Sync, Help; each item does what its key or button does.
-fn menu_bar(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    // a menu item with its key at the right
-    fn item(ui: &mut Ui, enabled: bool, words: &str, key: &str) -> bool {
-        let b = egui::Button::new(words).shortcut_text(key).min_size(egui::vec2(220.0, 0.0));
-        let hit = ui.add_enabled(enabled, b).clicked();
-        if hit { ui.close(); }
-        hit
+/// Carries out an item chosen in the menu bar (menu.rs), with the same confirmations as the buttons.
+fn run_menu(ui: &mut Ui, c: crate::menu::Cmd, first: bool, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    use crate::menu::Cmd;
+    match c {
+        Cmd::Act(a) => out.push(a),
+        Cmd::NewShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::new_show(p)) },
+        Cmd::ClearShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::clear_show(p)) },
+        // these change the window itself: once
+        Cmd::SyncWindow => if first { open_sync_window(ui, p) },
+        Cmd::ToggleLeft => if first { p.hide_left = !p.hide_left },
+        Cmd::ToggleRight => if first { p.hide_right = !p.hide_right },
+        Cmd::ToggleStatus => if first { p.hide_status = !p.hide_status },
+        Cmd::SelectScreen(id) => if v.shown().map(|o| &o.id) != Some(&id) { e.layer = None; out.push(Action::SelectScreen(id)); },
+        Cmd::Gather(d, words) => {
+            for o in v.outputs.iter().filter(|o| o.display as u64 != d) { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: d })); }
+            out.push(Action::Notify(words));
+        }
+        Cmd::Nothing => {}
     }
-    ui.horizontal(|ui| {
-        ui.menu_button(l(p, "ファイル", "File"), |ui| {
-            if item(ui, !v.busy, l(p, "新規ショー…", "New Show…"), "") { crate::settings::ask(p, e, out, crate::settings::new_show(p)); }
-            if item(ui, !v.busy, l(p, "開く…", "Open…"), "Ctrl+O") { out.push(Action::OpenShow); }
-            ui.add_enabled_ui(!v.busy, |ui| ui.menu_button(l(p, "最近のショーを開く", "Open Recent Show"), |ui| recent_items(ui, v, p, out)));
-            if item(ui, !v.busy, l(p, "いまのショーをクリア…", "Clear This Show…"), "") { crate::settings::ask(p, e, out, crate::settings::clear_show(p)); }
-            if item(ui, !v.busy, l(p, "別名で保存…", "Save As…"), "Ctrl+S") { out.push(Action::SaveAs); }
-            ui.menu_button(l(p, "保存場所", "Storage Location"), |ui| {
-                ui.add_enabled(false, egui::Button::new(crate::storage::base().display().to_string()));
-                ui.separator();
-                if item(ui, !v.busy, l(p, "フォルダを選ぶ…", "Choose Folder…"), "") { out.push(Action::ChooseDataFolder); }
-                if item(ui, true, l(p, "エクスプローラーで開く", "Show in Explorer"), "") { out.push(Action::RevealDataFolder); }
-                if item(ui, !v.busy && crate::storage::custom(), l(p, "標準の場所に戻す", "Use the Standard Location"), "") { out.push(Action::StandardDataFolder); }
-            });
-            ui.separator();
-            if item(ui, !v.busy, l(p, "素材をまとめる…", "Collect Files…"), "Ctrl+Shift+E") { out.push(Action::Collect); }
-            ui.separator();
-            if item(ui, true, l(p, "設定…", "Settings…"), "Ctrl+,") { out.push(Action::Settings); }
-            ui.separator();
-            if item(ui, true, l(p, "SyncPlayer を終了", "Quit SyncPlayer"), "Ctrl+Q") { out.push(Action::Quit); }
-        });
-        ui.menu_button(l(p, "編集", "Edit"), |ui| {
-            if item(ui, true, l(p, "取り消す", "Undo"), "Ctrl+Z") { out.push(Action::Undo(false)); }
-            if item(ui, true, l(p, "やり直す", "Redo"), "Ctrl+Shift+Z") { out.push(Action::Undo(true)); }
-            ui.separator();
-            if item(ui, true, l(p, "コピー（Layers で選んだレイヤー）", "Copy (layers picked in Layers)"), "Ctrl+C") { out.push(Action::CopyLayers(false)); }
-            if item(ui, true, l(p, "ペースト（複製）", "Paste (duplicate)"), "Ctrl+V") { out.push(Action::CopyLayers(true)); }
-            if item(ui, true, l(p, "すべてを選択（Slice の形の点）", "Select All (Slice outline points)"), "Ctrl+A") { out.push(Action::SelectAll); }
-        });
-        ui.menu_button(l(p, "表示", "View"), |ui| {
-            if item(ui, true, l(p, "左の欄を隠す／出す", "Hide / Show Left Column"), "Ctrl+0") { p.hide_left = !p.hide_left; }
-            if item(ui, true, l(p, "右の欄を隠す／出す", "Hide / Show Right Column"), "Ctrl+Alt+0") { p.hide_right = !p.hide_right; }
-            if item(ui, true, l(p, "詳しい状態を隠す／出す", "Hide / Show Status Panel"), "Ctrl+Shift+Y") { p.hide_status = !p.hide_status; }
-            ui.separator();
-            if item(ui, true, "Seat Map", "Ctrl+Shift+M") { out.push(Action::SeatMap); }
-        });
-        ui.menu_button("Screens", |ui| screens_menu(ui, v, p, e, out));
-        ui.menu_button("Sync", |ui| {
-            if item(ui, true, l(p, "Sync 設定…", "Sync Settings…"), "") { open_sync_window(ui, p); }
-        });
-        ui.menu_button(l(p, "ヘルプ", "Help"), |ui| {
-            if item(ui, true, l(p, "キー一覧", "Keyboard Shortcuts"), "Ctrl+/") { out.push(Action::KeyList); }
-        });
-    });
 }
 
-/// Screens (Mac ScreensMenu.swift): pick a Screen, send the chosen one to a display, gather all on one display.
-fn screens_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
-    let head = if v.seats.len() > 1 { format!("Seat {}", v.seats.get(v.seat_index).cloned().unwrap_or_default()) } else { l(p, "Screen を選ぶ", "Select Screen").to_string() };
-    ui.label(RichText::new(head).small().color(weak(ui)));
-    let chosen = v.shown().map(|o| o.id.clone());
-    for o in &v.outputs {
-        let words = format!("{} {}", if chosen.as_ref() == Some(&o.id) { "✓" } else { "   " }, o.name);
-        if ui.button(words).clicked() {
-            if chosen.as_ref() != Some(&o.id) { e.layer = None; out.push(Action::SelectScreen(o.id.clone())); }
-            ui.close();
-        }
-    }
-    ui.separator();
-    // the displays: the connected ones, and any a Screen is set to
-    let count = v.outputs.iter().map(|o| o.display + 1).max().unwrap_or(0).max(v.displays.len());
-    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
-    let own = v.view_seat.is_none();
-    ui.add_enabled_ui(own && chosen.is_some(), |ui| ui.menu_button(l(p, "選んだ Screen をディスプレイへ移動", "Send Selected Screen to Display"), |ui| {
-        let Some(o) = v.shown() else { return };
-        for i in 0..count {
-            if ui.button(format!("{} {}", if o.display == i { "✓" } else { "   " }, name(i))).clicked() {
-                if o.display != i { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
-                ui.close();
-            }
-        }
-    }));
-    ui.add_enabled_ui(own, |ui| ui.menu_button(l(p, "すべての Screen をディスプレイに集める", "Gather All Screens on Display"), |ui| {
-        for i in 0..count {
-            if ui.button(name(i)).clicked() {
-                for o in v.outputs.iter().filter(|o| o.display != i) {
-                    out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 }));
-                }
-                let n = name(i);
-                out.push(Action::Notify(if p.japanese { format!("すべての Screen を「{n}」に集めました") } else { format!("Gathered all screens on \u{201c}{n}\u{201d}") }));
-                ui.close();
-            }
-        }
-    }));
-    if !own {
-        ui.label(RichText::new(l(p, "別の Seat を見ているときは、その Seat の PC で行う", "While viewing another seat, do this on that seat's PC")).small().color(weak(ui)));
-    }
-}
 
 fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     ui.horizontal(|ui| {

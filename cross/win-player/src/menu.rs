@@ -1,0 +1,152 @@
+//! The control window's menu bar as Windows' own menu (Akira 2026-12-06: "メニューがよくある Windows のアプリの
+//! メニューとは異なる" → chose "Windows 本来のメニューにする"). The items are the Mac's menus (AppModel.swift
+//! buildMenu); this file says what is in them, winmenu.rs puts them on the window, and panels.rs carries out a
+//! chosen item on the next frame (where the confirmations, the Sync window and the settings are).
+use crate::panels::{l, Action, Prefs, View};
+use std::cell::RefCell;
+
+/// What a menu item does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cmd {
+    Act(Action),
+    /// asked with the usual confirmation (settings.rs)
+    NewShow,
+    ClearShow,
+    SyncWindow,
+    ToggleLeft,
+    ToggleRight,
+    ToggleStatus,
+    /// a Screen picked in the Screens menu (the layer choice is dropped, as a click in the list does)
+    SelectScreen(String),
+    /// every Screen to this display, then the words to show
+    Gather(u64, String),
+    /// already so (a checked item chosen again)
+    Nothing,
+}
+
+#[derive(Clone, Debug)]
+pub enum Item {
+    /// `text` may carry an access key (&O); `key` is the shortcut shown at the right.
+    Cmd { text: String, key: &'static str, enabled: bool, checked: bool, cmd: Cmd },
+    /// greyed words (a heading or a path)
+    Label(String),
+    Sep,
+    Sub { text: String, enabled: bool, items: Vec<Item> },
+}
+
+#[derive(Clone, Debug)]
+pub struct Top { pub text: String, pub items: Vec<Item> }
+
+fn cmd(text: impl Into<String>, key: &'static str, enabled: bool, c: Cmd) -> Item {
+    Item::Cmd { text: text.into(), key, enabled, checked: false, cmd: c }
+}
+fn check(text: impl Into<String>, checked: bool, c: Cmd) -> Item {
+    Item::Cmd { text: text.into(), key: "", enabled: true, checked, cmd: c }
+}
+
+/// The menus for this view (Japanese items say their access key in brackets, as Windows apps in Japanese do).
+pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
+    let free = !v.busy;
+    let mut recent = vec![Item::Label(l(p, "最近のショー", "Recent Shows").into())];
+    if v.recent.shows.is_empty() { recent.push(Item::Label(l(p, "（まだありません）", "(none yet)").into())); }
+    for r in &v.recent.shows { recent.push(check(&r.title, r.current, Cmd::Act(Action::OpenRecent(r.path.clone())))); }
+    if !v.recent.backups.is_empty() {
+        recent.push(Item::Sep);
+        recent.push(Item::Label(l(p, "以前の保存（自動バックアップ、コピーとして開く）", "Earlier saves (automatic backups, opened as a copy)").into()));
+        for r in &v.recent.backups { recent.push(cmd(&r.title, "", true, Cmd::Act(Action::OpenBackup(r.path.clone())))); }
+    }
+    let file = vec![
+        cmd(l(p, "新規ショー(&N)…", "&New Show…"), "", free, Cmd::NewShow),
+        cmd(l(p, "開く(&O)…", "&Open…"), "Ctrl+O", free, Cmd::Act(Action::OpenShow)),
+        Item::Sub { text: l(p, "最近のショーを開く(&R)", "Open &Recent Show").into(), enabled: free, items: recent },
+        cmd(l(p, "いまのショーをクリア(&C)…", "&Clear This Show…"), "", free, Cmd::ClearShow),
+        Item::Sep,
+        cmd(l(p, "名前を付けて保存(&A)…", "Save &As…"), "Ctrl+S", free, Cmd::Act(Action::SaveAs)),
+        Item::Sub { text: l(p, "保存場所(&L)", "Storage &Location").into(), enabled: true, items: vec![
+            Item::Label(crate::storage::base().display().to_string()),
+            Item::Sep,
+            cmd(l(p, "フォルダを選ぶ(&F)…", "Choose &Folder…"), "", free, Cmd::Act(Action::ChooseDataFolder)),
+            cmd(l(p, "エクスプローラーで開く(&E)", "Show in &Explorer"), "", true, Cmd::Act(Action::RevealDataFolder)),
+            cmd(l(p, "標準の場所に戻す(&S)", "Use the &Standard Location"), "", free && crate::storage::custom(), Cmd::Act(Action::StandardDataFolder)),
+        ] },
+        Item::Sep,
+        cmd(l(p, "素材をまとめる(&M)…", "Collect &Files…"), "Ctrl+Shift+E", free, Cmd::Act(Action::Collect)),
+        Item::Sep,
+        cmd(l(p, "設定(&T)…", "Se&ttings…"), "Ctrl+,", true, Cmd::Act(Action::Settings)),
+        Item::Sep,
+        cmd(l(p, "終了(&X)", "E&xit"), "Ctrl+Q", true, Cmd::Act(Action::Quit)),
+    ];
+    let edit = vec![
+        cmd(l(p, "元に戻す(&U)", "&Undo"), "Ctrl+Z", true, Cmd::Act(Action::Undo(false))),
+        cmd(l(p, "やり直し(&R)", "&Redo"), "Ctrl+Shift+Z", true, Cmd::Act(Action::Undo(true))),
+        Item::Sep,
+        cmd(l(p, "コピー(&C)（Layers で選んだレイヤー）", "&Copy (layers picked in Layers)"), "Ctrl+C", true, Cmd::Act(Action::CopyLayers(false))),
+        cmd(l(p, "貼り付け(&P)（複製）", "&Paste (duplicate)"), "Ctrl+V", true, Cmd::Act(Action::CopyLayers(true))),
+        Item::Sep,
+        cmd(l(p, "すべて選択(&A)（Slice の形の点）", "Select &All (Slice outline points)"), "Ctrl+A", true, Cmd::Act(Action::SelectAll)),
+    ];
+    let view = vec![
+        check(l(p, "左の欄(&L)", "&Left Column"), !p.hide_left, Cmd::ToggleLeft),
+        check(l(p, "右の欄(&R)", "&Right Column"), !p.hide_right, Cmd::ToggleRight),
+        check(l(p, "詳しい状態(&S)", "&Status Panel"), !p.hide_status, Cmd::ToggleStatus),
+        Item::Sep,
+        cmd("Seat &Map", "Ctrl+Shift+M", true, Cmd::Act(Action::SeatMap)),
+    ];
+    // Screens: pick one, send the picked one to a display, gather all on one display
+    let own = v.view_seat.is_none();
+    let chosen = v.shown().map(|o| (o.id.clone(), o.display));
+    let mut screens = vec![Item::Label(if v.seats.len() > 1 { format!("Seat {}", v.seats.get(v.seat_index).cloned().unwrap_or_default()) } else { l(p, "Screen を選ぶ", "Select Screen").into() })];
+    for o in &v.outputs { screens.push(check(&o.name, chosen.as_ref().map(|c| &c.0) == Some(&o.id), Cmd::SelectScreen(o.id.clone()))); }
+    screens.push(Item::Sep);
+    let count = v.outputs.iter().map(|o| o.display + 1).max().unwrap_or(0).max(v.displays.len());
+    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
+    let send = (0..count).map(|i| match &chosen {
+        Some((id, d)) => check(name(i), *d == i, if *d == i { Cmd::Nothing } else { Cmd::Act(Action::Edit(crate::edit::Change::ScreenDisplay { screen: id.clone(), display: i as u64 })) }),
+        None => Item::Label(name(i)),
+    }).collect();
+    screens.push(Item::Sub { text: l(p, "選んだ Screen をディスプレイへ移動(&D)", "Send Selected Screen to &Display").into(), enabled: own && chosen.is_some(), items: send });
+    let gather = (0..count).map(|i| {
+        let n = name(i);
+        let words = if p.japanese { format!("すべての Screen を「{n}」に集めました") } else { format!("Gathered all screens on \u{201c}{n}\u{201d}") };
+        cmd(n, "", true, Cmd::Gather(i as u64, words))
+    }).collect();
+    screens.push(Item::Sub { text: l(p, "すべての Screen をディスプレイに集める(&G)", "&Gather All Screens on Display").into(), enabled: own, items: gather });
+    if !own { screens.push(Item::Label(l(p, "別の Seat を見ているときは、その Seat の PC で行う", "While viewing another seat, do this on that seat's PC").into())); }
+    vec![
+        Top { text: l(p, "ファイル(&F)", "&File").into(), items: file },
+        Top { text: l(p, "編集(&E)", "&Edit").into(), items: edit },
+        Top { text: l(p, "表示(&V)", "&View").into(), items: view },
+        Top { text: "&Screens".into(), items: screens },
+        Top { text: "S&ync".into(), items: vec![cmd(l(p, "Sync 設定(&S)…", "&Sync Settings…"), "", true, Cmd::SyncWindow)] },
+        Top { text: l(p, "ヘルプ(&H)", "&Help").into(), items: vec![cmd(l(p, "キー一覧(&K)", "&Keyboard Shortcuts"), "Ctrl+/", true, Cmd::Act(Action::KeyList))] },
+    ]
+}
+
+// Kept per thread: the window's menu messages come on the thread that draws it (and tests run side by side).
+thread_local! {
+    /// The menus as the window shows them next (published every frame the control window draws).
+    static SHOWN: RefCell<Vec<Top>> = const { RefCell::new(Vec::new()) };
+    /// Items chosen and not yet carried out.
+    static CHOSEN: RefCell<Vec<Cmd>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn publish(m: Vec<Top>) { SHOWN.with(|s| *s.borrow_mut() = m); }
+pub fn shown() -> Vec<Top> { SHOWN.with(|s| s.borrow().clone()) }
+pub fn choose(c: Cmd) { CHOSEN.with(|s| s.borrow_mut().push(c)); }
+pub fn pending() -> bool { CHOSEN.with(|s| !s.borrow().is_empty()) }
+pub fn take() -> Vec<Cmd> { CHOSEN.with(|s| std::mem::take(&mut *s.borrow_mut())) }
+
+/// The item whose words (without the access-key mark) are `words`, anywhere in the menus.
+pub fn find<'a>(menus: &'a [Top], words: &str) -> Option<&'a Item> {
+    fn walk<'a>(items: &'a [Item], words: &str) -> Option<&'a Item> {
+        items.iter().find_map(|i| match i {
+            Item::Cmd { text, .. } if plain(text) == words => Some(i),
+            Item::Sub { text, items, .. } => if plain(text) == words { Some(i) } else { walk(items, words) },
+            _ => None,
+        })
+    }
+    menus.iter().find_map(|t| walk(&t.items, words))
+}
+
+/// The words without the access-key mark ("開く(&O)…" → "開く(O)…", "&Open…" → "Open…").
+pub fn plain(text: &str) -> String { text.replace('&', "") }

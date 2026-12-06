@@ -2168,26 +2168,40 @@ fn properties_has_layer_and_screen_tabs() {
     let e = u.find("\u{ebe6}"); u.click(e);
     assert_eq!(u.prefs.prop_tab, 0);
 }
-/// The menu bar under the title bar has the Mac's menus (Akira 2026-12-06): each item does what its key does, and
-/// Sync ▸ Sync Settings… opens the one window that changes Sync / No-Sync.
+/// The menu bar is Windows' own menu with the Mac's menus (Akira 2026-12-06): the menus and their access keys, each
+/// item does what its key or button does, and Sync ▸ Sync Settings… opens the one window that changes Sync / No-Sync.
 #[test]
 fn the_menu_bar_has_the_macs_menus() {
+    use crate::menu::{self, Cmd, Item};
     let mut u = Ui2::new();
-    for menu in ["File", "Edit", "View", "Screens", "Sync", "Help"] { u.find(menu); }
-    let at = u.find("File"); u.click(at);
-    let at = u.find("Save As…"); u.click(at);
-    assert_eq!(u.take(), vec![Action::SaveAs]);
-    let at = u.find("Edit"); u.click(at);
-    let at = u.find("Undo"); u.click(at);
-    assert_eq!(u.take(), vec![Action::Undo(false)]);
-    let at = u.find("View"); u.click(at);
-    let at = u.find("Hide / Show Left Column"); u.click(at);
+    u.frame(vec![]);
+    let m = menu::shown();
+    let tops: Vec<String> = m.iter().map(|t| t.text.clone()).collect();
+    assert_eq!(tops, ["&File", "&Edit", "&View", "&Screens", "S&ync", "&Help"]);
+    let cmd_of = |words: &str| match menu::find(&m, words) { Some(Item::Cmd { cmd, enabled: true, .. }) => cmd.clone(), other => panic!("{words}: {other:?}") };
+    for (words, want) in [("Save As…", Action::SaveAs), ("Undo", Action::Undo(false)), ("Keyboard Shortcuts", Action::KeyList), ("Open…", Action::OpenShow), ("Exit", Action::Quit)] {
+        menu::choose(cmd_of(words));
+        u.frame(vec![]);
+        assert_eq!(u.take(), vec![want], "{words}");
+    }
+    assert!(matches!(menu::find(&m, "Left Column"), Some(Item::Cmd { checked: true, .. })));
+    menu::choose(cmd_of("Left Column"));
+    u.frame(vec![]);
     assert!(u.prefs.hide_left);
-    let at = u.find("Help"); u.click(at);
-    let at = u.find("Keyboard Shortcuts"); u.click(at);
-    assert_eq!(u.take(), vec![Action::KeyList]);
-    let at = u.find("Sync"); u.click(at);
-    let at = u.find("Sync Settings…"); u.click(at);
+    assert!(matches!(menu::find(&menu::shown(), "Left Column"), Some(Item::Cmd { checked: false, .. })));
+    for sub in ["Open Recent Show", "Storage Location", "Send Selected Screen to Display", "Gather All Screens on Display"] {
+        assert!(matches!(menu::find(&m, sub), Some(Item::Sub { .. })), "{sub}");
+    }
+    // in Japanese the access key is in brackets, as Windows apps in Japanese write it
+    u.prefs.japanese = true;
+    u.frame(vec![]);
+    assert_eq!(menu::shown()[0].text, "ファイル(&F)");
+    u.prefs.japanese = false;
+    assert_eq!(cmd_of("Sync Settings…"), Cmd::SyncWindow);
+    menu::choose(Cmd::SyncWindow);
+    // a window is measured on its first frame and drawn from the next (egui)
+    u.frame(vec![]);
+    u.frame(vec![]);
     u.frame(vec![]);
     u.find("Current state");
     u.find("No-Sync (plays on this PC only; nothing goes on the network)");

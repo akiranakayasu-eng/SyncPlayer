@@ -60,9 +60,14 @@ impl Control {
         let mut c = Self::new_window(el, gpu, "SyncPlayer — Control", (1100.0, 680.0), (900.0, 600.0))?;
         // --control-size: an exact size in pixels (for screenshots).
         if let Some((w, h)) = size { let _ = c.window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
+        // Windows' own menu bar (menu.rs, winmenu.rs), as the Mac's menu bar
+        crate::winmenu::attach(&c.window);
         c.set_visible(true, on_top);
         Ok(c)
     }
+
+    /// The next frame now (an item chosen in the menu bar waits for it).
+    pub fn paint_soon(&mut self) { self.next_paint = Instant::now(); }
 
     /// An egui window on the player's GPU device, not yet shown (also the Seat Map's).
     pub fn new_window(el: &ActiveEventLoop, gpu: &Gpu, title: &str, size: (f64, f64), least: (f64, f64)) -> Result<Control, String> {
@@ -236,6 +241,8 @@ impl Control {
         let theme = prefs.theme;
         self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
         self.edit = edit;
+        // the menu bar's names follow the language
+        crate::winmenu::refresh();
         actions
     }
 

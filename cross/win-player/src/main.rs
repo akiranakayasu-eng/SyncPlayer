@@ -34,6 +34,8 @@
 
 mod audio;
 mod passphrase;
+mod menu;
+mod winmenu;
 mod clip;
 mod collect;
 mod cols;
@@ -1228,7 +1230,11 @@ impl ApplicationHandler for App {
         if self.quit { el.exit(); }
         if let Some(c) = &mut self.collect_window { c.due(Instant::now()); }
         self.hide_covered_seat_map();
-        if let Some(c) = &mut self.control { c.due(Instant::now()); }
+        if let Some(c) = &mut self.control {
+            // an item chosen in the menu bar is carried out by the next frame
+            if crate::menu::pending() { c.paint_soon(); }
+            c.due(Instant::now());
+        }
         if let Some(c) = &mut self.seat_map { c.due(Instant::now()); }
         el.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(2)));
     }
