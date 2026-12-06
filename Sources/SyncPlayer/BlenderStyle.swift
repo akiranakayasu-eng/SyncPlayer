@@ -119,13 +119,12 @@ struct BlenderTabs<T: Hashable>: View {
                 .offset(x: dragging == idx ? dragDX : 0)
                 .zIndex(dragging == idx ? 1 : 0)
                 .opacity(dragging == idx ? 0.8 : 1)
-                .simultaneousGesture(DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
+                .tabDrag(reorderKey != nil, DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
                     .onChanged { v in
                         dragging = idx; dragDX = v.translation.width
                         if !grabbing { NSCursor.closedHand.push(); grabbing = true }
                     }
-                    .onEnded { v in finishDrag(idx, dx: v.translation.width) },
-                    including: reorderKey == nil ? .none : .all)
+                    .onEnded { v in finishDrag(idx, dx: v.translation.width) })
             }
         }
         .coordinateSpace(name: "tabbar")
@@ -141,6 +140,12 @@ struct BlenderTabs<T: Hashable>: View {
 }
 
 extension View {
+    /// Adds the tab-reorder drag only to tab bars that can be reordered. (Passing a gesture with mask `.none`
+    /// switched off the tab's own button too, so Layer / Screen could not be pressed; Akira 2026-12-06.)
+    @ViewBuilder func tabDrag<G: Gesture>(_ on: Bool, _ g: G) -> some View {
+        if on { self.simultaneousGesture(g) } else { self }
+    }
+
     /// A number you can click and type: in a rounded box.
     func numberBox() -> some View {
         self.padding(.horizontal, 4).padding(.vertical, 1)
