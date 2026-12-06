@@ -799,7 +799,7 @@ final class AppModel: ObservableObject {
     }
     func askMasterSeat(_ op: String, seat: String = "", arg: String = "", what: String) {
         guard follower?.masterAlive == true else { notify(L("マスターが見つからないので頼めません", "Cannot ask: no master is heard")); return }
-        seatRequestAt = ([UUID().uuidString.prefix(8).lowercased(), op, seat, arg].map(String.init), Date())
+        seatRequestAt = ([String(UUID().uuidString.prefix(8)).lowercased(), op, seat, arg], Date())
         notify(L("マスターに頼みました: \(what)（マスターが新しい版のときに効きます）", "Asked the master: \(what) (works when the master is this version)"), seconds: 4)
     }
     private var takenSeatReqs: [String: String] = [:]

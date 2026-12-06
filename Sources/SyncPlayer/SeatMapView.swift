@@ -276,12 +276,8 @@ struct SeatMapView: View {
         model.renameSeat(id, renameText)
     }
 
-    /// Adding, copying, renaming and deleting seats change the show, which the master owns: on a
-    /// follower the buttons stay (so they can be found) and say where to do it.
-    private func masterDo(_ f: () -> Void) {
-        if model.isMaster { f() }
-        else { model.notify(L("Seat の追加・複製・名前・削除はマスターの Mac で行う", "Add, copy, rename and delete seats on the master Mac"), seconds: 4) }
-    }
+    /// Adding, copying, renaming and deleting seats change the show, which the master owns: a follower's model asks the master (ping rq).
+    private func anyDo(_ f: () -> Void) { f() }
 
     /// The seat's actions: the ⋯ menu and the right-click menu share it.
     @ViewBuilder private func seatMenu(_ seat: Seat) -> some View {
