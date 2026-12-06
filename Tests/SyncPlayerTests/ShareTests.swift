@@ -37,9 +37,9 @@ final class ShareTests: XCTestCase {
         XCTAssertNotEqual(try XCTUnwrap(ShowShare.payload(for: t)).ref.rev, a.ref.rev)
     }
 
-    // H-3 A show with no movies, or over 1 MB, is not served.
+    // H-3 A show over 1 MB is not served; a show with no movies is (Akira 2026-12-06: Footage may be empty).
     func testPayloadLimits() {
-        XCTAssertNil(ShowShare.payload(for: Show()))
+        XCTAssertNotNil(ShowShare.payload(for: Show()))
         var big = Fixtures.richShow()
         big.clips = (0..<20_000).map { Clip(id: "c\($0)", path: "/x/a-very-long-movie-name-number-\($0).mov") }
         XCTAssertNil(ShowShare.payload(for: big))

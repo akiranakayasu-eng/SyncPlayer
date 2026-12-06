@@ -476,10 +476,26 @@ struct Show: Codable, Equatable {
     /// The Footage entry for a file: one entry per file (Akira 2026-12-05). The entry is reused;
     /// a new one is made only when the file is not there yet (a Cut belongs to its layer, never to the entry).
     mutating func clipReusing(path: String) -> String {
-        if let c = clips.first(where: { $0.path == path }) { return c.id }
+        let k = Show.fileKey(path)
+        if let c = clips.first(where: { Show.fileKey($0.path) == k }) { return c.id }
         let c = Clip(id: newClipID(), path: path)
         clips.append(c)
         return c.id
+    }
+
+    /// What makes two paths "the same movie": the real path (./, .., symlinks and Unicode forms resolved); a file
+    /// that exists is also the same as another of the same name and size (a copy of it). Cached: it runs on every change.
+    private static var keyCache: [String: String] = [:]
+    static func fileKey(_ path: String) -> String {
+        if let k = keyCache[path] { return k }
+        let url = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+        var key = url.path.precomposedStringWithCanonicalMapping
+        if let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? NSNumber {
+            key = "\(size)|" + url.lastPathComponent.precomposedStringWithCanonicalMapping
+        }
+        if keyCache.count > 2000 { keyCache = [:] }
+        keyCache[path] = key
+        return key
     }
 
     /// Opening a show that has the same file twice in Footage: entries with the same path become one (layers,
@@ -494,10 +510,11 @@ struct Show: Codable, Equatable {
         for c in clips {
             // References to a repeated id resolve to its first entry, as in clip(_:).
             let firstID = firstIDs.insert(c.id).inserted
-            if let keptID = keep[c.path] {
+            let key = Show.fileKey(c.path)
+            if let keptID = keep[key] {
                 if firstID && c.id != keptID { remap[c.id] = keptID }
             } else {
-                keep[c.path] = c.id
+                keep[key] = c.id
                 keptClips.append(c)
             }
         }
