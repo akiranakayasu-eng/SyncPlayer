@@ -51,7 +51,15 @@ final class FollowerModel: ObservableObject {
     private let masterClock = Clock()
     /// Sync (docs/design/sync-onoff-passphrase.md): off (No-Sync, the default) opens no socket, asks no Bonjour
     /// question, advertises nothing, and plays alone. Read at launch; changed in Sync Settings, effective after reopening.
-    static var syncOn: Bool { UserDefaults.standard.bool(forKey: "syncEnabled") }
+    /// What was chosen in Sync Settings (can be on while there is no passphrase yet).
+    static var syncWanted: Bool { UserDefaults.standard.bool(forKey: "syncEnabled") }
+    /// Fixed at launch (a change in Sync Settings takes effect when the app is opened again). Sync needs the room's
+    /// passphrase (Keychain); without it the app stays No-Sync. Opens the room (protocol 2) before any socket exists.
+    static let syncOn: Bool = {
+        guard syncWanted, let p = SyncPassphrase.load() else { return false }
+        Sp2Session.current = Sp2Session(passphrase: p)
+        return true
+    }()
     private let finder: MasterFinder? = FollowerModel.syncOn ? MasterFinder() : nil
     private var amMaster = false            // guarded by lock (read on the network queue)
     private var nextHello = 0.0

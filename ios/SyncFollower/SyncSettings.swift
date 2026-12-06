@@ -4,14 +4,18 @@ import SwiftUI
 /// with a confirmation, and takes effect when the app is opened again. The main screen only shows the state.
 struct SyncSettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var pick = FollowerModel.syncOn
+    @State private var pick = FollowerModel.syncWanted
+    @State private var pass = ""
+    @State private var shown: String?
+    @State private var hasPass = SyncPassphrase.load() != nil
+    @State private var bad = false
     @State private var confirm = false
     @State private var done = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sync Settings").font(.title2.bold())
-            Text("Current state: \(FollowerModel.syncOn ? "Sync" : "No-Sync")").font(.headline)
+            Text("Current state: \(FollowerModel.syncOn ? "Sync" : (FollowerModel.syncWanted ? "No-Sync (no passphrase yet)" : "No-Sync"))").font(.headline)
             SyncSlideSwitch(on: $pick)
             Text("No-Sync: opens no network port, asks no Bonjour question, sends and hears nothing, and plays alone. Use this on shared networks such as a university (default).\nSync: for a closed exhibition network, on every device that takes part.")
                 .font(.caption).foregroundColor(.secondary)
@@ -21,9 +25,29 @@ struct SyncSettingsView: View {
                 Spacer()
                 Button("Change…") { confirm = true }
                     .buttonStyle(.borderedProminent)
-                    .disabled(pick == FollowerModel.syncOn)
+                    .disabled(pick == FollowerModel.syncWanted)
             }
-            Text("The passphrase will be added to this screen in the next version.").font(.caption2).foregroundColor(.secondary)
+            Divider()
+            Text("Passphrase").font(.headline)
+            Text(hasPass ? "Set (kept in this device's Keychain)" : "Not set. Sync needs a passphrase.")
+                .foregroundColor(hasPass ? .green : .orange)
+            if let shown { Text(shown).font(.system(size: 24, weight: .semibold, design: .monospaced)).textSelection(.enabled) }
+            HStack {
+                Button("Create a room") {
+                    let p = SyncPassphrase.generate()
+                    if SyncPassphrase.save(p) { hasPass = true; shown = SyncPassphrase.display(Sp2.normalize(p)); done = true }
+                }
+                Button("Show") { shown = SyncPassphrase.load().map { SyncPassphrase.display($0) } }.disabled(!hasPass)
+            }
+            HStack {
+                TextField("XXXX-XXXX-XX", text: $pass).textFieldStyle(.roundedBorder).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                Button("Save") {
+                    if SyncPassphrase.isValid(pass), SyncPassphrase.save(pass) { hasPass = true; pass = ""; shown = nil; done = true; bad = false } else { bad = true }
+                }
+            }
+            if bad { Text("Enter 10 letters or digits.").font(.caption).foregroundColor(.red) }
+            Text("Every device in one room needs the same passphrase. Devices with another passphrase do not connect and hear nothing. After changing it, close the app and open it again.")
+                .font(.caption).foregroundColor(.secondary)
         }
         .padding(24)
         .alert(pick ? "Switch to Sync?" : "Switch to No-Sync?", isPresented: $confirm) {
@@ -31,7 +55,7 @@ struct SyncSettingsView: View {
                 UserDefaults.standard.set(pick, forKey: "syncEnabled")
                 done = true
             }
-            Button("Cancel", role: .cancel) { pick = FollowerModel.syncOn }
+            Button("Cancel", role: .cancel) { pick = FollowerModel.syncWanted }
         } message: {
             Text(pick ? "This device will connect to devices on the same network by itself and accept the master's commands, footage and settings. On shared networks, stay on No-Sync."
                       : "This device will drop its connection to other devices and play alone.")
