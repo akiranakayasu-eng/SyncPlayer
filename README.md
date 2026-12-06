@@ -17,9 +17,9 @@ v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.m
 - **Seat**（展示の中の 1 台ぶんの役割）: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めた。別の Seat の Screen を、マスターのまま編集できる（編集中は緑の帯と「戻る」ボタンが出る）。
 - **新規ショー／いまのショーをクリア**（ファイルメニュー）、**保存場所の指定**、Layers・Footage の空白からドラッグして四角く選ぶ操作。
 
-## Raspberry Pi の箱（試作）
+## Raspberry Pi の箱（SyncBox 0.2.0）
 
-`box/` に、Raspberry Pi を同じショーに加える再生の箱（SyncBox）がある。Mac と同じ知らせで同期し、Seat の Screen 1 つぶんの映像を全画面で流す。実機の確認は Raspberry Pi 4 で行った（[box/README.md](box/README.md)）。
+`box/` に、Raspberry Pi を同じショーに加える再生の箱（SyncBox）がある。Mac と同じ知らせで同期し、Seat の Screen 1 つぶんの映像を全画面で流す。実機の確認は Raspberry Pi 4 で行った（Pi 5 は未確認）。入れ方は [box/README.md](box/README.md)、ダウンロードは [Releases の一覧](https://github.com/akiranakayasu-eng/SyncPlayer/releases)の `syncbox-v` で始まる最新のもの（`syncbox-<版>.tar.gz`）。
 
 ## しくみ
 
@@ -192,9 +192,9 @@ Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
 - **Seat** (one machine's role in an installation): adding, duplicating, renaming and deleting Seats is gathered in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
 - **New Show / Clear This Show** (File menu), **choosing where data is stored**, and box selection by dragging from the empty area of Layers and Footage.
 
-### Raspberry Pi box (prototype)
+### Raspberry Pi box (SyncBox 0.2.0)
 
-`box/` holds SyncBox, which adds a Raspberry Pi to the same show. It syncs with the same messages as the Mac and plays, full screen, the movie of one Screen of its Seat. It has been tried on a real Raspberry Pi 4 ([box/README.md](box/README.md#english)).
+`box/` holds SyncBox, which adds a Raspberry Pi to the same show. It syncs with the same messages as the Mac and plays, full screen, the movie of one Screen of its Seat. It has been tried on a real Raspberry Pi 4 (not yet on a Pi 5). Installation is in [box/README.md](box/README.md#english); download `syncbox-<version>.tar.gz` from the newest release whose tag starts with `syncbox-v` in the [Releases list](https://github.com/akiranakayasu-eng/SyncPlayer/releases).
 
 ### How it works
 

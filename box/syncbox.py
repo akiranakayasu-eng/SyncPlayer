@@ -36,7 +36,7 @@ from typing import Callable, Optional
 import footage
 import statuspage
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 BEACON_PORT = 47800   # master beacons and follower presence (broadcast)
 CLOCK_PORT = 47801    # follower <-> master (unicast)
