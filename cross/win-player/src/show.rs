@@ -456,23 +456,7 @@ impl ShowFile {
 
     /// A file the show names (movie or mask): relative to the show, else by name next to it or in
     /// its `movies` / `masks` folder.
-    pub fn find(&self, path: &str) -> Option<PathBuf> {
-        let c = Clip { id: String::new(), path: path.to_string(), cuts: vec![] };
-        let name = c.path.rsplit(['/', '\\']).next().unwrap_or(&c.path).to_string();
-        let mut cands = vec![];
-        if !c.path.starts_with('/') { cands.push(self.folder.join(&c.path)); }
-        cands.push(self.folder.join(&name));
-        cands.push(self.folder.join("movies").join(&name));
-        cands.push(self.folder.join("masks").join(&name));
-        // A show handed over by the master (docs/protocol.md "Show sharing") lives in app data; its
-        // movies are looked up by name in the folder of this PC's own show.
-        for f in footage_folders() {
-            cands.push(f.join(&name));
-            cands.push(f.join("movies").join(&name));
-            cands.push(f.join("masks").join(&name));
-        }
-        cands.into_iter().find(|p| p.is_file())
-    }
+    pub fn find(&self, path: &str) -> Option<PathBuf> { find_file(&self.folder, path) }
 
     pub fn clip_label(&self, l: &Layer) -> String {
         l.name.clone().or_else(|| self.clip(&l.clip_id).map(|c| c.path.rsplit(['/', '\\']).next().unwrap_or(&c.path).to_string()))
@@ -480,9 +464,60 @@ impl ShowFile {
     }
 }
 
+/// A file a show in `folder` names (movie or mask): relative to the show, else by name next to it or in
+/// its `movies` / `masks` folder, or in the folder of this PC's own show.
+pub fn find_file(folder: &Path, path: &str) -> Option<PathBuf> {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path).to_string();
+    let mut cands = vec![];
+    if !path.starts_with('/') { cands.push(folder.join(path)); }
+    cands.push(folder.join(&name));
+    cands.push(folder.join("movies").join(&name));
+    cands.push(folder.join("masks").join(&name));
+    // A show handed over by the master (docs/protocol.md "Show sharing") lives in app data; its
+    // movies are looked up by name in the folder of this PC's own show.
+    for f in footage_folders() {
+        cands.push(f.join(&name));
+        cands.push(f.join("movies").join(&name));
+        cands.push(f.join("masks").join(&name));
+    }
+    cands.into_iter().find(|p| p.is_file())
+}
+
+/// What makes two Footage paths "the same movie" (Show.swift fileKey, Mac #300): a file that is found is
+/// known by its size and name (a copy, another way to write its path or a link to it are the same movie);
+/// one that is not found, by its path written one way (edit::path_key). Kept, as it runs on every change.
+pub fn file_key(folder: &Path, path: &str) -> String {
+    thread_local! { static KEYS: std::cell::RefCell<std::collections::HashMap<(PathBuf, String), String>> = Default::default(); }
+    let at = (folder.to_path_buf(), path.to_string());
+    if let Some(k) = KEYS.with(|m| m.borrow().get(&at).cloned()) { return k; }
+    let key = find_file(folder, path).and_then(|f| {
+        let real = std::fs::canonicalize(&f).unwrap_or(f);
+        let size = std::fs::metadata(&real).ok()?.len();
+        Some(format!("{size}|{}", real.file_name()?.to_string_lossy().to_lowercase()))
+    }).unwrap_or_else(|| crate::edit::path_key(path));
+    KEYS.with(|m| { let mut m = m.borrow_mut(); if m.len() > 2000 { m.clear(); } m.insert(at, key.clone()); });
+    key
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_copy_of_a_movie_has_its_key() {
+        // Mac #300: a file that is there is known by size and name; one that is not, by its path
+        let dir = std::env::temp_dir().join(format!("syncplayer-key-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("movies")).unwrap();
+        std::fs::create_dir_all(dir.join("copy")).unwrap();
+        std::fs::write(dir.join("movies").join("a.mp4"), b"12345").unwrap();
+        std::fs::write(dir.join("copy").join("a.mp4"), b"12345").unwrap();
+        std::fs::write(dir.join("copy").join("b.mp4"), b"123").unwrap();
+        let k = |p: &str| file_key(&dir, p);
+        assert_eq!(k("movies/a.mp4"), k("copy/a.mp4"));
+        assert_eq!(k("movies/a.mp4"), k("/Users/someone/a.mp4"), "found by name next to the show");
+        assert_ne!(k("movies/a.mp4"), k("copy/b.mp4"));
+        assert_eq!(k("gone/./x.mp4"), "gone/x.mp4");
+        std::fs::remove_dir_all(&dir).ok();
+    }
     #[test]
     fn reads_v1_without_seats() {
         let s = ShowFile::parse(r#"{"version":1,"clips":[{"id":"c1","path":"/Users/x/a.mp4"}],

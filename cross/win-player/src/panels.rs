@@ -256,10 +256,9 @@ pub struct Prefs {
     pub seat_tab: u8,
     /// The Seat Map list's column widths (points; 0 = as wide as the words).
     pub seat_cols: [f32; 7],
-    /// The Duration column of the Layers and Footage lists, and the columns of Setup's table of
-    /// machines (points; 0 = automatic).
-    pub layer_col: f32,
-    pub clip_col: f32,
+    /// The Duration column, one width for both the Layers and Footage lists (Mac #300: their right
+    /// edges line up), and the columns of Setup's table of machines (points; 0 = automatic).
+    pub duration_col: f32,
     pub peer_cols: [f32; 4],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
@@ -1865,10 +1864,6 @@ fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &s
 
 /// Removing movies takes the layers that show them with them, on every seat: asked first.
 fn remove_clips(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
-    if v.clips.len() <= ids.len() {
-        out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
-        return;
-    }
     let names = ids.iter().filter_map(|id| v.clips.iter().find(|c| &c.id == id).map(|c| c.name.clone())).collect::<Vec<_>>();
     crate::settings::ask(p, e, out, crate::settings::remove_clips(p, &names, ids));
 }
@@ -1883,7 +1878,7 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     ui.horizontal(|ui| {
         let picked: Vec<String> = if e.clip_picks.picks.is_empty() { e.clip.clone().into_iter().collect() } else { e.clip_picks.picks.iter().cloned().collect() };
         new_folder_button(ui, p, e, out, None, picked);
-        if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。それぞれレイヤーもできる）", "Add clips… (each also gets a layer)")) { out.push(Action::AddClips); }
+        if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。Footage に入る。Layers へは右クリックかドラッグで）", "Add clips… (into Footage; put them in Layers by right-click or drag)")) { out.push(Action::AddClips); }
         let chosen = e.clip.clone().filter(|id| v.clips.iter().any(|c| &c.id == id));
         if tool(ui, I_SWAP, !v.busy && chosen.is_some(), l(p, "選んだ映像を別のファイルに差し替える…", "Replace the chosen clip's file…")) {
             if let Some(id) = &chosen { out.push(Action::ReplaceClip(id.clone())); }
@@ -1905,9 +1900,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section_tagged(ui, t, e, "layers", "Layers", v.view_seat.as_ref().map(|s| s.1.as_str()), |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
-                let (mut column, list) = (p.layer_col, ui.available_width());
-                column_header(ui, p, t, None, &mut column, duration_width(p.layer_col, list));
-                p.layer_col = column;
+                let (mut column, list) = (p.duration_col, ui.available_width());
+                column_header(ui, p, t, None, &mut column, duration_width(p.duration_col, list));
+                p.duration_col = column;
                 let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
                 // Front first; the rows carry no numbers (Mac #140), the order itself is unchanged.
@@ -2071,9 +2066,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
                     "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.")).small().color(weak(ui))).wrap());
-                let (mut column, list) = (p.clip_col, ui.available_width());
-                column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.clip_col, list));
-                p.clip_col = column;
+                let (mut column, list) = (p.duration_col, ui.available_width());
+                column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.duration_col, list));
+                p.duration_col = column;
                 let column = duration_width(column, list);
                 let order = clip_order(v, e);
                 let shown_order = lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length);
