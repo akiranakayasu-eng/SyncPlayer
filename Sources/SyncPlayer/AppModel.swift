@@ -466,7 +466,11 @@ final class AppModel: ObservableObject {
         audioOn = opts.audio ?? show0.audioOn ?? startMaster
 
         // Sync (docs/design/sync-onoff-passphrase.md): off unless this launch or the setting says on.
-        syncEnabled = opts.sync ?? (opts.roleGiven ? true : UserDefaults.standard.bool(forKey: "syncEnabled"))
+        syncWanted = opts.sync ?? (opts.roleGiven ? true : UserDefaults.standard.bool(forKey: "syncEnabled"))
+        // Protocol 2: Sync needs the room's passphrase (Keychain, or --passphrase for one launch). Without it this Mac stays No-Sync.
+        let pass = opts.passphrase.flatMap { SyncPassphrase.isValid($0) ? Sp2.normalize($0) : nil } ?? SyncPassphrase.load()
+        hasPassphrase = pass != nil
+        if syncWanted, let pass { Sp2Session.current = Sp2Session(passphrase: pass); syncEnabled = true } else { syncEnabled = false }
         buildControlWindow()
         tellMissingDataFolder()
         watchUse()
@@ -1125,6 +1129,7 @@ final class AppModel: ObservableObject {
     }
     private var settingsWindow: NSWindow?
     var syncSettingsWindow: NSWindow?
+    var boxSetupWindow: NSWindow?
 
     /// Point a missing movie or mask at its file (in every seat that uses it).
     func relink(_ item: Collect.Item) {
@@ -2894,7 +2899,16 @@ final class AppModel: ObservableObject {
     /// Off (the start value): this Mac opens no port, advertises and browses nothing, sends nothing and plays
     /// on its own clock. The setting is kept per Mac; --sync on|off (or --master / --follower) overrides it for one launch.
     @Published private(set) var syncEnabled = false
+    /// What the user chose (Sync), even when it cannot run yet because there is no passphrase.
+    @Published private(set) var syncWanted = false
+    @Published private(set) var hasPassphrase = false
     private var carriedSchedule: Schedule?
+    /// Save a passphrase for this Mac. It is used from the next launch of Sync (the room of a running Sync does not change).
+    func savePassphrase(_ p: String) -> Bool {
+        guard SyncPassphrase.isValid(p), SyncPassphrase.save(p) else { return false }
+        hasPassphrase = true
+        return true
+    }
     private var roleWord: String {
         if !syncEnabled { return "No-Sync" }
         return isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")
@@ -2902,8 +2916,15 @@ final class AppModel: ObservableObject {
 
     /// Turn sync on or off by hand: remembered for this Mac. Playback carries on from where it is.
     func setSyncEnabled(_ on: Bool) {
-        guard on != syncEnabled else { return }
+        syncWanted = on
         UserDefaults.standard.set(on, forKey: "syncEnabled")
+        if on, Sp2Session.current == nil {
+            guard let pass = SyncPassphrase.load() else {
+                notify(L("合言葉が要ります（Sync 設定で、新しい部屋を作るか、合言葉を入れる）", "A passphrase is needed (create a room or enter it in Sync Settings)")); return
+            }
+            Sp2Session.current = Sp2Session(passphrase: pass)
+        }
+        guard on != syncEnabled else { return }
         carriedSchedule = master?.schedule ?? follower?.localSchedule()
         master?.stop(); master = nil
         follower?.stop(); follower = nil

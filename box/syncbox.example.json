@@ -2,6 +2,7 @@
   "movie": "movie.mp4",
   "role": "follower",
   "sync": true,
+  "passphrase": "XXXX-XXXX-XX",
   "name": "box-1",
   "autoplay": true,
   "audio": false,

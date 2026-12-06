@@ -353,6 +353,7 @@ Setup のタブで、Mac ごとに決める。
 
 - `--master` / `--follower`: 役を決めて起動。映像のパスを続けると、前のショーの配置のまま映像だけ入れ替える（試験用。ショーのファイルには書かない）。
 - `--sync on|off`: この起動だけ Sync（on）か No-Sync（off）にする（標準は Sync メニューの設定、初期値は No-Sync。`--master` / `--follower` を付けると入として動く）。No-Sync のときはポートも Bonjour も開かず、何も送らず・聞かず、この Mac だけで再生する。
+- `--passphrase XXXX-XXXX-XX`: この起動だけ使う合言葉（試験・自動化用。保存しない）。Sync には合言葉が要り、無いと No-Sync のまま動く。
 - `--show ファイル`、`--seat 名前`（その Seat で開く）、`--name 名前`、`--fullscreen`、`--screen 1`、`--audio` / `--mute`
 - `--to 192.168.1.23`（知らせを送る先を足す。何度でも。ブロードキャストが通らない LAN では全台に同じ一覧を渡す）、`--broadcast 192.168.1.255`
 - `--log`、`--log-interval 0.1`、`--autoplay 2`、`--quit-after 60`、`--select-clip 1`（試験用: Footage で 1 本目を選んで開く）、`--switch-after 30`

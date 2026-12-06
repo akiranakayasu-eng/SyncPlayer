@@ -119,14 +119,17 @@ final class ShowServer {
         FootageServe.handle(c, method: method, target: target, head: head, catalog: footage)
     }
 
-    private func serve(_ c: Int32) {
+    private func serve(_ outer: Int32) {
         // The accepted socket may inherit the non-blocking flag: serve with blocking calls and timeouts.
-        _ = fcntl(c, F_SETFL, fcntl(c, F_GETFL) & ~O_NONBLOCK)
+        _ = fcntl(outer, F_SETFL, fcntl(outer, F_GETFL) & ~O_NONBLOCK)
         var tv = ShowShare.tv(ShowShare.connectionSeconds)
-        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(outer, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
+        setsockopt(outer, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         var one: Int32 = 1
-        setsockopt(c, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        setsockopt(outer, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        // Protocol 2: the handshake and the encrypted records; `c` is then the plain end of the tunnel (else the socket itself).
+        guard let c = Sp2Tunnel.wrapServer(outer, seconds: ShowShare.connectionSeconds) else { return }
+        defer { if c != outer { Darwin.close(c) } }
         let deadline = hostNow() + ShowShare.connectionSeconds
         // The request: read until the blank line (at most 2 KB, 3 s in all).
         var req = Data()
@@ -185,7 +188,8 @@ enum ShowFetch {
     static func get(host: String, port: Int, path: String, limit bodyLimit: Int) -> Data? {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
-        defer { Darwin.close(fd) }
+        let rawFd = fd
+        defer { Darwin.close(rawFd) }
         var one: Int32 = 1
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
@@ -215,15 +219,18 @@ enum ShowFetch {
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
 
+        // Protocol 2: handshake and encryption; `fd` is then the plain end of the tunnel.
+        guard let io = Sp2Tunnel.wrapClient(rawFd, seconds: 3) else { return nil }
+        defer { if io != rawFd { Darwin.close(io) } }
         let req = Data("GET \(path) HTTP/1.0\r\n\r\n".utf8)
-        let sentOK = req.withUnsafeBytes { send(fd, $0.baseAddress!, req.count, 0) == req.count }
+        let sentOK = req.withUnsafeBytes { send(io, $0.baseAddress!, req.count, 0) == req.count }
         guard sentOK else { return nil }
 
         var all = Data()
         var buf = [UInt8](repeating: 0, count: 16 * 1024)
         let limit = bodyLimit + 2048
         while all.count <= limit && hostNow() < deadline {
-            let n = recv(fd, &buf, buf.count, 0)
+            let n = recv(io, &buf, buf.count, 0)
             if n <= 0 { break }
             all.append(contentsOf: buf[0..<n])
         }

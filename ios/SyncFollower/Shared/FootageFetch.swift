@@ -47,7 +47,11 @@ enum FootageFetch {
         var tv = ShowShare.tv(10)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        return fd
+        // Protocol 2: the plain end of an encrypted tunnel (the relay keeps its own copy of the connection).
+        guard Sp2Session.current != nil else { return fd }
+        let inner = Sp2Tunnel.wrapClient(fd, seconds: 10)
+        Darwin.close(fd)
+        return inner
     }
 
     /// Download `name` (of `size` bytes) into `part`, continuing what is already there. `progress` gets the bytes in the file so far.
