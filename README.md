@@ -60,7 +60,7 @@ v0.4 の主な追加（Mac と Windows、詳しくは [版の履歴](CHANGELOG.m
 
 Mac 版のマスターに合わせて映像を出す Windows 版（`cross/win-player`）。署名なしで配っています。
 
-1. [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest) から `SyncPlayer-<版>-Windows.zip` をダウンロードし、右クリック →「すべて展開」。中の `SyncPlayer.exe` `ffmpeg.exe` `ffprobe.exe` は同じフォルダに置いたままにする。
+1. [Releases の一覧](https://github.com/akiranakayasu-eng/SyncPlayer/releases)（`win-v` で始まる最新のもの）から `SyncPlayer-<版>-Windows.zip` をダウンロードし、右クリック →「すべて展開」。中の `SyncPlayer.exe` `ffmpeg.exe` `ffprobe.exe` は同じフォルダに置いたままにする。
 2. `SyncPlayer.exe` をダブルクリック。初めてのときだけ「Windows によって PC が保護されました」と出る（署名をしていないため）。**「詳細情報」→「実行」**を押す。zip が開けないときは zip の「プロパティ」で「許可する」にチェックしてから展開し直す。
 3. ファイアウォールが聞いたら「プライベート ネットワーク」を許可する。UDP 47800/47801（時刻合わせ）と、マスターのとき TCP 47802（ショーと素材の配布・機器の一覧）を使う。許可しないとフォロワーはマスターを見つけられない。
 4. 開く `.syncshow` を選ぶ。次からは前のショーを自動で開く。
@@ -221,7 +221,7 @@ Main additions in v0.4 (Mac and Windows; see the [CHANGELOG](CHANGELOG.md)):
 
 A Windows player (`cross/win-player`) follows a Mac master. It is distributed unsigned.
 
-1. Download `SyncPlayer-<version>-Windows.zip` from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest), right-click -> Extract All. Keep `SyncPlayer.exe`, `ffmpeg.exe` and `ffprobe.exe` in the same folder.
+1. Download `SyncPlayer-<version>-Windows.zip` from the [Releases list](https://github.com/akiranakayasu-eng/SyncPlayer/releases) (the newest one whose tag starts with `win-v`), right-click -> Extract All. Keep `SyncPlayer.exe`, `ffmpeg.exe` and `ffprobe.exe` in the same folder.
 2. Double-click `SyncPlayer.exe`. The first time, Windows shows "Windows protected your PC" (because the app is unsigned): choose **More info -> Run anyway**. If the zip will not open, tick "Unblock" in the zip's Properties and extract again.
 3. Allow the firewall prompt for "Private networks". UDP 47800/47801 (time sync) and, for a master, TCP 47802 (show and footage distribution / device list) are used. Without this, followers cannot find the master.
 4. Choose a `.syncshow`; later launches reopen the previous show.
