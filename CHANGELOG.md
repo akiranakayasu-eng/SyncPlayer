@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.4.1 (2026-12-06)
 
+- **Windows: the title bar follows the colours:** choosing Dark (Settings → Colors) also makes the title bar of the control window, Seat Map and the other windows dark; Light makes it light; System follows Windows' app mode.
 - **Duplicate a Screen:** right-click a Screen in Screens: "Duplicate Screen" (copy next to it, layers included), "Copy to Seat" (stays here too) beside "Move to Seat" (leaves this seat).
 - **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
 - **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
@@ -100,6 +101,7 @@ For exhibitions with many Macs.
 
 ## v0.4.1（2026-12-06）
 
+- **Windows: 窓の上のバーも色に合わせる:** 設定の「操作の窓の色」で「ダーク」を選ぶと、操作の窓・Seat Map などの上のバー（タイトルバー）も暗くなる。「ライト」で明るく、「Windows に合わせる」は Windows のアプリ モードのとおり。
 - **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
 - **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
