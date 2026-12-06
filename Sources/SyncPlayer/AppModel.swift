@@ -87,6 +87,7 @@ final class AppModel: ObservableObject {
         didSet {
             let prev = UserDefaults.standard.string(forKey: "showFile")
             updateRepresented(); UserDefaults.standard.set(showFile, forKey: "showFile")
+            if let f = showFile { _ = RecentShows.note(f) }   // opened or saved now: top of File ▸ Open Recent Show
             // "The last write failed" belongs to the file it was about: cleared when another file is
             // opened (not when the start goes back to the same file).
             if let f = showFile, f != prev { UserDefaults.standard.set(false, forKey: "showFileBehind") }
@@ -521,6 +522,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
+    var recentShowsMenuDelegate: RecentShowsMenu?
     var screensMenuDelegate: ScreensMenu?
     func buildMenu() {
         let main = NSMenu()
@@ -535,6 +537,13 @@ final class AppModel: ObservableObject {
         main.addItem(fileItem)
         let file = NSMenu(title: L("ファイル", "File"))
         file.addItem(MenuAction.item(L("開く…", "Open…"), key: "o") { [weak self] in self?.openShow() })
+        let recentItem = NSMenuItem(title: L("最近のショーを開く", "Open Recent Show"), action: nil, keyEquivalent: "")
+        let recentMenu = NSMenu(title: recentItem.title)
+        let rm = RecentShowsMenu(self)
+        recentShowsMenuDelegate = rm
+        recentMenu.delegate = rm
+        recentItem.submenu = recentMenu
+        file.addItem(recentItem)
         file.addItem(MenuAction.item(L("新規ショー…", "New Show…"), key: "n") { [weak self] in self?.newShow() })
         file.addItem(MenuAction.item(L("いまのショーをクリア…", "Clear This Show…"), key: "") { [weak self] in self?.clearShow() })
         file.addItem(MenuAction.item(L("別名で保存…", "Save As…"), key: "s") { [weak self] in self?.saveShowAs() })
@@ -1727,6 +1736,13 @@ final class AppModel: ObservableObject {
         notify(ids == nil ? L("すべての Screen を「\(name)」に集めました", "Gathered all screens on “\(name)”")
                           : L("Screen を「\(name)」に移しました", "Moved the screen to “\(name)”"))
         _ = n
+        // Bring the moved Screens' windows to the front (the windows follow the display a moment after the change).
+        let moved = ids ?? editOutputs.map(\.id)
+        for delay in [0.2, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                for id in moved { self?.outputs[id]?.window.orderFrontRegardless() }
+            }
+        }
     }
 
     func removeOutput() {
@@ -2527,6 +2543,17 @@ final class AppModel: ObservableObject {
         selectedOutput = show.outputs.first?.id
         notify(L("ショー: \(u.lastPathComponent)", "Show: \(u.lastPathComponent)"))
         tellOldTransforms(show)
+    }
+
+    /// An automatic backup opened as a copy: its content is shown, but no file is attached, so nothing saves over it.
+    func openBackup(at u: URL) {
+        guard let s = ShowStore.read(u) else { notify(L("開けませんでした: \(u.lastPathComponent)", "Couldn't open: \(u.lastPathComponent)")); return }
+        saveNow()
+        receivedURL = nil
+        detachShowFile(forget: true)
+        applyShow(chooseSeat(s, asking: true))
+        selectedOutput = show.outputs.first?.id
+        notify(L("バックアップをコピーとして開きました: \(u.lastPathComponent)（「別名で保存」で残せます）", "Opened a backup as a copy: \(u.lastPathComponent) (use Save As to keep it)"))
     }
 
     func saveShowAs() {
