@@ -118,7 +118,7 @@ struct ContentView: View {
                             }
                             Button("Import folder…") { picking = true }
                             Button("Refresh") { model.refreshShows() }
-                        } label: { Label(model.showTitle, systemImage: "film.stack") }
+                        } label: { Label(model.showTitle, systemImage: "film.stack").lineLimit(1).truncationMode(.middle) }
                         if model.screenItems.count > 1 {
                             // This device plays ONE Screen of its seat (the others are not played at all). Pick it here;
                             // the master's Seat Map shows it, and the later pick (here or on the master) wins.
