@@ -167,6 +167,8 @@ pub enum Action {
     ClearShow,
     NewShow,
     SetExhibitMaster(bool),
+    /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect when SyncPlayer is reopened.
+    SetSync(bool),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
     ShowInfo(bool),
@@ -273,6 +275,8 @@ pub struct Prefs {
     pub skips: u8,
     /// This PC opens as master and plays; it starts without the control window.
     pub exhibit_master: bool,
+    /// Sync with other machines (default off): off sends and hears nothing and plays alone.
+    pub sync: bool,
     pub hide_control: bool,
     /// Kept in the file for the Mac's sake (the outline switch is gone from the preview).
     pub show_selection: bool,
@@ -2793,6 +2797,51 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         let mut on = p.hide_control;
         if ui.checkbox(&mut on, l(p, "起動したとき操作の窓を出さない", "Start Without the Control Window")).changed() { out.push(Action::SetHideControl(on)); }
         note(ui, l(p, "展示でフォロワーだけをする PC に入れる。操作の窓は S で出し入れできます。", "For machines that only follow. S shows and hides the control window."));
+        // Sync / No-Sync is shown here, and changed only in its own window with a confirmation (Akira 2026-12-06:
+        // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect when reopened.
+        ui.horizontal(|ui| {
+            ui.label(format!("{}: {}", l(p, "同期", "Sync"), if p.sync { "Sync" } else { "No-Sync" }));
+            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() {
+                ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
+            }
+        });
+        note(ui, l(p, "変えるのは「Sync 設定…」の窓だけ（ここは表示）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
+            "Change it only in the Sync Settings window (this is a display). In No-Sync this PC sends and hears nothing on the network and plays alone (default)."));
+        let id = egui::Id::new("sync_win");
+        if let Some((true, mut pick, mut armed)) = ui.data(|d| d.get_temp::<(bool, bool, bool)>(id)) {
+            let (mut open, mut close) = (true, false);
+            egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).open(&mut open).show(ui.ctx(), |ui| {
+                ui.label(format!("{}: {}", l(p, "今の状態", "Current state"), if p.sync { "Sync" } else { "No-Sync" }));
+                ui.horizontal(|ui| {
+                    if ui.selectable_label(!pick, "No-Sync").clicked() { pick = false; armed = false; }
+                    if ui.selectable_label(pick, "Sync").clicked() { pick = true; armed = false; }
+                });
+                ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
+                    "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
+                ui.add_space(4.0);
+                if pick == p.sync {
+                    ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
+                } else if !armed {
+                    if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
+                } else {
+                    ui.colored_label(egui::Color32::from_rgb(230, 150, 40), if pick {
+                        l(p, "Sync に変えます。この PC は同じネットワークの機器と自動でつながり、マスターの命令・素材・設定を受け付けます。共有ネットワークでは No-Sync のままに。",
+                            "Switch to Sync? This PC will connect to machines on the same network by itself and accept the master's commands, footage and settings. On shared networks stay on No-Sync.")
+                    } else {
+                        l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
+                    });
+                    ui.horizontal(|ui| {
+                        if ui.button(if pick { l(p, "Sync にする（開き直すと効く）", "Switch to Sync (on reopen)") } else { l(p, "No-Sync にする（開き直すと効く）", "Switch to No-Sync (on reopen)") }).clicked() {
+                            out.push(Action::SetSync(pick)); close = true;
+                        }
+                        if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
+                    });
+                }
+                ui.add_space(4.0);
+                ui.add(egui::Label::new(RichText::new(l(p, "合言葉は次の版で、この窓に追加されます。", "The passphrase will be added to this window in the next version.")).small().color(weak(ui))).wrap());
+            });
+            ui.data_mut(|d| if open && !close { d.insert_temp(id, (true, pick, armed)) } else { d.insert_temp(id, (false, pick, false)) });
+        }
         let mut on = p.exhibit_master;
         if ui.checkbox(&mut on, l(p, "この PC を展示のマスターにする", "Make This PC the Exhibition Master")).changed() { out.push(Action::SetExhibitMaster(on)); }
         note(ui, l(p, "全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生します。",

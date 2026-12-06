@@ -44,7 +44,7 @@ pub fn load_prefs() -> Prefs {
         peer_cols: crate::cols::read(&v["macsCols"]),
         rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
         skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
-        exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false),
+        sync: b("sync", false), exhibit_master: b("exhibitMaster", false), hide_control: b("hideControl", false),
         show_selection: b("showSelection", true),
         folded: v.get("folded").and_then(|x| x.as_array()).map(|a| a.iter().filter_map(|s| s.as_str().map(String::from)).collect()).unwrap_or_default(),
         left_width: v.get("leftWidth").and_then(|x| x.as_u64()).unwrap_or(250).clamp(200, 520) as u16,
@@ -55,7 +55,7 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
@@ -224,7 +224,7 @@ impl App {
         let footage_folders = crate::folders::decorate_clips(&self.doc, &mut clips);
         View {
             seats: self.seats.clone(), seat_index: self.seats.iter().position(|s| s == &self.seat_name).unwrap_or(0),
-            headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local,
+            headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local && self.sync,
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
@@ -346,6 +346,11 @@ impl App {
             Action::QuitNow => self.quit = true,
             Action::SetExhibitMaster(on) => { self.set_exhibit_master(on); self.exhibit_taken_over = false; }
             Action::SetOpenAtLogin(on) => self.set_login(on),
+            Action::SetSync(on) => {
+                self.prefs.sync = on; save_prefs(&self.prefs);
+                let t = self.tr("同期の設定を変えました。開き直すと効きます", "Sync setting changed. It takes effect when you reopen SyncPlayer");
+                self.notify(t);
+            }
             Action::SetHideControl(on) => { self.prefs.hide_control = on; save_prefs(&self.prefs); }
             Action::Check => self.run_check(),
             Action::ClearCheck => self.checks = None,

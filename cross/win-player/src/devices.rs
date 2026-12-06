@@ -133,6 +133,7 @@ impl App {
 
     /// Every 2 ms: serve (as the master) or ask (as a follower, while a list is on screen).
     pub fn devices_tick(&mut self, now: f64) {
+        if !self.sync { return; }   // sync off: no presence, no mDNS, no list
         self.presence_tick(now);
         if self.master.is_some() {
             self.devlist.got = None;

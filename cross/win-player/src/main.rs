@@ -91,13 +91,15 @@ use winit::window::{Window, WindowId};
 const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-win");
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
-    master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool }
+    master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool,
+    /// --sync on|off: sync for this launch (else the setting, default off; --master / --follower mean on).
+    sync: Option<bool> }
 
 fn parse_args() -> Result<Args, String> {
     let mut a = std::env::args().skip(1);
     let mut out = Args { show: String::new(), seat: None, w: 1920, h: 1080,
         name: std::env::var("COMPUTERNAME").unwrap_or("Windows".into()), local: false, beacon_port: BEACON_PORT,
-        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false, multi: false };
+        master: false, to: vec![], no_broadcast: false, broadcast: None, fullscreen: false, exhibit: false, no_control: false, dark: false, no_save: false, control_size: None, audio: None, follower: false, no_ask: false, multi: false, sync: None };
     while let Some(x) = a.next() {
         match x.as_str() {
             "--seat" => out.seat = a.next(),
@@ -112,6 +114,7 @@ fn parse_args() -> Result<Args, String> {
             "--no-save" => out.no_save = true,
             "--audio" => out.audio = Some(true),
             "--follower" => out.follower = true,
+            "--sync" => out.sync = match a.next().unwrap_or_default().to_lowercase().as_str() { "on" => Some(true), "off" => Some(false), _ => return Err("--sync wants on or off".into()) },
             "--no-ask" => out.no_ask = true,
             // A test launch that may run beside the real one (its own --beacon-port / --no-save / --local).
             "--multi" => out.multi = true,
@@ -149,6 +152,8 @@ fn parse_args() -> Result<Args, String> {
 }
 
 /// Master at start: as --master / --follower say, else the exhibition master (AppModel.swift :321).
+/// Sync on for this run: --sync, else on with --master / --follower, else the setting (default off). --local never syncs.
+fn sync_wanted(a: &Args, p: &panels::Prefs) -> bool { !a.local && a.sync.unwrap_or(a.master || a.follower || p.sync) }
 fn start_role(a: &Args, p: &panels::Prefs) -> bool { if a.master || a.follower { a.master } else { p.exhibit_master && !a.local } }
 
 /// Whether a Screen (full screen or a window) shows the status text, as this PC was left.
@@ -353,6 +358,8 @@ struct App {
     sound: audio::Sound,
     missing: Vec<String>,
     // network
+    /// Sync is on for this run (else nothing is opened or sent and this PC plays alone); fixed at start.
+    sync: bool,
     beacon: Option<UdpSocket>,
     clock: UdpSocket,
     /// Pongs with their receive time, read on their own thread: drawing waits for the display's
@@ -619,13 +626,15 @@ impl App {
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
         let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
 
-        let beacon = if args.local { None } else {
+        let sync_on = sync_wanted(&args, &control::load_prefs());
+        let beacon = if !sync_on { None } else {
             let s = UdpSocket::bind(("0.0.0.0", args.beacon_port)).unwrap_or_else(|e| fail(&format!(
                 "cannot listen on UDP {} ({e}). Is another follower (follow.exe, win-player) running?", args.beacon_port)));
             s.set_nonblocking(true).unwrap();
             Some(s)
         };
-        let clock = UdpSocket::bind(("0.0.0.0", 0)).unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
+        // Sync off: the clock socket stays on this PC (127.0.0.1), so Windows asks no firewall question.
+        let clock = UdpSocket::bind((if sync_on { "0.0.0.0" } else { "127.0.0.1" }, 0)).unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
         let (ptx, pongs) = std::sync::mpsc::channel();
         let reader = clock.try_clone().unwrap_or_else(|e| fail(&format!("clock socket: {e}")));
         std::thread::spawn(move || {
@@ -652,7 +661,7 @@ impl App {
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
-            beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
+            sync: sync_on, beacon, clock, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
@@ -818,7 +827,7 @@ impl App {
         };
         let position = self.position(now);
         let m = master::Master::new(self.start, initial, since, position, &self.args.to, broadcast, [0, 0, 0, 0], self.args.beacon_port, self.args.name.clone(),
-            VERSION.into(), self.file_label.clone())?;
+            VERSION.into(), self.file_label.clone(), self.sync)?;
         self.master = Some(m);
         self.hold = None;
         self.dirty = true;
@@ -1015,7 +1024,7 @@ impl App {
             st.push(format!("LOCAL test (no master)  seat {}", self.seat_name));
         } else if let Some(m) = &self.master {
             let s = &m.schedule;
-            st.push(format!("MASTER (this PC)  {}  seat {}", if s.playing { "playing" } else { "stopped" }, self.seat_name));
+            st.push(format!("{}  {}  seat {}", if self.sync { "MASTER (this PC)" } else { "NO SYNC (this PC only)" }, if s.playing { "playing" } else { "stopped" }, self.seat_name));
             st.push(format!("time {:.2} s  loop {}  epoch {}  resyncs {}  loops {}", m.position(now),
                 s.cycle.map(|c| format!("{c:.2} s")).unwrap_or("-".into()), s.epoch, self.resyncs(), self.loops));
             let peers = m.peers(now);
@@ -1266,7 +1275,8 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("z") && self.shift && !repeat => if let Some(c) = &mut self.control { c.fit_layer(); },
             Key::Character(c) if c.eq_ignore_ascii_case("l") && !repeat => self.next_layer(),
             Key::Character(c) if c.eq_ignore_ascii_case("m") && !repeat => {
-                if self.master.is_some() { self.step_down(now); }
+                if !self.sync { let t = self.tr("同期が切なので、マスター・フォロワーは切り替えられません（設定で同期を入れて、開き直す）", "Sync is off, so the role can't change (turn sync on in Settings and restart)"); self.notify(t); }
+                else if self.master.is_some() { self.step_down(now); }
                 else if let Err(e) = self.become_master() { self.notify(e); }
                 self.next_status = 0.0;
             }
@@ -1364,10 +1374,12 @@ fn main() {
     // One SyncPlayer per PC: the second one tells and quits (--multi, --local and a test beacon port are exempt).
     let _single = if args.multi || args.local || args.beacon_port != BEACON_PORT { None } else { single_instance() };
     let mut app = App::new(args);
-    if start_role(&app.args, &app.prefs) {
+    // Sync off: always a master, with no network (plays, stops and seeks on its own clock).
+    let role = start_role(&app.args, &app.prefs) && app.sync;
+    if role || (!app.sync && !app.args.local) {
         app.become_master().unwrap_or_else(|e| fail(&e));
         // The exhibition master plays by itself 3 s after opening; with --master the keys do it.
-        if !app.args.master { app.autoplay_at = Some(app.host() + 3.0); }
+        if role && !app.args.master { app.autoplay_at = Some(app.host() + 3.0); }
     }
     let el = EventLoop::new().unwrap_or_else(|e| fail(&format!("event loop: {e}")));
     let _ = el.run_app(&mut app);

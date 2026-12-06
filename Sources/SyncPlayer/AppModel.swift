@@ -590,6 +590,12 @@ final class AppModel: ObservableObject {
         screensMenuDelegate = sm
         screensMenu.delegate = sm
         screensItem.submenu = screensMenu
+        // Sync: the one place to change Sync / No-Sync (Akira 2026-12-06), see SyncSettings.swift.
+        let syncItem = NSMenuItem()
+        main.addItem(syncItem)
+        let syncMenu = NSMenu(title: "Sync")
+        syncMenu.addItem(MenuAction.item(L("Sync 設定…", "Sync Settings…"), key: "") { [weak self] in self?.showSyncSettingsWindow() })
+        syncItem.submenu = syncMenu
         let helpItem = NSMenuItem()
         main.addItem(helpItem)
         let help = NSMenu(title: L("ヘルプ", "Help"))
@@ -1104,6 +1110,7 @@ final class AppModel: ObservableObject {
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
     private var settingsWindow: NSWindow?
+    var syncSettingsWindow: NSWindow?
 
     /// Point a missing movie or mask at its file (in every seat that uses it).
     func relink(_ item: Collect.Item) {
@@ -2848,7 +2855,7 @@ final class AppModel: ObservableObject {
     }
 
     func toggleRole() {
-        if !syncEnabled { notify(L("同期が切なので、マスター・フォロワーは切り替えられません（設定で同期を入れる）", "Sync is off, so the role can't change (turn sync on in Setup)")); return }
+        if !syncEnabled { notify(L("No-Sync なので、マスター・フォロワーは切り替えられません（Sync メニュー → Sync 設定…）", "Role can't change in No-Sync (Sync menu → Sync Settings…)")); return }
         setRoleByHand(master: master == nil)
     }
 
@@ -2875,7 +2882,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncEnabled = false
     private var carriedSchedule: Schedule?
     private var roleWord: String {
-        if !syncEnabled { return L("同期なし", "No sync") }
+        if !syncEnabled { return "No-Sync" }
         return isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")
     }
 
@@ -2896,7 +2903,7 @@ final class AppModel: ObservableObject {
             presenceBrowser.stop()
         }
         setRole(master: on ? exhibitMaster : true)
-        notify(on ? L("同期を入れました", "Sync is on") : L("同期を切りました（この Mac だけで再生します）", "Sync is off (this Mac plays alone)"))
+        notify(on ? L("Sync にしました", "Switched to Sync") : L("No-Sync にしました（この Mac だけで再生します）", "Switched to No-Sync (this Mac plays alone)"))
     }
 
     func setExhibitMaster(_ on: Bool) {
@@ -3598,8 +3605,8 @@ final class AppModel: ObservableObject {
     private func roleHeadline() -> (String, Int) {
         let playing = transport.schedule?.playing ?? false
         if isMaster && !syncEnabled {
-            return playing ? (L("再生中 ・ 同期は切（この Mac だけで再生）", "Playing ・ sync off (this Mac only)"), 1)
-                           : (L("停止中 ・ 同期は切（この Mac だけ。space で再生）", "Stopped ・ sync off (this Mac only; space to play)"), 0)
+            return playing ? (L("再生中 ・ No-Sync（この Mac だけで再生）", "Playing ・ No-Sync (this Mac only)"), 1)
+                           : (L("停止中 ・ No-Sync（この Mac だけ。space で再生）", "Stopped ・ No-Sync (this Mac only; space to play)"), 0)
         }
         if isMaster {
             let n = peers.isEmpty ? L("フォロワーはまだ見えない", "no followers yet") : L("フォロワー \(peers.count) 台", "\(peers.count) follower(s)")

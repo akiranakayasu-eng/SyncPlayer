@@ -2499,6 +2499,7 @@ struct Inspector: View {
                                   selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }), spread: false)
                       .help("English / 日本語 (this Mac only・この Mac だけ)") }
             GridRow { Text(L("名前", "Name")).foregroundColor(.secondary); Text(model.opts.name) }
+            GridRow { Text(L("同期", "Sync")).foregroundColor(.secondary); Text(model.syncEnabled ? "Sync" : "No-Sync") }
             GridRow { Text(L("版", "Version")).foregroundColor(.secondary); Text(AppModel.version) }
             GridRow { Text(L("役", "Role")).foregroundColor(.secondary); Text(model.isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")) }
             GridRow { Text(L("起動したらマスターで始める", "Start as master at launch")).foregroundColor(.secondary); Text(model.exhibitMaster ? L("はい（開くとマスターで始まる）", "Yes (starts as master)") : L("いいえ", "No")) }
@@ -2521,8 +2522,8 @@ struct Inspector: View {
         Toggle(L("起動したとき操作の窓を出さない", "Start Without the Control Window"), isOn: $model.startHidden)
         Text(L("展示でフォロワーだけをする Mac に入れる。開くと前回のショーを、この Mac の Seat・全画面のまま開いて追従し、操作の窓は出ない。操作の窓は S で出し入れできる。", "For Macs that only follow in an exhibition. It opens the last show in this Mac's seat and full screen and follows the master, with no control window. S shows and hides the control window."))
             .font(.caption).foregroundColor(.secondary)
-        Toggle(L("同期する（ほかの機器とつなぐ）", "Sync with other devices"), isOn: Binding(get: { model.syncEnabled }, set: { model.setSyncEnabled($0) }))
-        Text(L("切のときは、ネットワークに何も出さず、何も聞かず、この Mac だけで再生する（標準は切）。大学などの共有ネットワークでは切にしておく。展示の閉じたネットワークでは、つなぐ全台で入れる。", "When off, this Mac sends and hears nothing on the network and plays alone (off by default). Keep it off on shared networks such as a university. On a closed exhibition network, turn it on on every Mac that takes part."))
+        Text(L("同期: ", "Sync: ") + (model.syncEnabled ? "Sync" : "No-Sync")).font(.callout)
+        Text(L("変えるのは、メニューバーの Sync ▸ Sync 設定…（ここは表示だけ）。", "To change it: menu bar ▸ Sync ▸ Sync Settings… (this is only a display)."))
             .font(.caption).foregroundColor(.secondary)
         Toggle(L("起動したらマスターで始める（展示用・1 台だけ）", "Start as master at launch (exhibition, one Mac only)"), isOn: Binding(get: { model.exhibitMaster }, set: { model.setExhibitMaster($0) }))
         Text(L("全台のうち 1 台だけに入れる。入れるとすぐマスターになり、次から開くとマスターで始まって 3 秒後に自動で再生する。ほかの Mac は何もしなくてもフォロワーになり、どちらが先に開いても数秒でそろう。マスターを開き直すと、全台が頭から始め直す（2〜3 秒止まる）。", "One Mac only. It becomes master now, and from then on starts as master and plays 3 s after opening. The other Macs become followers by themselves and sync within seconds in any order. Reopening the master restarts all Macs from the top (2–3 s pause)."))
