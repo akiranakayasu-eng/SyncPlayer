@@ -5,6 +5,7 @@ pub mod follower;
 pub mod share;
 pub mod footage;
 pub mod mdns;
+pub mod sp2;
 mod serve_footage;
 
 pub use clock::ClockSync;
