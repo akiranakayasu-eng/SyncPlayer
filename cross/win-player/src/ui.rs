@@ -44,6 +44,14 @@ pub struct Control {
     last_use: Instant,
     /// The pointer while something is dragged (grab.rs).
     hand: Option<winit::window::CustomCursor>,
+    /// The look last given to Windows' title bar (Prefs::theme), so it is set only when it changes.
+    bar_theme: Option<u8>,
+}
+
+/// The title bar's look for the app's look (0 = as Windows, 1 = light, 2 = dark): Windows draws
+/// the bar dark when the window is given the dark theme (winit sets DWMWA_USE_IMMERSIVE_DARK_MODE).
+pub fn title_bar_theme(theme: u8) -> Option<winit::window::Theme> {
+    match theme { 1 => Some(winit::window::Theme::Light), 2 => Some(winit::window::Theme::Dark), _ => None }
 }
 
 
@@ -84,7 +92,7 @@ impl Control {
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
         let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand })
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand, bar_theme: None })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -234,6 +242,7 @@ impl Control {
     pub fn paint_ui(&mut self, gpu: &Gpu, theme: u8, mut draw: impl FnMut(&mut egui::Ui)) {
         if !self.visible || self.window.is_minimized() == Some(true) { return; }
         self.last_paint = Instant::now();
+        if self.bar_theme != Some(theme) { self.window.set_theme(title_bar_theme(theme)); self.bar_theme = Some(theme); }
         self.ctx.set_theme(match theme { 1 => egui::ThemePreference::Light, 2 => egui::ThemePreference::Dark, _ => egui::ThemePreference::System });
         let raw = self.input.take_egui_input(&self.window);
         let full = self.ctx.run_ui(raw, |ui| draw(ui));
@@ -282,5 +291,18 @@ impl Control {
             gpu.queue.present(frame);
         }
         for id in &full.textures_delta.free { self.renderer.free_texture(id); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::title_bar_theme;
+    use winit::window::Theme;
+
+    #[test]
+    fn the_title_bar_follows_the_chosen_look() {
+        assert_eq!(title_bar_theme(2), Some(Theme::Dark));
+        assert_eq!(title_bar_theme(1), Some(Theme::Light));
+        assert_eq!(title_bar_theme(0), None, "as Windows: Windows' own setting decides");
     }
 }
