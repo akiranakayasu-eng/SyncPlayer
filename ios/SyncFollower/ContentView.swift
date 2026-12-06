@@ -151,6 +151,10 @@ struct ContentView: View {
                     // Be the master (no Mac needed): the others on this network follow this device.
                     HStack(spacing: 14) {
                         // Role switch like the Seat menu: shows what this device is now; pick the other to change.
+                        // No-Sync: this device plays alone, there is no master or follower (same as Mac and Windows).
+                        if !FollowerModel.syncOn {
+                            Label("No-Sync", systemImage: "arrow.triangle.2.circlepath").bold()
+                        } else {
                         Menu {
                             Button { if model.isMaster { model.stopMaster() } } label: {
                                 if !model.isMaster { Label("Follower", systemImage: "checkmark") } else { Text("Follower") }
@@ -160,6 +164,7 @@ struct ContentView: View {
                             }
                         } label: {
                             Label(model.isMaster ? "Master" : "Follower", systemImage: model.isMaster ? "crown" : "arrow.triangle.2.circlepath")
+                        }
                         }
                         if model.isMaster {
                             // How long the common loop is: the longest movie, or the length of the one picked (same meaning as the Mac's Loop menu).
