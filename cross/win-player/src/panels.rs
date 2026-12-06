@@ -532,13 +532,13 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // What shows between panels.
     ui.painter().rect_filled(ui.max_rect(), 0.0, t.gap);
     // The menu bar is Windows' own (menu.rs / winmenu.rs): what it shows next, and what was chosen in it.
-    crate::menu::publish(crate::menu::model(v, p));
     // taken once per frame; a frame egui draws twice pushes the actions again (the list starts empty each pass)
     let first = ui.ctx().current_pass_index() == 0;
     let chosen_id = egui::Id::new("menu chosen");
     let chosen: Vec<crate::menu::Cmd> = if first { let c = crate::menu::take(); ui.data_mut(|d| d.insert_temp(chosen_id, c.clone())); c }
         else { ui.data(|d| d.get_temp(chosen_id)).unwrap_or_default() };
     for c in chosen { run_menu(ui, c, first, v, p, e, out); }
+    crate::menu::publish(crate::menu::model(v, p));
     sync_window(ui, v, p, out);
     egui::Panel::top("top").show_separator_line(false).frame(area(&t, 8)).show(ui, |ui| {
         top_row(ui, v, p, &t, e, out);
