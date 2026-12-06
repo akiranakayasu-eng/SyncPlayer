@@ -547,7 +547,9 @@ final class FollowerModel: ObservableObject {
         if identText != card { identText = card }
         if let ping, let addr, let s = clockSock { queue.async { s.send(ping.encoded(), to: addr) } }
 
-        guard alive else {
+        // Same as Mac / Windows / Pi: when the master goes quiet, carry on alone with the last schedule
+        // (once the clock was learned and there is something to play).
+        guard alive || (ready && sched != nil && longest > 0) else {
             setText("Waiting for a master…", "Looking for one on this network. Or press Master to be the master.   IP: \(myIPs)")
             nodes.forEach { $0.idle() }
             return
@@ -575,7 +577,8 @@ final class FollowerModel: ObservableObject {
         lastCycleIndex = idx
         trySwaps(playing: s.playing, atLoopStart: wrapped)
         let resyncs = nodes.map(\.resyncs).reduce(0, +)
-        let st = (s.playing ? "Following " : "Paused by ") + mname + (show == nil ? "" : " — seat \(seatName)")
+        let st = alive ? (s.playing ? "Following " : "Paused by ") + mname + (show == nil ? "" : " — seat \(seatName)")
+                       : (s.playing ? "Playing — master not seen (continuing alone) — " : "Stopped — master not seen — ") + mname
         let dt = String(format: "offset %.3f ms  rtt %.1f ms  err %+.2f ms  resyncs %d  loops %d  clips %d  epoch %d",
                         offset * 1000, rtt * 1000, lastErr * 1000, resyncs, loops, nodes.count, s.epoch)
         setText(st, footageStatus.map { dt + "\n" + $0 } ?? dt)
