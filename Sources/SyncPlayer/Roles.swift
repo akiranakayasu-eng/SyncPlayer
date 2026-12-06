@@ -28,6 +28,8 @@ final class Follower {
     var onPresence: ((Message) -> Void)?
     /// Whether this Mac's seat was chosen (nil: the show has one seat), sent in pings as `sc`.
     var seatChosen: () -> Bool? = { nil }
+    /// [machine, seat] to ask the master to move (Seat Map on this follower); nil = none.
+    var moveRequest: () -> [String]? = { nil }
     var report: () -> (name: String, ver: String, err: Double?, warn: String?, file: String, seat: String?) = { ("", "", nil, nil, "", nil) }
     private var lastBeacon: Double = 0
     /// Show sharing: called on the main thread with the show fetched from the master.
@@ -203,6 +205,7 @@ final class Follower {
         let dur = transport.longest
         let rep = report()
         let sc = seatChosen()
+        let mv = moveRequest()
         let sock = clockSock
         // Stamp and send on the network queue (off the main thread, no wait between them).
         queue.async {
@@ -211,6 +214,7 @@ final class Follower {
             m.dur = dur > 0 ? dur : nil
             m.os = "mac"
             if !rep.name.isEmpty { m.name = rep.name; m.ver = rep.ver; m.err = rep.err; m.warn = rep.warn; m.file = rep.file; m.seat = rep.seat; m.sc = sc }
+            m.mv = mv
             m.t1 = hostNow()
             sock.send(m.encoded(), to: addr)
         }

@@ -95,6 +95,8 @@ final class Master {
         var screen: String? = nil
         /// [layer id, clip id] the device picked on itself.
         var layerPick: [String]? = nil
+        /// [machine, seat]: this follower asks the master to move that machine.
+        var moveReq: [String]? = nil
         /// "mac", "win", "ios", "linux"; nil from a follower that does not say (a Mac before the Seat Map).
         var os: String? = nil
         var at: Double }
@@ -154,7 +156,7 @@ final class Master {
                 let os = (m.os ?? (ver.hasSuffix("-ios") ? "ios" : nil)).map { String($0.prefix(8)) }
                 let p = Peer(name: String(n.prefix(40)), ver: String((m.ver ?? "?").prefix(30)),
                              err: m.err.flatMap { $0.isFinite ? $0 : nil }, warn: m.warn.map { String($0.prefix(60)) },
-                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, screens: m.screens, screen: m.scr.map { String($0.prefix(40)) }, layerPick: m.lk.map { Array($0.prefix(2)).map { String($0.prefix(60)) } }, os: os, at: t2)
+                             file: m.file, seat: m.seat.map { String($0.prefix(40)) }, seatChosen: m.sc, screens: m.screens, screen: m.scr.map { String($0.prefix(40)) }, layerPick: m.lk.map { Array($0.prefix(2)).map { String($0.prefix(60)) } }, moveReq: m.mv.map { Array($0.prefix(2)).map { String($0.prefix(40)) } }, os: os, at: t2)
                 self.lock.lock()
                 self.peerTable[key] = p
                 if Master.wantsUnicast(os: m.os, ver: m.ver) { self.unicastTo[key] = (UDPSocket.withPort(from, Ports.beacon), t2) }

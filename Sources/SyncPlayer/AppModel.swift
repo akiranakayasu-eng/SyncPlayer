@@ -779,6 +779,29 @@ final class AppModel: ObservableObject {
             if was != pick, show.clip(pick[1]) != nil { setLayerClip(pick[0], pick[1]) }
         }
     }
+    /// Follower: ask the master to move a machine to a seat (the Seat Map's ⇄ here). Sent in the pings for ~10 s.
+    private var moveRequestAt: (req: [String], at: Date)?
+    var activeMoveRequest: [String]? {
+        guard let r = moveRequestAt, Date().timeIntervalSince(r.at) < 10 else { return nil }
+        return r.req
+    }
+    func requestMove(machine: String, seat: String) {
+        if isMaster { assignSeat(machine: machine, seat: seat); return }
+        moveRequestAt = ([machine, seat], Date())
+        notify(L("マスターに「\(machine)」を Seat「\(seat)」にするよう頼みました", "Asked the master to move “\(machine)” to seat “\(seat)”"))
+    }
+    /// Master: a follower asked to move a machine; take each new request once (the later one wins).
+    private var takenMoves: [String: [String]] = [:]
+    func followMoveRequests(_ ps: [Master.Peer]) {
+        for p in ps {
+            guard let r = p.moveReq, r.count == 2 else { takenMoves[p.name] = nil; continue }
+            let was = takenMoves[p.name]
+            takenMoves[p.name] = r
+            if was != r, show.seats.contains(where: { $0.name == r[1] }), ps.contains(where: { $0.name == r[0] }) {
+                assignSeat(machine: r[0], seat: r[1])
+            }
+        }
+    }
     func followScreenPicks(_ ps: [Master.Peer]) {
         for p in ps where p.screens == 1 {
             guard let s = p.screen else { continue }
@@ -2645,6 +2668,7 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.seatChosen = { [weak self] in self?.seatIsChosen }
+                    f.moveRequest = { [weak self] in self?.activeMoveRequest }
                     f.onPresence = { [weak self] m in DispatchQueue.main.async { self?.hearPresence(m) } }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
@@ -3269,7 +3293,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps) }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps); followMoveRequests(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {

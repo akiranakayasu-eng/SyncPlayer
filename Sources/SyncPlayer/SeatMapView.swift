@@ -405,7 +405,7 @@ struct SeatMapView: View {
     /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
     /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
     @ViewBuilder private func assignMenu(_ d: Device) -> some View {
-        if model.isMaster, !d.thisMac, model.show.seats.count > 1 {   // Pi boxes too: one that does not read `sa` just stays where it is
+        if (model.isMaster || model.masterDevices != nil), !d.thisMac, !d.master, model.show.seats.count > 1 {   // A follower asks the master (ping mv). Pi boxes too: one that does not read `sa` just stays where it is
             // A box plays one clip alone: seats nobody else is in come first, and a taken seat carries a warning mark.
             let all = devices(ownErr: nil)
             let taken: (Seat) -> Bool = { st in all.contains { $0.seat == st.name && $0.name != d.name } }
@@ -413,12 +413,12 @@ struct SeatMapView: View {
             Menu {
                 ForEach(ordered) { st in
                     let busy = taken(st)
-                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
+                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.requestMove(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)") + (model.isMaster ? "" : L("（マスターに頼む）", " (asks the master)")))
         }
     }
 

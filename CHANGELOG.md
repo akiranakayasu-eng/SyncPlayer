@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Move a machine from a follower's Seat Map:** the ⇄ beside iPhone, iPad, Windows and boxes now also shows on a follower (when the master gives its device list); it asks the master (ping `mv`), which moves the machine through `sa` as before. Needs the master to be this version.
 - **Windows HAP check (#272):** the Windows player's ffmpeg path was checked against HAP, HAP Alpha and HAP Q movies (probe, seek, RGBA frames): it needs no change. A test (`tools/test_hap_ffmpeg.py`) keeps it that way; the window itself on a real PC is still to be checked.
 - **Sync measurement clip (#273):** `tools/make-sync-test.py` makes a clip with a white flash and a 1 kHz beep on the same frame at a fixed interval, to measure the offset between devices by filming them together. See `docs/sync-measure.md`.
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".

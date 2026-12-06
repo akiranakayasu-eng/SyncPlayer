@@ -624,6 +624,24 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertTrue(m.seatMenuTitle(b).hasSuffix("（空き）") || m.seatMenuTitle(b).hasSuffix("(free)"))
     }
 
+    // E-12 A follower asks the master to move a machine (ping `mv`); the master takes each request once.
+    func testFollowerAsksTheMasterToMoveAMachine() {
+        let f = model()
+        f.isMaster = false
+        XCTAssertNil(f.activeMoveRequest)
+        f.requestMove(machine: "iPhone .164", seat: "B")
+        XCTAssertEqual(f.activeMoveRequest, ["iPhone .164", "B"])
+
+        let m = model()
+        m.isMaster = true
+        let p = Master.Peer(name: "iPhone .164", ver: "1", err: nil, warn: nil, file: nil, seat: "A", moveReq: ["iPhone .164", "B"], at: 0)
+        m.followMoveRequests([p])
+        XCTAssertEqual(m.seatAssign["iPhone .164"], "B")
+        m.seatAssign["iPhone .164"] = nil
+        m.followMoveRequests([p])
+        XCTAssertNil(m.seatAssign["iPhone .164"], "the same request is not taken twice")
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
