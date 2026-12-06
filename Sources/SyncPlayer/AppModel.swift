@@ -1726,6 +1726,13 @@ final class AppModel: ObservableObject {
         notify(ids == nil ? L("すべての Screen を「\(name)」に集めました", "Gathered all screens on “\(name)”")
                           : L("Screen を「\(name)」に移しました", "Moved the screen to “\(name)”"))
         _ = n
+        // Bring the moved Screens' windows to the front (the windows follow the display a moment after the change).
+        let moved = ids ?? editOutputs.map(\.id)
+        for delay in [0.2, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                for id in moved { self?.outputs[id]?.window.orderFrontRegardless() }
+            }
+        }
     }
 
     func removeOutput() {

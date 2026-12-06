@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Send / Gather brings the Screens to the front:** after "Send to Display" or "Gather All Screens on Display", the moved Screens' windows are put in front of other windows.
 - **iOS: layers drawn on the GPU like the Mac (view only):** position / scale / rotation, crop, feather, mask image, Slice, corner pin, mesh warp and the Screen's edge blend, several layers at once. Used only when a layer or the Screen needs it; plain shows keep the old player.
 - **Text on the orange selection:** the "can't open" mark, the layer-number badge and the Display text of a selected Screen row use the dark selection text colour instead of red, white or grey.
 - **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
