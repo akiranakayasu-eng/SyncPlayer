@@ -105,10 +105,20 @@ struct ScreensPanel: View {
                 .contextMenu {
                     if !model.isViewingOtherSeat {
                     Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                    if model.isMaster, model.show.seats.count > 1, model.show.outputs.count > 1 {
-                        Menu(L("別の Seat へ移す", "Move to Seat")) {
+                    if model.isMaster {
+                        Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
+                    }
+                    if model.isMaster, model.show.seats.count > 1 {
+                        if model.show.outputs.count > 1 {
+                            Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                                ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                                    Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
+                                }
+                            }
+                        }
+                        Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
                             ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                                Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
+                                Button(model.seatMenuTitle(st)) { model.duplicateOutput(o.id, toSeat: st.id) }
                             }
                         }
                     }

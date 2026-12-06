@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Duplicate a Screen:** right-click a Screen in Screens: "Duplicate Screen" (copy next to it, layers included), "Copy to Seat" (stays here too) beside "Move to Seat" (leaves this seat).
 - **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
 - **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
 - **Seat edits from a follower:** adding, copying, renaming and deleting seats work on a follower too (ping `rq`): the master, whose show the followers copy, does it and sends the changed show back, so nothing is overwritten. A delete asks for confirmation on the follower. The master must be this version.
