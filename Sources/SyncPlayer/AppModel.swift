@@ -234,6 +234,11 @@ final class AppModel: ObservableObject {
     }
     /// A seat in a menu: its name and the machines in it, so a seat is known by its machine
     /// ("Seat「B」— NAKA-MOUSE, box-1"; "Seat「C」（空き）" when none). Akira 2026-12-05.
+    /// "Seat A — nakaMBP2024" (the top bar's seat pulldown).
+    func seatBarTitle(_ st: Seat) -> String {
+        let names = deviceNames(inSeat: st.name)
+        return "Seat " + st.name + (names.isEmpty ? "" : " — " + names.joined(separator: ", "))
+    }
     func seatMenuTitle(_ st: Seat, thisMacNote: Bool = false) -> String {
         let names = deviceNames(inSeat: st.name)
         let who = names.isEmpty ? L("（空き）", " (free)") : " — " + names.joined(separator: ", ")
