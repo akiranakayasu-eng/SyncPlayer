@@ -39,10 +39,17 @@ pub struct Win {
     pub moved: Option<Instant>,
     /// When the pointer was last told to hide here (see `hide_pointer_here`).
     pointer_hidden_at: Option<Instant>,
+    /// The look last given to its title bar (Prefs::theme).
+    bar_theme: Option<u8>,
 }
 
 impl Win {
-    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None, pointer_hidden_at: None } }
+    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None, pointer_hidden_at: None, bar_theme: None } }
+
+    /// The video window's title bar follows the chosen look too (Dark: a dark bar), as the control windows do.
+    pub fn follow_theme(&mut self, theme: u8) {
+        if self.bar_theme != Some(theme) { self.window.set_theme(crate::ui::title_bar_theme(theme)); self.bar_theme = Some(theme); }
+    }
 }
 
 /// A connected display.
