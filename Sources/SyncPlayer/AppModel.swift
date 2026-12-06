@@ -977,6 +977,40 @@ final class AppModel: ObservableObject {
         notify(L("Screen「\(out.name)」を Seat「\(s.seats[to].name)」へ移しました（⌘Z で戻せます）", "Moved screen “\(out.name)” to seat “\(s.seats[to].name)” (⌘Z brings it back)"))
     }
 
+    /// A copy of a screen (with its layers, folders and Slices) in this Mac's seat (toSeat nil) or another seat; the
+    /// original stays. The copy gets new ids (a Slice id is unique in the whole show) and sits next to the original.
+    func duplicateOutput(_ outputID: String, toSeat seatID: String? = nil) {
+        guard isMaster else { notify(L("Screen を複製できるのはマスターの Mac だけ", "Only the master can duplicate a screen")); return }
+        guard let from = show.seats.firstIndex(where: { $0.id == show.seatID }),
+              let o = show.seats[from].outputs.firstIndex(where: { $0.id == outputID }) else { return }
+        let to = seatID.flatMap { id in show.seats.firstIndex(where: { $0.id == id }) } ?? from
+        var s = show
+        var c = s.seats[from].outputs[o]
+        var taken = Set(s.seats.flatMap(\.outputs).flatMap(\.layers).compactMap { $0.cut?.id })
+        func freshCutID() -> String {
+            var n = 1
+            while taken.contains("k\(n)") { n += 1 }
+            taken.insert("k\(n)")
+            return "k\(n)"
+        }
+        c.id = UUID().uuidString
+        var folderMap: [String: String] = [:]
+        for i in c.layerFolders.indices { let n = UUID().uuidString; folderMap[c.layerFolders[i].id] = n; c.layerFolders[i].id = n }
+        for l in c.layers.indices {
+            c.layers[l].id = UUID().uuidString
+            if let f = c.layers[l].folder { c.layers[l].folder = folderMap[f] }
+            if var k = c.layers[l].cut { k.id = freshCutID(); c.layers[l].cut = k }
+        }
+        let names = Set(s.seats[to].outputs.map(\.name))
+        var n = 2
+        let base = c.name
+        while names.contains(c.name) { c.name = base + " \(n)"; n += 1 }
+        if to == from { s.seats[to].outputs.insert(c, at: o + 1) } else { s.seats[to].outputs.append(c) }
+        show = s
+        if to == from { selectedOutput = c.id }
+        notify(L("Screen「\(base)」を複製して「\(c.name)」にしました（Seat「\(s.seats[to].name)」。⌘Z で戻せます）", "Duplicated screen “\(base)” as “\(c.name)” (seat “\(s.seats[to].name)”; ⌘Z undoes)"))
+    }
+
     func renameSeat(_ id: String, _ name: String) {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = show.seats.firstIndex(where: { $0.id == id }), show.seats[i].name != n else { return }

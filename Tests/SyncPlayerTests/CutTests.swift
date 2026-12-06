@@ -659,6 +659,26 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.show.seats.count, n)
     }
 
+    // E-14 A screen is duplicated in its seat or to another seat; the copy has new ids and the original stays.
+    func testDuplicateScreen() {
+        let m = model()
+        m.isMaster = true
+        let o = m.show.outputs[0]
+        let n = m.show.outputs.count
+        m.duplicateOutput(o.id)
+        XCTAssertEqual(m.show.outputs.count, n + 1)
+        XCTAssertEqual(m.show.outputs[0].id, o.id)
+        XCTAssertNotEqual(m.show.outputs[1].id, o.id)
+        XCTAssertEqual(m.show.outputs[1].layers.count, o.layers.count)
+        XCTAssertTrue(Set(m.show.outputs[1].layers.map(\.id)).isDisjoint(with: Set(o.layers.map(\.id))))
+        XCTAssertNotEqual(m.show.outputs[1].name, o.name)
+        let b = m.show.seats[1]
+        let bn = b.outputs.count
+        m.duplicateOutput(o.id, toSeat: b.id)
+        XCTAssertEqual(m.show.seats[1].outputs.count, bn + 1)
+        XCTAssertEqual(m.show.outputs[0].id, o.id, "the original stays")
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()

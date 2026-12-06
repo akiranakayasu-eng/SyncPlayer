@@ -6,9 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.4.1 (2026-12-06)
 
 - **Windows: the title bar follows the colours:** choosing Dark (Settings → Colors) also makes the title bar of the control window, Seat Map and the other windows dark; Light makes it light; System follows Windows' app mode.
+- **Duplicate a Screen:** right-click a Screen in Screens: "Duplicate Screen" (copy next to it, layers included), "Copy to Seat" (stays here too) beside "Move to Seat" (leaves this seat).
 - **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
 - **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
 - **Seat edits from a follower:** adding, copying, renaming and deleting seats work on a follower too (ping `rq`): the master, whose show the followers copy, does it and sends the changed show back, so nothing is overwritten. A delete asks for confirmation on the follower. The master must be this version.
@@ -98,7 +99,7 @@ For exhibitions with many Macs.
 
 ---
 
-## 未リリース
+## v0.4.1（2026-12-06）
 
 - **Windows: 窓の上のバーも色に合わせる:** 設定の「操作の窓の色」で「ダーク」を選ぶと、操作の窓・Seat Map などの上のバー（タイトルバー）も暗くなる。「ライト」で明るく、「Windows に合わせる」は Windows のアプリ モードのとおり。
 - **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
