@@ -279,8 +279,23 @@ struct SeatMapView: View {
     /// Adding, copying, renaming and deleting seats change the show, which the master owns: a follower's model asks the master (ping rq).
     private func anyDo(_ f: () -> Void) { f() }
 
+    /// The seat's theme colour (After Effects' label colours): what its follower's window is coloured in. Master or follower.
+    @ViewBuilder private func colorItems(_ seat: Seat) -> some View {
+        ForEach(Array(UIColors.labels.enumerated()), id: \.offset) { i, c in
+            Button { model.setSeatColor(seat.id, i) } label: {
+                Label { Text((i == (seat.color ?? UIColors.defaultLabel) ? "✓ " : "") + L(c.ja, c.en)) } icon: { Image(nsImage: UIColors.labelSwatch(i)) }
+            }
+        }
+    }
+    private func colorDot(_ seat: Seat) -> some View {
+        Menu { colorItems(seat) } label: { Image(nsImage: UIColors.labelSwatch(seat.color ?? UIColors.defaultLabel)) }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .help(L("この Seat の色（フォロワーの画面の色）。押すと選べる（標準は緑）", "This seat's colour (its follower's window). Click to choose (default: green)"))
+    }
+
     /// The seat's actions: the ⋯ menu and the right-click menu share it.
     @ViewBuilder private func seatMenu(_ seat: Seat) -> some View {
+        Menu(L("Seat の色", "Seat Colour")) { colorItems(seat) }
         Button(L("名前を変える", "Rename")) { anyDo { renameText = seat.name; renamingSeat = seat.id } }
         Button(L("複製", "Duplicate")) { anyDo { model.duplicateSeat(seat.id) } }
         Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(seat.id) }
@@ -298,6 +313,7 @@ struct SeatMapView: View {
         let edge: Color = issue ? .orange : master ? Color(nsColor: UIColors.masterText) : Color.secondary.opacity(0.35)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 5) {
+                colorDot(seat)
                 if renamingSeat == seat.id {
                     TextField("", text: $renameText)
                         .renameFieldStyle()
@@ -410,7 +426,7 @@ struct SeatMapView: View {
                     Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.requestMove(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
-            } label: { Image(systemName: "arrow.left.arrow.right") }
+            } label: { Image(systemName: "arrow.left.arrow.right").foregroundColor(Color(nsColor: UIColors.seatEdit)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)") + (model.isMaster ? "" : L("（マスターに頼む）", " (asks the master)")))
         }
@@ -472,7 +488,7 @@ struct SeatMapView: View {
             .lineLimit(1)
             .frame(width: col.flatMap { ColumnSpec.width(colSpec, $0) }, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(selectedSeat == seat.id ? Color.accentColor.opacity(0.3) : Color.clear)
+            .background(selectedSeat == seat.id ? Color(nsColor: UIColors.seatEdit).opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
             .onTapGesture { selectedSeat = seat.id }
             .contextMenu { seatMenu(seat) }

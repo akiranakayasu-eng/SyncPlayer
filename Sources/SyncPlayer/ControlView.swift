@@ -126,6 +126,7 @@ struct ControlView: View {
         .background(DarkScrollers().frame(width: 0, height: 0))
         .tint(Color(nsColor: UIColors.select))
         .accentColor(Color(nsColor: UIColors.select))
+        .id(model.themeRev)
         .frame(minWidth: 900, minHeight: 600)
         // Hiding the left column also forgets what delete and ↑ ↓ act on (check 46 M2).
         .onChange(of: hideLeft) { h in if h { model.deleteTarget = nil; model.arrowTarget = nil } }
