@@ -2199,6 +2199,9 @@ fn the_menu_bar_has_the_macs_menus() {
     u.prefs.japanese = false;
     assert_eq!(cmd_of("Sync Settings…"), Cmd::SyncWindow);
     menu::choose(Cmd::SyncWindow);
+    // a window is measured on its first frame and drawn from the next (egui)
+    u.frame(vec![]);
+    u.frame(vec![]);
     u.frame(vec![]);
     u.find("Current state");
     u.find("No-Sync (plays on this PC only; nothing goes on the network)");
