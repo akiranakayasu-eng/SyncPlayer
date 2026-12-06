@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **iOS: layers drawn on the GPU like the Mac (view only):** position / scale / rotation, crop, feather, mask image, Slice, corner pin, mesh warp and the Screen's edge blend, several layers at once. Used only when a layer or the Screen needs it; plain shows keep the old player.
 - **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
 
 ### v0.4.1 (2026-12-06)
@@ -105,6 +106,8 @@ For exhibitions with many Macs.
 ---
 
 ## 未リリース
+
+- **iOS: レイヤーを Mac と同じく GPU で描く（表示のみ）:** 位置・拡大・回転、切り抜き、ぼかし、マスク画像、Slice、四隅、メッシュ、Screen のエッジブレンド、複数レイヤー同時。レイヤーか Screen が必要とするときだけ使い、通常のショーは従来のプレーヤーのまま。
 
 - **Windows: 映像の窓の上のバーも色に合わせる:** 「ダーク」のとき、全画面でない映像の窓の上のバーも暗くなる（Windows 0.3.1 は操作の窓などだけだった）。
 
