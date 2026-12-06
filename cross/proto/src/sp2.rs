@@ -19,7 +19,7 @@ pub fn normalize(p: &str) -> String {
 }
 
 fn hmac(key: &[u8], parts: &[&[u8]]) -> [u8; 32] {
-    let mut m = HmacSha256::new_from_slice(key).expect("hmac key");
+    let mut m = <HmacSha256 as Mac>::new_from_slice(key).expect("hmac key");
     for p in parts {
         m.update(p);
     }
@@ -81,7 +81,7 @@ pub fn open(k: &Keys, d: &[u8]) -> Option<Opened> {
         return None;
     }
     let (head, tag, body) = (&d[..27], &d[27..43], &d[43..]);
-    let mut m = HmacSha256::new_from_slice(&k.k_auth).ok()?;
+    let mut m = <HmacSha256 as Mac>::new_from_slice(&k.k_auth).ok()?;
     m.update(head);
     m.update(body);
     m.verify_truncated_left(tag).ok()?;
