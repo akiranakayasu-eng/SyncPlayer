@@ -3261,7 +3261,7 @@ final class AppModel: ObservableObject {
     private var wasFull = false
     private var raisedPanels = Set<ObjectIdentifier>()
     /// Before showing one of those windows: above the full screen if one is up now.
-    private func raisePanel(_ w: NSWindow?) {
+    func raisePanel(_ w: NSWindow?) {
         guard let w else { return }
         if outputs.values.contains(where: { $0.isFull }) { raisedPanels.insert(ObjectIdentifier(w)) }
         refreshLevels()
