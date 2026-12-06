@@ -1165,6 +1165,7 @@ struct Sidebar: View {
             .overlay(BandBox(model: model, layers: true))
             .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)   // a scroller narrowed one list only and moved its Duration column (Akira 2026-12-06)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
             // Keep the row picked with ↑ ↓ in view.
             .onChange(of: model.selectedLayer) { id in if let id { proxy.scrollTo(id) } }
@@ -1253,6 +1254,7 @@ struct Sidebar: View {
                 .overlay(BandBox(model: model, layers: false))
                 .frame(height: listH(hClips, model.footageRows.count, max: 6))
                 .scrollContentBackground(.hidden)
+                .scrollIndicators(.hidden)
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
                 .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
                 }
@@ -2743,10 +2745,10 @@ struct LengthText: View {
     var selected = false
     /// Which list's Duration column width it follows (the header's line moves it).
     var colKey = "layers"
+    /// One width for both lists, so the Duration columns line up (Akira 2026-12-06).
     @AppStorage("ui.col.layers.duration") private var layersW = 0.0
-    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
     var body: some View {
-        let w = colKey == "layers" ? layersW : clipsW
+        let w = layersW
         HStack(spacing: 2) {
             if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
@@ -2773,10 +2775,10 @@ struct ColumnHeader: View {
     /// "layers" or "clips": the Duration column's width is kept under it (ui.col.<key>.duration).
     var colKey = "layers"
     static let durationDefault: CGFloat = 64
+    /// The same width in Layers and Footage, so the Duration columns line up (Akira 2026-12-06).
     @AppStorage("ui.col.layers.duration") private var layersW = 0.0
-    @AppStorage("ui.col.clips.duration") private var clipsW = 0.0
-    private var durationW: CGFloat { let w = colKey == "layers" ? layersW : clipsW; return w > 0 ? CGFloat(w) : Self.durationDefault }
-    private func setDuration(_ w: CGFloat?) { if colKey == "layers" { layersW = Double(w ?? 0) } else { clipsW = Double(w ?? 0) } }
+    private var durationW: CGFloat { layersW > 0 ? CGFloat(layersW) : Self.durationDefault }
+    private func setDuration(_ w: CGFloat?) { layersW = Double(w ?? 0) }
     /// false: plain column names (Layers: the order is the stack, set by dragging rows).
     var sortable = true
     var body: some View {

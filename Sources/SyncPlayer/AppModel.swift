@@ -637,6 +637,14 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        // The same movie is in Footage once, whatever the way it got there (pick, replace, a show received...).
+        var dedup = show
+        if dedup.mergeDuplicateClips() {
+            if let c = selectedClip, !dedup.clips.contains(where: { $0.id == c }) { selectedClip = nil }
+            clipPicks = clipPicks.filter { id in dedup.clips.contains { $0.id == id } }
+            show = dedup
+            return
+        }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
