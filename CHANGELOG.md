@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Windows: Layer / Screen tabs in Properties (Mac #307):** Layer holds the selected layer's settings; Screen holds the selected Screen's card (name, display) and Edge Blend. The tab is remembered; E or W returns to Layer.
 - **Windows: Open Recent Show (Mac #309):** the ▾ beside Open lists the shows opened or saved lately as "name — 2026-12-06 12:30" (newest first, up to 20, the folder added when name and minute are the same, a check on the open show), then the automatic backups, opened as a copy.
 - **Windows (Mac #299, #300):** adding movies puts them in Footage only (no layer; right-click "Add as New Layer" or drag); a show may have no movie (the last one can be removed, an empty show opens and is shared); the same movie is in Footage once (real path, or same name and size for a file that is there; merged whenever the show changes, layers/sound/loop follow); one Duration width for Layers and Footage.
 - **Several sounds per seat (Mac):** the top bar's "Audio" opens a list of sound rows. Each row sets its own movie, volume, output device and mute (e.g. sound A at 80% to speaker 1, sound B at 50% to speaker 2); "Add a sound" and − change the rows. Only movies on the seat's layers play. The list is saved with the seat and travels with the show (the first row is also written to the old single-sound fields for older versions). Devices are per machine, so a PC without that output uses its default. Windows, iOS and the box still play one sound.
