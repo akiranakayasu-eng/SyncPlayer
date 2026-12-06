@@ -59,15 +59,16 @@ def _aead(key):
     return ChaCha20Poly1305(key)
 
 
-def _nonce(counter):
-    return b"\0" * 4 + struct.pack(">Q", counter)
+def _nonce(counter, direction=0):
+    """4-byte BE direction (0 = client to server, 1 = server to client) + 8-byte BE counter."""
+    return struct.pack(">I", direction) + struct.pack(">Q", counter)
 
 
-def seal_record(key, counter, plain):
-    ct = _aead(key).encrypt(_nonce(counter), plain, None)
+def seal_record(key, counter, plain, direction=0):
+    ct = _aead(key).encrypt(_nonce(counter, direction), plain, None)
     return struct.pack(">I", len(ct)) + ct
 
 
-def open_record(key, counter, ct):
+def open_record(key, counter, ct, direction=0):
     """ct = ciphertext+tag (without the 4-byte length). Raises on tampering."""
-    return _aead(key).decrypt(_nonce(counter), ct, None)
+    return _aead(key).decrypt(_nonce(counter, direction), ct, None)

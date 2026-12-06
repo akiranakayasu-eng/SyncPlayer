@@ -106,23 +106,25 @@ pub fn session_key(k: &Keys, c: &[u8], s: &[u8]) -> [u8; 32] {
     out
 }
 
-fn nonce(counter: u64) -> [u8; 12] {
+/// 4-byte BE direction (0 = client to server, 1 = server to client) + 8-byte BE counter.
+fn nonce(direction: u32, counter: u64) -> [u8; 12] {
     let mut n = [0u8; 12];
+    n[..4].copy_from_slice(&direction.to_be_bytes());
     n[4..].copy_from_slice(&counter.to_be_bytes());
     n
 }
 
 /// Record = 4-byte BE length of (ciphertext+tag) | ciphertext | tag.
-pub fn seal_record(key: &[u8; 32], counter: u64, plain: &[u8]) -> Vec<u8> {
+pub fn seal_record(key: &[u8; 32], direction: u32, counter: u64, plain: &[u8]) -> Vec<u8> {
     let c = ChaCha20Poly1305::new(Key::from_slice(key));
-    let ct = c.encrypt(Nonce::from_slice(&nonce(counter)), plain).expect("encrypt");
+    let ct = c.encrypt(Nonce::from_slice(&nonce(direction, counter)), plain).expect("encrypt");
     let mut out = (ct.len() as u32).to_be_bytes().to_vec();
     out.extend_from_slice(&ct);
     out
 }
 
 /// `ct` = ciphertext + tag (without the 4-byte length). None on tampering or a wrong counter.
-pub fn open_record(key: &[u8; 32], counter: u64, ct: &[u8]) -> Option<Vec<u8>> {
+pub fn open_record(key: &[u8; 32], direction: u32, counter: u64, ct: &[u8]) -> Option<Vec<u8>> {
     let c = ChaCha20Poly1305::new(Key::from_slice(key));
-    c.decrypt(Nonce::from_slice(&nonce(counter)), ct).ok()
+    c.decrypt(Nonce::from_slice(&nonce(direction, counter)), ct).ok()
 }

@@ -41,8 +41,8 @@ fn matches_vectors() {
     let ks = sp2::session_key(&k, &c, &s);
     assert_eq!(enc(&ks), t["K_s(info=c||s)"].as_str().unwrap());
     let pt = t["plaintext_utf8"].as_str().unwrap().as_bytes();
-    let rec = sp2::seal_record(&ks, 0, pt);
+    let rec = sp2::seal_record(&ks, 0, 0, pt);
     assert_eq!(enc(&rec), t["record0"].as_str().unwrap());
-    assert_eq!(sp2::open_record(&ks, 0, &rec[4..]).unwrap(), pt);
-    assert!(sp2::open_record(&ks, 1, &rec[4..]).is_none());
+    assert_eq!(sp2::open_record(&ks, 0, 0, &rec[4..]).unwrap(), pt);
+    assert!(sp2::open_record(&ks, 0, 1, &rec[4..]).is_none());
 }
