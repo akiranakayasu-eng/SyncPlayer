@@ -31,7 +31,7 @@ def handle(cmd):
     name = cmd[0]
     with lock:
         if name == "get_property":
-            v = {"time-pos": int(pos() * 30) / 30, "duration": dur, "container-fps": 30.0,
+            v = {"time-pos": int(pos() * 30) / 30, "duration": dur, "container-fps": 30.0, "path": sys.argv[-1],
                  "pause": state["paused"], "speed": state["speed"]}.get(cmd[1])
             return v, v is not None
         if name == "set_property":
@@ -51,6 +51,24 @@ def handle(cmd):
     return None, False
 
 
+def tell(conn):
+    """observe_property time-pos: say each new picture (30 a second)."""
+    last = None
+    while True:
+        with lock:
+            v = int(pos() * 30) / 30
+        if v != last:
+            last = v
+            send(conn, {"event": "property-change", "id": 1, "name": "time-pos", "data": v})
+        time.sleep(0.005)
+
+
+def send(conn, message):
+    with sending:
+        conn.sendall(json.dumps(message).encode() + b"\n")
+
+
+sending = threading.Lock()
 srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
 srv.bind(ipc)
 srv.listen(1)
@@ -64,7 +82,10 @@ while True:
     while b"\n" in buf:
         line, buf = buf.split(b"\n", 1)
         m = json.loads(line)
-        data, ok = handle(m["command"])
-        conn.sendall(json.dumps({"data": data, "request_id": m.get("request_id"),
-                                 "error": "success" if ok else "property unavailable"}).encode()
-                     + b"\n")
+        if m["command"][0] == "observe_property":
+            threading.Thread(target=tell, args=(conn,), daemon=True).start()
+            data, ok = None, True
+        else:
+            data, ok = handle(m["command"])
+        send(conn, {"data": data, "request_id": m.get("request_id"),
+                    "error": "success" if ok else "property unavailable"})

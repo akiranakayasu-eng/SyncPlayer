@@ -8,7 +8,7 @@ HOME_DIR="$(getent passwd "$USER_NAME" | cut -d: -f6)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
 apt-get update
-apt-get install -y mpv python3
+apt-get install -y mpv python3 ffmpeg
 
 install -d /opt/syncbox
 install -m 755 "$HERE/syncbox.py" /opt/syncbox/syncbox.py

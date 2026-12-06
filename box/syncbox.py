@@ -21,6 +21,7 @@ import math
 import os
 import re
 import selectors
+import shutil
 import signal
 import socket
 import subprocess
@@ -874,6 +875,8 @@ class Mpv:
         self.waiting: dict[int, list] = {}
         self.buf = b""
         self.alive = True
+        # (host time, time-pos) of the last time mpv said the picture moved on; see observe_time()
+        self.time_pos: Optional[tuple] = None
         threading.Thread(target=self._read, daemon=True, name="mpv-ipc").start()
 
     def _connect(self) -> socket.socket:
@@ -903,6 +906,7 @@ class Mpv:
                         w[1] = {"error": "closed"}
                         w[0].set()
                 return
+            at = host_now()
             self.buf += chunk
             while b"\n" in self.buf:
                 line, self.buf = self.buf.split(b"\n", 1)
@@ -912,6 +916,8 @@ class Mpv:
                     continue
                 rid = m.get("request_id")
                 if rid is None:
+                    if m.get("event") == "property-change" and m.get("name") == "time-pos" and finite(m.get("data")):
+                        self.time_pos = (at, float(m["data"]))
                     continue
                 with self.lock:
                     w = self.waiting.pop(rid, None)
@@ -947,6 +953,10 @@ class Mpv:
             return None
         return w[1] or {}
 
+    def observe_time(self) -> None:
+        """Have mpv say every time time-pos changes (each new picture): `time_pos` is then kept."""
+        self.command("observe_property", 1, "time-pos")
+
     def get(self, prop: str):
         return self.command("get_property", prop)
 
@@ -970,6 +980,11 @@ class Mpv:
 
 class PlayerAPI:
     """What the controller needs from a player (mpv, or a simulated one in the tests)."""
+
+    # Added to position() unless --pos-bias is given; None: half a frame (mpv's time-pos, asked for).
+    default_bias: Optional[float] = None
+    # The movie goes round without a loop point of the player's own (nothing to correct there).
+    gapless = False
 
     def position(self) -> Optional[float]: ...
     def paused(self) -> bool: ...
@@ -1047,6 +1062,17 @@ class MpvPlayer(PlayerAPI):
 
 
 
+def probe_video_end(path: str) -> Optional[float]:
+    """Length of the picture alone (the sound may go on a little longer), or None."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                            "stream=duration", "-of", "json", path], capture_output=True, text=True, timeout=15)
+        d = float(json.loads(r.stdout)["streams"][0]["duration"])
+        return d if d > 0 else None
+    except (OSError, ValueError, KeyError, IndexError, subprocess.SubprocessError):
+        return None
+
+
 def probe_duration(path: str) -> Optional[float]:
     """Length of a movie in seconds (ffprobe), or None."""
     try:
@@ -1055,6 +1081,112 @@ def probe_duration(path: str) -> Optional[float]:
         d = float(json.loads(r.stdout)["format"]["duration"])
         return d if d > 0 else None
     except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return None
+
+
+GAPLESS_SPAN = 86400.0     # how long the repeated list should last (s) ...
+GAPLESS_REPEATS = 10000    # ... but never more entries than this (about 11 hours of a 4 s movie)
+
+
+def write_repeats(listing: str, movie: str, length: float) -> int:
+    """A list (ffmpeg's `ffconcat`) that is the movie over and over, each entry `length` seconds long;
+    the number of entries. mpv reads it as one long movie, so there is no loop point to stop at."""
+    path = os.path.abspath(movie)
+    if "\n" in path or "\r" in path:
+        raise ValueError("a file name with a line break cannot be listed")
+    repeats = max(2, min(GAPLESS_REPEATS, math.ceil(GAPLESS_SPAN / length)))
+    quoted = "'" + path.replace("'", "'\\''") + "'"
+    with open(listing, "w", encoding="utf-8") as f:
+        f.write("ffconcat version 1.0\n" + f"file {quoted}\nduration {length:.6f}\n" * repeats)
+    return repeats
+
+
+class GaplessPlayer(MpvPlayer):
+    """One movie, repeated in a list that mpv plays as one long movie (see write_repeats), shown to
+    the controller as the movie itself. mpv's own loop (loop-file) held about one frame too long at
+    every loop point; here there is none until the list itself ends, and then loop-file starts it
+    again. The position is taken from the moment mpv says a new picture is there, not asked for:
+    asked for, it is the time of the picture shown, which is up to a frame old."""
+
+    default_bias = 0.0
+    gapless = True
+    STALE = 0.2     # a report older than this (or 2.5 pictures) is not carried forward
+    STALL = 1.0     # ... and after this long without one the picture counts as standing still
+
+    def __init__(self, mpv: Mpv, movie: str, listing: str, length: float, repeats: int,
+                 now: Callable[[], float] = host_now, video_end: Optional[float] = None) -> None:
+        super().__init__(mpv)
+        self.video_end = video_end
+        self.movie = movie
+        self.listing = listing
+        self.length = float(length)
+        self.repeats = repeats
+        self.now = now
+        self._since = now()       # reports from before this say nothing about where it is now
+        self._reloads = 0
+
+    def position(self):
+        report = self.mpv.time_pos
+        if report is None:
+            return None
+        at, pos = report
+        now = self.now()
+        if at > self._since:
+            if self._paused:
+                return pos % self.length
+            age = now - at
+            if age <= max(self.STALE, 2.5 * self.frame_interval()):
+                return (pos + age * self._speed) % self.length
+        if not self._paused and now - self._since > self.STALL:
+            return pos % self.length          # no new picture: let the controller see it fall behind
+        return None
+
+    def set_paused(self, p: bool) -> None:
+        self._since = self.now()
+        super().set_paused(p)
+
+    def _last_picture(self) -> float:
+        """The latest time a seek can ask for and still get this repeat's last picture: mpv shows the
+        first picture at or after the time asked for, which past the last one is the next repeat's."""
+        end = min(self.video_end or self.length, self.length)
+        return max(0.0, end - 1.5 * (self.frame_interval() or 1.0 / 30))
+
+    def seek(self, t: float) -> None:
+        """To `t` in the movie: in the repeat that is nearest to where the picture is now."""
+        t = max(0.0, min(t, self._last_picture()))
+        report = self.mpv.time_pos
+        k = 0 if report is None else round((report[1] - t) / self.length)
+        if k < 0 or k > self.repeats - 3:     # near the end of the list: back to its start
+            k = 0
+        self._since = self.now()
+        super().seek(k * self.length + t)
+
+    def duration(self) -> float:
+        return self.length if finite(self.mpv.get("duration")) else 0.0
+
+    def reload(self) -> Optional[float]:
+        """The movie file was replaced: list it again with its new length and open the list."""
+        length = probe_duration(self.movie)
+        if not length or length < MIN_LOOP:
+            return None
+        self.video_end = probe_video_end(self.movie)
+        self._reloads += 1
+        listing = f"{self.listing.split('.ffconcat')[0]}.ffconcat.{self._reloads}"
+        try:
+            repeats = write_repeats(listing, self.movie, length)
+        except (OSError, ValueError) as e:
+            log("could not list the replaced movie:", e)
+            return None
+        self.mpv.set("pause", True)
+        self._paused = True
+        self.mpv.command("loadfile", listing, "replace", timeout=10.0)
+        self.length, self.repeats, self._fi = float(length), repeats, 0.0
+        self.mpv.time_pos = None
+        self._since = self.now()
+        for _ in range(300):                       # up to 15 s for the new list to be open
+            if self.mpv.get("path") == listing and finite(self.mpv.get("time-pos")):
+                return self.length
+            time.sleep(0.05)
         return None
 
 
@@ -1176,6 +1308,9 @@ class Controller:
     LAG_DEAD = 0.03       # after a start, a lateness below this is left to the speed control
     LAG_GAIN = 0.9
     LAG_MAX = 1.0
+    HOLD_DEAD = 0.008     # after a held last frame: a smaller error is left alone
+    HOLD_GAIN = 0.5
+    HOLD_MAX = 0.1
 
     def __init__(self, timeline: Timeline, player: PlayerAPI, *, pos_bias: Optional[float] = None,
                  now: Callable[[], float] = host_now,
@@ -1213,6 +1348,10 @@ class Controller:
         # that much further ahead.
         self.start_lag = 0.0
         self.lag_pending = False
+        # Gapless player, held last frame: the picture is already open, so it moves on sooner than the
+        # unpause asks; the unpause is sent this much after the loop point (learned, may be negative).
+        self.hold_lag = 0.0
+        self.hold_pending = False
         self.reload_pending = False       # the movie file was replaced: open it at the next loop point
         # A sequence of movies: mpv goes over from one movie to the next about 0.1 s late (it opens the
         # next one at the end of the last). The lateness is measured after every boundary and the
@@ -1243,6 +1382,8 @@ class Controller:
         # mpv's time-pos is the shown frame's time; on average the timeline is half a frame on.
         if self.pos_bias is not None:
             return self.pos_bias
+        if self.player.default_bias is not None:
+            return self.player.default_bias
         return self.player.frame_interval() / 2
 
     def tick(self) -> None:
@@ -1310,8 +1451,9 @@ class Controller:
             to_loop = self.timeline.period(s, dur) - want
             if to_loop <= self.ARM:
                 self.player.seek(0.0)
-                self.sleep(max(0.0, to_loop - (self.now() - now)))
+                self.sleep(max(0.0, to_loop + self.hold_lag - (self.now() - now)))
                 self.player.set_paused(False)
+                self.hold_pending = self.player.gapless
                 self.settle_until = self.now() + 0.3
                 self.stats.holding = False
             return
@@ -1366,6 +1508,10 @@ class Controller:
             if err < -period / 2:
                 err += period
         self.stats.error = err
+        if self.hold_pending:
+            self.hold_pending = False
+            if self.HOLD_DEAD < abs(err) <= self.HARD:
+                self.hold_lag = max(-self.HOLD_MAX, min(self.HOLD_MAX, self.hold_lag + self.HOLD_GAIN * err))
         if self.lag_pending:
             self.lag_pending = False
             if abs(err) > self.LAG_DEAD:
@@ -1417,6 +1563,8 @@ class Controller:
         self.strikes = 0
         self.bound_lead = {}
         self.lag_pending = False
+        self.hold_lag = 0.0
+        self.hold_pending = False
 
     def _learn_seam(self, period: float) -> None:
         """How late was the picture after the loop point? Send the next loop seek that much earlier
@@ -1817,6 +1965,39 @@ def box_status(*, name: str, label: str, node, timeline: Timeline, stats: Contro
     return d
 
 
+def open_gapless(o: dict, movie: str, directory: str) -> Optional[tuple]:
+    """mpv on the movie repeated without a stop, and its player; None when that cannot be done (the
+    movie is then looped by mpv itself, as before)."""
+    length = probe_duration(movie)
+    if not length or length < MIN_LOOP:
+        log("loop: no length of the movie from ffprobe; it is looped by mpv itself")
+        return None
+    listing = os.path.join(directory, "repeat.ffconcat")
+    mpv = None
+    try:
+        repeats = write_repeats(listing, movie, length)
+        # safe=0: the list names the movie by its whole path
+        # The list is hours long and mpv would read ahead into it as far as its cache allows
+        # (hundreds of MB for a movie of a few seconds), so the cache is kept small.
+        mpv = Mpv(listing, mpv_args=["--demuxer-lavf-o-append=safe=0", "--demuxer-max-bytes=64MiB",
+                                     "--demuxer-max-back-bytes=32MiB"] + o["mpvArgs"], audio=o["audio"],
+                  loop_file=True, binary=o["mpv"], volume=o["volume"], audio_device=o["audioDevice"])
+        player = GaplessPlayer(mpv, movie, listing, length, repeats, video_end=probe_video_end(movie))
+        for _ in range(100):
+            if player.duration() > 0:
+                mpv.observe_time()
+                return mpv, player
+            if not mpv.alive:
+                break
+            time.sleep(0.05)
+        log("mpv did not open the repeated list; the movie is looped by mpv itself")
+    except (OSError, ValueError, RuntimeError) as e:
+        log("could not play the movie as a repeated list; it is looped by mpv itself:", e)
+    if mpv is not None:
+        mpv.close()
+    return None
+
+
 def grab_frame(mpv, path: str) -> bool:
     """The movie's current frame as a JPEG. Asked for asynchronously so that the sync control's
     commands do not wait behind the JPEG encoder."""
@@ -1875,6 +2056,7 @@ def parse_args(argv=None):
     p.add_argument("--mpv-arg", action="append", default=None, help="extra mpv option (repeatable)")
     p.add_argument("--pos-bias", type=float, default=None, help="seconds added to mpv's time-pos")
     p.add_argument("--no-seam", action="store_true", help="do not send the loop seek early (mpv's own loop only)")
+    p.add_argument("--no-gapless", action="store_true", help="loop one movie with mpv's own loop, not as a repeated list")
     p.add_argument("--share", metavar="DIR", help="master: hand the files of this folder to the followers (footage sharing)")
     p.add_argument("--footage-port", type=int, default=None, help="TCP port of footage sharing (default 47802)")
     p.add_argument("--footage-from", metavar="HOST[:PORT]", help="follower: take the footage from this address (any master)")
@@ -1912,6 +2094,7 @@ def merged(args, cfg: dict) -> dict:
         "seat": pick("seat", args.seat),
         "displayMode": pick("displayMode", args.mode, "auto"),
         "seam": not (args.no_seam or cfg.get("seam", True) is False),
+        "gapless": not (args.no_gapless or cfg.get("gapless", True) is False),
         "shareDir": pick("shareDir", args.share, None),
         "footagePort": args.footage_port if args.footage_port is not None else cfg.get("footagePort", footage.PORT),
         "footageFrom": pick("footageFrom", args.footage_from, None),
@@ -1987,18 +2170,24 @@ def main(argv=None) -> int:
     screens = ScreenWatch(connected_screens()) if draws_to_screen(o) else None
     if not black:                             # black stays in the screen's own mode
         apply_display_mode(o, movie)
-    mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
-              loop_file=True, binary=o["mpv"], playlist=seq or None,
-              volume=o["volume"], audio_device=o["audioDevice"])
-    if seq:
-        durs = [probe_duration(x) for x in seq]
-        if not all(durs):
-            log("could not read the length of every movie of the sequence")
-            mpv.close()
-            return 3
-        player = SequencePlayer(mpv, seq, durs)
+    # One movie is played as a list of itself over and over (no stop at the loop point).
+    lists = tempfile.mkdtemp(prefix="syncbox-list-") if o["gapless"] and not seq and not black else None
+    opened = open_gapless(o, movie, lists) if lists else None
+    if opened:
+        mpv, player = opened
     else:
-        player = MpvPlayer(mpv)
+        mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
+                  loop_file=True, binary=o["mpv"], playlist=seq or None,
+                  volume=o["volume"], audio_device=o["audioDevice"])
+        if seq:
+            durs = [probe_duration(x) for x in seq]
+            if not all(durs):
+                log("could not read the length of every movie of the sequence")
+                mpv.close()
+                return 3
+            player = SequencePlayer(mpv, seq, durs)
+        else:
+            player = MpvPlayer(mpv)
     for _ in range(100):
         d = player.duration()
         if d > 0:
@@ -2013,6 +2202,8 @@ def main(argv=None) -> int:
     with timeline.lock:
         timeline.duration = d
     log(f"SyncBox {VERSION}: {label} ({d:.3f} s) as {o['role']}, name '{o['name']}'")
+    if player.gapless:
+        log(f"loop: the movie {player.repeats} times in a row, without a stop")
 
     role: dict = {"node": None}
     system = statuspage.SystemInfo(movie_dir)
@@ -2098,7 +2289,9 @@ def main(argv=None) -> int:
 
     # The common loop can be longer than this movie: then mpv must not loop by itself.
     def watch_loop_mode():
-        if seq:                    # the playlist loops by itself; a longer common loop holds the last frame
+        # The playlist loops by itself, and the repeated list never reaches the end of the movie; in
+        # both a longer common loop holds the last frame by the controller's pause.
+        if seq or player.gapless:
             return
         looping = True
         while not stop.is_set():
@@ -2136,7 +2329,7 @@ def main(argv=None) -> int:
     if screens is not None:
         threading.Thread(target=watch_screen, daemon=True, name="screen").start()
 
-    ctl = Controller(timeline, player, pos_bias=o["posBias"], seam=o["seam"])
+    ctl = Controller(timeline, player, pos_bias=o["posBias"], seam=o["seam"] and not player.gapless)
     ctl_holder["ctl"] = ctl
     threading.Thread(target=ctl.run, args=(stop,), daemon=True, name="control").start()
 
@@ -2187,6 +2380,8 @@ def main(argv=None) -> int:
     if web is not None:
         web.stop()
     mpv.close()
+    if lists:
+        shutil.rmtree(lists, ignore_errors=True)
     if start_again.is_set() and argv is None:        # a new movie or screen: the same box, started afresh
         sys.stdout.flush()
         os.execv(sys.executable, [sys.executable] + sys.argv)

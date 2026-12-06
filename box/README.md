@@ -64,7 +64,8 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 | `volume` / `audioDevice` | 音量（0.0〜1.0）と mpv の音の出力先（実機では未確認） |
 | `broadcast` / `to` | マスターのとき、知らせを送る先（ブロードキャストが通らない LAN では `to` に相手の番地を並べる） |
 | `log` | 1 秒ごとにずれ・速さ・往復時間を出す（`journalctl -u syncbox -f` で見る） |
-| `seam` | ループの継ぎ目の補正（標準 true。false で mpv 自身のループだけ） |
+| `seam` | mpv 自身のループの継ぎ目の補正（標準 true。繰り返しリストで再生しないときだけ使う） |
+| `gapless` | 映像 1 本は、同じ映像を並べたリストで切れ目なく繰り返す（標準 true。false で mpv 自身のループ） |
 | `web` | 状態ページの番号（標準 8047。0 で出さない） |
 | `webFrame` | 状態ページに映像のコマを出せるようにする（標準 true） |
 | `shareDir` | マスターのとき、このフォルダのファイルを、フォロワーに配る（素材の配布。標準は配らない）。フォルダの直下のふつうのファイルだけ。`.` で始まるもの、`.part`、フォルダは配らない |
@@ -160,11 +161,13 @@ Seat と映像は設定ファイルの隣の `seat-state.json` に覚え、再�
 - 時計合わせと予定は Mac と同じ（[README のしくみ](../README.md#しくみ)）。
 - mpv には「この時刻に再生を始める」呼び出しが無いので、頭出しは「少し先へ飛んで止め、その時刻に再生を始める」で行う（0.5 秒先）。
 - 走り出したあとは 0.05 秒ごとに再生位置と予定を比べ、ならしたずれが 4 ms を超えたら速さを 0.95〜1.05 倍の間で少し変えて戻す（mpv は速さを変えても止まらない）。1 回でも 0.25 秒を超えたら頭出しし直す。
-- mpv が返す再生位置は表示中のコマの時刻なので、半コマぶん足して比べる（`--pos-bias` で変えられる）。
+- **映像 1 本のとき（標準）:** mpv 自身のループ（`loop-file`）は周ごとに約 1 コマ長く止まる（box-1、24 fps で約 42 ms）。そこで、同じ映像を何度も並べたリスト（ffmpeg の `ffconcat`、1 件の長さ = 映像の長さ、約 1 日ぶん・最大 1 万件）を作り、長い 1 本の映像として再生する。ループ点で止まらず、コマも抜けない。リストの終わり（4 秒の映像で約 11 時間後）だけ mpv が先頭に戻る。長さは `ffprobe` で読むので、読めないときは下の「mpv 自身のループ」に戻り、ログに残す。
+- このときの再生位置は、**mpv が新しいコマを知らせた瞬間**から数える（`time-pos` の変化の通知）。聞いて返る値は表示中のコマの時刻で、最大 1 コマ古い。
+- 順番再生・`"gapless": false`（`--no-gapless`）・リストにできないときは、mpv が返す再生位置（表示中のコマの時刻）に半コマぶん足して比べる（どちらの場合も `--pos-bias` で変えられる）。以下の継ぎ目の補正は、このうち映像 1 本の mpv 自身のループと順番再生のためのもの。
 - 共通のループが自分の映像と同じ長さのときは mpv がそのままループする。ただし mpv のループは絵の再開が遅れる（Pi 4 で約 30 ms）。そこで、ループ点のあと 0.1〜1.1 秒の遅れを毎回測り、遅れていれば、次の周からループ点の**前**に頭出し（先頭へ seek）を送る（0.004〜0.15 秒前）。測っているあいだは速さで直さない。
 - **2 種類の周は別々に学習する。** mpv 自身のループと、早めの頭出しで回した周は出方が違う（box-1 の実測では、前者は約 32 ms 遅れ、後者はほぼ早めた時間ぶんだけ早い）。mpv 自身の周は「早出しを使うか」を決めるだけで、何秒早く送るかは早出しで回した周だけから学ぶ。早出し量は 0 には戻さない（戻すと 2 種類の周が交互になり、ずれが早い・遅いに揺れる）。5 ms 未満のずれは直さない。ループが 10 秒より短いときは 4 周の平均で直す。
 - 早出しで回した周が落ち着かないとき（4 周の平均が 20 ms を超えるか、ばらつきが 25 ms を超える、が 2 回続く）は、映像を入れ替えるまで補正を切って mpv 自身のループに戻し、ログに 1 行残す（ループの長さによらない）。`"seam": false` か `--no-seam` で最初から切れる。
-- 共通のループが自分の映像より長いときは、最後のコマで止めて待ち、ループの点の 0.2 秒前に頭のコマを出して、その時刻に再生を始める。
+- 共通のループが自分の映像より長いときは、最後のコマで止めて待ち、ループの点の 0.2 秒前に頭のコマを出して、その時刻に再生を始める。 繰り返しリストでは、絵が頭出しのあとすぐ動き出すぶん、再生を始める時刻を毎回の結果から学んで少し遅らせる（早める）。
 
 ## 試し方（Mac も箱も無いところで）
 
@@ -252,7 +255,8 @@ The table is for a Pi 5. A Pi 4 takes a 5.1V 3A USB-C supply (official 15W) and 
 | `volume` / `audioDevice` | Volume (0.0 to 1.0) and mpv audio device (not yet verified on hardware) |
 | `broadcast` / `to` | As master, where to send the messages (on a LAN where broadcast does not pass, list the other machines in `to`) |
 | `log` | Print offset, speed and round-trip time every second (see with `journalctl -u syncbox -f`) |
-| `seam` | Correction at the loop seam (default true; false leaves mpv's own loop) |
+| `seam` | Correction at the loop seam of mpv's own loop (default true; used only when the movie is not played as a repeated list) |
+| `gapless` | One movie is played as a list of itself, without a stop at the loop point (default true; false uses mpv's own loop) |
 | `web` | Port of the status page (default 8047; 0 turns it off) |
 | `webFrame` | Let the status page show movie frames (default true) |
 | `shareDir` | As master, hand the files of this folder to followers (default: no sharing). Only ordinary files directly in the folder; nothing starting with `.`, no `.part`, no folders |
@@ -347,11 +351,13 @@ Playing in order (`sequence`): `"sequence": ["a.mp4", "b.mp4"]` in `syncbox.json
 - Clock alignment and schedule are the same as on the Mac ([How it works](../README.md#how-it-works)).
 - mpv has no "start playing at this time" call, so a seek jumps a little ahead (0.5 s), stops, and starts at that time.
 - While playing, position and schedule are compared every 0.05 s. When the smoothed offset exceeds 4 ms the speed is changed slightly (0.95 to 1.05) to recover. A single offset above 0.25 s triggers a new seek.
-- mpv's position is the time of the frame being shown, so half a frame is added before comparing (`--pos-bias`).
+- **One movie (default):** mpv's own loop (`loop-file`) holds about one frame too long every round (about 42 ms at 24 fps on box-1). So the box writes a list of the same movie over and over (ffmpeg's `ffconcat`, each entry as long as the movie, about a day of it, at most 10,000 entries) and plays it as one long movie. There is no stop at the loop point and no frame is lost. mpv goes back to the start only at the end of the list (after about 11 hours for a 4 s movie). The length is read with `ffprobe`; when it cannot be, mpv's own loop is used and the log says so.
+- The position is then counted from **the moment mpv reports a new picture** (property changes of `time-pos`). Asked for, it is the time of the picture shown, up to a frame old.
+- For a sequence, with `"gapless": false` (`--no-gapless`) or when no list can be made, half a frame is added to the position mpv returns before comparing (`--pos-bias` changes it in both cases). The seam correction below is for mpv's own loop of one movie and for sequences.
 - When the common loop is as long as the movie, mpv loops by itself. Its loop resumes late (about 30 ms on a Pi 4), so the delay is measured 0.1 to 1.1 s after each loop point and, when it is late, a seek to the start is sent **before** the loop point from the next round (0.004 to 0.15 s before). The speed is left alone while measuring.
 - **The two kinds of loop are learned apart.** mpv's own loop and a loop made by the early seek do not come out alike (measured on box-1: the first about 32 ms late, the second early by about as much as the seek was sent early). mpv's own loops only decide whether the early seek is wanted; how early it is sent is learned from the loops made by the seek alone. The lead never returns to zero (the two kinds would be taken in turn and the picture would swing between early and late). Offsets under 5 ms are not corrected. A loop shorter than 10 s is corrected on the mean of 4 loops.
 - If the loops made by the seek do not settle (twice in a row: the mean of 4 loops is further out than 20 ms or they spread more than 25 ms), the correction is switched off until the movie is replaced, mpv's own loop is used and one line is logged (whatever the loop length). `"seam": false` or `--no-seam` turns it off from the start.
-- When the common loop is longer than the movie, the box waits on the last frame, shows the first frame 0.2 s before the loop point and starts at that time.
+- When the common loop is longer than the movie, the box waits on the last frame, shows the first frame 0.2 s before the loop point and starts at that time. With the repeated list the picture moves on sooner after the seek, so the time the playback is started is learned from each round and shifted a little.
 
 ## Trying it without a Mac or a box
 
