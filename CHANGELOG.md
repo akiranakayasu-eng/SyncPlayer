@@ -6,8 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.5.1 (2026-12-07)
 
+- **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
+- **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。
 - **Windows: the menu bar is Windows' own menu:** the control window's File / Edit / View / Screens / Sync / Help menus are now a standard Windows menu bar (the same look as Notepad and other Windows apps, Alt and access keys such as File(F), F10 and the arrow keys), with the same items as before. Windows 版のメニューバーを Windows 本来のメニューに（見た目・Alt キー・ファイル(F) などの印・キー操作がふつうの Windows アプリと同じ）。
 - **Windows: No-Sync instead of a master switch that cannot be turned off:** in No-Sync the top bar says No-Sync (its tip says why; a click opens Sync Settings). No-Sync のときは上のバーに「No-Sync」と出す。
 
@@ -136,6 +138,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## v0.5.1（2026-12-07）
+
+- **合言葉はすぐ効く（Mac）**、**No-Sync のときは上のバーが「No-Sync」の語に（Mac・iOS）**。詳しい項目は上の English の v0.5.1 を参照。
 
 ## v0.5.0（2026-12-06）
 
