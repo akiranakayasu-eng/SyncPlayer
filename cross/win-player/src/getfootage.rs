@@ -66,8 +66,7 @@ impl Footage {
 
 /// Where fetched footage is kept: %APPDATA%\SyncPlayer\footage.
 pub fn folder() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer")).unwrap_or_else(crate::log_folder);
-    base.join("footage")
+    crate::storage::base().join("footage")
 }
 
 /// The folders a received show looks for its movies in: the fetched footage first (it is the

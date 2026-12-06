@@ -29,7 +29,7 @@ pub struct Sharing {
 
 /// Where a received show is kept: %APPDATA%\SyncPlayer\received\<id>.syncshow.
 fn received_path(id: &str) -> PathBuf {
-    let base = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer")).unwrap_or_else(crate::log_folder);
+    let base = crate::storage::base();
     let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).take(64).collect();
     base.join("received").join(format!("{}.syncshow", if safe.is_empty() { "show".into() } else { safe }))
 }

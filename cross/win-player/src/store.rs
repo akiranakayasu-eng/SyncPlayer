@@ -31,7 +31,7 @@ impl Store {
 }
 
 pub fn backups_folder() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backups"))
+    Some(crate::storage::base().join("backups"))
 }
 
 impl App {
@@ -200,7 +200,7 @@ impl App {
         if let Err(e) = self.keep_copy("before-new") { let t = format!("{}: {e}", self.tr("控えを作れないので新規にしていません", "No new show: no copy could be kept")); return self.notify(t); }
         self.view_seat(None);
         let doc = edit::emptied(&self.doc, &self.seat_id, false);
-        let dir = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("shows")).unwrap_or_else(|| std::env::temp_dir().join("SyncPlayer").join("shows"));
+        let dir = crate::storage::base().join("shows");
         let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
         let to = dir.join(format!("new-{secs}.syncshow"));
         match std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display())).and_then(|_| edit::write(&to, &doc)) {

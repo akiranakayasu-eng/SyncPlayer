@@ -66,6 +66,7 @@ mod sharing;
 mod show;
 #[cfg(windows)]
 mod single;
+mod storage;
 mod store;
 mod theme;
 mod thumbs;
@@ -1138,6 +1139,12 @@ impl ApplicationHandler for App {
         // would cover it (S shows it).
         let covered = self.force_full || self.screens.iter().any(|s| s.full && (s.display == 0 || s.display >= self.displays.len()));
         if !self.args.no_control && !self.prefs.hide_control && !covered { self.toggle_control(el); }
+        // File ▸ Storage Location: a chosen folder that is missing (a disk not plugged in) is said once
+        if let Some(c) = storage::missing() {
+            println!("storage folder not found: {c}");
+            let t = format!("{}{c}", self.tr("保存場所が見つからないので、標準の場所を使います: ", "Storage location not found, using the standard one: "));
+            self.notify(t);
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, ev: WindowEvent) {
