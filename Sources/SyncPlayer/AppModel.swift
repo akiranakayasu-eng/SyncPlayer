@@ -390,7 +390,8 @@ final class AppModel: ObservableObject {
                 s = Show.make(paths: paths, look: s?.outputs.first?.layers.first?.look ?? DisplaySettings())
             }
         }
-        let missing = s.map { !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
+        // A saved show with no clips at all is a valid (empty) show; only clips whose files are all gone ask for new ones.
+        let missing = s.map { !$0.clips.isEmpty && !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
         if missing {
             NSApp.activate(ignoringOtherApps: true)
             let n = s?.clips.count ?? 0
@@ -442,8 +443,8 @@ final class AppModel: ObservableObject {
         guard var show0 = s else { exit(1) }
         if opts.preset != nil { print("--preset: presets were removed; a show file holds every seat (--show, --seat)") }
         show0 = chooseSeat(show0, asking: opts.seat == nil && !opts.roleGiven)
-        if show0.outputs.isEmpty, let c = show0.clips.first {
-            show0.outputs = [OutputConfig(name: L("Screen 1", "Screen 1"), layers: [Layer(clipID: c.id)])]
+        if show0.outputs.isEmpty {   // an empty Footage gives an empty Screen: black until a Layer is added
+            show0.outputs = [OutputConfig(name: L("Screen 1", "Screen 1"), layers: show0.clips.first.map { [Layer(clipID: $0.id)] } ?? [])]
         }
         if let sc = opts.screen { show0.outputs[0].screen = sc }
         if opts.fullscreen { show0.outputs[0].fullscreen = true }
@@ -520,6 +521,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
+    var screensMenuDelegate: ScreensMenu?
     func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
@@ -569,6 +571,14 @@ final class AppModel: ObservableObject {
         map.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(map)
         viewItem.submenu = view
+        // Screens: pick a Screen, send it to a display, gather all on one display (Akira 2026-12-06); rebuilt on open.
+        let screensItem = NSMenuItem()
+        main.addItem(screensItem)
+        let screensMenu = NSMenu(title: "Screens")
+        let sm = ScreensMenu(self)
+        screensMenuDelegate = sm
+        screensMenu.delegate = sm
+        screensItem.submenu = screensMenu
         let helpItem = NSMenuItem()
         main.addItem(helpItem)
         let help = NSMenu(title: L("ヘルプ", "Help"))
@@ -636,6 +646,14 @@ final class AppModel: ObservableObject {
 
     private func showDidChange(_ old: Show) {
         recordUndo(old)
+        // The same movie is in Footage once, whatever the way it got there (pick, replace, a show received...).
+        var dedup = show
+        if dedup.mergeDuplicateClips() {
+            if let c = selectedClip, !dedup.clips.contains(where: { $0.id == c }) { selectedClip = nil }
+            clipPicks = clipPicks.filter { id in dedup.clips.contains { $0.id == id } }
+            show = dedup
+            return
+        }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.
@@ -1697,6 +1715,19 @@ final class AppModel: ObservableObject {
         notify(L("Screen「\(o.name)」を足しました（Display \(screen + 1)）", "Added screen “\(o.name)” (display \(screen + 1))"))
     }
 
+    /// Send one Screen to a display (0-based), or every Screen of the seat (`all`). The seat of this Mac only.
+    func sendOutputs(_ ids: [String]? = nil, toDisplay d: Int) {
+        guard !isViewingOtherSeat else { return }
+        var n = 0
+        for i in editOutputs.indices where ids == nil || ids!.contains(editOutputs[i].id) {
+            if editOutputs[i].screen != d { editOutputs[i].screen = d; n += 1 }
+        }
+        let name = d < screenShort.count ? screenShort[d] : "Display \(d + 1)"
+        notify(ids == nil ? L("すべての Screen を「\(name)」に集めました", "Gathered all screens on “\(name)”")
+                          : L("Screen を「\(name)」に移しました", "Moved the screen to “\(name)”"))
+        _ = n
+    }
+
     func removeOutput() {
         guard show.outputs.count > 1, let o = selectedOutputIndex else { notify(L("Screen は 1 つ以上要ります", "At least one screen is needed")); return }
         let name = show.outputs[o].name, oid = show.outputs[o].id
@@ -2356,15 +2387,7 @@ final class AppModel: ObservableObject {
     func removeClips(_ given: Set<String>) {
         let ids = given.filter { id in show.clips.contains { $0.id == id } }
         guard !ids.isEmpty else { return }
-        guard show.clips.count > ids.count else {
-            // Shown as a window, not a passing toast: this looked like "Delete does nothing" (Akira 2026-12-05).
-            let a = NSAlert()
-            a.messageText = L("ショーから外せません", "Can't remove")
-            a.informativeText = L("ショーには映像が 1 つ以上要ります。残す映像を 1 つ選び外して、それ以外を外してください。", "A show needs at least one clip. Leave one clip out of the selection and remove the others.")
-            a.addButton(withTitle: "OK")
-            a.runModal()
-            return
-        }
+        // Footage may end up empty: a show needs no movie (Akira 2026-12-06); the Screens stay and play black.
         let users = show.seats.flatMap(\.outputs).reduce(0) { $0 + $1.layers.filter { ids.contains($0.clipID) }.count }
         // Where they are used: seat, output and layer number (1 = front), so it is clear what goes.
         var places: [String] = []
@@ -2591,7 +2614,7 @@ final class AppModel: ObservableObject {
     /// Follower: use the show the master handed out. The footage is looked up by file name where this
     /// Mac's own show keeps it; a movie that is not there shows up as "素材がない" in the ping.
     func receiveShow(_ data: Data, ref: ShowRef) {
-        guard master == nil, var t = try? JSONDecoder().decode(Show.self, from: data), !t.clips.isEmpty else { return }
+        guard master == nil, var t = try? JSONDecoder().decode(Show.self, from: data) else { return }
         // This Mac's seat: the one chosen for this show before, else the same one as now (same show or same name).
         let remembered = ShowStore.rememberedSeat(t)
         t = chooseSeat(t, asking: false)

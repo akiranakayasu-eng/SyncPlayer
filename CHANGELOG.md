@@ -9,10 +9,15 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **iOS: layers drawn on the GPU like the Mac (view only):** position / scale / rotation, crop, feather, mask image, Slice, corner pin, mesh warp and the Screen's edge blend, several layers at once. Used only when a layer or the Screen needs it; plain shows keep the old player.
+- **Text on the orange selection:** the "can't open" mark, the layer-number badge and the Display text of a selected Screen row use the dark selection text colour instead of red, white or grey.
+- **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
 - **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
 
 ### v0.4.1 (2026-12-06)
 
+- **Screens menu in the menu bar:** pick a Screen (⌃1–⌃9), "Send Selected Screen to Display" and "Gather All Screens on Display", each listing the connected displays; same actions as the right-click menu.
+- **Send Screens to a display:** right-click a Screen in Screens: "Send to Display" (this Screen) and "Gather All Screens on Display" (every Screen of the seat), each listing the connected displays.
+- **Screens list fits its rows:** every row is a fixed 30 pt plus 3 pt above and below, and the list is tall enough for up to 8 rows (more scroll inside the list), so the 4th row is no longer cut.
 - **Screen menu on a follower:** Duplicate Screen, Copy to Seat, Move to Seat, Rename and Delete in the Screens list also work on a follower: it asks the master (ping `rq`, ops `odup` `omv` `orn` `odel`), which does it and sends the changed show back. Delete asks for confirmation on the follower.
 - **Windows: the title bar follows the colours:** choosing Dark (Settings → Colors) also makes the title bar of the control window, Seat Map and the other windows dark; Light makes it light; System follows Windows' app mode.
 - **Duplicate a Screen:** right-click a Screen in Screens: "Duplicate Screen" (copy next to it, layers included), "Copy to Seat" (stays here too) beside "Move to Seat" (leaves this seat).

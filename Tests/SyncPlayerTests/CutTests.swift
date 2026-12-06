@@ -282,6 +282,42 @@ final class CutTests: XCTestCase {
         XCTAssertNil(m.selectedLayer); XCTAssertTrue(m.layerPicks.isEmpty)
     }
 
+    // C-9g A show may have no movie at all (Akira 2026-12-06): it saves, reads back, is served to followers and
+    // keeps its Seats and Screens; a Layer-less Screen is fine.
+    func testShowWithoutAnyClip() throws {
+        var s = Fixtures.richShow()
+        s.clips = []; s.loopClip = nil
+        for k in s.seats.indices {
+            s.seats[k].audioClip = nil
+            for o in s.seats[k].outputs.indices { s.seats[k].outputs[o].layers = [] }
+        }
+        let d = try XCTUnwrap(ShowStore.encode(s))
+        let back = try JSONDecoder().decode(Show.self, from: d)
+        XCTAssertTrue(back.clips.isEmpty)
+        XCTAssertEqual(back.seats.map(\.id), s.seats.map(\.id))
+        XCTAssertEqual(back.seats[0].outputs.count, 2, "the Screens stay")
+        XCTAssertNotNil(ShowShare.payload(for: back), "served to followers")
+        var again = back
+        XCTAssertFalse(again.mergeDuplicateClips())
+        XCTAssertEqual(Fixtures.problems(back), [])
+    }
+
+    // C-9h The same movie is one Footage entry however its path is written (regression: Akira 2026-12-06 saw it twice).
+    func testSameMovieIsOneEntryWhateverThePath() {
+        var s = Fixtures.richShow()
+        let n = s.clips.count
+        XCTAssertEqual(s.clipReusing(path: "/m/./a.mov"), "c1")
+        XCTAssertEqual(s.clipReusing(path: "/m/x/../a.mov"), "c1")
+        XCTAssertEqual(s.clips.count, n)
+        s.clips.append(Clip(id: "c8", path: "/m//a.mov"))
+        s.clips.append(Clip(id: "c9", path: "/m/../m/a.mov"))
+        s.seats[0].outputs[0].layers[0].clipID = "c9"
+        XCTAssertTrue(s.mergeDuplicateClips())
+        XCTAssertEqual(s.clips.count, n)
+        XCTAssertEqual(s.seats[0].outputs[0].layers[0].clipID, "c1", "a layer on either duplicate follows the kept entry")
+        XCTAssertEqual(Fixtures.problems(s), [])
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
