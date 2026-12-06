@@ -19,7 +19,12 @@ final class FollowerModel: ObservableObject {
         func currentPosition() -> Double { timeline(atLocal: hostNow()) ?? 0 }
     }
 
-    struct LayerView: Identifiable { let id: String; let player: AVPlayer; let opacity: Double; var cut: ShowFile.Cut? = nil }
+    struct LayerView: Identifiable {
+        let id: String; let player: AVPlayer; let opacity: Double; var cut: ShowFile.Cut? = nil
+        var node: ClipNode? = nil; var look = DisplaySettings(); var maskURL: URL? = nil; var maskInvert = false
+        /// True when this layer needs the GPU (anything the plain player cannot do).
+        var needsGPU: Bool { look != DisplaySettings() || maskURL != nil }
+    }
 
     @Published var status = "Waiting for a master…"
     @Published var detail = ""
@@ -31,6 +36,11 @@ final class FollowerModel: ObservableObject {
     @Published var seats: [ShowFile.Seat] = []
     @Published var seatID = ""
     @Published var layers: [LayerView] = []
+    /// The Screen's edge blend, and the Metal renderer (set by StageView) for the load line.
+    @Published var blend = ShowFile.Blend()
+    var stageRenderer: StageRenderer?
+    /// Draw the layers on the GPU (warp, crop, mask, blend, ...) when any layer or the Screen needs it and Metal works.
+    var useStage: Bool { StageGPU.shared != nil && (blend.isOn || layers.contains { $0.needsGPU }) }
     /// One line per layer for the info panel (front first), so the seat's content is visible.
     @Published var layerInfo: [String] = []
     /// This device is the master (Master button): it keeps the schedule, the others follow it.
@@ -268,8 +278,14 @@ final class FollowerModel: ObservableObject {
         }
         setNodes(made)
         layers = effLayers.filter(\.visible).compactMap { l in
-            made.first { $0.id == l.clipID }.map { LayerView(id: UUID().uuidString, player: $0.player, opacity: l.opacity, cut: l.cut) }
+            made.first { $0.id == l.clipID }.map { n in
+                var v = LayerView(id: UUID().uuidString, player: n.player, opacity: l.opacity, cut: l.cut)
+                v.node = n; v.look = l.look; v.maskInvert = l.maskInvert
+                v.maskURL = l.mask.flatMap { sh.assetURL($0) }
+                return v
+            }
         }
+        blend = out?.blend ?? ShowFile.Blend()
         let all = effLayers
         clipChoices = sh.clips.map { ScreenItem(id: $0.id, name: ($0.path as NSString).lastPathComponent) }
         layerRows = all.enumerated().reversed().map { i, l in
@@ -458,6 +474,8 @@ final class FollowerModel: ObservableObject {
     /// Publish only when changed, so SwiftUI does not rebuild (and dismiss open menus) 20 times a second.
     private func setText(_ s: String, _ d: String) {
         if status != s { status = s }
+        var d = d
+        if useStage, let r = stageRenderer { d += "  GPU \(Int(r.drawRate.rounded())) fps \(layers.count)L" }
         if detail != d { detail = d }
     }
 

@@ -92,8 +92,12 @@ struct ContentView: View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
             // first layer is at the back
-            ForEach(model.layers) { l in
-                PlayerView(player: l.player, cut: l.cut).opacity(l.opacity).ignoresSafeArea()
+            if model.useStage {
+                StageView(model: model).ignoresSafeArea()
+            } else {
+                ForEach(model.layers) { l in
+                    PlayerView(player: l.player, cut: l.cut).opacity(l.opacity).ignoresSafeArea()
+                }
             }
             if showInfo && !model.seats.isEmpty {
                 // big seat name, like N on the Mac

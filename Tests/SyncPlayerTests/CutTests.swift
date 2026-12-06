@@ -318,6 +318,26 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(Fixtures.problems(s), [])
     }
 
+    // C-9i Open Recent Show: newest first, one row per file, rows told apart by their time (and folder when equal).
+    func testRecentShowsList() {
+        UserDefaults.standard.removeObject(forKey: "recentShows")
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = RecentShows.note("/a/show.syncshow", at: t0)
+        _ = RecentShows.note("/b/show.syncshow", at: t0.addingTimeInterval(3600))
+        let all = RecentShows.note("/a/show.syncshow", at: t0.addingTimeInterval(7200))   // opened again: moves up
+        XCTAssertEqual(all.map(\.path), ["/a/show.syncshow", "/b/show.syncshow"])
+        let titles = RecentShows.titles(all)
+        XCTAssertEqual(Set(titles).count, 2, "same name, told apart by the time")
+        XCTAssertTrue(titles[0].hasPrefix("show — "))
+        XCTAssertTrue(titles[0].range(of: #"\d{4}-\d{2}-\d{2} \d{2}:\d{2}"#, options: .regularExpression) != nil)
+        // equal names and equal minutes: the folder is added
+        let same = RecentShows.titles([.init(path: "/a/s.syncshow", at: t0), .init(path: "/b/s.syncshow", at: t0)])
+        XCTAssertTrue(same[0].hasSuffix("(a)") && same[1].hasSuffix("(b)"))
+        for i in 0..<30 { _ = RecentShows.note("/x/\(i).syncshow") }
+        XCTAssertEqual(RecentShows.load().count, RecentShows.limit)
+        UserDefaults.standard.removeObject(forKey: "recentShows")
+    }
+
     // C-10 Mesh that follows the outline: right size, inside the picture, edge on the outline.
     func testMeshFitNodes() throws {
         var c = Fixtures.rect(); c.shape = Fixtures.roundShape(16)
