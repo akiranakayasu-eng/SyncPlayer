@@ -17,7 +17,8 @@ struct SyncSettingsView: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L("今の状態", "Current state")).font(.headline)
             Text(model.syncEnabled ? L("Sync（ほかの機器とつながっている）", "Sync (connected to other devices)")
-                                   : L("No-Sync（この Mac だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this Mac only; nothing goes on the network)"))
+                 : model.syncWanted ? L("No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)")
+                                    : L("No-Sync（この Mac だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this Mac only; nothing goes on the network)"))
                 .foregroundColor(model.syncEnabled ? .green : .secondary)
             Divider()
             Text(L("変える", "Change")).font(.headline)
@@ -32,12 +33,73 @@ struct SyncSettingsView: View {
             }
             Divider()
             Text(L("合言葉", "Passphrase")).font(.headline)
-            Text(L("合言葉は次の版で、この画面に追加されます（今の版は合言葉なしで、同じネットワークの Sync の機器どうしがつながります）。",
-                   "The passphrase will be added to this window in the next version (this version has none: Sync machines on one network connect to each other)."))
+            Text(model.hasPassphrase ? L("設定済み（この Mac のキーチェーンに保存）", "Set (kept in this Mac's Keychain)")
+                                     : L("未設定。Sync には合言葉が要ります", "Not set. Sync needs a passphrase"))
+                .foregroundColor(model.hasPassphrase ? .green : .orange)
+            HStack {
+                Button(L("新しい部屋を作る…", "Create a room…")) { createRoom() }
+                Button(L("合言葉を入れる…", "Enter a passphrase…")) { enterPassphrase() }
+                Button(L("合言葉を見る…", "Show passphrase…")) { showPassphrase() }.disabled(!model.hasPassphrase)
+            }
+            Text(L("同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
+                   "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app."))
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20).frame(width: 440)
         .onChange(of: model.syncEnabled) { pick = $0 }
+    }
+
+    private func showText(_ title: String, _ info: String, _ value: String) {
+        let a = NSAlert()
+        a.messageText = title
+        a.informativeText = info
+        let f = NSTextField(labelWithString: value)
+        f.font = .monospacedSystemFont(ofSize: 24, weight: .semibold)
+        f.isSelectable = true
+        f.frame = NSRect(x: 0, y: 0, width: 300, height: 34)
+        a.accessoryView = f
+        a.addButton(withTitle: L("コピーして閉じる", "Copy and close"))
+        a.addButton(withTitle: L("閉じる", "Close"))
+        if a.runModal() == .alertFirstButtonReturn {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(value, forType: .string)
+        }
+    }
+
+    private func createRoom() {
+        if model.hasPassphrase {
+            let c = NSAlert()
+            c.alertStyle = .warning
+            c.messageText = L("新しい部屋を作りますか？", "Create a new room?")
+            c.informativeText = L("今の合言葉は消えます。同じ部屋だったほかの機器とは、新しい合言葉を入れるまでつながりません。", "The current passphrase is replaced. Other machines of the old room do not connect until they get the new passphrase.")
+            c.addButton(withTitle: L("作る", "Create")); c.addButton(withTitle: L("やめる", "Cancel"))
+            guard c.runModal() == .alertFirstButtonReturn else { return }
+        }
+        let p = SyncPassphrase.generate()
+        guard model.savePassphrase(p) else { return }
+        showText(L("新しい部屋の合言葉", "Passphrase of the new room"),
+                 L("ほかの機器の Sync 設定に、この合言葉を入れてください。アプリを開き直すと効きます。", "Enter this passphrase in Sync Settings on the other machines. It takes effect when the app is reopened."), p)
+    }
+
+    private func showPassphrase() {
+        guard let p = SyncPassphrase.load() else { return }
+        showText(L("合言葉", "Passphrase"), L("同じ部屋に入れる機器に、この合言葉を入れます。", "Enter it on the machines that join this room."), SyncPassphrase.display(p))
+    }
+
+    private func enterPassphrase() {
+        let a = NSAlert()
+        a.messageText = L("合言葉を入れる", "Enter the passphrase")
+        a.informativeText = L("10 文字（例 K7QM-4XNP-R2）。大文字小文字とハイフンは気にしません。アプリを開き直すと効きます。", "10 characters (like K7QM-4XNP-R2). Case and hyphens do not matter. It takes effect when the app is reopened.")
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
+        f.placeholderString = "XXXX-XXXX-XX"
+        a.accessoryView = f
+        a.addButton(withTitle: L("保存", "Save")); a.addButton(withTitle: L("やめる", "Cancel"))
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        if !model.savePassphrase(f.stringValue) {
+            let e = NSAlert()
+            e.messageText = L("合言葉が正しくありません", "That passphrase is not valid")
+            e.informativeText = L("英数字 10 文字で入れてください。", "Enter 10 letters or digits.")
+            e.runModal()
+        }
     }
 
     private func apply() {
@@ -60,7 +122,7 @@ extension AppModel {
     /// Menu bar ▸ Sync ▸ Sync Settings…
     func showSyncSettingsWindow() {
         let w = syncSettingsWindow ?? {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 340),
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 470),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             syncSettingsWindow = w

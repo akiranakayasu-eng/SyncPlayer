@@ -35,4 +35,18 @@ final class Sp2Tests: XCTestCase {
         XCTAssertEqual(try Sp2.openRecord(ks, counter: 0, rec.dropFirst(4)), Data("GET /show HTTP/1.1\r\n\r\n".utf8))
         XCTAssertThrowsError(try Sp2.openRecord(ks, counter: 1, rec.dropFirst(4)))
     }
+
+    func testSessionRejectsReplayAndForeignRoom() {
+        let a = Sp2Session(keys: Sp2.derive("K7QM-4XNP-R2", iterations: 1000))
+        let b = Sp2Session(keys: Sp2.derive("AAAA-BBBB-CC", iterations: 1000))
+        let sender = Sp2Session.Sender()
+        let body = Data(#"{"k":"b"}"#.utf8)
+        let d1 = a.wrap(body, from: sender), d2 = a.wrap(body, from: sender)
+        XCTAssertEqual(a.unwrap(d1), body)
+        XCTAssertNil(a.unwrap(d1), "replay")
+        XCTAssertEqual(a.unwrap(d2), body)
+        XCTAssertNil(a.unwrap(d1), "older counter")
+        XCTAssertNil(b.unwrap(a.wrap(body, from: sender)), "other room")
+        XCTAssertNil(a.unwrap(body), "protocol 1 datagram")
+    }
 }

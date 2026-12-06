@@ -16,6 +16,8 @@ struct Options {
     var master = false
     /// --master or --follower was given (otherwise the show's remembered role is used).
     var roleGiven = false
+    /// --passphrase XXXX-XXXX-XX: the room's passphrase for this launch only (tests, automation). Not saved.
+    var passphrase: String?
     var files: [String] = []
     var showFile: String?
     var name = Host.current().localizedName ?? "mac"
@@ -51,6 +53,7 @@ struct Options {
             switch args[i] {
             case "--master": master = true; roleGiven = true
             case "--follower": master = false; roleGiven = true
+            case "--passphrase": passphrase = next()
             case "--sync": sync = ["on": true, "off": false][next().lowercased()]
             case "--name": name = next()
             case "--fullscreen": fullscreen = true

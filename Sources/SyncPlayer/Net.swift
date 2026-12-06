@@ -6,6 +6,7 @@ final class UDPSocket {
     let fd: Int32
     private var source: DispatchSourceRead?
     var onReceive: ((Data, sockaddr_in) -> Void)?
+    private let sp2Sender = Sp2Session.Sender()   // protocol 2: this socket's sender id and counter
 
     /// port 0 = any free port. reusePort lets several processes on one Mac share the beacon port.
     init(port: UInt16, reusePort: Bool = false, broadcast: Bool = false) throws {
@@ -54,7 +55,7 @@ final class UDPSocket {
         let s = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         s.setEventHandler { [weak self] in
             guard let self else { return }
-            var buf = [UInt8](repeating: 0, count: 2048)
+            var buf = [UInt8](repeating: 0, count: 4096)
             var from = sockaddr_in()
             var len = socklen_t(MemoryLayout<sockaddr_in>.size)
             let n = withUnsafeMutablePointer(to: &from) {
@@ -62,7 +63,13 @@ final class UDPSocket {
                     recvfrom(self.fd, &buf, buf.count, 0, $0, &len)
                 }
             }
-            if n > 0 { self.onReceive?(Data(buf[0..<n]), from) }
+            guard n > 0 else { return }
+            var d = Data(buf[0..<n])
+            if let session = Sp2Session.current {      // protocol 2: only datagrams signed with this room's key get through
+                guard let body = session.unwrap(d) else { return }
+                d = body
+            }
+            self.onReceive?(d, from)
         }
         s.resume()
         source = s
@@ -77,6 +84,7 @@ final class UDPSocket {
     func send(_ data: Data, to addr: sockaddr_in) {
         guard !closed else { return }
         var a = addr
+        let data = Sp2Session.current.map { $0.wrap(data, from: sp2Sender) } ?? data
         let r = data.withUnsafeBytes { raw in
             withUnsafePointer(to: &a) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {

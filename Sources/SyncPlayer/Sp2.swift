@@ -93,3 +93,45 @@ public enum Sp2 {
         return try ChaChaPoly.open(box, using: key)
     }
 }
+
+/// The room this process speaks in (nil = protocol 1, no signing). Set once at launch, before any socket opens;
+/// changing the passphrase takes effect after the app is reopened.
+/// この処理が話す部屋（nil = プロトコル 1）。起動時に 1 度だけ決める。
+public final class Sp2Session {
+    public static var current: Sp2Session?
+    public let keys: Sp2.Keys
+    private let lock = NSLock()
+    private var last: [Data: UInt64] = [:]     // sender id → last accepted counter
+
+    public init(passphrase: String) { keys = Sp2.derive(passphrase) }
+    init(keys: Sp2.Keys) { self.keys = keys }
+
+    /// One sender per socket: its counter counts wall-clock microseconds, so it never goes back across restarts.
+    public final class Sender {
+        let id: Data
+        private var n: UInt64 = 0
+        private let lock = NSLock()
+        init() {
+            var b = [UInt8](repeating: 0, count: 8)
+            for i in 0..<8 { b[i] = UInt8.random(in: 0...255) }
+            id = Data(b)
+        }
+        func next() -> UInt64 {
+            lock.lock(); defer { lock.unlock() }
+            n = max(n + 1, UInt64(Date().timeIntervalSince1970 * 1_000_000))
+            return n
+        }
+    }
+
+    func wrap(_ body: Data, from s: Sender) -> Data { Sp2.seal(keys, sender: s.id, n: s.next(), body: body) }
+
+    /// The JSON body, or nil (wrong room / bad tag / old counter / a protocol-1 datagram).
+    func unwrap(_ d: Data) -> Data? {
+        guard let o = Sp2.open(keys, d) else { return nil }
+        lock.lock(); defer { lock.unlock() }
+        if let l = last[o.sender], o.n <= l { return nil }
+        last[o.sender] = o.n
+        if last.count > 512 { last.removeAll() }
+        return o.body
+    }
+}
