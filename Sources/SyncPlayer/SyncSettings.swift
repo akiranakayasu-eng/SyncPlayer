@@ -43,8 +43,8 @@ struct SyncSettingsView: View {
             }
             Button(L("箱の設定…", "Box setup…")) { model.showBoxSetupWindow() }
                 .help(L("Pi の箱を設定待ち（電源を入れてから 10 分）にして、画面の 6 桁の数字で、Sync と合言葉を送る", "Send Sync and the passphrase to a Pi box in setup mode (10 minutes after power-up), with the 6-digit number on its screen"))
-            Text(L("同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
-                   "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app."))
+            Text(L("同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉は保存するとすぐ効く（開き直し不要）。",
+                   "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. A new passphrase takes effect at once (no reopening)."))
                 .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .padding(20).frame(width: 440)
@@ -79,7 +79,7 @@ struct SyncSettingsView: View {
         let p = SyncPassphrase.generate()
         guard model.savePassphrase(p) else { return }
         showText(L("新しい部屋の合言葉", "Passphrase of the new room"),
-                 L("ほかの機器の Sync 設定に、この合言葉を入れてください。アプリを開き直すと効きます。", "Enter this passphrase in Sync Settings on the other machines. It takes effect when the app is reopened."), p)
+                 L("ほかの機器の Sync 設定に、この合言葉を入れてください。すぐ効きます。", "Enter this passphrase in Sync Settings on the other machines. It takes effect at once."), p)
     }
 
     private func showPassphrase() {
@@ -90,7 +90,7 @@ struct SyncSettingsView: View {
     private func enterPassphrase() {
         let a = NSAlert()
         a.messageText = L("合言葉を入れる", "Enter the passphrase")
-        a.informativeText = L("10 文字（例 K7QM-4XNP-R2）。大文字小文字とハイフンは気にしません。アプリを開き直すと効きます。", "10 characters (like K7QM-4XNP-R2). Case and hyphens do not matter. It takes effect when the app is reopened.")
+        a.informativeText = L("10 文字（例 K7QM-4XNP-R2）。大文字小文字とハイフンは気にしません。すぐ効きます。", "10 characters (like K7QM-4XNP-R2). Case and hyphens do not matter. It takes effect at once.")
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
         f.placeholderString = "XXXX-XXXX-XX"
         a.accessoryView = f

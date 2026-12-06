@@ -2903,10 +2903,13 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncWanted = false
     @Published private(set) var hasPassphrase = false
     private var carriedSchedule: Schedule?
-    /// Save a passphrase for this Mac. It is used from the next launch of Sync (the room of a running Sync does not change).
+    /// Save a passphrase for this Mac and use it at once: the sockets and tunnels read `Sp2Session.current` for every
+    /// datagram and connection, so a new room needs no restart. If Sync was chosen but waited for a passphrase, it starts now.
     func savePassphrase(_ p: String) -> Bool {
         guard SyncPassphrase.isValid(p), SyncPassphrase.save(p) else { return false }
         hasPassphrase = true
+        Sp2Session.current = Sp2Session(passphrase: Sp2.normalize(p))
+        if syncWanted && !syncEnabled { setSyncEnabled(true) }
         return true
     }
     private var roleWord: String {
