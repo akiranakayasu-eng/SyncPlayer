@@ -98,7 +98,8 @@ struct ScreensPanel: View {
                     Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(.secondary).font(.caption)
                         .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                 }
-                .frame(minHeight: 30)
+                .frame(height: 30)
+                .listRowInsets(EdgeInsets(top: 3, bottom: 3, leading: 8, trailing: 8))
                 .tag(Optional(o.id))
                 // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
                 .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
@@ -127,7 +128,7 @@ struct ScreensPanel: View {
                 }
             }
         }
-        .frame(height: CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 34 + 12)
+        .frame(height: CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 16)
         .scrollContentBackground(.hidden)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
         ListBar {
