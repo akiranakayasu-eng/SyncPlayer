@@ -152,7 +152,7 @@ pub fn draw(root: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         notes(ui, v, &t, out);
         ui.horizontal(|ui| {
             for (k, name) in ["Seat Map", "Debug"].iter().enumerate() {
-                if ui.selectable_label(*tab == k as u8, *name).clicked() { *tab = k as u8; }
+                if crate::panels::tab_button(ui, *tab == k as u8, *name).clicked() { *tab = k as u8; }
             }
         });
         ui.add_space(6.0);
@@ -340,8 +340,8 @@ const COMPACT_GAP: f32 = 4.0;
 fn header_buttons(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, list: &mut bool, compact: bool) {
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         let (a, b) = if v.japanese { ("札で並べる", "一覧で並べる") } else { ("Cards", "List") };
-        if ui.selectable_label(*list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
-        if ui.selectable_label(!*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
+        if crate::panels::tab_button(ui, *list, glyph(I_LIST, 15.0)).on_hover_text(b).clicked() { *list = true; }
+        if crate::panels::tab_button(ui, !*list, glyph(I_CARDS, 15.0)).on_hover_text(a).clicked() { *list = false; }
         let tip = match (v.is_master, v.japanese) { (true, true) => "Seat を足す（PC をもう 1 台使うとき）", (true, false) => "Add a seat (for another PC)",
             (false, true) => "マスターにすると使える", (false, false) => "Available when this PC is the master" };
         let words = if compact { I_PLUS.to_string() } else { format!("{I_PLUS} Seat") };

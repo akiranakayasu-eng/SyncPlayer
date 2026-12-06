@@ -145,19 +145,19 @@ pub fn draw(root: &mut Ui, p: &mut Prefs) {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l("操作の窓の色", "Colors")).color(t.weak));
             for (k, name) in [l("Windows に合わせる", "System"), l("ライト", "Light"), l("ダーク", "Dark")].into_iter().enumerate() {
-                if ui.selectable_label(p.theme == k as u8, name).clicked() { p.theme = k as u8; }
+                if crate::panels::tab_button(ui, p.theme == k as u8, name).clicked() { p.theme = k as u8; }
             }
         });
         ui.horizontal(|ui| {
             ui.label(RichText::new("Language / 言語").color(t.weak));
-            if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
-            if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
+            if crate::panels::tab_button(ui, p.japanese, "日本語").clicked() { p.japanese = true; }
+            if crate::panels::tab_button(ui, !p.japanese, "English").clicked() { p.japanese = false; }
         });
         head(ui, l("再生中", "While Playing"));
         ui.horizontal(|ui| {
             ui.label(RichText::new(l("操作の窓を休ませる", "Rest the control window")).color(t.weak));
             for (s, name) in [(10u16, l("10 秒さわらないと", "After 10 s")), (60, l("1 分さわらないと", "After 1 min")), (0, l("休ませない", "Never"))] {
-                if ui.selectable_label(p.rest_after == s, name).clicked() { p.rest_after = s; }
+                if crate::panels::tab_button(ui, p.rest_after == s, name).clicked() { p.rest_after = s; }
             }
         });
         ui.label(RichText::new(l("再生中に操作の窓を使っていないと、プレビューを止め、文字の更新を 1 秒に 1 回にします（Screen の映像は止まりません）。マウスかキーで戻ります。",
