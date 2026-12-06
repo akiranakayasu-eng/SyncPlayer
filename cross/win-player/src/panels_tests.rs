@@ -2216,3 +2216,19 @@ fn the_menu_bar_has_the_macs_menus() {
     u.find(pass);
     u.find("Copy and close");
 }
+
+/// 回帰項目 112 (Mac #344): No-Sync has no roles, so the top bar says No-Sync instead of the switch, also on a follower.
+#[test]
+fn no_sync_shows_the_word_instead_of_the_role_switch() {
+    let mut u = Ui2::new();
+    for master in [true, false] {
+        u.view.is_master = master;
+        u.view.sync_live = false;
+        u.frame(vec![]);
+        u.find("No-Sync");
+        assert!(u.find_all("Master").is_empty(), "no role switch in No-Sync (master {master})");
+    }
+    u.view.sync_live = true;
+    u.frame(vec![]);
+    u.find("Master");
+}

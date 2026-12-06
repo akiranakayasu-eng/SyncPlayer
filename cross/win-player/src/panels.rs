@@ -55,7 +55,7 @@ pub struct View {
     pub is_master: bool,
     /// false with --local: there is no network role to switch.
     pub can_switch_role: bool,
-    /// Sync is on for this run (chosen and a passphrase was there at start); fixed until reopened.
+    /// Sync is on now (chosen and a passphrase is there); changed in place by Sync Settings.
     pub sync_live: bool,
     /// This seat's label colour (theme::LABELS index; None = Green): the follower's chosen rows (Mac #334).
     pub seat_color: Option<u8>,
@@ -171,9 +171,9 @@ pub enum Action {
     ClearShow,
     NewShow,
     SetExhibitMaster(bool),
-    /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect when SyncPlayer is reopened.
+    /// Sync on/off (docs/design/sync-onoff-passphrase.md); takes effect at once.
     SetSync(bool),
-    /// Keep this room's passphrase on this PC (Sync window); takes effect when reopened.
+    /// Keep this room's passphrase on this PC (Sync window); takes effect at once.
     SavePassphrase(String),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
@@ -1132,7 +1132,7 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
 }
 
 /// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
-/// it takes effect when SyncPlayer is reopened. Opened from the menu bar or Setup.
+/// it takes effect at once (no reopening, Akira 2026-12-06). Opened from the menu bar or Setup.
 /// The words for this PC's sync state (as the Mac's Sync Settings): on for this run, or why not.
 fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> &'static str {
     if v.sync_live { l(p, "Sync（ほかの機器とつながっている）", "Sync (connected to other devices)") }
@@ -1177,7 +1177,7 @@ fn passphrase_part(ui: &mut Ui, p: &Prefs, has_pass: bool, out: &mut Vec<Action>
         }
         3 => {
             ui.label(RichText::new(&s.shown).monospace().size(24.0).strong());
-            ui.label(l(p, "同じ部屋に入れる機器の Sync 設定に、この合言葉を入れます。アプリを開き直すと効きます。", "Enter it in Sync Settings on the machines that join this room. It takes effect when the app is reopened."));
+            ui.label(l(p, "同じ部屋に入れる機器の Sync 設定に、この合言葉を入れます。入れたらすぐ効きます。", "Enter it in Sync Settings on the machines that join this room. It takes effect at once."));
             ui.horizontal(|ui| {
                 if ui.button(l(p, "コピーして閉じる", "Copy and close")).clicked() { ui.ctx().copy_text(s.shown.clone()); s = PassUi::default(); }
                 if ui.button(l(p, "閉じる", "Close")).clicked() { s = PassUi::default(); }
@@ -1193,8 +1193,8 @@ fn passphrase_part(ui: &mut Ui, p: &Prefs, has_pass: bool, out: &mut Vec<Action>
             });
         }
     }
-    ui.add(egui::Label::new(RichText::new(l(p, "同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉を変えたあとは、アプリを開き直すと効く。",
-        "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. After changing it, reopen the app.")).small().color(weak(ui))).wrap());
+    ui.add(egui::Label::new(RichText::new(l(p, "同じ部屋の全台に、同じ合言葉を入れる（1 台で「新しい部屋を作る」→ 出た合言葉をほかの機器に入れる）。合言葉が違う機器とは、同じネットワークでもつながらず、何も聞こえない。合言葉は保存するとすぐ効く（開き直さなくてよい）。",
+        "Every machine in one room needs the same passphrase (create a room on one machine, then enter the passphrase on the others). Machines with another passphrase do not connect and hear nothing, even on the same network. A passphrase takes effect as soon as it is saved (no reopening).")).small().color(weak(ui))).wrap());
     ui.data_mut(|d| d.insert_temp(id, s));
 }
 
@@ -1239,7 +1239,7 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
                     l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
                 });
                 ui.horizontal(|ui| {
-                    if ui.button(if pick { l(p, "Sync にする（開き直すと効く）", "Switch to Sync (on reopen)") } else { l(p, "No-Sync にする（開き直すと効く）", "Switch to No-Sync (on reopen)") }).clicked() {
+                    if ui.button(if pick { l(p, "Sync にする", "Switch to Sync") } else { l(p, "No-Sync にする", "Switch to No-Sync") }).clicked() {
                         out.push(Action::SetSync(pick)); close = true;
                     }
                     if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
@@ -1302,8 +1302,8 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             ui.separator();
             // RoleSwitch (ControlView.swift:206): one fixed word, amber when on. In No-Sync this PC plays alone, always
             // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
-            // OFF にできない" when NAKA-MOUSE had no passphrase yet).
-            if v.sync_live || !v.is_master {
+            // OFF にできない" when NAKA-MOUSE had no passphrase yet). The switch shows only in Sync (as Mac #344).
+            if v.sync_live {
                 let word = RichText::new(l(p, "マスター", "Master"));
                 let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
                 ui.label(word);
@@ -1313,8 +1313,8 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 }
             } else {
                 let tip = if p.sync {
-                    l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れて開き直すと、マスター・フォロワーを選べます",
-                        "No-Sync: there is no passphrase, so this PC plays alone. Enter one in Sync ▸ Sync Settings… and reopen to choose master or follower")
+                    l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れると、すぐ Sync になり、マスター・フォロワーを選べます",
+                        "No-Sync: there is no passphrase, so this PC plays alone. Enter one in Sync ▸ Sync Settings… and it switches to Sync at once, with master or follower")
                 } else {
                     l(p, "No-Sync: この PC だけで再生しています（マスター・フォロワーはありません）。Sync ▸ Sync 設定… で変えられます",
                         "No-Sync: this PC plays alone (no master or follower). Change it in Sync ▸ Sync Settings…")
@@ -1576,29 +1576,31 @@ fn drop_slot(order: &[usize], rects: &[egui::Rect], from: usize, x: f32) -> usiz
 /// A row of tabs; drag a tab title sideways to change the order (kept per PC; Akira 2026-12-04).
 /// `current` and the order use the names' own numbers, so the order can change under a chosen tab.
 /// `tips`: a hover text for each tab (missing or empty: none).
-fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str], tips: &[&str]) {
+fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str], tips: &[&str]) { tabs_as(ui, order_saved, key, current, names, tips, true) }
+
+/// `spread`: over the whole width (the panels' tabs); false: each as wide as its words (Mac `spread: false`).
+fn tabs_as(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, names: &[&str], tips: &[&str], spread: bool) {
     let order = tab_order(order_saved, key, names.len());
     ui.add_space(2.0);
     let mut rects = vec![egui::Rect::NOTHING; order.len()];
     let mut moved: Option<(usize, f32)> = None;
     let mut dragging: Option<(usize, f32)> = None;
-    ui.columns(names.len(), |cols| {
-        for (slot, &k) in order.iter().enumerate() {
-            cols[slot].vertical_centered_justified(|ui| {
-                // a narrow place cuts the names with …, never a letter a line
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                // one widget for both: a separate drag area laid over the label took its clicks
-                let d = ui.add(egui::Button::selectable(*current == k as u8, names[k]).sense(egui::Sense::click_and_drag()));
-                let d = match tips.get(k) { Some(tip) if !tip.is_empty() => d.on_hover_text(*tip), _ => d };
-                if d.clicked() { *current = k as u8; }
-                rects[slot] = d.rect;
-                if d.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                    if let Some(at) = d.interact_pointer_pos() { dragging = Some((k, at.x)); }
-                }
-                if d.drag_stopped() { if let Some(at) = d.interact_pointer_pos() { moved = Some((k, at.x)); } }
-            });
+    // one widget for both: a separate drag area laid over the label took its clicks; a narrow place cuts the names with …
+    let mut one = |ui: &mut Ui, slot: usize, k: usize, width: Option<f32>| {
+        let d = tab_button_sized(ui, *current == k as u8, names[k], width, egui::Sense::click_and_drag());
+        let d = match tips.get(k) { Some(tip) if !tip.is_empty() => d.on_hover_text(*tip), _ => d };
+        if d.clicked() { *current = k as u8; }
+        rects[slot] = d.rect;
+        if d.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+            if let Some(at) = d.interact_pointer_pos() { dragging = Some((k, at.x)); }
         }
+        if d.drag_stopped() { if let Some(at) = d.interact_pointer_pos() { moved = Some((k, at.x)); } }
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let each = ((ui.available_width() - 2.0 * (order.len() as f32 - 1.0)) / order.len() as f32).max(8.0);
+        for (slot, &k) in order.iter().enumerate() { one(ui, slot, k, spread.then_some(each)); }
     });
     if let Some((k, x)) = dragging {
         let slot = drop_slot(&order, &rects, k, x);
@@ -1614,6 +1616,32 @@ fn tabs(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, name
         if next != order { set_tab_order(order_saved, key, &next); }
     }
     ui.add_space(2.0);
+}
+
+/// A tab or a choice among a few words, drawn as the Mac's BlenderTabs (BlenderStyle.swift): the chosen one an
+/// orange (theme) rounded box with dark words, the others plain words on the panel, 24 high (Akira 2026-12-06,
+/// "このあたりのデザインが異なる"). `width`: the whole width given (spread tabs); None: as wide as the words.
+pub(crate) fn tab_button_sized(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>, width: Option<f32>, sense: egui::Sense) -> egui::Response {
+    let t = theme::theme(ui.visuals().dark_mode);
+    let text: egui::WidgetText = text.into();
+    let text = if on { text.strong() } else { text };
+    let room = width.map(|w| (w - 8.0).max(8.0)).unwrap_or(f32::INFINITY);
+    let galley = text.into_galley(ui, Some(egui::TextWrapMode::Truncate), room, egui::TextStyle::Button);
+    let w = width.unwrap_or(galley.size().x + 20.0);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, galley.size().y.max(24.0)), sense);
+    if ui.is_rect_visible(rect) {
+        if on { ui.painter().rect_filled(rect, 5.0, t.select); }
+        else if r.hovered() { ui.painter().rect_filled(rect, 5.0, t.hover.gamma_multiply(0.35)); }
+        let ink = if on { t.select_text } else { ui.visuals().text_color() };
+        ui.painter().galley(rect.center() - galley.size() / 2.0, galley.clone(), ink);
+    }
+    r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, galley.text()));
+    r
+}
+
+/// A tab or a few-word choice as wide as its words (see tab_button_sized).
+pub(crate) fn tab_button(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>) -> egui::Response {
+    tab_button_sized(ui, on, text, None, egui::Sense::click())
 }
 
 /// The Duration column's width when it has not been dragged.
@@ -2616,7 +2644,7 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 /// Under the preview: Screens, the Seat Map and Debug (the status per clip) as tabs of one place,
 /// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
 fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"], &[]);
+    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"], &[], false);
     match p.bottom_tab {
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
         1 => if let Some(map) = &v.map {
@@ -2988,7 +3016,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         if ui.checkbox(&mut on, l(p, "起動したとき操作の窓を出さない", "Start Without the Control Window")).changed() { out.push(Action::SetHideControl(on)); }
         note(ui, l(p, "展示でフォロワーだけをする PC に入れる。操作の窓は S で出し入れできます。", "For machines that only follow. S shows and hides the control window."));
         // Sync / No-Sync is shown here, and changed only in its own window with a confirmation (Akira 2026-12-06:
-        // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect when reopened.
+        // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect at once.
         ui.horizontal(|ui| {
             ui.label(format!("{}: {}", l(p, "同期", "Sync"), sync_state(v, p, crate::passphrase::exists())));
             if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
@@ -3016,7 +3044,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
 fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
     ui.horizontal_wrapped(|ui| {
         for (k, name) in names.iter().enumerate() {
-            if ui.selectable_label(*current == k as u8, *name).clicked() { *current = k as u8; }
+            if tab_button(ui, *current == k as u8, *name).clicked() { *current = k as u8; }
         }
     });
 }
@@ -3032,8 +3060,8 @@ fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mu
                 choice(ui, &mut p.theme, &colors.each_ref().map(String::as_str));
                 ui.label(RichText::new(l(p, "言語", "Language")).small().color(weak(ui)));
                 ui.horizontal(|ui| {
-                    if ui.selectable_label(p.japanese, "日本語").clicked() { p.japanese = true; }
-                    if ui.selectable_label(!p.japanese, "English").clicked() { p.japanese = false; }
+                    if tab_button(ui, p.japanese, "日本語").clicked() { p.japanese = true; }
+                    if tab_button(ui, !p.japanese, "English").clicked() { p.japanese = false; }
                 });
             });
             section(ui, t, e, "machines", "Connected Machines", |ui, _| {

@@ -220,15 +220,15 @@ pub fn draw(root: &mut Ui, v: &Shown, s: &mut State, out: &mut Vec<Ask>) {
     egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(14))).show(root, |ui| {
         ui.horizontal(|ui| {
             ui.label(RichText::new(l("形", "Format")).color(t.weak));
-            if ui.selectable_label(!s.zip, l("フォルダ", "Folder")).clicked() { s.zip = false; }
-            if ui.selectable_label(s.zip, "zip").clicked() { s.zip = true; }
+            if crate::panels::tab_button(ui, !s.zip, l("フォルダ", "Folder")).clicked() { s.zip = false; }
+            if crate::panels::tab_button(ui, s.zip, "zip").clicked() { s.zip = true; }
         });
         if v.seats > 1 {
             ui.horizontal(|ui| {
                 ui.label(RichText::new(l("含める Seat", "Seats")).color(t.weak));
-                if ui.selectable_label(!s.seat_only, l("すべての Seat", "All seats")).clicked() { s.seat_only = false; }
+                if crate::panels::tab_button(ui, !s.seat_only, l("すべての Seat", "All seats")).clicked() { s.seat_only = false; }
                 let one = if v.japanese { format!("この PC の Seat だけ（{}）", v.seat) } else { format!("This PC's seat only ({})", v.seat) };
-                if ui.selectable_label(s.seat_only, one).clicked() { s.seat_only = true; }
+                if crate::panels::tab_button(ui, s.seat_only, one).clicked() { s.seat_only = true; }
             });
         }
         ui.add_space(6.0);
