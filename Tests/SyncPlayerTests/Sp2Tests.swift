@@ -1,5 +1,6 @@
 import XCTest
 import CryptoKit
+import Darwin
 @testable import SyncPlayer
 
 final class Sp2Tests: XCTestCase {
@@ -48,5 +49,38 @@ final class Sp2Tests: XCTestCase {
         XCTAssertNil(a.unwrap(d1), "older counter")
         XCTAssertNil(b.unwrap(a.wrap(body, from: sender)), "other room")
         XCTAssertNil(a.unwrap(body), "protocol 1 datagram")
+    }
+
+    func testTunnelCarriesBytesBothWaysAndRejectsOtherRoom() throws {
+        func pair() -> (Int32, Int32) { var p: [Int32] = [0, 0]; XCTAssertEqual(socketpair(AF_UNIX, SOCK_STREAM, 0, &p), 0); return (p[0], p[1]) }
+        let good = Sp2Session(keys: Sp2.derive("K7QM-4XNP-R2", iterations: 1000))
+        let other = Sp2Session(keys: Sp2.derive("AAAA-BBBB-CC", iterations: 1000))
+        let (a, b) = pair()
+        let big = Data((0..<200_000).map { UInt8($0 & 0xff) })     // more than one record
+        let served = expectation(description: "served")
+        DispatchQueue.global().async {
+            guard let c = Sp2Tunnel.wrapServer(b, seconds: 5, session: good) else { XCTFail("server handshake"); served.fulfill(); return }
+            let got = Sp2Tunnel.readExact(c, 5)
+            XCTAssertEqual(got, Data("hello".utf8))
+            XCTAssertTrue(Sp2Tunnel.writeAll(c, big))
+            Darwin.close(c)
+            served.fulfill()
+        }
+        let io = try XCTUnwrap(Sp2Tunnel.wrapClient(a, seconds: 5, session: good))
+        XCTAssertTrue(Sp2Tunnel.writeAll(io, Data("hello".utf8)))
+        XCTAssertEqual(Sp2Tunnel.readExact(io, big.count), big)
+        Darwin.close(io)
+        wait(for: [served], timeout: 10)
+
+        // a peer of another room fails the handshake
+        let (c1, c2) = pair()
+        let bad = expectation(description: "bad")
+        DispatchQueue.global().async {
+            XCTAssertNil(Sp2Tunnel.wrapClient(c1, seconds: 2, session: other))
+            bad.fulfill()
+        }
+        XCTAssertNil(Sp2Tunnel.wrapServer(c2, seconds: 2, session: good))
+        Darwin.close(c2)
+        wait(for: [bad], timeout: 10)
     }
 }

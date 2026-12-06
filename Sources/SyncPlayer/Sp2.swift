@@ -75,19 +75,20 @@ public enum Sp2 {
         return prk
     }
 
-    /// Record = 4-byte BE length of (ciphertext+tag) ‖ ciphertext ‖ tag. nonce = 4 zero bytes ‖ 8-byte BE counter.
-    public static func sealRecord(_ key: SymmetricKey, counter: UInt64, _ plain: Data) throws -> Data {
-        var be = counter.bigEndian
-        let nonce = try ChaChaPoly.Nonce(data: Data(count: 4) + Data(bytes: &be, count: 8))
+    /// Record = 4-byte BE length of (ciphertext+tag) ‖ ciphertext ‖ tag. nonce = 4-byte BE direction ‖ 8-byte BE counter
+    /// (direction 0 = client→server, 1 = server→client, so the two directions never reuse a nonce).
+    public static func sealRecord(_ key: SymmetricKey, counter: UInt64, direction: UInt32 = 0, _ plain: Data) throws -> Data {
+        var be = counter.bigEndian, dir = direction.bigEndian
+        let nonce = try ChaChaPoly.Nonce(data: Data(bytes: &dir, count: 4) + Data(bytes: &be, count: 8))
         let box = try ChaChaPoly.seal(plain, using: key, nonce: nonce)
         let body = box.ciphertext + box.tag
         var len = UInt32(body.count).bigEndian
         return Data(bytes: &len, count: 4) + body
     }
 
-    public static func openRecord(_ key: SymmetricKey, counter: UInt64, _ body: Data) throws -> Data {
-        var be = counter.bigEndian
-        let nonce = try ChaChaPoly.Nonce(data: Data(count: 4) + Data(bytes: &be, count: 8))
+    public static func openRecord(_ key: SymmetricKey, counter: UInt64, direction: UInt32 = 0, _ body: Data) throws -> Data {
+        var be = counter.bigEndian, dir = direction.bigEndian
+        let nonce = try ChaChaPoly.Nonce(data: Data(bytes: &dir, count: 4) + Data(bytes: &be, count: 8))
         let b = Data(body)
         let box = try ChaChaPoly.SealedBox(nonce: nonce, ciphertext: b.dropLast(16), tag: b.suffix(16))
         return try ChaChaPoly.open(box, using: key)
