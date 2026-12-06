@@ -279,7 +279,6 @@ fn seat_name(ui: &mut Ui, v: &MapView, e: &mut Edit, out: &mut Vec<Action>, seat
         }
         return None;
     }
-    color_dot(ui, v, out, seat);
     let r = ui.add(egui::Label::new(text).truncate().selectable(false).sense(egui::Sense::click()));
     if r.double_clicked() && v.is_master { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); }
     Some(r.on_hover_text(if v.japanese { "ダブルクリックで名前を変える" } else { "Double-click to rename" }))
@@ -398,7 +397,8 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                     ui.label(RichText::new(format!("Seat {}", index + 1)).small().color(t.weak));
                     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                         // the crown at the right of the name
-                        let room = ui.available_width() - if master { 20.0 } else { 0.0 };
+                        let mut room = ui.available_width() - if master { 20.0 } else { 0.0 };
+                        if room >= DOT_ROOM + 40.0 { color_dot(ui, v, out, seat); room -= DOT_ROOM; }
                         ui.scope(|ui| { ui.set_max_width(room.max(20.0)); seat_name(ui, v, e, out, seat, RichText::new(&seat.name).strong()); });
                         if master { ui.label(glyph(I_CROWN, 13.0).color(t.master_text)); }
                     });
@@ -461,6 +461,8 @@ pub const COLS: usize = 7;
 const CROWN_ROOM: f32 = 20.0;
 const WARN_ROOM: f32 = 19.0;
 const NAME_LEAST: f32 = 12.0;
+/// The seat's colour dot before its name (a small menu button), with its spacing; left out when the name has no room.
+const DOT_ROOM: f32 = 30.0;
 
 fn seen_id() -> egui::Id { egui::Id::unique("seat list column widths seen") }
 
@@ -491,6 +493,9 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                     // the column set narrow: the name gives way, the icons stay inside it
                     let icons = m.map(|m| m.master as u8 as f32 * CROWN_ROOM + m.clash as u8 as f32 * WARN_ROOM).unwrap_or(0.0);
                     let name = RichText::new(&seat.name).color(ink);
+                    let dot = cw[0] <= 0.0 || cw[0] - icons >= DOT_ROOM + 40.0;
+                    if dot { color_dot(ui, v, out, seat); }
+                    let icons = icons + if dot { DOT_ROOM } else { 0.0 };
                     if cw[0] > 0.0 { ui.scope(|ui| { ui.set_max_width((cw[0] - icons).max(NAME_LEAST)); cells.extend(seat_name(ui, v, e, out, seat, name)); }); }
                     else { cells.extend(seat_name(ui, v, e, out, seat, name)); }
                     if m.map(|m| m.master).unwrap_or(false) { ui.label(glyph(I_CROWN, 12.0).color(t.master_text)); }
