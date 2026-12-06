@@ -6,7 +6,7 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.5.0 (2026-12-06)
 
 - **Passphrase (protocol 2; Mac and Windows):** Sync now needs the room's **passphrase** (10 characters, shown as `XXXX-XXXX-XX`). In Sync Settings press "Create a room…" on one machine; it shows the passphrase once, and you type the same passphrase on every other machine of the room ("Enter a passphrase…"; "Show passphrase…" shows it again). The passphrase is kept in the Mac's Keychain (Windows: a DPAPI-protected file). A machine with another passphrase, or none, is not heard and hears nothing, even on the same network, so several classes or exhibitions can share one network. Without a passphrase, choosing Sync still runs as No-Sync. Changing the passphrase takes effect after the app is reopened; `--passphrase XXXX-XXXX-XX` sets it for one launch (tests). Beacons, clock pings and presence are signed; the show, devices and footage transfers are encrypted. パスフレーズ（合言葉、プロトコル 2）: Sync には部屋の合言葉（10 文字、`XXXX-XXXX-XX`）が要る。Sync 設定の「新しい部屋を作る…」で 1 台が合言葉を出し、同じ部屋の全台に「合言葉を入れる…」で同じ合言葉を入れる（「合言葉を見る…」で再表示）。Mac はキーチェーン、Windows は DPAPI で包んだファイルに保存。合言葉が違う・無い機器とは、同じネットワークでもつながらず何も聞こえない。合言葉がないと、Sync を選んでも No-Sync で動く。変えたあとは開き直すと効く。ビーコン・時計・存在の通信は署名、ショー・機器一覧・素材の受け渡しは暗号化。
 - **Not compatible with older versions:** protocol 2 does not sync with v0.4.3 or earlier, Windows 0.3.3 or earlier, iOS 0.3.0 or SyncBox 0.2.0 (they do not speak it). **iOS and the Pi box keep their old versions until their passphrase versions are released, so they do not connect to the new Mac and Windows.** Update every machine of an exhibition together. 旧版とは互換がない: プロトコル 2 は v0.4.3 以前の Mac、0.3.3 以前の Windows、iOS 0.3.0、SyncBox 0.2.0 とはつながらない。iOS と Pi の箱は、合言葉版を出すまで旧版のままなので、新しい Mac・Windows にはつながらない。展示は全台をいっしょに更新する。
@@ -131,6 +131,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## v0.5.0（2026-12-06）
+
+- **同期に合言葉（プロトコル 2、Mac・Windows）**: 旧版（v0.4.3 以前、Windows 0.3.3 以前）、iOS 0.3.0、SyncBox 0.2.0 とは同期できない。詳しい項目は上の English の v0.5.0 を参照。
 
 ## v0.4.3（2026-12-06）
 
