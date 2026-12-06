@@ -1368,13 +1368,26 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             ui.separator();
             audio_controls(ui, v, p, t, out);
             ui.separator();
-            // RoleSwitch (ControlView.swift:206): one fixed word, amber when on.
-            let word = RichText::new(l(p, "マスター", "Master"));
-            let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
-            ui.label(word);
-            if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
-                "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
-                out.push(Action::SetMaster(!v.is_master));
+            // RoleSwitch (ControlView.swift:206): one fixed word, amber when on. In No-Sync this PC plays alone, always
+            // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
+            // OFF にできない" when NAKA-MOUSE had no passphrase yet).
+            if v.sync_live || !v.is_master {
+                let word = RichText::new(l(p, "マスター", "Master"));
+                let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
+                ui.label(word);
+                if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
+                    "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
+                    out.push(Action::SetMaster(!v.is_master));
+                }
+            } else {
+                let tip = if p.sync {
+                    l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れて開き直すと、マスター・フォロワーを選べます",
+                        "No-Sync: there is no passphrase, so this PC plays alone. Enter one in Sync ▸ Sync Settings… and reopen to choose master or follower")
+                } else {
+                    l(p, "No-Sync: この PC だけで再生しています（マスター・フォロワーはありません）。Sync ▸ Sync 設定… で変えられます",
+                        "No-Sync: this PC plays alone (no master or follower). Change it in Sync ▸ Sync Settings…")
+                };
+                if ui.add(egui::Label::new(RichText::new("No-Sync").strong()).sense(egui::Sense::click())).on_hover_text(tip).clicked() { open_sync_window(ui, p); }
             }
             // StatusBadge (ControlView.swift:276), filling what is left.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
