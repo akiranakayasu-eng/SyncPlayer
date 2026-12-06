@@ -4,6 +4,34 @@
 
 Status: design draft 2026-12-06 (Akira decided "ON/OFF + passphrase"). Based on the network review of main 244d14e.
 
+## 2026-12-06 決定の追記 / Decisions added 2026-12-06 (Akira)
+
+**日本語**
+1. **名前は Sync / No-Sync**（ON/OFF とは呼ばない。電源ボタンに見えないように）。日本語 UI も同じ言い方。本文の「ON」は Sync、「OFF」は No-Sync と読む。標準は No-Sync。
+2. **変える場所は、画面上のボタンではなく専用の窓**。Mac はメニューバーの「Sync」▸「Sync 設定…」、Windows は Setup の「Sync 設定…」から開く窓。窓で Sync / No-Sync を選び、「変更する…」を押すと確認（何が変わるかの文）が出て、確認を押して初めて変わる。通常の画面（操作の窓・Setup）には今の状態の表示だけを置く（読み取りだけ）。合言葉も同じ窓に入る（合言葉の段階で追加）。
+3. **互換モードは付けない**（Akira 決定）。合言葉の版（プロトコル 2）は全機種がそろってから公開する。それまでは Sync / No-Sync だけの版（プロトコル 1）で運用する。
+4. **公開の順は Mac → Windows → iOS → Pi**。今日（JST 24 時まで）は Mac と Windows。
+5. **画面のない機器（iOS・Pi）の置き場所**: iOS はアプリの設定の「Sync 設定」の 1 画面（同じ窓の考え方: 選んで「変更する…」→ 確認）。Pi 箱は画面も操作もないので次のとおり。
+6. **Pi 箱の設定は「設定待ち」（Akira 決定）**: 箱の電源を入れ直してから **10 分間だけ**設定待ちになる。箱は映像出力（HDMI）に **6 桁の数字**を出す。Mac の Sync 設定の「箱の設定」に設定待ちの箱の名前が並ぶので、箱を選び、画面の 6 桁と、Sync / No-Sync と合言葉を入れる。設定が済んだら設定待ちは終わる。10 分を過ぎても終わる（その後は電源を入れ直すまで、ネットワークからの設定を受け付けない）。
+   - 設定待ちの間だけ、箱は専用のポート（UDP 47803）を開き、2 秒おきに「設定待ち」（名前と乱数）を放送する。設定待ちでないとき 47803 は閉じている。
+   - **総当たり対策**: 6 桁の誤りが 3 回続いたら、その場で設定待ちを閉じる（電源を入れ直すまで開かない）。数字は箱が起動のたびに乱数で作り、保存せず、放送にも載せない。1 秒に 1 回より多い試行は無視する。
+   - 数字は箱の画面を見られる人だけが知る。同じネットワークの人が数字なしで設定を書き換えることはできない。合言葉は盗聴されないよう、箱の公開鍵（設定待ちの放送に載せる）で暗号化して送り、数字から作った鍵で送り主を確かめる（箱は数字と一致しない要求を捨てる）。
+   - **残る穴**: 6 桁は短いので、設定待ちの放送を録った人が、数字を割り出して偽の要求を作る攻撃（10 分の窓の中だけ）は、重い鍵導出（PBKDF2 または scrypt）で遅くするだけで、完全には防げない。理想は数字を使った鍵合意（CPace などの PAKE）で、盗聴だけでは割り出せない形。合言葉の段階の実装前に、ライブラリ（Swift・Rust・Python）で使えるか確かめ、使えれば PAKE にする。
+   - 今日の段階（Sync / No-Sync だけ）では、箱は設定ファイル `sync` で切り替える（#318）。ネットワークからの設定は合言葉の段階。
+
+**English**
+1. **The names are Sync / No-Sync** (never ON/OFF, so it does not look like a power button), in the Japanese UI too. "ON" in the text above reads Sync, "OFF" reads No-Sync. Default: No-Sync.
+2. **It is changed in a dedicated window, not by a button on the screen.** Mac: menu bar ▸ Sync ▸ Sync Settings…; Windows: "Sync Settings…" in Setup. Pick Sync / No-Sync, press "Change…", and a confirmation says what will change; only the confirmation changes it. The normal screens show the state only. The passphrase goes into the same window (added in the passphrase stage).
+3. **No compatibility mode** (Akira). The passphrase version (protocol 2) is published when all platforms are ready. Until then a Sync / No-Sync-only version (protocol 1) runs.
+4. **Publishing order: Mac → Windows → iOS → Pi.** Today (until 24:00 JST): Mac and Windows.
+5. **Devices without a screen:** iOS gets one "Sync Settings" screen in the app's settings (same idea: pick, "Change…", confirm). The Pi box is below.
+6. **Pi box setup mode (Akira):** for **10 minutes after power-up** the box is waiting for setup and shows a **6-digit number** on its video output. The Mac's Sync Settings has "Box setup"; pick the box, type the 6 digits, Sync / No-Sync and the passphrase. Setup ends when done, and after 10 minutes (then no network setup until the next power-up).
+   - Only in setup mode the box opens a dedicated port (UDP 47803) and broadcasts "setup waiting" (name and nonce) every 2 s; it is closed otherwise.
+   - **Brute-force guard:** 3 wrong numbers close setup mode on the spot (until the next power-up); the number is random at every start, never stored or broadcast; more than 1 try per second is ignored.
+   - Only someone who can see the box's screen knows the number; a person on the LAN cannot rewrite the box without it. The passphrase is sent encrypted to the box's public key (carried in the setup broadcast), and the number-derived key authenticates the sender.
+   - **Residual risk:** 6 digits are short; someone who records the setup broadcast could grind the number and forge a request, only inside the 10-minute window. A slow key derivation (PBKDF2 / scrypt) slows this but does not remove it. The ideal is a PAKE (e.g. CPace) so recording alone reveals nothing; before the passphrase stage we check libraries (Swift, Rust, Python) and use a PAKE if available.
+   - Today's stage (Sync / No-Sync only): the box switches with the config file `sync` (#318); network setup comes with the passphrase stage.
+
 ## 日本語
 
 ### 1. 目的と結論
