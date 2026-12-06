@@ -313,6 +313,8 @@ struct App {
     awake: bool,
     keys_window: Option<ui::Control>,
     want_keys: bool,
+    /// File ▸ Quit: asked like the window's close button (needs the event loop).
+    want_quit: bool,
     /// The seat's Screens, the chosen one, their windows, and the connected displays.
     screens: Vec<screens::Screen>,
     selected: String,
@@ -657,7 +659,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, checks: None, awake: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, want_quit: false, checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
@@ -1196,6 +1198,7 @@ impl ApplicationHandler for App {
         if self.want_collect { self.show_collect(el); }
         if self.want_settings { self.show_settings(el); }
         if self.want_keys { self.show_keys(el); }
+        if self.want_quit { self.want_quit = false; self.request_quit(el); }
         if let Some(c) = &mut self.keys_window { c.due(Instant::now()); }
         if let Some(c) = &mut self.settings_window { c.due(Instant::now()); }
         if self.quit { el.exit(); }

@@ -380,6 +380,11 @@ impl App {
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
+            Action::Undo(redo) => self.undo(redo),
+            Action::KeyList => self.want_keys = true,
+            Action::Quit => self.want_quit = true,
+            Action::CopyLayers(paste) => if let Some(c) = &mut self.control { c.copy_layers(paste) },
+            Action::SelectAll => if let Some(c) = &mut self.control { c.select_all() },
             Action::EditMode(m) => self.set_edit_mode(m),
             Action::ChoosePoint(k) => self.choose_point(k),
             Action::MeshOp(op) => self.mesh_op(op),
