@@ -83,7 +83,7 @@ struct ScreensPanel: View {
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
         }
         .frame(height: 30)
-        .listRowInsets(EdgeInsets(top: 3, bottom: 3, leading: 8, trailing: 8))
+        .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
         .tag(Optional(o.id))
         // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
         .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }

@@ -520,6 +520,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
+    var screensMenuDelegate: ScreensMenu?
     func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
@@ -569,6 +570,14 @@ final class AppModel: ObservableObject {
         map.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(map)
         viewItem.submenu = view
+        // Screens: pick a Screen, send it to a display, gather all on one display (Akira 2026-12-06); rebuilt on open.
+        let screensItem = NSMenuItem()
+        main.addItem(screensItem)
+        let screensMenu = NSMenu(title: "Screens")
+        let sm = ScreensMenu(self)
+        screensMenuDelegate = sm
+        screensMenu.delegate = sm
+        screensItem.submenu = screensMenu
         let helpItem = NSMenuItem()
         main.addItem(helpItem)
         let help = NSMenu(title: L("ヘルプ", "Help"))
