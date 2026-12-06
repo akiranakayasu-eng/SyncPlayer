@@ -25,7 +25,7 @@ pub fn sample_view() -> View {
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
-        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true, sync_live: false,
+        seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true, sync_live: false, seat_color: None,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
@@ -551,7 +551,7 @@ fn open_seats(master: bool) -> Ui2 {
     let mut u = Ui2::new();
     u.height = 900.0;
     (u.prefs.bottom_tab, u.prefs.status_height, u.prefs.seat_list) = (1, 480, true);
-    let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1 }).collect();
+    let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1, color: None }).collect();
     u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), listed: false, japanese: false, status: vec![] });
     u.time_passes();
     u.time_passes();
