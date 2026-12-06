@@ -85,6 +85,7 @@
 | N-14 | 箱（SyncBox）: 状態ページに Bonjour（`_syncplayer-here._udp`）の iPhone・iPad を出す。avahi-browse の出力を解く（IPv4 と IPv6 は 1 台、消えたサービスは外す）、無い・失敗したときは空の一覧と「Bonjour 未対応」 / The box's status page lists iPhones and iPads over Bonjour; the avahi-browse parser merges IPv4/IPv6 and drops vanished services, a missing or failing avahi-browse gives an empty list and "Bonjour not available" | `box/test_syncbox.py: BonjourTests` |
 | N-15 | 同期が切の Mac はポート 47800・47801・47802 も Bonjour も開かず、何も送らず・聞かず、この Mac だけで再生・頭出しができる。標準は切 / A Mac with sync off opens no port or Bonjour, sends and hears nothing, and still plays and jumps on its own clock; off by default | `MasterTests: testSyncOffOpensNoPortAndStillPlays` |
 | N-16 | 箱（SyncBox）: `sync` を false（No-Sync）にすると、ソケットを作らず、状態ページは `role: standalone`・`sync: false` を出し、映像を単独で再生する。標準は true、引数が設定に勝つ / A box with `sync` false (No-Sync) creates no socket, reports `role: standalone`, `sync: false`, and plays alone; default true, the argument beats the config file | `box/test_syncbox.py: SyncSettingTests` |
+| N-17 | iOS: 標準は No-Sync（ソケットも Bonjour も作らず、単独で再生）。Sync 設定の画面で確認つきで変え、開き直すと効く / iOS starts in No-Sync (no socket or Bonjour, plays alone); Sync Settings changes it with a confirmation, effective after reopening | 実機: iPad・iPhone で確認（CI は ios-build のコンパイルのみ） |
 
 ### L: レイヤーの順番とフォルダ（自動）
 
