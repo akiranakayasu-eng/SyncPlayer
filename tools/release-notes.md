@@ -1,37 +1,37 @@
-v0.4.0: 素材の「Slice」、Seat の編集、新規ショーとクリア、保存場所の指定が入った版です。同期でつなぐ Mac は全台を同じ版にそろえてください。
+v0.4.1: Seat の移し替えと上のバーの整理、HAP の再生、iPhone・iPad の自動接続への対応、Raspberry Pi の箱の試作が入った版です。同期でつなぐ Mac は全台を同じ版にそろえてください。
 
 **変わったこと**
-- **Slice（旧「Cut」）**: 映像の一部を別の映像のように使う機能の名前を Slice にしました（日本語の画面でも Slice）。Slice はレイヤーが 1 つずつ持ちます。四角か、描いた多角形・ベジェで切り抜きます。古いショーは開くときに自動で変換され、見た目は変わりません。
-- **Seat の編集**: Seat の追加・複製・名前変更・削除は Seat Map（⇧⌘M）に集めました。マスターのまま、別の Seat の Screen を編集できます（編集中は緑の帯と「戻る」ボタンが出ます）。
-- **新規ショー／いまのショーをクリア**（ファイルメニュー、Layers の下のボタン）。**保存場所の指定**（ファイルメニュー）。
-- **Layers・Footage**: 空白からドラッグして四角く選べます。Layers のコピーと貼り付けで複製できます。Footage は素材の棚として、同じファイルは 1 つだけになりました。
-- **メッシュを Slice の形に合わせる**: Preview でメッシュを右クリックすると、「メッシュを Slice の形に合わせる」と「解除」が出ます。
-- **Seat ごとの音**: 音量と出力先を Seat ごとに決められます。
-- Windows 版は 0.3.0（Mac と同じ機能に追いつきました。署名はなし）、iOS フォロワー、Pi の箱は別の配布です。
+- **Seat の操作**: フォロワーの Mac からも、Seat の追加・複製・名前変更・削除と、機器の別の Seat への移動ができます。上のバーの Seat のプルダウンは緑で、マスターのスイッチの左に出て、機器名がつきます。
+- **Screens**: 小さな絵で行が切れる、狭い窓ではみ出す、を直しました。1 画面の機器（iPad・Pi の箱）を別の Screen へ送れます。
+- **HAP の再生**: HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま GPU に届けて再生します。
+- **iPhone・iPad**: マスターが Bonjour でも名乗り、iPhone・iPad が自分でマスターを見つけます（iOS 版 0.3.0 は TestFlight で配布）。
+- **直結のネットワーク**: マスターが、ケーブルで直結した機器にも信号を出します。
+- **落ちたら開き直す**（Setup、既定は切）と、言葉・小さな表示の見直し。
+- **Raspberry Pi の箱**（SyncBox）は試作で、この版の同梱物ではありません。
 
 **前の版から上げるときの注意**
-- 前の版の `SyncPlayer 0.3.9.app`（それより前なら、その版の名前の .app）はごみ箱へ入れてください。
-- 全台を 0.4.0 にしてください。古い版とも通信はできますが、新しい機能は新しい版どうしだけです。
+- 前の版の `SyncPlayer 0.4.0.app`（それより前なら、その版の名前の .app）はごみ箱へ入れてください。
+- 全台を 0.4.1 にしてください。古い版とも通信はできますが、新しい機能は新しい版どうしだけです。
 
-macOS 13 以降、Apple シリコンと Intel の両方で動く SyncPlayer です（展開すると `SyncPlayer 0.4.0.app`）。署名と Apple の公証を受けています。
+macOS 13 以降、Apple シリコンと Intel の両方で動く SyncPlayer です（展開すると `SyncPlayer 0.4.1.app`）。署名と Apple の公証を受けています。
 
 ---
 
 **English**
 
-v0.4.0: adds "Slice", Seat editing, New Show / Clear This Show and a choosable data folder. Keep all Macs on the same version.
+v0.4.1: Seat moves and a tidier top bar, HAP playback, automatic connection of iPhones and iPads, and a prototype Raspberry Pi box. Keep all Macs on the same version.
 
 **What changed**
-- **Slice (formerly "Cut"):** the feature that uses part of a video as if it were a separate video is now called Slice (also in the Japanese UI). Each layer owns one Slice, cut out with a rectangle or a drawn polygon / Bezier shape. Older shows are converted when opened and look the same.
-- **Seat editing:** adding, duplicating, renaming and deleting Seats lives in the Seat Map (Shift+Cmd+M). You can edit another Seat's Screens while staying the master (a green band and a "Back" button show while you do).
-- **New Show / Clear This Show** (File menu and the buttons under Layers), and **choosing where data is stored** (File menu).
-- **Layers and Footage:** drag from the empty area to box-select; copy and paste duplicates layers; Footage is the show's shelf of videos with one entry per file.
-- **Fit mesh to Slice:** right-click the mesh in Preview for "Fit mesh to Slice" and "Release".
-- **Per-Seat audio:** volume and output device for each Seat.
-- The Windows player is 0.3.0 (caught up with the Mac, unsigned); the iOS follower and the Pi box are distributed separately.
+- **Seats:** a follower Mac can also add, duplicate, rename and delete Seats and move a device to another Seat. The Seat pulldown in the top bar is green, sits left of the master switch and shows device names.
+- **Screens:** rows no longer clip with small pictures and no longer overflow in a narrow window. A one-screen device (iPad, Pi box) can be sent to another Screen.
+- **HAP playback:** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed all the way to the GPU.
+- **iPhone and iPad:** the master also announces itself over Bonjour, so iPhones and iPads find it by themselves (iOS 0.3.0 is distributed through TestFlight).
+- **Direct cable networks:** the master also sends its signal to machines connected by a direct cable.
+- **Reopen after a crash** (Setup, off by default), plus wording and small-hint fixes.
+- The **Raspberry Pi box** (SyncBox) is a prototype and is not part of this release.
 
 **Upgrade notes**
-- Move the previous `SyncPlayer 0.3.9.app` (or earlier) to the Trash.
-- Put all Macs on 0.4.0. Older versions still talk to it, but the new features work only between new versions.
+- Move the previous `SyncPlayer 0.4.0.app` (or earlier) to the Trash.
+- Put all Macs on 0.4.1. Older versions still talk to it, but the new features work only between new versions.
 
-SyncPlayer for macOS 13 or later, Apple silicon and Intel (unzips to `SyncPlayer 0.4.0.app`). Signed and notarized by Apple.
+SyncPlayer for macOS 13 or later, Apple silicon and Intel (unzips to `SyncPlayer 0.4.1.app`). Signed and notarized by Apple.
