@@ -630,6 +630,7 @@ struct TopBar: View {
                 HStack(spacing: 0) {
                     if editingTime {
                         TextField("", text: $timeText)
+                            .renameFieldStyle()
                             .font(.system(size: 12, design: .monospaced))
                             .multilineTextAlignment(.trailing)
                             .frame(width: 56)
@@ -665,6 +666,7 @@ struct TopBar: View {
                     Text(" / ").font(.system(size: 12, design: .monospaced))
                     if editingLoop {
                         TextField("", text: $loopText)
+                            .renameFieldStyle()
                             .font(.system(size: 12, design: .monospaced))
                             .frame(width: 56)
                             .focused($loopFocused)
@@ -1727,6 +1729,7 @@ extension SettingsView {
                     Text(L("ポート", "Port"))
                     Spacer()
                     TextField("", text: $portText)
+                        .renameFieldStyle()
                         .frame(width: 70).multilineTextAlignment(.trailing)
                         .onSubmit {
                             if let v = Int(portText), (1024...65535).contains(v) {
@@ -2091,6 +2094,7 @@ struct SliderRow: View {
             Slider(value: $value, in: range)
             if editing {
                 TextField("", text: $text)
+                    .renameFieldStyle()
                     .font(.system(size: 11, design: .monospaced))
                     .multilineTextAlignment(.trailing)
                     .frame(width: 52)

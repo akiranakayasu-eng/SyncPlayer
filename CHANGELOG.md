@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
 - **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
 
 ### v0.4.1 (2026-12-06)

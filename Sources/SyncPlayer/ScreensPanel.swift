@@ -44,6 +44,7 @@ struct ScreensPanel: View {
             // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
             if renamingOutput == o.id {
                 TextField("", text: $renameText)
+                    .renameFieldStyle()
                     .focused($renameFocused)
                     .onSubmit { finishRename(o.id) }
                     .onExitCommand { renamingOutput = nil }
