@@ -200,6 +200,10 @@ pub enum Action {
     Quit,
     CopyLayers(bool),
     SelectAll,
+    /// File ▸ Storage Location (storage.rs): choose a folder, show it in Explorer, back to the standard one.
+    ChooseDataFolder,
+    RevealDataFolder,
+    StandardDataFolder,
     /// A change to the show (edit.rs).
     Edit(Change),
     /// Movies to add / to put in place of a clip (the file dialog).
@@ -1188,6 +1192,13 @@ fn menu_bar(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
             ui.add_enabled_ui(!v.busy, |ui| ui.menu_button(l(p, "最近のショーを開く", "Open Recent Show"), |ui| recent_items(ui, v, p, out)));
             if item(ui, !v.busy, l(p, "いまのショーをクリア…", "Clear This Show…"), "") { crate::settings::ask(p, e, out, crate::settings::clear_show(p)); }
             if item(ui, !v.busy, l(p, "別名で保存…", "Save As…"), "Ctrl+S") { out.push(Action::SaveAs); }
+            ui.menu_button(l(p, "保存場所", "Storage Location"), |ui| {
+                ui.add_enabled(false, egui::Button::new(crate::storage::base().display().to_string()));
+                ui.separator();
+                if item(ui, !v.busy, l(p, "フォルダを選ぶ…", "Choose Folder…"), "") { out.push(Action::ChooseDataFolder); }
+                if item(ui, true, l(p, "エクスプローラーで開く", "Show in Explorer"), "") { out.push(Action::RevealDataFolder); }
+                if item(ui, !v.busy && crate::storage::custom(), l(p, "標準の場所に戻す", "Use the Standard Location"), "") { out.push(Action::StandardDataFolder); }
+            });
             ui.separator();
             if item(ui, !v.busy, l(p, "素材をまとめる…", "Collect Files…"), "Ctrl+Shift+E") { out.push(Action::Collect); }
             ui.separator();

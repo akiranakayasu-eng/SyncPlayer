@@ -103,6 +103,17 @@ pub fn remember(show: &std::path::Path, id: &str, name: &str) {
 }
 
 /// How the control window was left (language, colors, columns).
+/// File ▸ Storage Location: the folder chosen for the app's own files (storage.rs); None = the standard one.
+pub fn data_folder() -> Option<String> {
+    load().get("dataFolder").and_then(|s| s.as_str()).filter(|s| !s.is_empty()).map(String::from)
+}
+
+pub fn set_data_folder(folder: Option<&std::path::Path>) {
+    let mut v = load();
+    match folder { Some(f) => v["dataFolder"] = json!(f.to_string_lossy()), None => { if let Some(o) = v.as_object_mut() { o.remove("dataFolder"); } } }
+    save(&v);
+}
+
 pub fn ui_prefs() -> Value { load().get("ui").cloned().unwrap_or_else(|| json!({})) }
 
 pub fn save_ui_prefs(ui: Value) {

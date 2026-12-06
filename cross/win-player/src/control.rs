@@ -22,6 +22,8 @@ pub enum Picked {
     Mask(Option<PathBuf>, String),
     /// Where Collect Files writes.
     CollectTo(Option<PathBuf>),
+    /// File ▸ Storage Location: the folder chosen for the app's own files.
+    DataFolder(Option<PathBuf>),
     /// A movie from a file for one layer.
     ForLayer(Option<PathBuf>, String),
     /// The file of a movie or mask that was not found.
@@ -323,7 +325,7 @@ impl App {
             Action::OpenRecent(p) => self.open_in_background(Some(p), None),
             Action::OpenBackup(p) => {
                 // a copy, so saving never changes the backup (Mac #309)
-                let copies = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backup copies")).unwrap_or_else(std::env::temp_dir);
+                let copies = crate::storage::base().join("backup copies");
                 let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
                 match crate::recent::copy_backup(&p, &copies, now) {
                     Ok(copy) => {
@@ -385,6 +387,18 @@ impl App {
             Action::Quit => self.want_quit = true,
             Action::CopyLayers(paste) => if let Some(c) = &mut self.control { c.copy_layers(paste) },
             Action::SelectAll => if let Some(c) = &mut self.control { c.select_all() },
+            Action::ChooseDataFolder => {
+                let title = self.tr("自動のバックアップ・受け取ったショーと映像・練習用の素材・新規ショーを置くフォルダ（いまの中身は写し、元は消しません）",
+                    "Folder for backups, received shows and movies, practice files and new shows (the current ones are copied; nothing is deleted)");
+                let now = crate::storage::base();
+                self.pick(move || Picked::DataFolder(rfd::FileDialog::new().set_title(title).set_directory(now).pick_folder()));
+            }
+            Action::RevealDataFolder => {
+                let base = crate::storage::base();
+                let _ = std::fs::create_dir_all(&base);
+                let _ = std::process::Command::new("explorer").arg(&base).spawn();
+            }
+            Action::StandardDataFolder => self.set_data_folder(None),
             Action::EditMode(m) => self.set_edit_mode(m),
             Action::ChoosePoint(k) => self.choose_point(k),
             Action::MeshOp(op) => self.mesh_op(op),
@@ -498,6 +512,27 @@ impl App {
         });
     }
 
+    /// File ▸ Storage Location (Mac setDataFolder): the app's own files are copied to the new folder (nothing
+    /// deleted, nothing overwritten) and it is used from now on; None = the standard one.
+    pub fn set_data_folder(&mut self, to: Option<PathBuf>) {
+        self.save_now();
+        let (old, new) = (crate::storage::base(), to.clone().unwrap_or_else(crate::storage::standard));
+        if !crate::storage::same(&old, &new) {
+            if crate::storage::nested(&old, &new) {
+                let t = self.tr("いまの保存場所の中や外側のフォルダは選べません", "Can't use a folder inside or around the current storage location");
+                return self.notify(t);
+            }
+            if let Err(e) = crate::storage::copy_data(&old, &new) {
+                let t = format!("{}: {e}", self.tr("保存場所を変えられませんでした", "Couldn't change the storage location"));
+                return self.notify(t);
+            }
+        }
+        let custom = to.filter(|t| !crate::storage::same(t, &crate::storage::standard()));
+        crate::memory::set_data_folder(custom.as_deref());
+        let t = format!("{}{}", self.tr("保存場所: ", "Storage location: "), crate::storage::base().display());
+        self.notify(t);
+    }
+
     /// The movie's file, selected in Explorer.
     fn reveal(&mut self, clip: &str) {
         let found = crate::show::ShowFile::parse(&self.doc.to_string(), &self.path).ok().and_then(|s| s.clip_path(clip));
@@ -565,6 +600,7 @@ impl App {
             Some(Picked::Show(Some(Err(e)))) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
             Some(Picked::SaveAs(Some(to))) => self.save_as(to),
             Some(Picked::CollectTo(Some(to))) => self.start_collect(to),
+            Some(Picked::DataFolder(Some(to))) => self.set_data_folder(Some(to)),
             Some(Picked::ForLayer(Some(file), layer)) => {
                 if crate::decoder::Media::probe_cached(&file).is_ok() {
                     let folder = self.path.parent().map(PathBuf::from).unwrap_or_default();
