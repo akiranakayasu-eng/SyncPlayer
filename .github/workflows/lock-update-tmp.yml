@@ -1,0 +1,19 @@
+name: lock-update-tmp
+on:
+  push:
+    branches: [claude/project-thread-r44f1r]
+    paths: [.github/workflows/lock-update-tmp.yml]
+permissions:
+  contents: write
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cd cross/win-player && cargo update -p syncplayer-proto
+      - run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add cross/win-player/Cargo.lock
+          git commit -m "win-player: update Cargo.lock for proto sp2 deps" || echo "no change"
+          git push
