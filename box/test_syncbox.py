@@ -355,6 +355,52 @@ class ControllerTests(unittest.TestCase):
         self.assertLess(abs(true_error(tl, pl, c)), 0.003)
 
 
+class SyncSettingTests(unittest.TestCase):
+    """Sync / No-Sync (docs/design/sync-onoff-passphrase.md): the `sync` setting, and what No-Sync does."""
+
+    def test_sync_is_the_default(self):
+        self.assertTrue(sb.merged(sb.parse_args([]), {})["sync"])
+        self.assertTrue(sb.merged(sb.parse_args([]), {"sync": True})["sync"])
+
+    def test_config_file_can_say_no_sync(self):
+        self.assertFalse(sb.merged(sb.parse_args([]), {"sync": False})["sync"])
+
+    def test_the_argument_wins_over_the_config_file(self):
+        self.assertFalse(sb.merged(sb.parse_args(["--no-sync"]), {"sync": True})["sync"])
+        self.assertTrue(sb.merged(sb.parse_args(["--sync"]), {"sync": False})["sync"])
+
+    def test_no_sync_plays_alone_and_opens_no_socket(self):
+        import socket as _socket
+        made = []
+        real = _socket.socket
+
+        class Spy(real):
+            def __init__(self, *a, **k):
+                made.append(a)
+                super().__init__(*a, **k)
+
+        tl = sb.Timeline()
+        _socket.socket = Spy
+        try:
+            node = sb.Standalone(tl)
+            node.stop()
+        finally:
+            _socket.socket = real
+        self.assertEqual(made, [], "No-Sync must not create any socket")
+        s, off, _ = tl.snapshot()
+        self.assertTrue(s is not None and s.playing and off == 0.0, "the movie plays on this box's own clock")
+
+    def test_status_page_says_standalone(self):
+        class Mpv:
+            alive = False
+        class Sys:
+            def read(self): return {}
+        d = sb.box_status(name="b", label="m", node=sb.Standalone(sb.Timeline()), timeline=sb.Timeline(),
+                          stats=sb.ControlStats(), mpv=Mpv(), system=Sys())
+        self.assertEqual(d["role"], "standalone")
+        self.assertFalse(d["sync"])
+
+
 class FakeSeqMpv:
     """The part of Mpv that SequencePlayer uses, for a playlist of movies of the given lengths that plays
     on a fake clock round and round (as mpv with loop-playlist and a prefetched next movie does)."""
