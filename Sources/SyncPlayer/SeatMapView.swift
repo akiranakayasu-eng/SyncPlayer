@@ -140,8 +140,8 @@ struct SeatMapView: View {
                 if !model.isMaster {
                     HStack(spacing: 8) {
                         Image(systemName: "info.circle.fill").foregroundColor(.orange)
-                        Text(L("この Mac はフォロワーです。Seat の追加・複製・名前・削除は、マスターにして行います。",
-                               "This Mac is a follower. Add, copy, rename and delete seats as the master."))
+                        Text(L("この Mac はフォロワーです。Seat の追加・複製・名前・削除・機器の移動は、マスターに頼んで行います（マスターが新しい版のとき）。",
+                               "This Mac is a follower. Adding, copying, renaming and deleting seats, and moving machines, are asked of the master (it must be this version)."))
                             .font(.caption)
                         Spacer(minLength: 8)
                         Button { model.setRoleByHand(master: true) } label: {
@@ -220,15 +220,14 @@ struct SeatMapView: View {
             Spacer()
             // Seats are added, copied, renamed, deleted and switched here (Akira 2026-12-03). The master
             // alone edits the show's seats; on a follower the buttons say so.
-            Button { masterDo { model.addSeat() } } label: {
+            Button { anyDo { model.addSeat() } } label: {
                 Group {
                     if compact { Image(systemName: "plus") } else { Label("Seat", systemImage: "plus") }
                 }.font(.callout.weight(.semibold)).lineLimit(1).fixedSize()
             }
             .buttonStyle(BlenderButtonStyle())
-            .disabled(!model.isMaster)
             .help(model.isMaster ? L("Seat を足す（Mac をもう 1 台使うとき）", "Add a seat (for another Mac)")
-                                 : L("マスターにすると使える", "Available when this Mac is the master"))
+                                 : L("マスターに頼んで Seat を足す", "Ask the master to add a seat"))
             BlenderTabs(items: [(false, "square.grid.2x2"), (true, "list.bullet")], selection: $asList, icons: true, spread: false)
                 .help(L("札で並べる / 一覧で並べる", "Cards / List"))
         }
@@ -251,14 +250,14 @@ struct SeatMapView: View {
             ForEach(Array(model.show.seats.enumerated()), id: \.element.id) { i, seat in
                 card(index: i, seat: seat, devs: devs.filter { $0.seat == seat.name })
             }
-            if model.isMaster { addCard }
+            addCard
         }
         .padding(14)
     }
 
     /// The dashed card at the end of the cards: add a seat.
     private var addCard: some View {
-        Button { masterDo { model.addSeat() } } label: {
+        Button { anyDo { model.addSeat() } } label: {
             VStack(spacing: 6) {
                 Image(systemName: "plus").font(.title2.weight(.semibold))
                 Text(L("Seat を足す", "Add seat")).font(.caption)
@@ -277,24 +276,18 @@ struct SeatMapView: View {
         model.renameSeat(id, renameText)
     }
 
-    /// Adding, copying, renaming and deleting seats change the show, which the master owns: on a
-    /// follower the buttons stay (so they can be found) and say where to do it.
-    private func masterDo(_ f: () -> Void) {
-        if model.isMaster { f() }
-        else { model.notify(L("Seat の追加・複製・名前・削除はマスターの Mac で行う", "Add, copy, rename and delete seats on the master Mac"), seconds: 4) }
-    }
+    /// Adding, copying, renaming and deleting seats change the show, which the master owns: a follower's model asks the master (ping rq).
+    private func anyDo(_ f: () -> Void) { f() }
 
     /// The seat's actions: the ⋯ menu and the right-click menu share it.
     @ViewBuilder private func seatMenu(_ seat: Seat) -> some View {
-        Button(L("名前を変える", "Rename")) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
-            .disabled(!model.isMaster)
-        Button(L("複製", "Duplicate")) { masterDo { model.duplicateSeat(seat.id) } }
-            .disabled(!model.isMaster)
+        Button(L("名前を変える", "Rename")) { anyDo { renameText = seat.name; renamingSeat = seat.id } }
+        Button(L("複製", "Duplicate")) { anyDo { model.duplicateSeat(seat.id) } }
         Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(seat.id) }
             .disabled(seat.id == model.show.seatID)
         Divider()
-        Button(L("Seat を消す…", "Delete Seat…"), role: .destructive) { masterDo { model.deleteSeat(seat.id) } }
-            .disabled(!model.isMaster || model.show.seats.count < 2)
+        Button(L("Seat を消す…", "Delete Seat…"), role: .destructive) { anyDo { model.deleteSeat(seat.id) } }
+            .disabled(model.show.seats.count < 2)
     }
 
     private func card(index: Int, seat: Seat, devs: [Device]) -> some View {
@@ -315,14 +308,14 @@ struct SeatMapView: View {
                         .onAppear { renameFocused = true }
                 } else {
                     Text(seat.name).font(.headline).lineLimit(1)
-                        .onTapGesture(count: 2) { masterDo { renameText = seat.name; renamingSeat = seat.id } }
+                        .onTapGesture(count: 2) { anyDo { renameText = seat.name; renamingSeat = seat.id } }
                         .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
                 }
                 if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 Spacer()
                 Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
-                IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
-                    .disabled(!model.isMaster || model.show.seats.count < 2)
+                IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { anyDo { model.deleteSeat(seat.id) } }
+                    .disabled(model.show.seats.count < 2)
                 Menu { seatMenu(seat) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .help(L("Seat の操作", "Seat actions"))
@@ -405,7 +398,7 @@ struct SeatMapView: View {
     /// Another machine's seat is changed here, on the master: the master tells it (beacon) and it switches.
     /// Not for this Mac (use ⇄), the Pi box (it has no seats) or a machine the master cannot ask.
     @ViewBuilder private func assignMenu(_ d: Device) -> some View {
-        if model.isMaster, !d.thisMac, model.show.seats.count > 1 {   // Pi boxes too: one that does not read `sa` just stays where it is
+        if (model.isMaster || model.masterDevices != nil), !d.thisMac, !d.master, model.show.seats.count > 1 {   // A follower asks the master (ping mv). Pi boxes too: one that does not read `sa` just stays where it is
             // A box plays one clip alone: seats nobody else is in come first, and a taken seat carries a warning mark.
             let all = devices(ownErr: nil)
             let taken: (Seat) -> Bool = { st in all.contains { $0.seat == st.name && $0.name != d.name } }
@@ -413,12 +406,12 @@ struct SeatMapView: View {
             Menu {
                 ForEach(ordered) { st in
                     let busy = taken(st)
-                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.assignSeat(machine: d.name, seat: st.name) }
+                    Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.requestMove(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
             } label: { Image(systemName: "arrow.left.arrow.right") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)"))
+                .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)") + (model.isMaster ? "" : L("（マスターに頼む）", " (asks the master)")))
         }
     }
 
@@ -489,8 +482,8 @@ struct SeatMapView: View {
         menu(HStack(spacing: 4) {
             IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
                 .disabled(seat.id == model.show.seatID)
-            IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { masterDo { model.deleteSeat(seat.id) } }
-                .disabled(!model.isMaster || model.show.seats.count < 2)
+            IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { anyDo { model.deleteSeat(seat.id) } }
+                .disabled(model.show.seats.count < 2)
         }, seat)
         .frame(width: Self.actionsWidth)
     }
@@ -519,7 +512,7 @@ struct SeatMapView: View {
                         .help(L("同じ Seat に 2 台。押すと説明", "Two in one seat. Click for details"))
                 }
             }, seat, col: 0)
-            .onTapGesture(count: 2) { selectedSeat = seat.id; masterDo { renameText = seat.name; renamingSeat = seat.id } }
+            .onTapGesture(count: 2) { selectedSeat = seat.id; anyDo { renameText = seat.name; renamingSeat = seat.id } }
             .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
         }
     }
