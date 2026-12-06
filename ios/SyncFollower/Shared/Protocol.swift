@@ -77,6 +77,7 @@ struct Message: Codable {
 
     var screens: Int? = nil // ping: how many screens the machine plays; 1 = a one-screen device (Pi box, iOS), which plays only the screen the master picks (2026-12-05)
     var mv: [String]? = nil // ping: [machine name, seat name] a follower asks the master to move that machine to that seat (Seat Map on a follower; sent ~10 s, taken once per change, 2026-12-06)
+    var rq: [String]? = nil // ping: [nonce, op, seat name, argument] a follower asks the master to change the show's seats: op add / dup / ren (argument = new name) / del; sent ~10 s, taken once per nonce (2026-12-06)
     var scr: String? = nil  // ping: the screen id a one-screen machine plays now; when it changes (the user picked on the device) the master takes it as the pick (the later pick wins, 2026-12-05)
     var lk: [String]? = nil // ping: [layer id, clip id] the user picked on a one-screen device; the master gives that layer the clip when it CHANGES (the later pick wins, 2026-12-05)
     var ss: [String: String]? = nil // beacon: the screen a one-screen machine plays (machine name → screen id); not named or not found = the seat's first screen (2026-12-05)

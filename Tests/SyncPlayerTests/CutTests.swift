@@ -642,6 +642,23 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertNil(m.seatAssign["iPhone .164"], "the same request is not taken twice")
     }
 
+    // E-13 Seat edits on a follower are asked of the master (ping `rq`), which does them once per request.
+    func testFollowerSeatEditsAreAskedOfTheMaster() {
+        let m = model()
+        m.isMaster = true
+        let n = m.show.seats.count
+        let a = m.show.seats[0].name
+        func peer(_ r: [String]) -> Master.Peer { Master.Peer(name: "pro", ver: "1", err: nil, warn: nil, file: nil, seatReq: r, at: 0) }
+        m.followSeatRequests([peer(["n1", "add", "", ""])])
+        XCTAssertEqual(m.show.seats.count, n + 1)
+        m.followSeatRequests([peer(["n1", "add", "", ""])])
+        XCTAssertEqual(m.show.seats.count, n + 1, "the same request is taken once")
+        m.followSeatRequests([peer(["n2", "ren", a, "Front"])])
+        XCTAssertEqual(m.show.seats[0].name, "Front")
+        m.followSeatRequests([peer(["n3", "del", "Front", ""])])
+        XCTAssertEqual(m.show.seats.count, n)
+    }
+
     // E-5 The master tells the seat's PC which screen it edits (beacon `se`); the PC selects it once per choice.
     func testMasterEditingSelectionReachesTheSeatsPC() {
         let m = model()
