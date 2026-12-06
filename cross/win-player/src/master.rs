@@ -32,7 +32,8 @@ pub struct Master {
     pub id: String,
     pub since: f64,
     pub schedule: Schedule,
-    sock: UdpSocket,
+    /// None when sync is off: nothing is opened or sent.
+    sock: Option<UdpSocket>,
     /// This PC and each --to; the broadcast ones are looked up again as networks change.
     targets: Vec<SocketAddr>,
     broadcast: crate::net::Broadcast,
@@ -69,12 +70,16 @@ impl Master {
     /// (--beacon-port) is not heard by the player in use.
     pub fn new(start: Instant, initial: Option<Schedule>, since: f64, position: f64, to: &[String], broadcast: crate::net::Broadcast,
                bind: [u8; 4], here: u16,
-               name: String, ver: String, file: String) -> Result<Master, String> {
+               name: String, ver: String, file: String, networked: bool) -> Result<Master, String> {
         let host = move || start.elapsed().as_secs_f64();
-        let sock = UdpSocket::bind((std::net::Ipv4Addr::from(bind), CLOCK_PORT)).map_err(|e| format!("cannot open UDP {CLOCK_PORT} for the clock ({e})"))?;
-        sock.set_broadcast(true).map_err(|e| format!("broadcast: {e}"))?;
-        let mut targets: Vec<SocketAddr> = vec![SocketAddr::from(([127, 0, 0, 1], here))]; // followers on this PC
-        for t in to {
+        // Sync off: no socket at all (docs/design/sync-onoff-passphrase.md); the schedule is only this PC's.
+        let sock = if networked {
+            let s = UdpSocket::bind((std::net::Ipv4Addr::from(bind), CLOCK_PORT)).map_err(|e| format!("cannot open UDP {CLOCK_PORT} for the clock ({e})"))?;
+            s.set_broadcast(true).map_err(|e| format!("broadcast: {e}"))?;
+            Some(s)
+        } else { None };
+        let mut targets: Vec<SocketAddr> = if networked { vec![SocketAddr::from(([127, 0, 0, 1], here))] } else { vec![] }; // followers on this PC
+        for t in to.iter().filter(|_| networked) {
             match format!("{t}:{BEACON_PORT}").parse::<SocketAddr>() {
                 Ok(a) => targets.push(a),
                 Err(_) => return Err(format!("--to {t}: not an IP address")),
@@ -87,8 +92,9 @@ impl Master {
         });
         let heard = Arc::new(Mutex::new(Heard::default()));
         // Clock answers on their own thread: t2 when the ping arrives, t3 just before the answer.
-        let (reader, h2) = (sock.try_clone().map_err(|e| format!("clock socket: {e}"))?, heard.clone());
         let stop = Arc::new(AtomicBool::new(false));
+        if let Some(sock) = &sock {
+        let (reader, h2) = (sock.try_clone().map_err(|e| format!("clock socket: {e}"))?, heard.clone());
         let stop2 = stop.clone();
         let _ = reader.set_read_timeout(Some(std::time::Duration::from_millis(200)));
         std::thread::spawn(move || {
@@ -113,6 +119,7 @@ impl Master {
                 }
             }
         });
+        }
         Ok(Master { id: new_id(), since, schedule, sock, targets, broadcast, subnets: vec![], next_look: 0.0, heard, stop, inherited, next_beacon: 0.0, name, ver, file, ident: false, sh: None, dv: None })
     }
 
@@ -232,7 +239,8 @@ impl Master {
         m.dv = self.dv;
         if !self.name.is_empty() { m.name = Some(self.name.clone()); m.ver = Some(self.ver.clone()); }
         let d = m.encode();
-        for t in self.all_targets(now) { let _ = self.sock.send_to(&d, t); }
+        if self.sock.is_none() { return; }
+        for t in self.all_targets(now) { if let Some(s) = &self.sock { let _ = s.send_to(&d, t); } }
     }
 }
 
@@ -241,7 +249,7 @@ mod tests {
     use super::*;
 
     fn master(start: Instant) -> Master {
-        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], 9, "t".into(), "0".into(), "".into()).unwrap()
+        Master::new(start, None, 10.0, 0.0, &[], crate::net::Broadcast::Off, [127, 0, 0, 1], 9, "t".into(), "0".into(), "".into(), true).unwrap()
     }
 
     #[test]

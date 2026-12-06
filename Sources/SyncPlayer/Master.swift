@@ -25,8 +25,11 @@ final class Master {
     /// Priority: the newest master wins. Given by the caller as larger than any master this
     /// Mac has heard of, so a Mac whose wall clock is behind can still take over.
     let since: Double
-    private let sock: UDPSocket          // clock answers + beacon sending
-    private let listen: UDPSocket        // hears other masters' beacons
+    private let sock: UDPSocket?         // clock answers + beacon sending (nil when sync is off)
+    private let listen: UDPSocket?       // hears other masters' beacons (nil when sync is off)
+    /// false: sync is off (docs/design/sync-onoff-passphrase.md). This Mac plays on its own clock and opens no
+    /// socket, no Bonjour service and no TCP service, and sends and hears nothing.
+    let networked: Bool
     private var targets: [sockaddr_in]
     private var ifaceTargets: [sockaddr_in] = []   // only touched on sendQueue
     private var ifaceAt = -100.0
@@ -113,16 +116,24 @@ final class Master {
 
     /// initial: the schedule to continue (already in this Mac's clock), so taking over is seamless.
     init(transport: MasterClock, broadcast: String, extraTargets: [String], initial: Schedule?, since: Double,
-         fileLabel: @escaping () -> String, loopPolicy: @escaping () -> (together: Bool, fixed: Double)) throws {
+         fileLabel: @escaping () -> String, loopPolicy: @escaping () -> (together: Bool, fixed: Double),
+         networked: Bool = true) throws {
+        self.networked = networked
         self.transport = transport
         self.since = since
         self.fileLabel = fileLabel
         self.loopPolicy = loopPolicy
-        sock = try UDPSocket(port: Ports.clock, broadcast: true)
-        do {
-            listen = try UDPSocket(port: Ports.beacon, reusePort: true)
-        } catch {
-            sock.close(); throw error
+        if networked {
+            let s = try UDPSocket(port: Ports.clock, broadcast: true)
+            let l: UDPSocket
+            do {
+                l = try UDPSocket(port: Ports.beacon, reusePort: true)
+            } catch {
+                s.close(); throw error
+            }
+            sock = s; listen = l
+        } else {
+            sock = nil; listen = nil
         }
         targets = Master.beaconHosts(broadcast: broadcast, extra: extraTargets, interfaces: [])
             .map { UDPSocket.address($0, Ports.beacon) }
@@ -137,12 +148,14 @@ final class Master {
         }
         transport.clockOffset = { 0 }
         transport.schedule = schedule
-        showServer = try? ShowServer()   // without it the master still runs, it just announces no show
-        let ns = NetService(domain: "local.", type: Master.bonjourType, name: "SyncPlayer " + String(id.prefix(8)), port: Int32(Ports.clock))
-        ns.publish()
-        bonjour = ns
+        if networked {
+            showServer = try? ShowServer()   // without it the master still runs, it just announces no show
+            let ns = NetService(domain: "local.", type: Master.bonjourType, name: "SyncPlayer " + String(id.prefix(8)), port: Int32(Ports.clock))
+            ns.publish()
+            bonjour = ns
+        }
 
-        sock.onReceive = { [weak self] data, from in
+        sock?.onReceive = { [weak self] data, from in
             let t2 = hostNow()
             guard let self, let m = Message.decode(data), m.k == "p" else { return }
             let key = UDPSocket.hostString(from) + ":" + String(from.sin_port)
@@ -167,19 +180,19 @@ final class Master {
             var reply = Message(k: "q")
             reply.id = m.id; reply.t1 = m.t1; reply.t2 = t2
             reply.t3 = hostNow()
-            self.sock.send(reply.encoded(), to: from)
+            self.sock?.send(reply.encoded(), to: from)
         }
         // Answer pings off the main thread so the UI never delays them.
-        sock.start(queue: DispatchQueue(label: "master.clock", qos: .userInteractive))
+        sock?.start(queue: DispatchQueue(label: "master.clock", qos: .userInteractive))
 
-        listen.onReceive = { [weak self] data, _ in
+        listen?.onReceive = { [weak self] data, _ in
             guard let self, let m = Message.decode(data), m.k == "b",
                   let mid = m.mid, mid != self.id, let since = m.since else { return }
             if since > self.since || (since == self.since && mid > self.id) {
                 DispatchQueue.main.async { self.onDemote?() }
             }
         }
-        listen.start(queue: DispatchQueue(label: "master.listen"))
+        listen?.start(queue: DispatchQueue(label: "master.listen"))
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
             self?.updateCycle()
@@ -193,7 +206,7 @@ final class Master {
 
     func stop() {
         timer?.invalidate(); timer = nil
-        sock.close(); listen.close()
+        sock?.close(); listen?.close()
         showServer?.close(); showServer = nil
         bonjour?.stop(); bonjour = nil
     }
@@ -226,6 +239,7 @@ final class Master {
 
     /// Sent off the main thread, so the window never waits for the network.
     private func announce() {
+        guard networked else { return }   // sync off: nothing is sent
         var m = Message(k: "b", s: schedule)
         m.mid = id; m.since = since; m.file = fileLabel()
         if ident() { m.ident = true }
@@ -240,8 +254,9 @@ final class Master {
         let now = hostNow()
         lock.lock()
         unicastTo = unicastTo.filter { now - $0.value.at < Master.unicastFor }
-        let targets = self.targets + unicastTo.values.map { $0.addr }, sock = self.sock
+        let targets = self.targets + unicastTo.values.map { $0.addr }, sockOpt = self.sock
         lock.unlock()
+        guard let sock = sockOpt else { return }
         let extra = extraHosts
         sendQueue.async { [weak self] in
             guard let self else { return }

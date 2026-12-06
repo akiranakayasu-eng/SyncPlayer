@@ -44,6 +44,12 @@ final class PresenceBrowser: NSObject, NetServiceBrowserDelegate, NetServiceDele
         browser.searchForServices(ofType: PresenceBonjour.type, inDomain: "local.")
     }
 
+    func stop() {
+        browser.stop()
+        services.removeAll()
+        heard.removeAll()
+    }
+
     func netServiceBrowser(_ b: NetServiceBrowser, didFind s: NetService, moreComing: Bool) {
         services.append(s)
         s.delegate = self

@@ -200,7 +200,7 @@ fn same_file_name(p: &Path, name: &str) -> bool {
 impl App {
     /// Called every tick. `seam`: a loop of the show has just begun.
     pub fn footage_tick(&mut self, now: f64, seam: bool) {
-        let following = self.master.is_none() && !self.args.local && self.sharing.have.is_some();
+        let following = self.master.is_none() && !self.args.local && self.sync && self.sharing.have.is_some();
         if !following {
             if self.footage.worker.is_some() { self.footage.stop(); }
             return;

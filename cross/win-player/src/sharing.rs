@@ -84,6 +84,7 @@ impl App {
 
     /// As the master: start serving, and keep the beacon's `sh` up to date.
     pub fn share_tick(&mut self) {
+        if !self.sync { self.sharing.server = None; return; }   // sync off: no TCP service
         let Some(m) = &mut self.master else {
             if self.sharing.server.is_some() { self.sharing.server = None; }
             return;
@@ -118,6 +119,7 @@ impl App {
 
     /// A fetch that finished: keep the copy and open it (the seat chosen for it before stays).
     pub fn share_poll(&mut self, now: f64) {
+        if !self.sync { return; }
         let Some(rx) = &self.sharing.fetching else { return };
         let got = match rx.try_recv() {
             Ok(g) => g,
