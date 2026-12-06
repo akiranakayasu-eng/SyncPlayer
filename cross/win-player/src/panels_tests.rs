@@ -119,7 +119,12 @@ impl Ui2 {
     }
 
     /// The loop's menu caret: the one beside the time, under the sound source's.
-    pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
+    /// The loop menu's ▾: the one on the row of "Loop Together" nearest to it (Open Recent Show has one too).
+    pub fn loop_menu(&self) -> Pos2 {
+        let toggle = self.find("Loop Together");
+        self.find_all(I_CARET_DOWN).into_iter().filter(|c| (c.y - toggle.y).abs() < 12.0)
+            .min_by(|a, b| (a.x - toggle.x).abs().total_cmp(&(b.x - toggle.x).abs())).expect("the loop menu")
+    }
 
     /// Every text drawn right of `x` (for a failing look-up's message).
     pub fn texts_right_of(&self, x: f32) -> Vec<String> {
