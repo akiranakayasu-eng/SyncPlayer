@@ -81,6 +81,7 @@
 | N-10 | iPhone・iPad（ブロードキャストを聞けない）にはマスターがビーコンを直接（ユニキャストで）送る。Mac・Windows には送らない | `testSendsTheBeaconStraightToIOSDevices` |
 | N-11 | Pi のフォロワーは 2 秒ごとに素材名・長さを含まない `h` を送り、受信した `h` を無視する / A Pi follower sends `h` every 2 s without movie name or duration and ignores incoming `h` | `box/test_syncbox.py: PresenceTests` |
 | N-12 | 箱（SyncBox）: 継ぎ目の補正は mpv 自身の周と早出しの周を別々に学習し（交互にならない）、短いループは数周の平均、落ち着かなければ切る（`box/test_syncbox.py`） | `test_the_two_kinds_of_loop_are_learned_apart`、`test_a_short_loop_is_corrected_on_the_mean_of_several_loops`、`test_a_correction_that_does_not_settle_is_switched_off` |
+| N-13 | 箱（SyncBox）: 映像 1 本は繰り返しリストで切れ目なく回り、位置は新しいコマの通知から数える。共通のループが長いときは最後のコマで待つ / A box plays one movie as a repeated list without a stop, takes the position from new-picture reports and still holds the last frame in a longer loop（`box/test_syncbox.py`） | `box/test_syncbox.py: GaplessTests` |
 
 ### L: レイヤーの順番とフォルダ（自動）
 
@@ -93,6 +94,13 @@
 | L-5 | フォルダのドロップは塊ごと動き、ほかのフォルダの中には入らない | `testDropFolder` |
 | L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
+
+### A: 音声（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| A-1 | 音は映像ごとの行。行ごとに音量・出力先・ミュートを持ち、行を足す・消すができる。同じ映像は 2 行に入らない。最初の行は古い版のために従来の 1 組の項目にも書く。空の一覧は「音なし」で、1 本目に戻らない。Layer に無い映像の行は鳴らさない | `testSeveralSounds` |
+| A-2 | 音の一覧は保存して読み直すと同じ。壊れた一覧（重複・空の ID・範囲外の音量）は直す。一覧の無い Seat は「未設定」として読む | `testSoundsAreSaved` |
 
 ### V: 映像の形式 HAP（自動）
 
@@ -205,7 +213,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-13 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop), L-1 to L-7 (layer order and folders), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
