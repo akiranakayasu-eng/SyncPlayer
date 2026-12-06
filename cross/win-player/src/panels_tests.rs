@@ -30,7 +30,7 @@ pub fn sample_view() -> View {
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
-        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
+        pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
 }
@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], layer_col: 0.0, clip_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -119,7 +119,12 @@ impl Ui2 {
     }
 
     /// The loop's menu caret: the one beside the time, under the sound source's.
-    pub fn loop_menu(&self) -> Pos2 { self.find_all(I_CARET_DOWN)[1] }
+    /// The loop menu's ▾: the one on the row of "Loop Together" nearest to it (Open Recent Show has one too).
+    pub fn loop_menu(&self) -> Pos2 {
+        let toggle = self.find("Loop Together");
+        self.find_all(I_CARET_DOWN).into_iter().filter(|c| (c.y - toggle.y).abs() < 12.0)
+            .min_by(|a, b| (a.x - toggle.x).abs().total_cmp(&(b.x - toggle.x).abs())).expect("the loop menu")
+    }
 
     /// Every text drawn right of `x` (for a failing look-up's message).
     pub fn texts_right_of(&self, x: f32) -> Vec<String> {
@@ -1557,15 +1562,15 @@ fn the_list_and_table_columns_are_dragged() {
     let grip = |u: &Ui2| egui::pos2(u.left_of("Duration") - gap - 4.0, u.find("Duration").y);
     let from = grip(&u);
     u.drag(from, from - egui::vec2(30.0, 0.0));
-    let wide = u.prefs.layer_col;
-    assert!(wide > 70.0 && u.prefs.clip_col == 0.0, "{wide}");
+    let wide = u.prefs.duration_col;
+    assert!(wide > 70.0, "{wide}");
     u.frame(vec![]);
     assert!((grip(&u).x - (from.x - 30.0)).abs() < 8.0, "the line goes with the pointer: {:?} from {from:?}", grip(&u));
     u.time_passes();
     let at = grip(&u);
     u.click(at);
     u.click(at);
-    assert_eq!(u.prefs.layer_col, 0.0);
+    assert_eq!(u.prefs.duration_col, 0.0);
 
     u.prefs.right_tab = 1;
     u.view.peers = vec![crate::seatmap::PeerRow { name: "MacBook Air".into(), seat: Some("B".into()), clash: false, err: Some(0.4), note: "OK".into(), bad: false }];
@@ -2139,4 +2144,27 @@ fn several_picks_mean_nothing_to_adjust() {
     u.frame(vec![]);
     u.frame(vec![]);
     assert!(!u.find_all("Frame rate").is_empty(), "details with one");
+}
+/// Properties has a Layer and a Screen tab (Mac #307): the Screen's card and Edge Blend are on the Screen
+/// tab, the tab is kept, and Transform (E) goes back to the Layer tab.
+#[test]
+fn properties_has_layer_and_screen_tabs() {
+    let mut u = Ui2::new();
+    (u.prefs.right_tab, u.height) = (0, 1000.0);
+    for _ in 0..2 { u.frame(vec![]); }
+    assert!(u.find_all("Gamma").is_empty(), "Edge Blend is on the Screen tab");
+    let tab = *u.find_all("Screen").first().expect("the Screen tab");
+    u.click(tab);
+    assert_eq!(u.prefs.prop_tab, 1);
+    u.find("Screen · Display 1");
+    u.find("Gamma");
+    let at = u.find("Layer"); u.click(at);
+    assert_eq!(u.prefs.prop_tab, 0);
+    assert!(u.find_all("Gamma").is_empty());
+    // Transform (E) on the preview's bar shows where it is controlled
+    u.prefs.prop_tab = 1;
+    u.edit.layer = Some("l1".into());
+    for _ in 0..2 { u.frame(vec![]); }
+    let e = u.find("\u{ebe6}"); u.click(e);
+    assert_eq!(u.prefs.prop_tab, 0);
 }

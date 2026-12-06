@@ -36,11 +36,11 @@ pub fn load_prefs() -> Prefs {
     let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), preview_bg: n("previewBg"), theme: n("theme"), hide_left: b("hideLeft", false),
-        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), prop_tab: n("propTab").min(1), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
         seat_list: b("seatList", false), seat_tab: n("seatTab").min(1), debug_wrap: b("debugWrap", true),
         seat_cols: crate::cols::read(&v["seatCols"]),
-        layer_col: v["layerDurationW"].as_f64().unwrap_or(0.0).clamp(0.0, 600.0) as f32, clip_col: v["clipDurationW"].as_f64().unwrap_or(0.0).clamp(0.0, 600.0) as f32,
+        duration_col: ["durationW", "layerDurationW", "clipDurationW"].iter().find_map(|k| v[*k].as_f64()).unwrap_or(0.0).clamp(0.0, 600.0) as f32,
         peer_cols: crate::cols::read(&v["macsCols"]),
         rest_after: v.get("restAfter").and_then(|x| x.as_u64()).filter(|s| *s == 0 || *s == 60).unwrap_or(10) as u16,
         skips: v.get("skips").and_then(|x| x.as_u64()).unwrap_or(0) as u8,
@@ -55,7 +55,7 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "layerDurationW": p.layer_col, "clipDurationW": p.clip_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
@@ -232,7 +232,7 @@ impl App {
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
             audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
             audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
-            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, show_info: self.info_shown_now(),
+            pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, recent: crate::recent::menu(&self.path, crate::store::backups_folder().as_deref()), show_info: self.info_shown_now(),
             map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
@@ -320,6 +320,20 @@ impl App {
             Action::SwitchSeat(name) => self.go_to_seat(name),
             Action::ViewSeat(id) => self.view_seat(id),
             Action::OpenShow => self.open_in_background(None, None),
+            Action::OpenRecent(p) => self.open_in_background(Some(p), None),
+            Action::OpenBackup(p) => {
+                // a copy, so saving never changes the backup (Mac #309)
+                let copies = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backup copies")).unwrap_or_else(std::env::temp_dir);
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0);
+                match crate::recent::copy_backup(&p, &copies, now) {
+                    Ok(copy) => {
+                        let t = self.tr("バックアップをコピーとして開きます（残すときは「ショーとして保存」で）", "Opening a backup as a copy (use Save Show As to keep it)");
+                        self.notify(t);
+                        self.open_in_background(Some(copy), None);
+                    }
+                    Err(e) => { let t = format!("{}: {e}", self.tr("開けませんでした", "Could not open")); self.notify(t); }
+                }
+            }
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),

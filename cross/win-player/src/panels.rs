@@ -97,6 +97,8 @@ pub struct View {
     pub version: String,
     pub show_name: String,
     pub opens_at_login: bool,
+    /// File ▸ Open Recent Show (Mac #309).
+    pub recent: crate::recent::Menu,
     pub show_info: bool,
     pub show_ident: bool,
     /// The Seat Map, when its tab under the preview is the one shown.
@@ -184,6 +186,9 @@ pub enum Action {
     /// The answer to "which seat is this PC" (None: later).
     ChoseSeat(Option<String>),
     OpenShow,
+    /// File ▸ Open Recent Show (Mac #309): a recent show, or a backup opened as a copy.
+    OpenRecent(std::path::PathBuf),
+    OpenBackup(std::path::PathBuf),
     /// Save the show under a name (the file dialog).
     SaveAs,
     /// A change to the show (edit.rs).
@@ -240,6 +245,8 @@ pub struct Prefs {
     pub hide_right: bool,
     pub left_tab: u8,
     pub right_tab: u8,
+    /// The tab inside Properties: 0 = Layer, 1 = Screen (Mac #307's ui.propTab).
+    pub prop_tab: u8,
     /// The tab under the preview: 0 = Screens, 1 = Seat Map, 2 = Debug.
     pub bottom_tab: u8,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
@@ -256,10 +263,9 @@ pub struct Prefs {
     pub seat_tab: u8,
     /// The Seat Map list's column widths (points; 0 = as wide as the words).
     pub seat_cols: [f32; 7],
-    /// The Duration column of the Layers and Footage lists, and the columns of Setup's table of
-    /// machines (points; 0 = automatic).
-    pub layer_col: f32,
-    pub clip_col: f32,
+    /// The Duration column, one width for both the Layers and Footage lists (Mac #300: their right
+    /// edges line up), and the columns of Setup's table of machines (points; 0 = automatic).
+    pub duration_col: f32,
     pub peer_cols: [f32; 4],
     /// Seconds unused before the window rests while playing (0 = never), and the questions turned
     /// off (settings.rs ConfirmKind).
@@ -716,7 +722,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e0a2}", e.zoom.level.is_none(), true, l(p, "全体を表示", "Fit")) { e.zoom = Default::default(); }
         if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
         ui.add_space(4.0);
-        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; p.prop_tab = 0; }
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         background_button(ui, t, p);
         // the hand: a press picks it, a double press shows all (the first press is taken back; Mac, Akira 2026-12-04)
@@ -730,10 +736,10 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e2ce}", v.show_info, true, l(p, "動作確認の文字（I）", "Info text (I)")) { out.push(Action::ShowInfo(!v.show_info)); p.right_tab = 1; }
         ui.add_space(4.0);
         let editing = v.editing.as_ref().filter(|d| !d.always).map(|d| d.mode);
-        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ebe6}", editing == Some(Mode::Corners), layer, l(p, "変形（E）。素材の中をドラッグで移動、角の外で回転、角の点で四隅（⇧ か ⌥ で縦横比を保って全体を拡大縮小）", "Transform (E). Drag inside to move, outside a corner to turn, a corner point to pin (Shift or Alt: scale it all, aspect kept)")) { out.push(Action::EditMode(Mode::Corners)); p.right_tab = 0; p.prop_tab = 0; }
         let has_cut = e.one_layer(v).is_some_and(|l| l.cut.is_some());
         if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
-        if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; }
+        if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; p.prop_tab = 0; }
         ui.add_space(4.0);
         let full = v.shown().map(|o| o.full).unwrap_or(false);
         if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
@@ -1100,6 +1106,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         // New Show, Open / Save / Collect, Clear Properties at the far left (Akira 2026-12-03; Mac #222).
             new_show_button(ui, v, p, e, out);
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_OPEN, 16.0))).on_hover_text(l(p, "ショーを開く（Ctrl+O）", "Open Show (Ctrl+O)")).clicked() { out.push(Action::OpenShow); }
+            recent_menu(ui, v, p, out);
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
             clear_show_button(ui, v, p, e, out);
@@ -1132,6 +1139,30 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate()).on_hover_text(&v.headline);
             });
         });
+    });
+}
+
+/// Open Recent Show (RecentShows.swift, Mac #309): "name — 2026-12-06 12:30", newest first, a check on the
+/// show open now; under a line, the automatic backups, opened as a copy.
+fn recent_menu(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
+    ui.add_enabled_ui(!v.busy, |ui| {
+        ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
+            ui.label(RichText::new(l(p, "最近のショー", "Recent Shows")).small().color(weak(ui)));
+            if v.recent.shows.is_empty() { ui.add_enabled(false, egui::Button::new(l(p, "（まだありません）", "(none yet)"))); }
+            for r in &v.recent.shows {
+                let words = if r.current { format!("✓ {}", r.title) } else { format!("   {}", r.title) };
+                if ui.button(words).on_hover_text(r.path.to_string_lossy()).clicked() { out.push(Action::OpenRecent(r.path.clone())); ui.close(); }
+            }
+            if !v.recent.backups.is_empty() {
+                ui.separator();
+                ui.label(RichText::new(l(p, "以前の保存（自動バックアップ）", "Earlier saves (automatic backups)")).small().color(weak(ui)));
+                for r in &v.recent.backups {
+                    if ui.button(format!("   {}", r.title)).on_hover_text(l(p, "コピーとして開く（保存しても、このバックアップは変わらない）", "Opens as a copy (saving never changes this backup)")).clicked() {
+                        out.push(Action::OpenBackup(r.path.clone())); ui.close();
+                    }
+                }
+            }
+        }).response.on_hover_text(l(p, "最近のショーを開く", "Open Recent Show"));
     });
 }
 
@@ -1865,10 +1896,6 @@ fn remove_layer(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, id: &s
 
 /// Removing movies takes the layers that show them with them, on every seat: asked first.
 fn remove_clips(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
-    if v.clips.len() <= ids.len() {
-        out.push(Action::Notice(l(p, "映像は 1 つ以上要ります", "At least one clip is needed").into()));
-        return;
-    }
     let names = ids.iter().filter_map(|id| v.clips.iter().find(|c| &c.id == id).map(|c| c.name.clone())).collect::<Vec<_>>();
     crate::settings::ask(p, e, out, crate::settings::remove_clips(p, &names, ids));
 }
@@ -1883,7 +1910,7 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     ui.horizontal(|ui| {
         let picked: Vec<String> = if e.clip_picks.picks.is_empty() { e.clip.clone().into_iter().collect() } else { e.clip_picks.picks.iter().cloned().collect() };
         new_folder_button(ui, p, e, out, None, picked);
-        if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。それぞれレイヤーもできる）", "Add clips… (each also gets a layer)")) { out.push(Action::AddClips); }
+        if tool(ui, I_PLUS, !v.busy, l(p, "映像を足す…（ファイルを選ぶ。Footage に入る。Layers へは右クリックかドラッグで）", "Add clips… (into Footage; put them in Layers by right-click or drag)")) { out.push(Action::AddClips); }
         let chosen = e.clip.clone().filter(|id| v.clips.iter().any(|c| &c.id == id));
         if tool(ui, I_SWAP, !v.busy && chosen.is_some(), l(p, "選んだ映像を別のファイルに差し替える…", "Replace the chosen clip's file…")) {
             if let Some(id) = &chosen { out.push(Action::ReplaceClip(id.clone())); }
@@ -1905,9 +1932,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section_tagged(ui, t, e, "layers", "Layers", v.view_seat.as_ref().map(|s| s.1.as_str()), |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
-                let (mut column, list) = (p.layer_col, ui.available_width());
-                column_header(ui, p, t, None, &mut column, duration_width(p.layer_col, list));
-                p.layer_col = column;
+                let (mut column, list) = (p.duration_col, ui.available_width());
+                column_header(ui, p, t, None, &mut column, duration_width(p.duration_col, list));
+                p.duration_col = column;
                 let column = duration_width(column, list);
                 let chosen = e.chosen_layer(v).map(|l| l.id.clone());
                 // Front first; the rows carry no numbers (Mac #140), the order itself is unchanged.
@@ -2071,9 +2098,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
                     "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.")).small().color(weak(ui))).wrap());
-                let (mut column, list) = (p.clip_col, ui.available_width());
-                column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.clip_col, list));
-                p.clip_col = column;
+                let (mut column, list) = (p.duration_col, ui.available_width());
+                column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.duration_col, list));
+                p.duration_col = column;
                 let column = duration_width(column, list);
                 let order = clip_order(v, e);
                 let shown_order = lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length);
@@ -2551,7 +2578,26 @@ fn mesh_fit_blocker(p: &Prefs, v: &View, layer: &LayerView) -> Option<&'static s
 
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }
 
-fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+/// Properties (ControlView.swift :2335, Mac #307): two tabs, what belongs to the selected Layer and what
+/// belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
+fn properties(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    choice(ui, &mut p.prop_tab, &["Layer", "Screen"]);
+    ui.separator();
+    let p = &*p;
+    if p.prop_tab == 1 {
+        match v.shown() {
+            Some(o) => screen_properties(ui, o, p, t, e, out),
+            None => { ui.add(egui::Label::new(RichText::new(l(p, "左の Screens で 1 つ選ぶと、ここで Edge Blend を調整できます", "Select a Screen at the left to adjust its Edge Blend here")).color(weak(ui))).wrap()); }
+        }
+    } else {
+        layer_properties(ui, v, p, t, e, out);
+    }
+    ui.add_space(6.0);
+    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
+}
+
+/// The Layer tab: the selected layer's clip, opacity, Slice, transform, crop, mask, corner pin and mesh.
+fn layer_properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     if e.many_layers() {
         let n = e.layer_picks.picks.len();
@@ -2647,7 +2693,21 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
             }
         });
     }
-    section(ui, t, e, "blend", l(p, "エッジブレンド（Screen）", "Edge Blend (Screen)"), |ui, _| {
+}
+
+/// The Screen tab: a card with the Screen's name and Display, then its Edge Blend.
+fn screen_properties(ui: &mut Ui, o: &OutputView, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.label(icon(I_MONITOR, 16.0));
+            ui.vertical(|ui| {
+                ui.add(egui::Label::new(RichText::new(&o.name).strong()).truncate());
+                ui.label(RichText::new(format!("Screen · Display {}", o.display + 1)).small().color(weak(ui)));
+            });
+        });
+    });
+    section(ui, t, e, "blend", "Edge Blend", |ui, _| {
         let sides = [(Edge::Left, l(p, "左", "Left")), (Edge::Right, l(p, "右", "Right")), (Edge::Top, l(p, "上", "Top")), (Edge::Bottom, l(p, "下", "Bottom"))];
         for (k, (edge, name)) in sides.into_iter().enumerate() {
             if let Some(x) = slider_row(ui, t, p, name, o.blend[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0) {
@@ -2657,9 +2717,9 @@ fn properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &m
         if let Some(x) = slider_row(ui, t, p, l(p, "ガンマ", "Gamma"), o.blend[4], 0.5..=4.0, 2.2, 0.01, 2, "", 1.0) {
             out.push(Action::Edit(Change::Blend { screen: o.id.clone(), edge: Edge::Gamma, value: x }));
         }
+        ui.add(egui::Label::new(RichText::new(l(p, "Screen の縁を暗くする（2 台のプロジェクターが重なる所）。Screen の幅（高さ）に対する割合で、この Screen のすべてのレイヤーに効く。レイヤーの縁をぼかすのは Crop の「ぼかし」。",
+            "Darkens the Screen's edges where two projectors overlap, as a fraction of the Screen's width (height). Applies to every layer on this Screen. To soften a layer's edge, use Feather under Crop.")).small().color(weak(ui))).wrap());
     });
-    ui.add_space(6.0);
-    ui.label(RichText::new(l(p, "数字は左右ドラッグか、押して打つ", "Drag a number or click to type")).small().color(weak(ui)));
 }
 
 

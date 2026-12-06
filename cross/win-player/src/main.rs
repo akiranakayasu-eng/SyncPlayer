@@ -57,6 +57,7 @@ mod memory;
 mod net;
 mod panels;
 mod picks;
+mod recent;
 mod screens;
 mod seatmap;
 mod seats;
@@ -459,7 +460,11 @@ impl Loaded {
     }
 
     /// As `build`, also with another seat (`view`, by id) whose Screens are looked at and edited.
-    fn build_viewing(path: std::path::PathBuf, doc: serde_json::Value, want: Option<&str>, view: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
+    fn build_viewing(path: std::path::PathBuf, mut doc: serde_json::Value, want: Option<&str>, view: Option<&str>, w: u32, h: u32) -> Result<Loaded, String> {
+        // The same movie is in Footage once, whatever way it got there (added, replaced, a show received):
+        // copies and other spellings of one file become one entry, layers follow (Mac #300).
+        let folder = path.parent().map(std::path::Path::to_path_buf).unwrap_or_default();
+        edit::merge_duplicate_clips_by(&mut doc, &|p| show::file_key(&folder, p));
         let sh = show::ShowFile::parse(&doc.to_string(), &path)?;
         let seat = match want {
             Some(n) => sh.seats.iter().find(|s| s.name == n || s.id == n).ok_or_else(|| format!(

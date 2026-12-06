@@ -30,7 +30,7 @@ impl Store {
     }
 }
 
-fn backups_folder() -> Option<PathBuf> {
+pub fn backups_folder() -> Option<PathBuf> {
     std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer").join("backups"))
 }
 
@@ -229,14 +229,17 @@ impl App {
         let paths: Vec<String> = good.iter().map(|f| edit::path_for_show(f, &folder)).collect();
         if !paths.is_empty() {
             let n = paths.len();
+            let replace_done = replace.is_some();
             match replace {
                 Some(clip) => self.change(Change::ReplaceClip { clip, path: paths[0].clone() }),
-                None => {
-                    let screen = self.chosen_screen().map(|s| s.id.clone()).unwrap_or_default();
-                    self.change(Change::AddClips { screen, paths })
-                }
+                None => self.change(Change::AddClips { paths }),
             }
-            let t = if self.prefs.japanese { format!("映像を {n} つ入れました（Ctrl+Z で戻せる）") } else { format!("Added {n} clip(s) (Ctrl+Z to undo)") };
+            let t = match (replace_done, self.prefs.japanese) {
+                (true, true) => "映像を入れ替えました（Ctrl+Z で戻せる）".to_string(),
+                (true, false) => "Replaced the clip (Ctrl+Z to undo)".to_string(),
+                (false, true) => format!("映像を Footage に {n} つ足しました。Layers へは右クリックの「新しいレイヤーに出す」かドラッグで（Ctrl+Z で戻せる）"),
+                (false, false) => format!("Added {n} clip(s) to Footage. Put them in Layers with right-click “Add as New Layer” or by dragging (Ctrl+Z to undo)"),
+            };
             self.notify(t);
         }
         if !bad.is_empty() {
