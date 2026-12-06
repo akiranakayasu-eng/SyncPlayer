@@ -520,6 +520,7 @@ final class AppModel: ObservableObject {
 
     private func absolute(_ p: String) -> String { URL(fileURLWithPath: p).standardizedFileURL.path }
 
+    var screensMenuDelegate: ScreensMenu?
     func buildMenu() {
         let main = NSMenu()
         let appItem = NSMenuItem()
@@ -569,6 +570,14 @@ final class AppModel: ObservableObject {
         map.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(map)
         viewItem.submenu = view
+        // Screens: pick a Screen, send it to a display, gather all on one display (Akira 2026-12-06); rebuilt on open.
+        let screensItem = NSMenuItem()
+        main.addItem(screensItem)
+        let screensMenu = NSMenu(title: "Screens")
+        let sm = ScreensMenu(self)
+        screensMenuDelegate = sm
+        screensMenu.delegate = sm
+        screensItem.submenu = screensMenu
         let helpItem = NSMenuItem()
         main.addItem(helpItem)
         let help = NSMenu(title: L("ヘルプ", "Help"))
@@ -1695,6 +1704,19 @@ final class AppModel: ObservableObject {
         show.outputs.append(o)
         selectedOutput = o.id
         notify(L("Screen「\(o.name)」を足しました（Display \(screen + 1)）", "Added screen “\(o.name)” (display \(screen + 1))"))
+    }
+
+    /// Send one Screen to a display (0-based), or every Screen of the seat (`all`). The seat of this Mac only.
+    func sendOutputs(_ ids: [String]? = nil, toDisplay d: Int) {
+        guard !isViewingOtherSeat else { return }
+        var n = 0
+        for i in editOutputs.indices where ids == nil || ids!.contains(editOutputs[i].id) {
+            if editOutputs[i].screen != d { editOutputs[i].screen = d; n += 1 }
+        }
+        let name = d < screenShort.count ? screenShort[d] : "Display \(d + 1)"
+        notify(ids == nil ? L("すべての Screen を「\(name)」に集めました", "Gathered all screens on “\(name)”")
+                          : L("Screen を「\(name)」に移しました", "Moved the screen to “\(name)”"))
+        _ = n
     }
 
     func removeOutput() {
