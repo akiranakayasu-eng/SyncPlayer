@@ -234,6 +234,11 @@ final class AppModel: ObservableObject {
     }
     /// A seat in a menu: its name and the machines in it, so a seat is known by its machine
     /// ("Seat「B」— NAKA-MOUSE, box-1"; "Seat「C」（空き）" when none). Akira 2026-12-05.
+    /// "Seat A — nakaMBP2024" (the top bar's seat pulldown).
+    func seatBarTitle(_ st: Seat) -> String {
+        let names = deviceNames(inSeat: st.name)
+        return "Seat " + st.name + (names.isEmpty ? "" : " — " + names.joined(separator: ", "))
+    }
     func seatMenuTitle(_ st: Seat, thisMacNote: Bool = false) -> String {
         let names = deviceNames(inSeat: st.name)
         let who = names.isEmpty ? L("（空き）", " (free)") : " — " + names.joined(separator: ", ")
@@ -779,6 +784,57 @@ final class AppModel: ObservableObject {
             if was != pick, show.clip(pick[1]) != nil { setLayerClip(pick[0], pick[1]) }
         }
     }
+    /// Follower: ask the master to move a machine to a seat (the Seat Map's ⇄ here). Sent in the pings for ~10 s.
+    private var moveRequestAt: (req: [String], at: Date)?
+    var activeMoveRequest: [String]? {
+        guard let r = moveRequestAt, Date().timeIntervalSince(r.at) < 10 else { return nil }
+        return r.req
+    }
+    func requestMove(machine: String, seat: String) {
+        if isMaster { assignSeat(machine: machine, seat: seat); return }
+        moveRequestAt = ([machine, seat], Date())
+        notify(L("マスターに「\(machine)」を Seat「\(seat)」にするよう頼みました", "Asked the master to move “\(machine)” to seat “\(seat)”"))
+    }
+    /// Follower: the show's seats belong to the master (its show replaces ours), so adding, copying, renaming and
+    /// deleting here are asked of the master, which does them and sends the changed show back. Sent ~10 s.
+    private var seatRequestAt: (req: [String], at: Date)?
+    var activeSeatRequest: [String]? {
+        guard let r = seatRequestAt, Date().timeIntervalSince(r.at) < 10 else { return nil }
+        return r.req
+    }
+    func askMasterSeat(_ op: String, seat: String = "", arg: String = "", what: String) {
+        guard follower?.masterAlive == true else { notify(L("マスターが見つからないので頼めません", "Cannot ask: no master is heard")); return }
+        seatRequestAt = ([String(UUID().uuidString.prefix(8)).lowercased(), op, seat, arg], Date())
+        notify(L("マスターに頼みました: \(what)（マスターが新しい版のときに効きます）", "Asked the master: \(what) (works when the master is this version)"), seconds: 4)
+    }
+    private var takenSeatReqs: [String: String] = [:]
+    func followSeatRequests(_ ps: [Master.Peer]) {
+        for p in ps {
+            guard let r = p.seatReq, r.count == 4 else { takenSeatReqs[p.name] = nil; continue }
+            guard takenSeatReqs[p.name] != r[0] else { continue }
+            takenSeatReqs[p.name] = r[0]
+            let st = show.seats.first(where: { $0.name == r[2] })
+            switch r[1] {
+            case "add": addSeat()
+            case "dup": if let st { duplicateSeat(st.id) }
+            case "ren": if let st { renameSeat(st.id, r[3]) }
+            case "del": if let st { deleteSeat(st.id, confirmed: true) }
+            default: break
+            }
+        }
+    }
+    /// Master: a follower asked to move a machine; take each new request once (the later one wins).
+    private var takenMoves: [String: [String]] = [:]
+    func followMoveRequests(_ ps: [Master.Peer]) {
+        for p in ps {
+            guard let r = p.moveReq, r.count == 2 else { takenMoves[p.name] = nil; continue }
+            let was = takenMoves[p.name]
+            takenMoves[p.name] = r
+            if was != r, show.seats.contains(where: { $0.name == r[1] }), ps.contains(where: { $0.name == r[0] }) {
+                assignSeat(machine: r[0], seat: r[1])
+            }
+        }
+    }
     func followScreenPicks(_ ps: [Master.Peer]) {
         for p in ps where p.screens == 1 {
             guard let s = p.screen else { continue }
@@ -880,6 +936,7 @@ final class AppModel: ObservableObject {
     }
 
     func addSeat() {
+        guard isMaster else { askMasterSeat("add", what: L("Seat を足す", "add a seat")); return }
         var s = show
         let n = s.newSeatName()
         s.seats.append(Seat(name: n, outputs: [OutputConfig(name: L("Screen 1", "Screen 1"))]))
@@ -890,6 +947,7 @@ final class AppModel: ObservableObject {
     /// A copy of a seat (its outputs and layers), as a start for a similar place.
     func duplicateSeat(_ id: String) {
         guard let st = show.seats.first(where: { $0.id == id }) else { return }
+        guard isMaster else { askMasterSeat("dup", seat: st.name, what: L("Seat「\(st.name)」を複製", "duplicate seat “\(st.name)”")); return }
         var s = show
         var c = st
         c.id = UUID().uuidString
@@ -923,14 +981,16 @@ final class AppModel: ObservableObject {
         let n = name.trimmingCharacters(in: .whitespaces)
         guard !n.isEmpty, let i = show.seats.firstIndex(where: { $0.id == id }), show.seats[i].name != n else { return }
         if show.seats.contains(where: { $0.name == n && $0.id != id }) { notify(L("Seat「\(n)」はもうあります", "There is already a seat “\(n)”")); return }
+        guard isMaster else { askMasterSeat("ren", seat: show.seats[i].name, arg: n, what: L("Seat「\(show.seats[i].name)」を「\(n)」に改名", "rename seat “\(show.seats[i].name)” to “\(n)”")); return }
         show.seats[i].name = n
     }
 
-    func deleteSeat(_ id: String) {
+    func deleteSeat(_ id: String, confirmed: Bool = false) {
         guard show.seats.count > 1, let st = show.seats.first(where: { $0.id == id }) else { return }
-        guard confirm(L("Seat「\(st.name)」を消しますか？", "Delete seat “\(st.name)”?"),
+        guard confirmed || confirm(L("Seat「\(st.name)」を消しますか？", "Delete seat “\(st.name)”?"),
                       L("その Seat の Screen とレイヤーがファイルから消えます（⌘Z で戻せます）。映像は消えません。",
                         "Its screens and layers are removed from the file (⌘Z brings them back). Clips are kept."), ok: L("消す", "Delete"), skip: .seat) else { return }
+        guard isMaster else { askMasterSeat("del", seat: st.name, what: L("Seat「\(st.name)」を消す", "delete seat “\(st.name)”")); return }
         var s = show
         s.seats.removeAll { $0.id == id }
         if id == show.seatID { s.seatID = s.seats[0].id; ShowStore.rememberSeat(s.seatID, for: s) }
@@ -2645,6 +2705,8 @@ final class AppModel: ObservableObject {
                                 self.show.seats.count > 1 ? self.show.seat.name : nil)
                     }
                     f.seatChosen = { [weak self] in self?.seatIsChosen }
+                    f.seatRequest = { [weak self] in self?.activeSeatRequest }
+                    f.moveRequest = { [weak self] in self?.activeMoveRequest }
                     f.onPresence = { [weak self] m in DispatchQueue.main.async { self?.hearPresence(m) } }
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
@@ -3269,7 +3331,7 @@ final class AppModel: ObservableObject {
             let now = hostNow()
             if shape(ps) != shape(peers) || now - peersAt >= 1 { peers = ps; peersAt = now }
         }
-        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps) }
+        if master != nil && !ps.isEmpty { learned("synced"); autoSeatPeers(ps); followScreenPicks(ps); followLayerPicks(ps); followMoveRequests(ps); followSeatRequests(ps) }
         // The list of machines for the followers' Seat Map and Connected Macs: once a second from the master;
         // a follower forgets the master's list when it has not been renewed for 6 s.
         if let m = master, hostNow() - devicesSentAt >= 1 {

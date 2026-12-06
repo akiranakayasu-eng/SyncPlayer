@@ -309,12 +309,14 @@ struct EditSeatBadge: View {
             } label: {
                 HStack(spacing: 4) {
                     if other { Image(systemName: "pencil") }
-                    Text("Screens: Seat " + model.viewSeatName)
+                    Text(model.show.seats.first(where: { $0.name == model.viewSeatName }).map { model.seatBarTitle($0) } ?? "Seat " + model.viewSeatName)
+                    Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
                 .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
-                .foregroundColor(other ? Color(nsColor: UIColors.seatEditText) : .primary)
+                // Seat-linked UI is green (Akira 2026-12-05), whether this Mac's own seat or another one.
+                .foregroundColor(Color(nsColor: UIColors.seatEditText))
                 .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(other ? Color(nsColor: UIColors.seatEdit) : Color(nsColor: UIColors.button)))
+                .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
             }
             .menuStyle(.borderlessButton).fixedSize()
             .help(other ? L("いま編集している Seat の Screens。押すと別の Seat に切り替え（再生とプロジェクターはこの Mac の Seat のまま）", "Screens of the seat being edited. Click to switch seat (playback and projectors stay on this Mac's seat)")
@@ -561,11 +563,11 @@ struct TopBar: View {
                     .buttonStyle(BlenderButtonStyle())
                     .help(L("プロパティのクリア: ショー全体をクリア。全 Seat・全 Screen の Layer・Slice・設定・音をすべて消す（Footage は残る。⌘Z で戻せる）。この Screen だけではありません", "Clear Properties: clear the whole show: every layer, Slice, setting and sound of ALL seats and screens (Footage stays; ⌘Z undoes). Not just this screen"))
                 Divider().frame(height: 18)
+                EditSeatBadge(model: model)
                 RoleSwitch(isMaster: model.isMaster) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
-                EditSeatBadge(model: model)
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).

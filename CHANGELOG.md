@@ -9,6 +9,12 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased
 
 - **Windows: the title bar follows the colours:** choosing Dark (Settings → Colors) also makes the title bar of the control window, Seat Map and the other windows dark; Light makes it light; System follows Windows' app mode.
+- **Screens list no longer clips:** rows are taller for the small pictures (the list height follows), names and the Display text are cut with … in a narrow window.
+- **Top bar seat pulldown:** "Screens:" is gone; it sits left of the master switch, is green, and shows device names ("Seat A — nakaMBP2024").
+- **Seat edits from a follower:** adding, copying, renaming and deleting seats work on a follower too (ping `rq`): the master, whose show the followers copy, does it and sends the changed show back, so nothing is overwritten. A delete asks for confirmation on the follower. The master must be this version.
+- **Move a machine from a follower's Seat Map:** the ⇄ beside iPhone, iPad, Windows and boxes now also shows on a follower (when the master gives its device list); it asks the master (ping `mv`), which moves the machine through `sa` as before. Needs the master to be this version.
+- **Windows HAP check (#272):** the Windows player's ffmpeg path was checked against HAP, HAP Alpha and HAP Q movies (probe, seek, RGBA frames): it needs no change. A test (`tools/test_hap_ffmpeg.py`) keeps it that way; the window itself on a real PC is still to be checked.
+- **Sync measurement clip (#273):** `tools/make-sync-test.py` makes a clip with a white flash and a 1 kHz beep on the same frame at a fixed interval, to measure the offset between devices by filming them together. See `docs/sync-measure.md`.
 - **Windows: seat menus name their machines (Mac #268):** the seat menu on the Screens row and "Move to Seat" show "Seat「B」 — NAKA-MOUSE"; a seat with no machine says "(free)".
 - **Windows lists iPhones and iPads that say they are here over Bonjour:** a following Windows player asks for `_syncplayer-here._udp` every 2 s (a one-shot mDNS question, answered to its own port) and lists those devices with the machines heard by `h`, as a Mac follower does.
 - **HAP playback (Mac):** HAP, HAP Alpha and HAP Q movies play with the picture kept compressed (BC1 / BC3) all the way to the GPU. Frames are read straight from the movie file and chosen from the playback schedule's time, so there is no player to drift. HAP Q is turned back into colours on the GPU and HAP Alpha's transparency works. No sound; HAP Q Alpha and HAP R are not supported; Windows, iOS and the box do not play HAP yet.
@@ -21,6 +27,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **The master reaches followers on a direct cable (Mac):** besides 255.255.255.255 (which leaves the Mac by the default route only) the master also sends its beacon to the broadcast address of each wired, Wi-Fi and bridge interface, re-read every 5 s, so a follower on an Internet Sharing cable (a Raspberry Pi box) hears it. With `--broadcast` given, only the named addresses are used. Not done for the Windows master.
 - **iOS fetches footage from the master:** with a show received from the master, an iPhone or iPad downloads the movies it does not have (to Documents/footage, continuing after a break, checked by SHA-256) and replaces ones that differ when paused or at the loop start, as a Mac follower does.
 - **iOS shows Slices:** a layer with a Slice shows only that part of the movie on iPhone and iPad, fitted like a movie of its shape and cut by its closed paths (inside shows; invert swaps), as on the Mac. Several layers can show different Slices of one movie. Crop, feather and warp are not on iOS yet.
+- **iOS groundwork:** share the Mac Slice geometry and legacy-compatible Slice types with iOS.
 - **iPhones and iPads find the master by themselves:** every master also announces itself by Bonjour, and sends its beacon straight to iPhones and iPads that ping it (they cannot hear broadcast). The iOS app no longer needs `--to <its IP>` on the master in the same network. The iOS app can now be the master for other iPhones and iPads (Master button: play, pause, jump; it hands out its show and footage like a Mac master). Macs and Windows PCs cannot follow an iOS master yet.
 - **Reopen after a crash (Mac, Setup):** a new switch "Reopen After a Crash (within ~20 s)", off by default and per Mac. It writes a small LaunchAgent that, every 20 s, opens the app if it is not running and did not end on purpose (⌘Q, Q, `kill`, restart and shut down leave a marker; a crash or force quit does not). Turn it off before force-quitting for good.
 - **Documentation:** align the Slice checks and feature map with layer ownership and preserve the expected behaviour for Replace Clip.
@@ -94,6 +101,8 @@ For exhibitions with many Macs.
 ## 未リリース
 
 - **Windows: 窓の上のバーも色に合わせる:** 設定の「操作の窓の色」で「ダーク」を選ぶと、操作の窓・Seat Map などの上のバー（タイトルバー）も暗くなる。「ライト」で明るく、「Windows に合わせる」は Windows のアプリ モードのとおり。
+- **Windows の HAP の確認（#272）:** Windows 版の ffmpeg の道筋（プローブ・シーク・RGBA のコマ）を HAP・HAP Alpha・HAP Q で確かめた。直す所は無かった。`tools/test_hap_ffmpeg.py` で保つ。実機のウィンドウでの再生は未確認。
+- **同期の測定用素材（#273）:** `tools/make-sync-test.py` が、一定の間隔で全面の白 1 コマと同じコマの 1 kHz の「ポン」が出る素材を作る。全機器を一緒に撮って、機器どうしのずれを測る。`docs/sync-measure.md` を参照。
 - **Windows: Seat のメニューに機器名（Mac #268）:** Screens の行の Seat のメニューと「別の Seat へ移す」に「Seat「B」 — NAKA-MOUSE」の形で機器名を出す。だれもいない Seat は「（空き）」。
 - **Windows も Bonjour で名乗る iPhone・iPad を一覧に出す:** フォロワーの Windows 版は 2 秒おきに `_syncplayer-here._udp` を問い合わせ（1 回きりの mDNS の問い。答えは自分のポートに届く）、`h` で聞こえた機器と同じく一覧に出す。Mac のフォロワーと同じ。
 - **HAP の再生（Mac）:** HAP・HAP Alpha・HAP Q の mov を、絵を圧縮したまま（BC1・BC3）GPU に渡して再生する。コマは mov の中から直接読み、どのコマを出すかは再生の予約の時刻から決めるので、プレーヤーのずれが出ない。HAP Q は GPU で色を戻し、HAP Alpha は透明も効く。音は出ない。HAP Q Alpha・HAP R は未対応。Windows・iOS・箱は未対応。
@@ -105,6 +114,7 @@ For exhibitions with many Macs.
 
 - **iOS がマスターから素材を取る:** マスターから受け取ったショーなら、iPhone・iPad は持っていない映像を取ってくる（Documents/footage へ。途中から続き、SHA-256 で確かめる）。中身の違う映像は、止めているときかループの頭で入れ替える。Mac のフォロワーと同じ。
 - **iOS で Slice を表示:** Slice を持つレイヤーは、iPhone・iPad でも映像のその部分だけを出す（その形の映像として画面に合わせ、閉じたパスで切り抜く。内側が見え、反転で入れ替わる。Mac と同じ）。1 つの映像の別々の Slice を複数のレイヤーで出せる。切り取り・ぼかし・ワープは iOS にはまだ無い。
+- **iOS の下準備:** Mac と iOS で Slice の形の計算と旧形式互換の型を共有します。
 - **iPhone・iPad がマスターを自分で見つける:** マスターは Bonjour でも名乗り、ping してきた iPhone・iPad にはビーコンを直接送る（iPhone・iPad はブロードキャストを聞けないため）。同じネットワークなら、マスターに `--to <iPad の IP>` を付けなくてよい。iOS アプリ自身もほかの iPhone・iPad のマスターになれる（Master ボタン: 再生・止める・頭出し。Mac のマスターと同じくショーと素材を配る）。Mac・Windows はまだ iOS のマスターに追従できない。
 - **落ちたら開き直す（Mac、Setup）**: 新しいスイッチ「落ちたら 20 秒ほどで開き直す」（既定は切、Mac ごと）。小さな LaunchAgent が 20 秒おきに、アプリが動いておらず、しかも自分で終わったのでなければ開き直す（⌘Q・Q・`kill`・再起動・シャットダウンは印を残し、クラッシュや強制終了は残さない）。強制終了で止めたいときは先にスイッチを切る。
 - **ドキュメント:** Slice がレイヤーに属し、映像を差し替えても保持される仕様を、チェック項目表と機能地図に反映。

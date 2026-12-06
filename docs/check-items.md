@@ -63,6 +63,7 @@
 | C-12 | 形の輪郭は点の順に依らず反時計回り | `testOutlineWinding` |
 | C-13 | 最初の四隅は縦横比を保って Screen に収まる | `testFitCorners` |
 | C-14 | 四隅の変換と逆変換が合う | `testHomographyRoundTrip` |
+| C-15 | Slice の素材座標・閉じたパスの和集合・反転が Mac 描画と一致する / Shared Slice source coordinates, closed-path union and inversion match Mac rendering | `SliceGeometryTests` |
 
 ### N: 同期・通信（自動）
 
@@ -101,6 +102,7 @@
 | V-2 | どのコマも画面 1 枚分に展開できる。4 つに分けて詰めた mov は、1 つで詰めた mov と同じ中身になる | `testHapFramesUnpackAndChunksAgree` |
 | V-3 | HAP でないファイルは HAP として扱わない。切れたコマ・壊れたコマは読まずに断る | `testNotHapAndDamagedFrames` |
 | V-4 | Snappy: 文字の並びと、自分に重なるコピーを展開できる。入りきらない・途中で切れたデータは断る | `testSnappy` |
+| V-5 | Windows 版が使う ffmpeg の命令（`-ss` つき・RGBA）で、HAP・HAP Alpha・HAP Q が先頭・途中・最後のコマまで取れる | `tools/test_hap_ffmpeg.py`（ffmpeg が無いと飛ぶ） |
 
 ### H: 配る・まとめる（自動）
 
@@ -111,6 +113,12 @@
 | H-3 | 映像の無いショーと 1 MB を超えるショーは配らない | `testPayloadLimits` |
 | H-4 | 素材をまとめる: 映像とマスクを写し、相対パスにし、同名は -2、見つからないものを報告、既にあるフォルダには書かない | `testCollectRun` |
 | H-5 | 同じ映像を 2 回使っても写すのは 1 回 | `testCollectCopiesOnce` |
+
+### M: 同期の測定用素材（自動）
+
+| ID | 守ること | 試験 |
+|---|---|---|
+| M-1 | 白い 1 コマと「ポン」が同じ時刻に、間隔どおりに出る（30・25・60 fps） | `tools/test_make_sync_test.py`（ffmpeg が無いと飛ぶ） |
 
 ### D: ドキュメントと仕様のずれ（自動、`tools/check-docs.py`）
 
@@ -197,7 +205,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-4 (HAP movies), H-1 to H-5 (sharing and Collect Files), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-12 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction), L-1 to L-7 (layer order and folders), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
