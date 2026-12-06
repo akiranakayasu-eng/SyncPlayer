@@ -660,6 +660,7 @@ final class AppModel: ObservableObject {
         var soundChanged = show.seatClips != old.seatClips || show.audioClip != old.audioClip
             || Show.soundClip(of: show.seat) != Show.soundClip(of: old.seat)
             || show.audioVolume != old.audioVolume || show.audioDevice != old.audioDevice
+            || Show.sounds(of: show.seat) != Show.sounds(of: old.seat)
         if show.audioOn != old.audioOn, let a = show.audioOn, a != audioOn, opts.audio == nil { audioOn = a; soundChanged = true }
         if soundChanged { applyAudio() }
         if show.outputs != old.outputs { syncOutputs() }
@@ -2869,8 +2870,7 @@ final class AppModel: ObservableObject {
     }
 
     func applyAudio() {
-        transport.setAudio(clipID: Show.soundClip(of: show.seat), on: audioOn,
-                           volume: show.audioVolume ?? 1, deviceUID: AudioDevices.resolve(show.audioDevice))
+        transport.setSounds(Show.sounds(of: show.seat), on: audioOn)
     }
 
     // The sound controls act on the shown seat (own seat: this Mac plays it; another seat: it is written
@@ -2880,27 +2880,60 @@ final class AppModel: ObservableObject {
     }
     /// The shown seat's sound switch (another seat: its saved value, off when never set).
     var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
-    var viewAudioClip: String { Show.soundClip(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) ?? "" }
+    /// The sounds of the shown seat (its own, or another seat's).
+    var viewSounds: [SeatSound] { Show.sounds(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) }
+    var viewAudioClip: String { viewSounds.first?.clip ?? "" }
     /// The clips the sound menu offers: those on the shown seat's layers.
     var viewAudioChoices: [Clip] {
         let ids = Show.layerClipIDs(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat)
         return ids.compactMap { id in show.clips.first { $0.id == id } }
     }
-    var viewAudioVolume: Double { (viewSeatIndex.map { show.seats[$0].audioVolume } ?? show.audioVolume) ?? 1 }
-    var viewAudioDevice: String? { viewSeatIndex.map { show.seats[$0].audioDevice } ?? show.audioDevice }
+    var viewAudioVolume: Double { viewSounds.first?.level ?? 1 }
+    var viewAudioDevice: String? { viewSounds.first?.device }
 
+    /// Change the shown seat's list of sounds. The first row is also written to the single-sound fields (older versions).
+    func editSounds(_ f: (inout [SeatSound]) -> Void) {
+        guard let i = viewSeatIndex ?? show.seats.firstIndex(where: { $0.id == show.seatID }) else { return }
+        var list = Show.sounds(of: show.seats[i])
+        f(&list)
+        list = SeatSound.cleaned(list)
+        var s = show
+        s.seats[i].sounds = list
+        s.seats[i].audioClip = list.first?.clip
+        s.seats[i].audioVolume = list.first?.volume
+        s.seats[i].audioDevice = list.first?.device
+        show = s
+        if viewSeatIndex == nil { applyAudio() }
+    }
+
+    /// Add a sound row: the first movie on the seat's layers that has none yet. Nil when every movie has one.
+    @discardableResult func addSound() -> Bool {
+        let have = Set(viewSounds.map(\.clip))
+        guard let c = viewAudioChoices.first(where: { !have.contains($0.id) }) else { return false }
+        editSounds { $0.append(SeatSound(clip: c.id)) }
+        return true
+    }
+    func removeSound(_ clip: String) { editSounds { $0.removeAll { $0.clip == clip } } }
+    func updateSound(_ clip: String, _ f: (inout SeatSound) -> Void) {
+        editSounds { l in if let k = l.firstIndex(where: { $0.clip == clip }) { f(&l[k]) } }
+    }
+    /// Change which movie a row plays (not one that another row already has).
+    func setSoundClip(_ clip: String, to new: String) {
+        guard new != clip, !viewSounds.contains(where: { $0.clip == new }) else { return }
+        updateSound(clip) { $0.clip = new }
+    }
+
+    // The single-sound controls act on the first row (kept for the keys and the seat-follow tests).
     func setAudioVolume(_ v: Double) {
         let v = min(1, max(0, v))
-        if let i = viewSeatIndex { show.seats[i].audioVolume = v; return }
-        show.audioVolume = v
-        applyAudio()
+        if viewSounds.isEmpty { addSound() }
+        if let c = viewSounds.first?.clip { updateSound(c) { $0.volume = v } }
     }
 
     /// uid nil = the system's default output.
     func setAudioDevice(_ uid: String?) {
-        if let i = viewSeatIndex { show.seats[i].audioDevice = uid; return }
-        show.audioDevice = uid
-        applyAudio()
+        if viewSounds.isEmpty { addSound() }
+        if let c = viewSounds.first?.clip { updateSound(c) { $0.device = uid } }
     }
 
     func setAudio(_ on: Bool) {
@@ -2916,9 +2949,9 @@ final class AppModel: ObservableObject {
     }
 
     func setAudioClip(_ id: String?) {
-        if let i = viewSeatIndex { show.seats[i].audioClip = id; return }
-        show.audioClip = id
-        applyAudio()
+        guard let id else { return }
+        if let first = viewSounds.first?.clip { setSoundClip(first, to: id) }
+        else { editSounds { $0.append(SeatSound(clip: id)) } }
     }
 
     func notify(_ m: String, seconds: Double = 3) {

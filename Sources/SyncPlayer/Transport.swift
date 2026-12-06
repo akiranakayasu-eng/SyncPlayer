@@ -90,6 +90,18 @@ final class Transport {
         }
     }
 
+    /// Several sounds at once: each listed movie plays with its own volume and output (when `on` and not muted); the rest are silent.
+    func setSounds(_ list: [SeatSound], on: Bool) {
+        for (id, n) in nodes {
+            if on, let s = list.first(where: { $0.clip == id }), s.muted != true {
+                n.setMuted(false)
+                n.setOutput(volume: s.level, deviceUID: AudioDevices.resolve(s.device))
+            } else {
+                n.setMuted(true)
+            }
+        }
+    }
+
     func stopAll() {
         for n in nodes.values { n.stop() }
     }

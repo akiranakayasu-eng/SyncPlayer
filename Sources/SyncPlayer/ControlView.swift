@@ -580,15 +580,7 @@ struct TopBar: View {
                     .buttonStyle(BlenderButtonStyle())
                     .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
                     Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
-                    Picker("", selection: Binding(get: { model.viewAudioClip },
-                                                  set: { model.setAudioClip($0) })) {
-                        ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
-                    }
-                    .labelsHidden()
-                    .frame(maxWidth: 160)
-                    .disabled(!model.viewAudioOn)
-                    .help(L("音声のもと: どの映像の音をこの Mac から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this Mac plays (when sound is on)"))
-                    AudioOutputControls(model: model)
+                    AudioSoundsControl(model: model)
                 }
                 .padding(.horizontal, 6).padding(.vertical, 2)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : Color.secondary.opacity(0.35), lineWidth: model.isViewingOtherSeat ? 1.5 : 1))
@@ -2840,33 +2832,97 @@ struct ColumnHeader: View {
 }
 
 
-/// Volume and output device of this Mac's seat (next to the audio source menu).
-struct AudioOutputControls: View {
+/// The seat's sounds: a button (the first movie's name and how many more) that opens the list.
+struct AudioSoundsControl: View {
+    @ObservedObject var model: AppModel
+    @State private var open = false
+
+    private var summary: String {
+        let list = model.viewSounds
+        guard let f = list.first, let c = model.show.clips.first(where: { $0.id == f.clip }) else { return L("音なし", "No sound") }
+        return list.count > 1 ? "\(c.name) +\(list.count - 1)" : c.name
+    }
+
+    var body: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "waveform")
+                Text(summary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .leading)
+                Image(systemName: "chevron.down").font(.caption2)
+            }
+        }
+        .buttonStyle(BlenderButtonStyle())
+        .popover(isPresented: $open, arrowEdge: .bottom) { AudioSoundsList(model: model) }
+        .help(L("音声: 鳴らす映像の音を選び、映像ごとに音量・出力先・ミュートを決める。押すと一覧が開く", "Audio: choose the movies whose sound plays and set volume, output and mute for each. Press to open the list"))
+    }
+}
+
+/// One row per sound: mute, movie, volume, output device, remove. "Add a sound" adds a row.
+struct AudioSoundsList: View {
     @ObservedObject var model: AppModel
     @State private var devices: [AudioDevices.Device] = []
 
+    private func deviceName(_ uid: String?) -> String {
+        guard let uid else { return L("システムの出力", "System output") }
+        return devices.first { $0.id == uid }?.name ?? L("（この Mac に無い出力）", "(not on this Mac)")
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
-            Slider(value: Binding(get: { model.viewAudioVolume }, set: { model.setAudioVolume($0) }), in: 0...1)
-                .frame(width: 70)
-                .disabled(!model.viewAudioOn)
-                .help(L("音量（この Mac の Seat）", "Volume (this Mac's seat)"))
+        VStack(alignment: .leading, spacing: 8) {
+            Text(model.isViewingOtherSeat ? L("音声（Seat \(model.viewSeatName)）", "Audio (Seat \(model.viewSeatName))") : L("音声", "Audio")).font(.caption.bold())
+            if model.viewSounds.isEmpty {
+                Text(L("音がありません。「音を足す」で映像を選ぶ", "No sound yet. Add one to pick a movie")).font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(model.viewSounds) { s in row(s) }
+            HStack {
+                Button { model.addSound() } label: { Label(L("音を足す", "Add a sound"), systemImage: "plus") }
+                    .disabled(model.viewAudioChoices.allSatisfy { c in model.viewSounds.contains { $0.clip == c.id } })
+                    .help(L("このSeat の Layer にある映像のうち、まだ音の行が無いものを足す", "Adds a movie on this seat's layers that has no sound row yet"))
+                Spacer()
+            }
+            Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
+                .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(12)
+        .frame(width: 520)
+        .onAppear { devices = AudioDevices.outputs() }
+    }
+
+    private func row(_ s: SeatSound) -> some View {
+        HStack(spacing: 6) {
+            Button { model.updateSound(s.clip) { $0.muted = ($0.muted == true) ? nil : true } } label: {
+                Image(systemName: s.muted == true ? "speaker.slash" : "speaker.wave.2.fill").frame(width: 18)
+            }
+            .buttonStyle(BlenderButtonStyle())
+            .help(s.muted == true ? L("この音は消音中。押すと出す", "This sound is muted. Press to play it") : L("押すとこの音だけ消す", "Press to mute this sound only"))
+            Picker("", selection: Binding(get: { s.clip }, set: { model.setSoundClip(s.clip, to: $0) })) {
+                ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
+            }
+            .labelsHidden()
+            .frame(width: 140)
+            Slider(value: Binding(get: { s.level }, set: { v in model.updateSound(s.clip) { $0.volume = v } }), in: 0...1)
+                .frame(width: 90)
+                .help(L("この音の音量", "Volume of this sound"))
+            Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
             Menu {
-                Button { model.setAudioDevice(nil) } label: {
-                    Label(L("システムの出力", "System output"), systemImage: model.viewAudioDevice == nil ? "checkmark" : "speaker")
+                Button { model.updateSound(s.clip) { $0.device = nil } } label: {
+                    Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
                 }
                 Divider()
                 ForEach(devices) { d in
-                    Button { model.setAudioDevice(d.id) } label: {
-                        Label(d.name, systemImage: model.viewAudioDevice == d.id ? "checkmark" : "speaker")
+                    Button { model.updateSound(s.clip) { $0.device = d.id } } label: {
+                        Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
                     }
                 }
-            } label: { Image(systemName: "hifispeaker") }
+            } label: {
+                Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
+            }
             .menuStyle(.borderlessButton)
-            .frame(width: 30)
-            .disabled(!model.viewAudioOn)
-            .onAppear { devices = AudioDevices.outputs() }
-            .help(L("音の出力先（スピーカー・HDMI・Bluetooth など）。一覧はこの画面を開いたときのもの", "Sound output (speakers, HDMI, Bluetooth...). The list is from when this window opened"))
+            .frame(width: 120)
+            .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
+            Button { model.removeSound(s.clip) } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.plain)
+                .help(L("この音の行を消す", "Remove this sound"))
         }
     }
 }

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Unreleased
 
+- **Several sounds per seat (Mac):** the top bar's "Audio" opens a list of sound rows. Each row sets its own movie, volume, output device and mute (e.g. sound A at 80% to speaker 1, sound B at 50% to speaker 2); "Add a sound" and − change the rows. Only movies on the seat's layers play. The list is saved with the seat and travels with the show (the first row is also written to the old single-sound fields for older versions). Devices are per machine, so a PC without that output uses its default. Windows, iOS and the box still play one sound.
 - **Text on the orange selection:** the "can't open" mark, the layer-number badge and the Display text of a selected Screen row use the dark selection text colour instead of red, white or grey.
 - **Text fields in selected rows and panels:** every field you type a name or number in (Screen, Seat, loop, time, port, slider values) now uses the system text colour on the system text background, so it reads on the orange selected row and in Light and Dark.
 - **Windows: the video windows' title bar follows the colours too:** with Dark chosen, a video window that is not full screen also gets a dark title bar (Windows 0.3.1 darkened only the control windows).
@@ -111,6 +112,7 @@ For exhibitions with many Macs.
 
 ## 未リリース
 
+- **音声を複数に（Mac）:** 上のバーの「音声」を押すと、音の行の一覧が開く。行ごとに映像・音量・出力先・ミュートを決められ（例: 音 A はスピーカー 1 に 80%、音 B はスピーカー 2 に 50%）、「音を足す」と − で増減する。音が出るのは、その Seat の Layer にある映像だけ。一覧は Seat の保存に入り、ショーと一緒にほかの機器へ届く（古い版のために、最初の行は従来の項目にも書く）。出力先は機器ごとの ID なので、その機器が無い PC では標準の出力になる。Windows・iOS・箱はまだ 1 つの音だけ。
 - **Windows: 映像の窓の上のバーも色に合わせる:** 「ダーク」のとき、全画面でない映像の窓の上のバーも暗くなる（Windows 0.3.1 は操作の窓などだけだった）。
 
 ## v0.4.1（2026-12-06）

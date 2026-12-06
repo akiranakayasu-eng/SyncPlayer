@@ -201,6 +201,10 @@ struct Seat: Codable, Equatable, Identifiable {
     /// Where this seat's sound goes: the unique ID of an audio output device on the machine (nil =
     /// the system's default output). Names are per machine; a machine without that device uses its default.
     var audioDevice: String?
+    /// The sounds this seat plays, one row per movie, each with its own volume, output and mute (added 0.4.2).
+    /// nil = not set: the single sound above. Once set, the first row is also written to audioClip /
+    /// audioVolume / audioDevice so older versions still play it. A row whose movie is on none of the seat's layers is not played.
+    var sounds: [SeatSound]?
 
     init(name: String, outputs: [OutputConfig] = [], audioClip: String? = nil, audioOn: Bool? = nil,
          audioVolume: Double? = nil, audioDevice: String? = nil) {
@@ -221,6 +225,34 @@ struct Seat: Codable, Equatable, Identifiable {
         audioOn = try c.decodeIfPresent(Bool.self, forKey: .audioOn)
         audioVolume = (try c.decodeIfPresent(Double.self, forKey: .audioVolume)).map { min(1, max(0, $0)) }
         audioDevice = try c.decodeIfPresent(String.self, forKey: .audioDevice)
+        sounds = (try c.decodeIfPresent([SeatSound].self, forKey: .sounds)).map(SeatSound.cleaned)
+    }
+}
+
+/// One sound a seat plays: a movie's sound with its own volume (0...1, nil = 1), output device (the
+/// CoreAudio unique ID on the machine, nil = the system's default) and mute.
+struct SeatSound: Codable, Equatable, Identifiable {
+    var clip: String
+    var volume: Double?
+    var device: String?
+    var muted: Bool?
+    var id: String { clip }
+    var level: Double { volume ?? 1 }
+
+    init(clip: String, volume: Double? = nil, device: String? = nil, muted: Bool? = nil) {
+        self.clip = clip; self.volume = volume; self.device = device; self.muted = muted
+    }
+
+    /// A saved list made safe: no empty movie ids, one row per movie (the first wins), volumes inside 0...1.
+    static func cleaned(_ list: [SeatSound]) -> [SeatSound] {
+        var seen = Set<String>(), out: [SeatSound] = []
+        for var s in list where !s.clip.isEmpty && seen.insert(s.clip).inserted {
+            s.volume = s.volume.map { min(1, max(0, $0)) }
+            if s.device?.isEmpty == true { s.device = nil }
+            if s.muted == false { s.muted = nil }
+            out.append(s)
+        }
+        return out
     }
 }
 
@@ -293,6 +325,15 @@ struct Show: Codable, Equatable {
         let ids = layerClipIDs(of: seat)
         if let a = seat.audioClip, ids.contains(a) { return a }
         return ids.first
+    }
+    /// The sounds a seat plays: its list, limited to movies on its layers; before a list was set, the one chosen sound.
+    static func sounds(of seat: Seat) -> [SeatSound] {
+        guard let list = seat.sounds else {
+            guard let c = soundClip(of: seat) else { return [] }
+            return [SeatSound(clip: c, volume: seat.audioVolume, device: seat.audioDevice)]
+        }
+        let ids = Set(layerClipIDs(of: seat))
+        return list.filter { ids.contains($0.clip) }
     }
     /// Clips on a seat's layers, in order, without repeats.
     static func layerClipIDs(of seat: Seat) -> [String] {

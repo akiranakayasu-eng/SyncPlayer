@@ -609,6 +609,49 @@ final class EditOtherSeatTests: XCTestCase {
         XCTAssertEqual(m.viewAudioChoices.map(\.id), Show.layerClipIDs(of: m.show.seats[1]))
     }
 
+    // E-11 Several sounds: one row per movie, each with its own volume / output / mute; only movies on the seat's layers play;
+    // the first row is also written to the single-sound fields (older versions).
+    func testSeveralSounds() throws {
+        let m = model()
+        let ids = Show.layerClipIDs(of: m.show.seat)
+        XCTAssertGreaterThanOrEqual(ids.count, 2)
+        XCTAssertEqual(m.viewSounds.map(\.clip), [ids[0]], "before a list: the one chosen sound")
+        XCTAssertTrue(m.addSound())
+        XCTAssertEqual(m.viewSounds.map(\.clip), [ids[0], ids[1]])
+        m.updateSound(ids[0]) { $0.volume = 0.8; $0.device = "spk-1" }
+        m.updateSound(ids[1]) { $0.volume = 0.5; $0.device = "spk-2"; $0.muted = true }
+        XCTAssertEqual(m.viewSounds.map(\.level), [0.8, 0.5])
+        XCTAssertEqual(m.viewSounds.map(\.device), ["spk-1", "spk-2"])
+        XCTAssertEqual(m.viewSounds.map { $0.muted == true }, [false, true])
+        let a = m.show.seats[0]
+        XCTAssertEqual([a.audioClip, a.audioDevice], [ids[0], "spk-1"])
+        XCTAssertEqual(a.audioVolume, 0.8)
+        m.setSoundClip(ids[1], to: ids[0])   // the other row already has it: nothing changes
+        XCTAssertEqual(m.viewSounds.map(\.clip), [ids[0], ids[1]])
+        m.removeSound(ids[0])
+        XCTAssertEqual(m.viewSounds.map(\.clip), [ids[1]])
+        XCTAssertEqual(m.show.seats[0].audioClip, ids[1], "the first row is mirrored")
+        m.removeSound(ids[1])
+        XCTAssertEqual(m.viewSounds, [], "an empty list is no sound, not the first movie")
+        // Only movies on the seat's layers play.
+        var seat = m.show.seat
+        seat.sounds = [SeatSound(clip: ids[0]), SeatSound(clip: "not-on-a-layer")]
+        XCTAssertEqual(Show.sounds(of: seat).map(\.clip), [ids[0]])
+    }
+
+    // E-12 The list of sounds is saved and read back; a bad list is made safe; a seat without one reads as "not set".
+    func testSoundsAreSaved() throws {
+        var seat = Seat(name: "A")
+        seat.sounds = [SeatSound(clip: "c1", volume: 0.25, device: "dev", muted: true), SeatSound(clip: "c2")]
+        let back = try JSONDecoder().decode(Seat.self, from: JSONEncoder().encode(seat))
+        XCTAssertEqual(back.sounds, seat.sounds)
+        let bad = SeatSound.cleaned([SeatSound(clip: "c1", volume: 7), SeatSound(clip: "c1", volume: 0.1), SeatSound(clip: ""),
+                                     SeatSound(clip: "c2", volume: -1, device: "", muted: false)])
+        XCTAssertEqual(bad, [SeatSound(clip: "c1", volume: 1), SeatSound(clip: "c2", volume: 0)])
+        let old = try JSONDecoder().decode(Seat.self, from: Data(#"{"name":"A","audioClip":"c1"}"#.utf8))
+        XCTAssertNil(old.sounds)
+    }
+
     // E-8 A Pi box that names no seat goes to a free seat; a box already alone in its seat stays.
     func testBoxWithoutSeatGoesToFreeSeat() {
         let m = model()
