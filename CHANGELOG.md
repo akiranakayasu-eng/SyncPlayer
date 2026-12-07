@@ -37,6 +37,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Clearer full-screen button (Mac):** outward arrows in an outlined box = not full screen; inward arrows in a filled box = full screen now; the Screens title's all-screens one is half-filled when only some are. Tooltips say what pressing does. 全画面ボタンを矢印の形と塗りで分かりやすく（外向き＝まだ／内向き＝全画面中）。
 - **Display is chosen in each Screen row (Mac):** the "Display N ▾" in a row is a pulldown; the Name / Display / Fullscreen box under the list is gone (rename by double-click in the row). 各 Screen の行の「Display N ▾」で出す Display を選ぶ。リスト下の Name / Display / Fullscreen の欄は廃止。
 - **Screens title is only "Screens" and the all-screens full-screen button (Mac):** the Seat name, the Seat Map button and the device names are gone from it; Seat things are done in the Seat Map (the orange band still has "Back to Seat" while another seat is edited). Screens 見出しは「Screens」と全 Screen 用の全画面ボタンだけ。Seat 名・Seat Map ボタン・機器名は外した。
+- **Drag a Screen between Seats in the Seat Map (Mac):** drag a Screen tab (S1, S2…) onto another Seat's card to move it there (hold Option to copy); the target card is highlighted while you drag. A follower asks the master. Seat Map で Screen の札（S1 など）をほかの Seat のカードへドラッグして移す（Option で複製）。
 
 ### v0.5.3 (2026-12-07)
 

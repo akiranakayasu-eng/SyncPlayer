@@ -20,6 +20,8 @@ struct SeatMapView: View {
     @State private var renameText = ""
     /// The row selected in the list (highlighted); the right-click menu works on the row clicked.
     @State private var selectedSeat: String?
+    /// The seat card a dragged Screen is over (highlighted as a place to drop).
+    @State private var dropSeat: String?
     /// The list's column widths ("w0,w1,…"; 0 or empty = as wide as its words), set by dragging the
     /// line between the column names; double-click the line to put one back (Akira 2026-12-04).
     @AppStorage("ui.seatMap.cols") private var colSpec = ""
@@ -309,6 +311,21 @@ struct SeatMapView: View {
             .disabled(model.show.seats.count < 2)
     }
 
+    /// A Screen dragged onto a seat's card: moved there (Option held: a copy stays in the old seat too). The master does it
+    /// at once; a follower asks the master like the menu does (the same functions).
+    private func dropScreens(_ items: [String], onto seat: Seat) -> Bool {
+        let ids = items.compactMap { $0.hasPrefix("screen:") ? String($0.dropFirst(7)) : nil }
+        guard !ids.isEmpty else { return false }
+        let copy = NSEvent.modifierFlags.contains(.option)
+        var did = false
+        for id in ids {
+            guard let from = model.show.seats.first(where: { $0.outputs.contains { $0.id == id } }), from.id != seat.id else { continue }
+            if copy { model.duplicateOutput(id, toSeat: seat.id) } else { model.moveOutput(id, toSeat: seat.id) }
+            did = true
+        }
+        return did
+    }
+
     private func card(index: Int, seat: Seat, devs: [Device]) -> some View {
         let master = devs.contains { $0.master }
         let issue = devs.contains { $0.issue != nil }
@@ -388,7 +405,14 @@ struct SeatMapView: View {
             RoundedRectangle(cornerRadius: 8)
                 .strokeBorder(edge, style: StrokeStyle(lineWidth: master || issue ? 2 : 1, dash: empty && (model.isMaster || model.masterDevices != nil) ? [5, 4] : []))
         )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .strokeBorder(Color(nsColor: UIColors.seatEdit), lineWidth: 3)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: UIColors.seatEdit).opacity(0.12)))
+                .opacity(dropSeat == seat.id ? 1 : 0)
+        )
         .clipShape(RoundedRectangle(cornerRadius: 8))
+        .dropDestination(for: String.self) { items, _ in dropScreens(items, onto: seat) } isTargeted: { dropSeat = $0 ? seat.id : (dropSeat == seat.id ? nil : dropSeat) }
         .contextMenu { seatMenu(seat) }
     }
 
@@ -407,7 +431,12 @@ struct SeatMapView: View {
                 }
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .frame(maxWidth: 70)
-                .help(o.name)
+                .draggable("screen:" + o.id) {
+                    Text(o.name).font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
+                        .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                }
+                .help(o.name + "\n" + L("ほかの Seat のカードへドラッグすると、その Seat へ移す（Option を押しながら落とすと複製）", "Drag onto another seat's card to move it there (hold Option while dropping to copy)"))
             }
             if seat.outputs.count > 6 { Text("+\(seat.outputs.count - 6)").font(.caption2).foregroundColor(.secondary) }
         }
