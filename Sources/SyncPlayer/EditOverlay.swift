@@ -234,8 +234,15 @@ final class EditOverlay: NSView {
         switch mode {
         case .none: return []
         case .corners:
-            let c = (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
-            return isFrame ? c + (0..<4).map { (c[$0] + c[($0 + 1) % 4]) / 2 } : c
+            var c: [SIMD2<Double>] = []
+            for k in 0..<4 { c.append(P.map(SIMD2<Double>(q[k * 2], q[k * 2 + 1]))) }
+            guard isFrame else { return c }
+            var out = c
+            for k in 0..<4 {
+                let a: SIMD2<Double> = c[k], b: SIMD2<Double> = c[(k + 1) % 4]
+                out.append((a + b) / 2)
+            }
+            return out
         case .bezier:
             let H = Warp.Homography(q), m = s.meshOffsets
             var out: [SIMD2<Double>] = []
