@@ -2246,9 +2246,9 @@ def merged(args, cfg: dict) -> dict:
         "movie": pick("movie", args.movie),
         "sequence": [x for x in (args.sequence.split(",") if args.sequence else cfg.get("sequence", [])) if x],
         "role": role,
-        "sync": (args.sync if args.sync is not None else cfg.get("sync", True) is not False)
+        "sync": (args.sync if args.sync is not None else cfg.get("sync", False) is True)
                 and bool(args.passphrase or cfg.get("passphrase")),     # Sync needs the room's passphrase (protocol 2)
-        "syncWanted": args.sync if args.sync is not None else cfg.get("sync", True) is not False,
+        "syncWanted": args.sync if args.sync is not None else cfg.get("sync", False) is True,
         "passphrase": args.passphrase or cfg.get("passphrase") or None,
         "name": pick("name", args.name, socket.gethostname()),
         "broadcast": pick("broadcast", args.broadcast, DEFAULT_BROADCAST),
