@@ -1273,54 +1273,63 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     if let Some((true, mut pick, mut armed)) = ui.data(|d| d.get_temp::<(bool, bool, bool)>(id)) {
         let (mut open, mut close) = (true, false);
         egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).default_width(460.0).max_width(460.0).open(&mut open).show(ui.ctx(), |ui| {
-            let has_pass = crate::passphrase::exists();
-            ui.label(RichText::new(l(p, "今の状態", "Current state")).strong());
-            ui.colored_label(if v.sync_live && v.others_seen > 0 { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
-            if v.sync_live { ui.add(egui::Label::new(RichText::new(sync_network_note(p)).small().color(weak(ui))).wrap()); }
-            ui.separator();
-            ui.label(RichText::new(l(p, "変える", "Change")).strong());
-            ui.horizontal(|ui| {
-                // A slide switch: No-Sync on the left, Sync on the right (click or drag); the chosen side is a solid blue track.
-                let accent = egui::Color32::from_rgb(0, 95, 215);
-                ui.label(if pick { RichText::new("No-Sync").color(weak(ui)) } else { RichText::new("No-Sync").strong() });
-                let (rect, resp) = ui.allocate_exact_size(egui::vec2(68.0, 34.0), egui::Sense::click_and_drag());
-                if resp.clicked() { pick = !pick; armed = false; }
-                else if resp.dragged() {
-                    let x = resp.interact_pointer_pos().map(|q| q.x).unwrap_or(rect.center().x);
-                    let want = x > rect.center().x;
-                    if want != pick { pick = want; armed = false; }
-                }
-                ui.painter().rect_filled(rect, 17.0, if pick { accent } else { egui::Color32::from_gray(110) });
-                let cx = if pick { rect.right() - 17.0 } else { rect.left() + 17.0 };
-                ui.painter().circle_filled(egui::pos2(cx, rect.center().y), 14.0, egui::Color32::WHITE);
-                ui.label(if pick { RichText::new("Sync").strong() } else { RichText::new("Sync").color(weak(ui)) });
-            });
-            ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
-                "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
-            ui.add_space(4.0);
-            if pick == v.sync_live {
-                ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
-            } else if !armed {
-                if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
-            } else {
-                ui.colored_label(egui::Color32::from_rgb(230, 150, 40), if pick {
-                    l(p, "Sync に変えます。この PC は同じネットワークの機器と自動でつながり、マスターの命令・素材・設定を受け付けます。共有ネットワークでは No-Sync のままに。",
-                        "Switch to Sync? This PC will connect to machines on the same network by itself and accept the master's commands, footage and settings. On shared networks stay on No-Sync.")
-                } else {
-                    l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
-                });
-                ui.horizontal(|ui| {
-                    if ui.button(if pick { l(p, "Sync にする", "Switch to Sync") } else { l(p, "No-Sync にする", "Switch to No-Sync") }).clicked() {
-                        out.push(Action::SetSync(pick)); close = true;
-                    }
-                    if ui.button(l(p, "やめる", "Cancel")).clicked() { armed = false; }
-                });
-            }
-            ui.separator();
-            passphrase_part(ui, p, has_pass, out);
+            close = sync_body(ui, v, p, out, &mut pick, &mut armed);
         });
         ui.data_mut(|d| if open && !close { d.insert_temp(id, (true, pick, armed)) } else { d.insert_temp(id, (false, pick, false)) });
     }
+}
+
+/// What Sync Settings holds: the state now, the switch, and the room's passphrase. Shown in its own window
+/// (Sync ▸ Sync Settings…) and as the Sync pane of Settings (Mac #398). `pick`/`armed`: the switch and whether
+/// the change waits for its second press. True: the change was made.
+pub fn sync_body(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>, pick: &mut bool, armed: &mut bool) -> bool {
+    let mut close = false;
+    let has_pass = crate::passphrase::exists();
+    ui.label(RichText::new(l(p, "今の状態", "Current state")).strong());
+    ui.colored_label(if v.sync_live && v.others_seen > 0 { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+    if v.sync_live { ui.add(egui::Label::new(RichText::new(sync_network_note(p)).small().color(weak(ui))).wrap()); }
+    ui.separator();
+    ui.label(RichText::new(l(p, "変える", "Change")).strong());
+    ui.horizontal(|ui| {
+        // A slide switch: No-Sync on the left, Sync on the right (click or drag); the chosen side is a solid blue track.
+        let accent = egui::Color32::from_rgb(0, 95, 215);
+        ui.label(if *pick { RichText::new("No-Sync").color(weak(ui)) } else { RichText::new("No-Sync").strong() });
+        let (rect, resp) = ui.allocate_exact_size(egui::vec2(68.0, 34.0), egui::Sense::click_and_drag());
+        if resp.clicked() { *pick = !*pick; *armed = false; }
+        else if resp.dragged() {
+            let x = resp.interact_pointer_pos().map(|q| q.x).unwrap_or(rect.center().x);
+            let want = x > rect.center().x;
+            if want != *pick { *pick = want; *armed = false; }
+        }
+        ui.painter().rect_filled(rect, 17.0, if *pick { accent } else { egui::Color32::from_gray(110) });
+        let cx = if *pick { rect.right() - 17.0 } else { rect.left() + 17.0 };
+        ui.painter().circle_filled(egui::pos2(cx, rect.center().y), 14.0, egui::Color32::WHITE);
+        ui.label(if *pick { RichText::new("Sync").strong() } else { RichText::new("Sync").color(weak(ui)) });
+    });
+    ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
+        "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
+    ui.add_space(4.0);
+    if *pick == v.sync_live {
+        ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
+    } else if !*armed {
+        if ui.button(l(p, "変更する…", "Change…")).clicked() { *armed = true; }
+    } else {
+        ui.colored_label(egui::Color32::from_rgb(230, 150, 40), if *pick {
+            l(p, "Sync に変えます。この PC は同じネットワークの機器と自動でつながり、マスターの命令・素材・設定を受け付けます。共有ネットワークでは No-Sync のままに。",
+                "Switch to Sync? This PC will connect to machines on the same network by itself and accept the master's commands, footage and settings. On shared networks stay on No-Sync.")
+        } else {
+            l(p, "No-Sync に変えます。この PC はほかの機器とのつながりを切り、この PC だけで再生します。", "Switch to No-Sync? This PC drops its connection to other devices and plays alone.")
+        });
+        ui.horizontal(|ui| {
+            if ui.button(if *pick { l(p, "Sync にする", "Switch to Sync") } else { l(p, "No-Sync にする", "Switch to No-Sync") }).clicked() {
+                out.push(Action::SetSync(*pick)); close = true;
+            }
+            if ui.button(l(p, "やめる", "Cancel")).clicked() { *armed = false; }
+        });
+    }
+    ui.separator();
+    passphrase_part(ui, p, has_pass, out);
+    close
 }
 
 /// Opens the Sync Settings window. The switch starts where Sync is now (a launch with --sync on is Sync even when the kept choice is No-Sync;

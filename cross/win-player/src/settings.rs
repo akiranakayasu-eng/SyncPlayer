@@ -134,39 +134,76 @@ pub fn question(root: &mut Ui, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
 
 // ---- the Settings window
 
-pub fn draw(root: &mut Ui, p: &mut Prefs) {
+/// The panes of Settings, in the sidebar's order (Mac #398; the Mac's Control pane is for its remote control,
+/// which Windows does not have).
+pub const PANES: [&str; 4] = ["Appearance", "Playing", "Confirmations", "Sync"];
+
+/// The Settings window laid out sideways as the Mac's (Akira 2026-12-07 「縦長なので、横型にして」): the panes on
+/// the left, the chosen one on the right, scrolled inside the window when it is long. Headings are English; a long
+/// note is one short line with the rest in its tooltip. `v`: the player now (for Sync), `out`: what was asked.
+pub fn draw(root: &mut Ui, p: &mut Prefs, v: &crate::panels::View, out: &mut Vec<crate::panels::Action>) {
     let t = theme::theme(root.visuals().dark_mode);
     let ja = p.japanese;
     let l = |a: &'static str, b: &'static str| if ja { a } else { b };
+    let pane_id = egui::Id::new("settings pane");
+    let mut pane = root.data(|d| d.get_temp::<usize>(pane_id)).unwrap_or(0).min(PANES.len() - 1);
     root.painter().rect_filled(root.max_rect(), 0.0, t.panel);
-    egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(16))).show(root, |ui| {
-        let head = |ui: &mut Ui, words: &str| { ui.add_space(6.0); ui.label(RichText::new(words).strong()); };
-        head(ui, l("見た目", "Appearance"));
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l("操作の窓の色", "Colors")).color(t.weak));
-            for (k, name) in [l("Windows に合わせる", "System"), l("ライト", "Light"), l("ダーク", "Dark")].into_iter().enumerate() {
-                if crate::panels::tab_button(ui, p.theme == k as u8, name).clicked() { p.theme = k as u8; }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Language / 言語").color(t.weak));
-            if crate::panels::tab_button(ui, p.japanese, "日本語").clicked() { p.japanese = true; }
-            if crate::panels::tab_button(ui, !p.japanese, "English").clicked() { p.japanese = false; }
-        });
-        head(ui, l("再生中", "While Playing"));
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(l("操作の窓を休ませる", "Rest the control window")).color(t.weak));
-            for (s, name) in [(10u16, l("10 秒さわらないと", "After 10 s")), (60, l("1 分さわらないと", "After 1 min")), (0, l("休ませない", "Never"))] {
-                if crate::panels::tab_button(ui, p.rest_after == s, name).clicked() { p.rest_after = s; }
-            }
-        });
-        ui.label(RichText::new(l("再生中に操作の窓を使っていないと、プレビューを止め、文字の更新を 1 秒に 1 回にします（Screen の映像は止まりません）。マウスかキーで戻ります。",
-            "While playing and unused, the preview stops and the words update once a second (the screens keep playing). The mouse or a key wakes it.")).small().color(t.weak));
-        head(ui, l("確かめの窓（消してもどれも Ctrl+Z で戻せます）", "Ask before (deletions can be undone with Ctrl+Z either way)"));
-        for kind in ConfirmKind::ALL {
-            let mut on = kind.asked(p);
-            if ui.checkbox(&mut on, kind.label(ja)).changed() { kind.set_asked(p, on); }
+    egui::SidePanel::left("settings side").resizable(false).exact_width(160.0)
+        .frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10))).show_inside(root, |ui| {
+        for (k, name) in PANES.iter().enumerate() {
+            let r = ui.add_sized([ui.available_width(), 28.0], egui::Button::selectable(pane == k, RichText::new(*name).strong()));
+            if r.clicked() { pane = k; }
         }
+    });
+    root.data_mut(|d| d.insert_temp(pane_id, pane));
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(16))).show_inside(root, |ui| {
+        ui.label(RichText::new(PANES[pane]).heading().strong());
+        ui.add_space(8.0);
+        egui::ScrollArea::vertical().id_salt(("settings body", pane)).auto_shrink(false).show(ui, |ui| match pane {
+            0 => {
+                egui::Grid::new("appearance").num_columns(2).spacing([12.0, 10.0]).show(ui, |ui| {
+                    ui.label(RichText::new(l("操作の窓の色", "Colors")).color(t.weak));
+                    ui.horizontal_wrapped(|ui| {
+                        for (k, name) in [l("Windows に合わせる", "System"), l("ライト", "Light"), l("ダーク", "Dark")].into_iter().enumerate() {
+                            if crate::panels::tab_button(ui, p.theme == k as u8, name).clicked() { p.theme = k as u8; }
+                        }
+                    });
+                    ui.end_row();
+                    ui.label(RichText::new("Language / 言語").color(t.weak));
+                    ui.horizontal(|ui| {
+                        if crate::panels::tab_button(ui, p.japanese, "日本語").clicked() { p.japanese = true; }
+                        if crate::panels::tab_button(ui, !p.japanese, "English").clicked() { p.japanese = false; }
+                    });
+                    ui.end_row();
+                });
+            }
+            1 => {
+                ui.label(RichText::new(l("操作の窓を休ませる", "Rest the control window")).color(t.weak));
+                ui.horizontal_wrapped(|ui| {
+                    for (s, name) in [(10u16, l("10 秒さわらないと", "After 10 s")), (60, l("1 分さわらないと", "After 1 min")), (0, l("休ませない", "Never"))] {
+                        if crate::panels::tab_button(ui, p.rest_after == s, name).clicked() { p.rest_after = s; }
+                    }
+                });
+                ui.add(egui::Label::new(RichText::new(l("使っていないと、プレビューを止めて文字の更新を減らす（Screen の映像は止まらない）。", "When unused, the preview stops and text updates slow down (the screens keep playing).")).small().color(t.weak)).wrap())
+                    .on_hover_text(l("再生中に操作の窓を使っていないと、プレビューを止め、文字の更新を 1 秒に 1 回にします（Screen の映像は止まりません）。マウスかキーで戻ります。",
+                        "While playing and unused, the preview stops and the words update once a second (the screens keep playing). The mouse or a key wakes it."));
+            }
+            2 => {
+                ui.add(egui::Label::new(RichText::new(l("消す前に確かめる", "Ask before")).color(t.weak)))
+                    .on_hover_text(l("消しても、どれも Ctrl+Z で戻せます。", "Deletions can be undone with Ctrl+Z either way."));
+                for kind in ConfirmKind::ALL {
+                    let mut on = kind.asked(p);
+                    if ui.checkbox(&mut on, kind.label(ja)).changed() { kind.set_asked(p, on); }
+                }
+            }
+            _ => {
+                // the switch starts where Sync is now (as the Sync Settings window)
+                let id = egui::Id::new("settings sync");
+                let (mut pick, mut armed) = ui.data(|d| d.get_temp::<(bool, bool)>(id)).unwrap_or((v.sync_live, false));
+                if crate::panels::sync_body(ui, v, p, out, &mut pick, &mut armed) { armed = false; }
+                ui.data_mut(|d| d.insert_temp(id, (pick, armed)));
+            }
+        });
     });
 }
 
@@ -273,7 +310,8 @@ impl App {
         let Some(g) = &self.gpu else { return };
         if self.settings_window.is_none() {
             let title = format!("SyncPlayer — {}", self.tr("設定（この PC）", "Settings (this PC)"));
-            match ui::Control::new_window(el, g, &title, (560.0, 410.0), (520.0, 390.0)) {
+            // sideways and of one size, as the Mac's 700×440 (Mac #398)
+            match ui::Control::new_window(el, g, &title, (700.0, 440.0), (700.0, 440.0)) {
                 Ok(c) => self.settings_window = Some(c),
                 Err(e) => return self.notify(e),
             }
@@ -289,11 +327,14 @@ impl App {
             WindowEvent::CloseRequested => c.set_visible(false, false),
             WindowEvent::RedrawRequested => {
                 let mut p = self.prefs.clone();
+                let v = self.view();
+                let mut out = vec![];
                 if let (Some(c), Some(g)) = (&mut self.settings_window, &self.gpu) {
                     c.set_pace(false, false);
-                    c.paint_ui(g, p.theme, |ui| draw(ui, &mut p));
+                    c.paint_ui(g, p.theme, |ui| draw(ui, &mut p, &v, &mut out));
                 }
                 if p != self.prefs { self.prefs = p; crate::control::save_prefs(&self.prefs); self.next_status = 0.0; }
+                for a in out { self.apply(a); }
             }
             WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => self.key(el, &event.logical_key, event.repeat),
@@ -314,6 +355,56 @@ mod tests {
         assert_eq!(ConfirmKind::ALL.map(|k| k.asked(&p)), [true, true, false, true, true]);
         ConfirmKind::Screen.set_asked(&mut p, true);
         assert_eq!(p.skips, 0);
+    }
+
+    /// Mac #398: the sideways Settings at its one size (700×440, drawn without a window): in both languages every
+    /// pane's words stay inside the window across, the panes are all in the sidebar, and a press on one shows it.
+    #[test]
+    fn settings_fit_sideways_in_each_pane() {
+        use egui::{pos2, Event, PointerButton, Pos2, Rect, Shape};
+        let base = crate::panels::tests::Ui2::new();
+        for japanese in [false, true] {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
+            crate::theme::apply(&ctx);
+            let mut p = base.prefs.clone();
+            p.japanese = japanese;
+            let v = crate::panels::tests::sample_view();
+            let mut time = 0.0;
+            let mut run = |events: Vec<Event>, p: &mut Prefs| -> Vec<egui::epaint::ClippedShape> {
+                time += 1.0;
+                let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 440.0))), time: Some(time), events, focused: true, ..Default::default() };
+                let mut out = vec![];
+                ctx.run_ui(raw, |ui| draw(ui, p, &v, &mut out)).shapes
+            };
+            let texts = |shapes: &[egui::epaint::ClippedShape]| -> Vec<(String, Rect)> {
+                fn walk(s: &Shape, out: &mut Vec<(String, Rect)>) {
+                    match s {
+                        Shape::Text(t) => out.push((t.galley.text().to_string(), t.galley.rect.translate(t.pos.to_vec2()))),
+                        Shape::Vec(v) => for s in v { walk(s, out) },
+                        _ => {}
+                    }
+                }
+                let mut out = vec![];
+                for c in shapes { walk(&c.shape, &mut out); }
+                out
+            };
+            run(vec![], &mut p);
+            for name in PANES {
+                let shapes = run(vec![], &mut p);
+                let at = texts(&shapes).into_iter().find(|(w, r)| w == name && r.center().x < 170.0).unwrap_or_else(|| panic!("{name} in the sidebar")).1.center();
+                let press = |down| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: down, modifiers: Default::default() };
+                run(vec![Event::PointerMoved(at), press(true)], &mut p);
+                run(vec![press(false)], &mut p);
+                run(vec![Event::PointerMoved(pos2(5.0, 435.0))], &mut p);
+                let shapes = run(vec![], &mut p);
+                let words = texts(&shapes);
+                assert!(words.iter().any(|(w, r)| w == name && r.center().x > 170.0), "{name} is shown (japanese {japanese})");
+                for (w, r) in &words {
+                    assert!(r.left() >= -0.5 && r.right() <= 700.5, "'{w}' runs off the window across in {name} (japanese {japanese}): {r:?}");
+                }
+            }
+        }
     }
 
     /// The registry calls, on a key of this test's own (never the Run key).

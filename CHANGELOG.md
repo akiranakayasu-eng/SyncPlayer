@@ -26,6 +26,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
 - **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
+- **Windows: Settings laid out sideways (as Mac #398):** one 700×440 window with Appearance / Playing / Confirmations / Sync on the left and the chosen pane on the right, scrolled inside when long; Sync and the passphrase are in it too (Sync ▸ Sync Settings… stays). Long notes are one line with the rest in the tooltip. Windows 版の設定の窓を横型に（左に項目、右に中身。Sync と合言葉も同じ窓に）。
 
 ### v0.5.2 (2026-12-07)
 
