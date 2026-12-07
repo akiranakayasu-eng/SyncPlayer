@@ -2822,7 +2822,7 @@ struct LengthText: View {
             if loop { Image(systemName: "repeat").font(.system(size: 9, weight: .bold)) }
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
-        .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
+        .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .trailing)   // right-aligned: the spare width of the column is on the left, not before the scroll bar (Akira 2026-12-07)
         .background(GeometryReader { g in Color.clear.preference(key: DurationEdgeKey.self, value: g.frame(in: .global).maxX) })
         .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
         .foregroundColor(loop ? Color(red: 0.42, green: 0.85, blue: 1.0) : selected ? Color(nsColor: UIColors.selectText) : .secondary)
@@ -2881,7 +2881,7 @@ struct ColumnHeader: View {
             // The line between Name and Duration: drag it left to widen Duration (inverted), ↔ pointer.
             ColumnGrip(current: { durationW }, set: setDuration, inverted: true)
                 .padding(.horizontal, -4)
-            head("Duration", .length, alignment: .leading)
+            head("Duration", .length, alignment: .trailing)
                 .frame(width: durationW)
         }
         .font(.system(size: 10, weight: .semibold))

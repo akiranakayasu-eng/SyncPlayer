@@ -82,3 +82,33 @@ final class IconCentreTests: XCTestCase {
         }
     }
 }
+
+/// The Duration column: the header's name and the rows' values end at the same x, and the space to the right of
+/// them is only the list's own inset (Akira 2026-12-07: "durationの右は空きすぎ"). Measured on an offscreen drawing
+/// of the real ColumnHeader and LengthText in a 200 pt wide strip.
+@MainActor
+final class DurationColumnTests: XCTestCase {
+    func testHeaderAndValuesEndTogetherNearTheRightEdge() throws {
+        let strip = VStack(spacing: 24) {
+            ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: .constant(nil), nameKey: .fileName, help: "")
+            HStack(spacing: 0) { Spacer(minLength: 0); LengthText(seconds: 4, loop: false) }.padding(.horizontal, 10)
+        }
+        .foregroundColor(.white).frame(width: 200, height: 70, alignment: .top)
+        let r = ImageRenderer(content: ZStack { Color.black; strip }.frame(width: 200, height: 70)); r.scale = 8
+        let img = try XCTUnwrap(r.cgImage)
+        let w = img.width, h = img.height
+        var px = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = try XCTUnwrap(CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        func rightEdge(rows: Range<Int>) -> Double {
+            var m = -1
+            for y in rows { for x in 0..<w where Double(px[(y * w + x) * 4 + 1]) / 255 > 0.3 { m = max(m, x) } }
+            return Double(m + 1) / 8
+        }
+        let head = rightEdge(rows: 0..<(h / 2 - 4)), value = rightEdge(rows: (h / 2)..<h)
+        print("CENTRE duration header right edge \(head) pt, value right edge \(value) pt (strip 200 pt: margin \(200 - value) pt)")
+        XCTAssertEqual(head, value, accuracy: 0.5, "header and values end at the same x")
+        XCTAssertLessThanOrEqual(200 - value, 12, "the space to the right is the inset only")
+    }
+}
