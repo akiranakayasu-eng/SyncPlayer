@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, audio_clip: "c1".into(), audio_volume: 1.0, audio_device: None,
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -354,33 +354,62 @@ fn the_seat_map_is_asked_for_in_setup() {
     assert_eq!(u.take(), vec![Action::SeatMap]);
 }
 
+fn sound(clip: &str, name: &str, on: bool) -> SoundView { SoundView { clip: clip.into(), name: name.into(), on, volume: 1.0, device: None } }
+
+/// The icons `glyph` under the preview, top first.
+fn below_all(u: &Ui2, glyph: &str) -> Vec<Pos2> {
+    let mut v: Vec<Pos2> = u.find_all(glyph).into_iter().filter(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).collect();
+    v.sort_by(|a, b| a.y.total_cmp(&b.y));
+    v
+}
+
+/// Akira 2026-12-07: sound comes only from Layers. The Audio tab lists each movie on the layers with its own
+/// switch, volume and output; nothing is added, removed or chosen there.
 #[test]
-fn the_speaker_and_the_sound_source() {
+fn the_speaker_and_the_sounds_of_the_layers() {
     let mut u = Ui2::new();
     // the Audio tab under the preview, before Debug (Mac: Screens / Seat Map / Audio / Debug)
     let names: Vec<f32> = ["Screens", "Seat Map", "Audio", "Debug"].iter().map(|n| below(&u, n).x).collect();
     assert!(names.windows(2).all(|w| w[0] < w[1]), "{names:?}");
     u.prefs.bottom_tab = 3;
     u.time_passes();
-    // the source can be chosen only while sound is on
-    let shown = below(&u, "bravo.mp4");
-    u.click(shown);
-    u.frame(vec![]);
-    assert!(u.take().is_empty());
-    let at = u.find(I_MUTE);
-    u.click(at);
+    for n in ["bravo.mp4", "alpha.mp4", "charlie.mp4"] { below(&u, n); }
+    // this PC's switch: the first speaker under the preview
+    let mutes = below_all(&u, I_MUTE);
+    u.click(mutes[0]);
     assert_eq!(u.take(), vec![Action::SetAudio(true)]);
+    // a movie's own switch, on its row
+    let alpha = below(&u, "alpha.mp4");
+    let m = mutes.iter().copied().find(|p| (p.y - alpha.y).abs() < 8.0).expect("alpha's switch");
+    u.click(m);
+    assert_eq!(u.take(), vec![Action::Sound { clip: "c2".into(), on: Some(true), volume: None, device: None }]);
     u.view.audio_on = true;
     u.time_passes();
-    let shown = below(&u, "bravo.mp4");
-    u.click(shown);
-    u.frame(vec![]);
-    let item = u.find_all("charlie.mp4").into_iter().find(|p| p.x > 250.0).expect("in the list");
-    u.click(item);
-    assert_eq!(u.take(), vec![Action::SetAudioClip("c3".into())]);
-    let on = u.find(I_SPEAKER);
-    u.click(on);
+    let on = below_all(&u, I_SPEAKER);
+    u.click(on[0]);
     assert_eq!(u.take(), vec![Action::SetAudio(false)]);
+}
+
+/// Mac #402: each Layers row has a speaker next to its eye, the same state as its movie's row in Audio.
+#[test]
+fn a_layer_speaker_is_its_movie_sound() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    // the Layers row: the one with an eye on it (Footage lists the movies too)
+    let left = |u: &Ui2, word: &str| u.find_all(word).into_iter().find(|w| u.find_all(I_EYE).iter().any(|e| (e.y - w.y).abs() < 6.0 && e.x < w.x)).expect("a Layers row");
+    let near = |u: &Ui2, glyph: &str, row: Pos2| u.find_all(glyph).into_iter().find(|p| (p.y - row.y).abs() < 6.0 && p.x < row.x).unwrap_or_else(|| panic!("no {glyph} on the row"));
+    let alpha = left(&u, "alpha.mp4");
+    let m = near(&u, I_MUTE, alpha);
+    u.click(m);
+    assert_eq!(u.take(), vec![Action::Sound { clip: "c2".into(), on: Some(true), volume: None, device: None }]);
+    let bravo = left(&u, "bravo.mp4");
+    let s = near(&u, I_SPEAKER, bravo);
+    u.click(s);
+    assert_eq!(u.take(), vec![Action::Sound { clip: "c1".into(), on: Some(false), volume: None, device: None }]);
+    // the eye is still the eye
+    let eye = near(&u, I_EYE, bravo);
+    u.click(eye);
+    assert!(matches!(u.take().as_slice(), [Action::Edit(Change::Visible { on: false, .. })]));
 }
 
 #[test]
@@ -937,8 +966,9 @@ fn layers_show_no_number_column() {
     // the whole row chooses, the place where the number was too (between the eye and the name)
     u.time_passes();
     let row = in_list(&u, "alpha.mp4");
-    let eye = u.find_all(I_EYE).into_iter().find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the eye");
-    u.click(pos2(eye.x + 14.0, row.y));
+    // past the eye and the speaker (Mac #402), which have presses of their own
+    let speaker = u.find_all(I_MUTE).into_iter().chain(u.find_all(I_SPEAKER)).find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the speaker");
+    u.click(pos2(speaker.x + 12.0, row.y));
     u.time_passes();
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
@@ -1611,7 +1641,8 @@ fn right_click(u: &mut Ui2, at: Pos2) {
 #[test]
 fn only_the_arrow_opens_a_layers_folder_and_a_press_picks_it() {
     let mut u = with_a_folder();
-    let arrow = u.find_all(I_CARET_DOWN).into_iter().find(|p| p.x < 60.0 && (p.y - in_list(&u, "Group").y).abs() < 6.0).expect("the folder's arrow");
+    // after the eye and the gap under the layers' speakers
+    let arrow = u.find_all(I_CARET_DOWN).into_iter().find(|p| p.x < 90.0 && (p.y - in_list(&u, "Group").y).abs() < 6.0).expect("the folder's arrow");
     u.click(arrow);
     assert_eq!(edits(&u.take()), vec![Change::FolderToggle { screen: Some("o1".into()), folder: "f".into() }]);
     u.time_passes();
@@ -2481,17 +2512,13 @@ fn a_drag_down_the_eyes_hides_every_row_it_passes() {
     assert!(!done.iter().any(|c| matches!(c, Change::MoveLayer { .. } | Change::DropLayer { .. })), "{done:?}");
 }
 
-/// Akira 2026-12-07 ("runway04_m…", Mac #395): the sound source list shows each clip's whole name.
+/// Akira 2026-12-07 ("runway04_m…", Mac #395): the Audio tab shows each movie's whole name.
 #[test]
-fn the_sound_source_list_shows_whole_names() {
+fn the_sound_list_shows_whole_names() {
     let mut u = Ui2::new();
     let long = "runway04_mask_round_854x480_4s_long_name.mp4";
-    u.view.clips[2].name = long.into();
-    u.view.audio_on = true;
+    u.view.sounds[2].name = long.into();
     u.prefs.bottom_tab = 3;
     u.time_passes();
-    let shown = below(&u, "bravo.mp4");
-    u.click(shown);
-    u.frame(vec![]);
-    assert!(!u.find_all(long).is_empty(), "the whole name is in the list");
+    below(&u, long);
 }

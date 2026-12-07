@@ -243,7 +243,11 @@ impl App {
         }
         set(&self.footage.shared, |s| s.ready.retain(|n| !done.contains(n)));
         // read the show again: a movie that was missing is there, a replaced one starts at the schedule
-        if self.audio.path.as_deref().map(|p| done.iter().any(|n| same_file_name(p, n))).unwrap_or(false) { self.sound.forget(); }
+        for a in &self.audio {
+            if a.path.as_deref().map(|p| done.iter().any(|n| same_file_name(p, n))).unwrap_or(false) {
+                if let Some((_, v)) = self.voices.iter_mut().find(|(id, _)| id == &a.id) { v.forget(); }
+            }
+        }
         let seat = self.seat_name.clone();
         match Loaded::read(&self.path.clone(), Some(&seat), self.args.w, self.args.h) {
             Ok(l) => self.update_show(l),

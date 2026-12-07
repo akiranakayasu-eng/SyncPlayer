@@ -77,6 +77,14 @@ fn windows_is_japanese() -> bool {
 impl App {
     pub fn tr(&self, ja: &str, en: &str) -> String { if self.prefs.japanese { ja.into() } else { en.into() } }
 
+    /// The shown seat's sounds for the Audio tab and the Layers' speakers.
+    fn sound_views(&self) -> Vec<crate::panels::SoundView> {
+        let seat = self.other.as_ref().map(|o| o.seat_name.as_str()).unwrap_or(self.seat_name.as_str());
+        crate::edit::seat_sounds(&self.doc, seat).into_iter().map(|r| crate::panels::SoundView {
+            name: self.clip_views.iter().find(|(c, _)| c == &r.clip).map(|(_, v)| v.name.clone()).unwrap_or(r.clip.clone()),
+            on: !r.muted, volume: r.volume, device: r.device, clip: r.clip }).collect()
+    }
+
     pub fn notify(&mut self, text: String) {
         self.notice = Some((text, Instant::now() + NOTICE));
     }
@@ -196,15 +204,15 @@ impl App {
                     "Check that SyncPlayer is open on the master and on the same network, or start the master with --to this PC's address")));
             }
         }
-        if self.sound.on {
-            let name = self.clip_views.iter().find(|(id, _)| id == &self.audio.id).map(|(_, v)| v.name.clone()).unwrap_or(self.audio.id.clone());
-            if let Some(p) = &self.sound.problem {
+        for (id, sound) in self.voices.iter().filter(|_| self.sound_on) {
+            let name = self.clip_views.iter().find(|(c, _)| c == id).map(|(_, v)| v.name.clone()).unwrap_or(id.clone());
+            if let Some(p) = &sound.problem {
                 add(format!("{name}: {}", self.problem_words(p)), 3, None);
-            } else if let Some(m) = self.sound.meter() {
+            } else if let Some(m) = sound.meter() {
                 let words = if self.prefs.japanese { format!("音 {name}  ずれ {:+.1} ms  出力の遅れ {:.0} ms（合わせ済み）  飛び {}", m.error_ms, m.delay_ms, m.jumps) }
                     else { format!("sound {name}  error {:+.1} ms  output delay {:.0} ms (allowed for)  jumps {}", m.error_ms, m.delay_ms, m.jumps) };
                 add(words, if m.error_ms.abs() > 40.0 { 3 } else if m.error_ms.abs() > 10.0 { 2 } else { 1 }, None);
-            } else if self.sound.reading() {
+            } else if sound.reading() {
                 add(format!("{name}: {}", self.tr("音を読んでいます", "reading the sound")), 0, None);
             }
         }
@@ -234,8 +242,7 @@ impl App {
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs, clips, footage_folders,
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
-            audio_on: self.sound.on, audio_clip: self.audio.id.clone(),
-            audio_volume: crate::edit::seat_audio(&self.doc, &self.seat_name).0, audio_device: crate::edit::seat_audio(&self.doc, &self.seat_name).1,
+            audio_on: self.sound_on, sounds: self.sound_views(),
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, recent: crate::recent::menu(&self.path, crate::store::backups_folder().as_deref()), show_info: self.info_shown_now(),
             map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
@@ -394,9 +401,14 @@ impl App {
             Action::PickLayer(x, y) => self.pick_layer((x, y)),
             Action::ShowIdent(on) => { self.show_ident = on; self.redraw_all(); }
             Action::ShowInfo(on) => self.set_info(on),
-            Action::SetAudioVolume(volume) => self.change(Change::AudioVolume { seat: self.seat_name.clone(), volume }),
-            Action::SetAudioDevice(device) => self.change(Change::AudioDevice { seat: self.seat_name.clone(), device }),
-            Action::SetAudioClip(clip) => self.change(Change::AudioClip { seat: self.seat_name.clone(), clip }),
+            Action::Sound { clip, on, volume, device } => {
+                // the shown seat's (this PC's own, or another seat looked at)
+                let seat = self.other.as_ref().map(|o| o.seat_name.clone()).unwrap_or(self.seat_name.clone());
+                let mine = self.other.is_none();
+                self.change(Change::Sound { seat, clip, on, volume, device });
+                // a movie switched on is heard only with this PC's sound on: that is switched on too (Mac #402)
+                if mine && on == Some(true) && !self.sound_on { self.sound_on = true; self.next_status = 0.0; }
+            }
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),
             Action::SaveAs => self.save_as_dialog(),
