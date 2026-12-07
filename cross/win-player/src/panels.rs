@@ -325,8 +325,10 @@ pub struct Edit {
     pub(crate) replace_hover: Option<String>,
     /// Right-click menu in Mesh mode: the mesh point under the pointer when it opened.
     menu_point: Option<usize>,
-    /// A movie being dragged toward a Footage folder.
+    /// A movie being dragged toward a Footage folder, or onto the preview (a new layer, Mac #361).
     clip_dragging: Option<String>,
+    /// The preview's picture as last drawn (where a dragged movie can be let go).
+    preview_picture: Option<egui::Rect>,
     /// The folder whose name is being typed (and the text).
     folder_renaming: Option<(String, String)>,
     /// How tall the preview's bar was (it takes a second row when the middle is narrow).
@@ -632,6 +634,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
     rect.max.y -= e.bar_height.max(BAR_HEIGHT);
     ui.painter().rect_filled(rect, t.radius as f32, t.well);
     let mut frame = None;
+    e.preview_picture = None;
     match v.preview {
         _ if v.resting => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "再生中は休んでいます（マウスかキーで戻る）", "Resting while playing (move the mouse or press a key)"), egui::FontId::proportional(12.0), t.text); }
         Some((id, [w, h])) if w > 0.0 && h > 0.0 => {
@@ -643,10 +646,15 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 match v.chosen_box { Some(b) => e.zoom.focus(b, 0.9, &f), None => out.push(Action::Notice(l(p, "レイヤーを選んでください", "Select a layer").into())) }
             }
             let at = e.zoom.picture(&f);
+            e.preview_picture = Some(at);
             let painter = ui.painter().with_clip_rect(rect);
             paint_background(&painter, at, rect, p.preview_bg);
             painter.image(id, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
             painter.rect_stroke(at, 0.0, egui::Stroke::new(1.0, Color32::from_gray(90)), egui::StrokeKind::Outside);
+            // a movie from Footage over the picture: it becomes a layer where it is let go (Mac #361)
+            if e.clip_dragging.is_some() && ui.input(|i| i.pointer.latest_pos()).is_some_and(|q| at.contains(q)) {
+                painter.rect_stroke(at, 0.0, egui::Stroke::new(3.0, t.select), egui::StrokeKind::Inside);
+            }
             // how wide the picture is in pixels, so a zoomed one is drawn sharp
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
             crate::marks::labels(&painter, at, &v.labels);
@@ -2410,7 +2418,10 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if !ui.input(|i| i.pointer.primary_down()) {
                         e.clip_dragging = None;
-                        if let Some(at) = ui.input(|i| i.pointer.latest_pos()) {
+                        let pos = ui.input(|i| i.pointer.latest_pos());
+                        if let (Some(at), Some(pic)) = (pos, e.preview_picture.filter(|r| pos.is_some_and(|q| r.contains(q)))) {
+                            drop_on_preview(p, v, e, out, &id, pic, at);
+                        } else if let Some(at) = pos {
                             let target = folder_rects.iter().find(|(r, _)| r.contains(at)).map(|(_, f)| Some(f.clone()))
                                 .or_else(|| clip_rects.iter().find(|(r, _)| r.contains(at)).map(|(_, cid)| v.clips.iter().find(|c| &c.id == cid).and_then(|c| c.folder.clone())));
                             if let Some(folder) = target {
@@ -2630,15 +2641,30 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
 
 /// A new layer for each of `clips`, in that order in front of the shown Screen; the last one is
 /// chosen (AppModel.swift addLayers).
-fn add_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, clips: Vec<String>) {
+fn add_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, clips: Vec<String>) { add_layers_at(p, v, e, out, clips, None) }
+
+fn add_layers_at(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, clips: Vec<String>, at: Option<(f64, f64)>) {
     let Some(o) = v.shown() else { return };
     let layers: Vec<(String, String)> = clips.into_iter().map(|c| (c, edit::new_id())).collect();
     let Some(last) = layers.last().map(|l| l.1.clone()) else { return };
     e.choose(last);
     out.push(Action::Chosen);
     let n = layers.len();
-    out.push(Action::Edit(Change::AddLayers { screen: o.id.clone(), layers }));
+    out.push(Action::Edit(Change::AddLayers { screen: o.id.clone(), layers, at }));
     if n > 1 { out.push(Action::Notice(if p.japanese { format!("{n} 本を新しいレイヤーにしました") } else { format!("Added {n} layers") })); }
+}
+
+/// Movies let go over the preview's picture (Mac #361, AppModel.dropClipsOnPreview): new layers of the shown
+/// Screen, in the Footage list's order, each starting where it was dropped (from the picture's middle, in Screen
+/// widths and heights, y up, kept within ±0.5). A picked movie brings every picked one.
+fn drop_on_preview(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, dragged: &str, picture: egui::Rect, at: egui::Pos2) {
+    let set: Vec<String> = if e.clip_picks.picks.contains(dragged) { e.clip_picks.picks.iter().cloned().collect() } else { vec![dragged.to_string()] };
+    let order: Vec<String> = v.clips.iter().filter(|c| set.contains(&c.id)).map(|c| c.id.clone()).collect();
+    if order.is_empty() { return; }
+    let q = crate::zoom::fraction(picture, at);
+    let one = (order.len() == 1).then(|| v.clips.iter().find(|c| c.id == order[0]).map(|c| c.name.clone())).flatten();
+    add_layers_at(p, v, e, out, order, Some(((q.0 - 0.5).clamp(-0.5, 0.5), (q.1 - 0.5).clamp(-0.5, 0.5))));
+    if let Some(name) = one { out.push(Action::Notice(if p.japanese { format!("レイヤーを足しました: {name}") } else { format!("Added a layer: {name}") })); }
 }
 
 /// A footage row's menu (ControlView.swift clipMenu :777).

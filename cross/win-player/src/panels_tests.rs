@@ -949,7 +949,7 @@ fn layers_show_no_number_column() {
 /// The clips of the layers asked for, and whether the last one is the chosen layer.
 fn added(u: &Ui2, asked: &[Change]) -> (Vec<String>, bool) {
     match asked {
-        [Change::AddLayers { screen, layers }] => {
+        [Change::AddLayers { screen, layers, at: None }] => {
             assert_eq!(screen, "o1");
             (layers.iter().map(|l| l.0.clone()).collect(), layers.last().is_some_and(|l| u.edit.chosen_id() == Some(l.1.as_str())))
         }
@@ -2305,4 +2305,23 @@ fn icons_sit_in_the_middle_of_their_buttons() {
     }
     assert!(!report.is_empty(), "no icon on a framed button was found");
     assert!(bad == 0, "{bad} icons are off by more than 1 px:\n{}", report.join("\n"));
+}
+
+/// Mac #361: a movie let go over the preview's picture is a new layer that starts where it was dropped
+/// (from the picture's middle, in Screen widths and heights, y up, within ±0.5).
+#[test]
+fn a_movie_dropped_on_the_preview_is_a_layer_where_it_lands() {
+    let mut u = Ui2::new();
+    let id = u.view.clips[0].id.clone();
+    let mut out = vec![];
+    let pic = Rect::from_min_size(pos2(100.0, 100.0), egui::vec2(200.0, 100.0));
+    drop_on_preview(&u.prefs, &u.view, &mut u.edit, &mut out, &id, pic, pos2(250.0, 125.0));
+    let asked: Vec<Change> = out.iter().filter_map(|a| if let Action::Edit(c) = a { Some(c.clone()) } else { None }).collect();
+    match asked.as_slice() {
+        [Change::AddLayers { layers, at: Some((x, y)), .. }] => {
+            assert_eq!(layers.iter().map(|l| l.0.as_str()).collect::<Vec<_>>(), [id.as_str()]);
+            assert!((x - 0.25).abs() < 1e-6 && (y - 0.25).abs() < 1e-6, "{x} {y}");
+        }
+        other => panic!("{other:?}"),
+    }
 }

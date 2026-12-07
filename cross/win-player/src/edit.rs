@@ -297,7 +297,9 @@ pub enum Change {
     AddLayer { screen: String, clip: String, id: String },
     /// A new layer for each (clip, new id), in that order, so the last one is in front (Mac #122).
     /// One step to undo.
-    AddLayers { screen: String, layers: Vec<(String, String)> },
+    /// `at`: dropped on the preview (Mac #361): every new layer's first Position (posX, posY; Screen widths and
+    /// heights from the middle, y up), else the middle.
+    AddLayers { screen: String, layers: Vec<(String, String)>, at: Option<(f64, f64)> },
     /// A new Screen for the seat, with a layer showing the show's first movie (AppModel.swift :1126).
     AddScreen { seat: String, id: String, name: String, display: u64 },
     RemoveScreen { screen: String },
@@ -710,10 +712,14 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             if !has_clip(doc, clip) { return Err(gone()); }
             list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers").push(new_layer(id, clip));
         }
-        Change::AddLayers { screen, layers } => {
+        Change::AddLayers { screen, layers, at } => {
             if layers.iter().any(|(clip, _)| !has_clip(doc, clip)) { return Err(gone()); }
             let list = list_mut(screen_mut(doc, screen).ok_or("this seat has no Screen")?, "layers");
-            for (clip, id) in layers { list.push(new_layer(id, clip)); }
+            for (clip, id) in layers {
+                let mut l = new_layer(id, clip);
+                if let Some((x, y)) = at { l["look"] = json!({ "posX": x.clamp(-0.5, 0.5), "posY": y.clamp(-0.5, 0.5) }); }
+                list.push(l);
+            }
         }
         Change::DuplicateLayers { pairs } => {
             for (layer, id) in pairs { apply_change(doc, &Change::DuplicateLayer { layer: layer.clone(), id: id.clone() })?; }
@@ -1061,6 +1067,14 @@ mod tests {
         let look = json!({ "corners": [0,0,1,0,1,1,0,1], "mesh": [0.1], "meshTan": [0.1], "scale": 2.0 });
         json!({ "clips": [ { "id": "c1", "path": "a.mp4", "folder": "f" }, { "id": "c2", "path": "b.mp4" } ], "seats": [ { "name": "A", "outputs": [ { "id": "o1", "name": "Screen 1",
             "layers": [ { "id": "l1", "clipID": "c1", "look": look }, { "id": "l2", "clipID": "c1" } ] } ] } ] })
+    }
+    /// Mac #361: layers dropped on the preview start at the drop's Position, kept within ±0.5.
+    #[test]
+    fn dropped_layers_start_where_they_land() {
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::AddLayers { screen: "o1".into(), layers: vec![("c1".into(), "n1".into())], at: Some((0.25, -0.9)) }).unwrap();
+        let l = layer(&d, 2);
+        assert_eq!((l["id"].as_str(), l["look"]["posX"].as_f64(), l["look"]["posY"].as_f64()), (Some("n1"), Some(0.25), Some(-0.5)));
     }
     #[test]
     fn each_layer_owns_its_slice() {
