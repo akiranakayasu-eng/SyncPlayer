@@ -36,6 +36,35 @@ enum Practice {
         return nil
     }
 
+    /// The sample movies bundled with the app (runway01…runway10, in order): the ones in the same folder as the practice
+    /// movies. Empty when the folder can't be found.
+    static func sampleNames() -> [String] {
+        guard let d = sourceDir(),
+              let all = try? FileManager.default.contentsOfDirectory(atPath: d.path) else { return [] }
+        return all.filter { $0.hasPrefix("runway") && $0.hasSuffix(".mp4") }.sorted()
+    }
+
+    /// Copies the sample movies that are missing into the practice folder (the app's own folder is read only
+    /// and a show must keep working after an update) and returns their paths. Same temporary-name copy as the
+    /// practice show. Movies that can't be copied are left out.
+    static func installSamples() -> [String] {
+        let fm = FileManager.default
+        guard let src = sourceDir() else { return [] }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        var out: [String] = []
+        for n in sampleNames() {
+            let to = dir.appendingPathComponent(n)
+            if !fm.fileExists(atPath: to.path) {
+                let tmp = URL(fileURLWithPath: to.path + ".part")
+                try? fm.removeItem(at: tmp)
+                guard (try? fm.copyItem(at: src.appendingPathComponent(n), to: tmp)) != nil,
+                      (try? fm.moveItem(at: tmp, to: to)) != nil else { try? fm.removeItem(at: tmp); continue }
+            }
+            out.append(to.path)
+        }
+        return out
+    }
+
     /// Copies the movies that are missing and returns the show: one Screen, the four movies in
     /// a 2×2 grid, the round mask on the fourth (front) layer. nil when the movies can't be found.
     static func makeShow() -> Show? {

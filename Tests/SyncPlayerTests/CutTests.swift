@@ -996,3 +996,20 @@ final class PracticeShowTests: XCTestCase {
         XCTAssertTrue(m.outputPicks.isEmpty, "choosing another Screen drops the picks")
     }
 }
+
+final class SampleFootageTests: XCTestCase {
+    func testSamplesAreCopiedAndAddedToFootageOnly() {
+        let names = Practice.sampleNames()
+        guard !names.isEmpty else { return XCTFail("the repository's samples/ has runway movies") }
+        XCTAssertTrue(names.contains("runway01_ball.mp4"))
+        XCTAssertEqual(names, names.sorted())
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        m.show.clips = []
+        let layersBefore = m.show.outputs.flatMap(\.layers).count
+        m.addSampleClips()
+        XCTAssertEqual(m.show.clips.count, names.count, "one Footage entry per sample")
+        XCTAssertEqual(m.show.outputs.flatMap(\.layers).count, layersBefore, "Footage only, no Layer")
+        m.addSampleClips()
+        XCTAssertEqual(m.show.clips.count, names.count, "a second press adds nothing (the same file once)")
+    }
+}
