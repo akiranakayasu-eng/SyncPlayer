@@ -2475,3 +2475,17 @@ fn a_drag_down_the_eyes_hides_every_row_it_passes() {
     assert_eq!(hidden.len(), 3, "{done:?}");
     assert!(!done.iter().any(|c| matches!(c, Change::MoveLayer { .. } | Change::DropLayer { .. })), "{done:?}");
 }
+
+/// Akira 2026-12-07 ("runway04_m…", Mac #395): the sound source list shows each clip's whole name.
+#[test]
+fn the_sound_source_list_shows_whole_names() {
+    let mut u = Ui2::new();
+    let long = "runway04_mask_round_854x480_4s_long_name.mp4";
+    u.view.clips[2].name = long.into();
+    u.view.audio_on = true;
+    u.time_passes();
+    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    u.click(shown);
+    u.frame(vec![]);
+    assert!(!u.find_all(long).is_empty(), "the whole name is in the list");
+}

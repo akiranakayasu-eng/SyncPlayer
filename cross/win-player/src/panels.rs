@@ -1434,6 +1434,8 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
     ui.add_enabled_ui(v.audio_on, |ui| {
         let cur = v.audio_device.clone().unwrap_or_else(|| l(p, "システムの出力", "System output").to_string());
         egui::ComboBox::from_id_salt("audio device").width(110.0).truncate().selected_text(cur).show_ui(ui, |ui| {
+            // whole names in the list, never cut short (Akira 2026-12-07, Mac #395)
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             if ui.selectable_label(v.audio_device.is_none(), l(p, "システムの出力", "System output")).clicked() && v.audio_device.is_some() { out.push(Action::SetAudioDevice(None)); }
             for n in crate::audio::output_names() {
                 if ui.selectable_label(v.audio_device.as_deref() == Some(n.as_str()), &n).clicked() && v.audio_device.as_deref() != Some(n.as_str()) { out.push(Action::SetAudioDevice(Some(n))); }
@@ -1452,10 +1454,12 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
         let mut on_layers: Vec<&str> = vec![];
         for l in v.outputs.iter().flat_map(|o| o.layers.iter()) { if !on_layers.contains(&l.clip_id.as_str()) { on_layers.push(&l.clip_id); } }
         egui::ComboBox::from_id_salt("audio source").width(110.0).truncate().icon(caret).selected_text(now).show_ui(ui, |ui| {
+            // whole names in the list, never cut short (Akira 2026-12-07 "runway04_m…", Mac #395)
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             for c in v.clips.iter().filter(|c| on_layers.contains(&c.id.as_str())) {
                 if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
             }
-        }).response.on_hover_text(l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)"));
+        }).response.on_hover_text(format!("{now}\n{}", l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)")));
     });
     ui.label(RichText::new(l(p, "音声", "Audio")).small().strong().color(weak(ui)));
     let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
