@@ -984,9 +984,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         let has_cut = e.one_layer(v).is_some_and(|l| l.cut.is_some());
         if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; p.prop_tab = 0; }
-        ui.add_space(4.0);
-        let full = v.shown().map(|o| o.full).unwrap_or(false);
-        if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
+        // no full-screen button here: full screen is each Screen's own, on its Screens row (Mac #412; F still works)
     });
 }
 

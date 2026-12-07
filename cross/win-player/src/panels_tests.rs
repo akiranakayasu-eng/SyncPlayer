@@ -771,7 +771,7 @@ fn the_preview_zooms_pans_picks_and_has_its_bar() {
     let fit = u.find("\u{e0a2}");
     u.click(fit);
     assert_eq!(u.edit.zoom, Zoom::default());
-    for (glyph, want) in [("\u{e296}", Action::ToggleGrid), ("\u{e478}", Action::ShowLabels(true)), ("\u{e1d0}", Action::SetFull(true))] {
+    for (glyph, want) in [("\u{e296}", Action::ToggleGrid), ("\u{e478}", Action::ShowLabels(true))] {
         u.time_passes();
         let at = u.find(glyph);
         u.click(at);
@@ -1336,12 +1336,13 @@ fn a_press_on_a_tab_opens_it() {
 #[test]
 fn narrow_bars_wrap_and_stay_on_screen() {
     let mut u = open_seats(true);
-    (u.width, u.height) = (760.0, 900.0);
+    (u.width, u.height) = (740.0, 900.0);
     u.prefs.right_tab = 0;
     for _ in 0..3 { u.frame(vec![]); }
-    let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{e1d0}"), u.find("Seat Map"));
+    // the bar's last button is the mesh (no full-screen button there any more, Mac #412)
+    let (fit, full, tab) = (u.find("\u{e0a2}"), u.find("\u{ec8c}"), u.find("Seat Map"));
     assert!(full.y > fit.y + 10.0, "the bar did not wrap: {fit:?} {full:?}");
-    assert!(full.y < tab.y - 20.0 && u.uncut("\u{e1d0}"), "the second row is under the panel below: {full:?} {tab:?}");
+    assert!(full.y < tab.y - 20.0 && u.uncut("\u{ec8c}"), "the second row is under the panel below: {full:?} {tab:?}");
     // one line: the numbers without their names, and "+" at its end
     // (the Layers list has a "+" too)
     let online = u.find("0/2");
@@ -2678,6 +2679,13 @@ fn the_two_times_have_no_caption_and_are_large() {
     let mut sizes = vec![];
     for c in &u.shapes { walk(&c.shape, &mut sizes); }
     assert!(sizes.iter().any(|s| (*s - 17.0).abs() < 0.01), "{sizes:?}");
+}
+
+/// Mac #412 (Akira 2026-12-07): no full-screen button at the end of the preview bar; full screen is on the Screens rows.
+#[test]
+fn the_preview_bar_has_no_full_screen_button() {
+    let u = Ui2::new();
+    assert!(u.find_all("\u{e1d0}").is_empty());
 }
 
 /// Mac (Akira 2026-12-07): the preview grid's spacing is a pulldown of set steps, not typed.
