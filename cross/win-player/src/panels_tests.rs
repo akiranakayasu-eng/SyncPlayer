@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false, hidden: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, boxes: vec![], guides: (vec![], vec![]), cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
+        status: vec![], busy: false, serial: 0, still: None, thumbs: Default::default(), cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, boxes: vec![], guides: (vec![], vec![]), cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2251,7 +2251,9 @@ fn properties_has_layer_and_screen_tabs() {
     (u.prefs.right_tab, u.height) = (0, 1000.0);
     for _ in 0..2 { u.frame(vec![]); }
     assert!(u.find_all("Gamma").is_empty(), "Edge Blend is on the Screen tab");
-    let tab = *u.find_all("Screen").first().expect("the Screen tab");
+    // the tabs stand one over the other at the left of what they show (vertical tabs, Mac 2026-12-08)
+    let (layer_tab, tab) = (u.find("Layer"), *u.find_all("Screen").first().expect("the Screen tab"));
+    assert!(tab.y > layer_tab.y + 10.0 && (tab.x - layer_tab.x).abs() < 4.0, "stacked: {layer_tab:?} {tab:?}");
     u.click(tab);
     assert_eq!(u.prefs.prop_tab, 1);
     u.find("Screen · Display 1");
@@ -2929,4 +2931,36 @@ fn the_loop_menu_lists_only_the_movies_on_layers() {
     assert!(!u.find_all("Longest Clip").is_empty());
     assert!(u.find_all("bravo.mp4  0:04.0").len() == 1 && u.find_all("alpha.mp4  0:10.0").len() == 1, "the movies on the layers");
     assert!(u.find_all("charlie.mp4  0:07.0").is_empty(), "not on a layer: not listed");
+}
+
+/// Mac #424: Footage as a list or as icons (first frames in a grid), switched by two icons over it; the icons are
+/// picked, ordered by name or duration and sized as the Mac's; the choice is the PC's own (Prefs).
+#[test]
+fn footage_shows_as_icons() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    let icons = u.find("\u{e464}");
+    u.click(icons);
+    assert!(u.prefs.footage_icons);
+    u.time_passes();
+    // a grid: two movies side by side at the first size
+    let (a, b) = (u.find("alpha.mp4"), u.find("bravo.mp4"));
+    assert!((a.y - b.y).abs() < 2.0, "{a:?} {b:?}");
+    u.click(b);
+    assert_eq!(u.edit.clip.as_deref(), Some("c1"));
+    // ordered by duration from the menu
+    let menu = u.find(&format!("Show Order  {I_CARET_DOWN}"));
+    u.click(menu);
+    u.frame(vec![]);
+    let pick = u.find("By Duration");
+    u.click(pick);
+    assert_eq!(u.edit.clip_sort.map(|s| s.key), Some(crate::lists::Key::Length));
+    u.time_passes();
+    let (bravo, charlie) = (u.find("bravo.mp4"), u.find("charlie.mp4"));
+    assert!(bravo.x < charlie.x || bravo.y < charlie.y, "4 s before 7 s");
+    // back to the list
+    let list = u.find("\u{e2f2}");
+    u.click(list);
+    assert!(!u.prefs.footage_icons);
 }
