@@ -15,6 +15,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: drop a movie on the preview (as Mac #361):** a Footage movie dragged onto the preview's picture becomes a new layer of the shown Screen, starting where it was let go; picked movies all come. Windows 版も Footage の映像をプレビューに落とすと、落とした位置に新しいレイヤー。
 - **Windows: dark menu bar:** in the dark look the menu bar and the menus it opens are dark too (the bar drawn by SyncPlayer, the menus by Windows' dark app mode), and follow a change of look at once. Windows 版のメニューバーと開いたメニューもダークで暗く。
 - **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
+- **Windows: Delete in the preview:** a layer chosen in the preview is deleted with Delete, asked first by default ("Don't ask again" and the Confirmations setting as for the Layers list; Ctrl+Z brings it back). Windows 版も Preview で選んだレイヤーを Delete で消せる（既定で確認）。
+- **Windows: Duration right-aligned (as Mac #363):** the Duration heading and values end at the row's margin. Windows 版の Duration 列を右そろえに。
 
 ### v0.5.2 (2026-12-07)
 

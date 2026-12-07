@@ -1558,8 +1558,20 @@ fn the_list_and_table_columns_are_dragged() {
     u.height = 1600.0;
     u.frame(vec![]);
     u.frame(vec![]);
-    let gap = u.ctx.global_style().spacing.item_spacing.x;
-    let grip = |u: &Ui2| egui::pos2(u.left_of("Duration") - gap - 4.0, u.find("Duration").y);
+    // the column's line: the short upright line nearest left of the (right-aligned) "Duration" heading
+    let grip = |u: &Ui2| {
+        let head = u.find("Duration");
+        fn walk(s: &Shape, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::LineSegment { points: [a, b], .. } if (a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() > 6.0 => out.push(pos2(a.x, (a.y + b.y) / 2.0)),
+                Shape::Vec(v) => for s in v { walk(s, out) },
+                _ => {}
+            }
+        }
+        let mut lines = vec![];
+        for c in &u.shapes { walk(&c.shape, &mut lines); }
+        lines.into_iter().filter(|p| (p.y - head.y).abs() < 8.0 && p.x < head.x).max_by(|a, b| a.x.total_cmp(&b.x)).expect("the Duration column's line")
+    };
     let from = grip(&u);
     u.drag(from, from - egui::vec2(30.0, 0.0));
     let wide = u.prefs.duration_col;
@@ -2255,15 +2267,18 @@ fn sync_state_counts_the_machines_seen() {
     assert!(sync_network_note(&p).contains("multicast"));
 }
 
-/// The Duration heading starts where the durations below it start (Mac #355), in Layers and in Footage.
+/// The Duration heading and the durations below it end at the same place, right-aligned (Mac #355, #363).
 #[test]
 fn the_duration_heading_lines_up_with_its_values() {
     let mut u = Ui2::new();
     u.frame(vec![]);
-    let left = |u: &Ui2, word: &str| u.left_of(word);
-    let head = left(&u, "Duration");
-    let value = left(&u, "0:04.0");
-    assert!((head - value).abs() <= 1.5, "Layers: heading at {head}, values at {value}");
+    let right = |u: &Ui2, word: &str| u.shapes.iter().find_map(|c| match &c.shape {
+        Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.right()), _ => None }).unwrap_or_else(|| panic!("'{word}' is not shown"));
+    let head = right(&u, "Duration");
+    for value in ["0:04.0", "0:10.0", "0:07.0"] {
+        let at = right(&u, value);
+        assert!((head - at).abs() <= 1.5, "Layers: heading ends at {head}, {value} at {at}");
+    }
 }
 
 /// Every icon drawn on a framed button sits in the button's middle: the middle of its drawn pixels
@@ -2324,4 +2339,19 @@ fn a_movie_dropped_on_the_preview_is_a_layer_where_it_lands() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// Akira 2026-12-07: a layer chosen in the preview is deleted with Delete, asked first by default (the same
+/// question as the Layers list, with "Don't ask again"; Ctrl+Z brings it back).
+#[test]
+fn delete_takes_the_layer_chosen_in_the_preview() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    u.click(pos2(640.0, 300.0));
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))));
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    let q = u.edit.question.as_ref().expect("asked before the layer goes");
+    assert!(q.title.starts_with("Delete layer"), "{}", q.title);
 }

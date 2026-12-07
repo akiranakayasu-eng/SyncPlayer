@@ -670,6 +670,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                     if let Some(pressed) = r.interact_pointer_pos() {
                         let q = crate::zoom::fraction(at, pressed);
                         out.push(Action::PickLayer(q.0, q.1));
+                        if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                     }
                 }
                 r.context_menu(|ui| preview_layer_menu(ui, v, p, e, out));
@@ -688,6 +689,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
                             let q = crate::zoom::fraction(at, o);
                             out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
+                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                             e.gesturing = true;
                         }
                     }
@@ -701,6 +703,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
+                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                         }
                     }
                 }
@@ -1705,13 +1708,12 @@ fn length_text(ui: &mut Ui, seconds: f64, width: f32, followed: bool, japanese: 
     let color = if followed { LOOP_CYAN } else { weak(ui) };
     let text = RichText::new(s).monospace().small().color(color);
     let width = width.min(ui.available_width());
-    ui.allocate_ui_with_layout(egui::vec2(width, ui.spacing().interact_size.y), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+    // right-aligned, so the column ends at the row's own margin (Mac #363)
+    ui.allocate_ui_with_layout(egui::vec2(width, ui.spacing().interact_size.y), egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.set_min_width(width);
-        if followed {
-            ui.spacing_mut().item_spacing.x = 2.0;
-            ui.add(egui::Label::new(icon(I_REPEAT, 10.0).color(color)).selectable(false));
-        }
+        ui.spacing_mut().item_spacing.x = 2.0;
         let r = ui.add(egui::Label::new(text.clone()).truncate());
+        if followed { ui.add(egui::Label::new(icon(I_REPEAT, 10.0).color(color)).selectable(false)); }
         if !followed { return; }
         let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body);
         ui.painter().with_clip_rect(r.rect.expand(1.0)).galley(r.rect.min + egui::vec2(0.6, 0.0), galley, color);
@@ -1766,7 +1768,7 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
             // as wide as the rows' own column, with the line between Name and Duration before it
-            ui.allocate_ui_with_layout(egui::vec2(width, 16.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.allocate_ui_with_layout(egui::vec2(width, 16.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.set_min_width(width);
                 head(ui, &mut sort, "Duration", SortKey::Length);
             });
