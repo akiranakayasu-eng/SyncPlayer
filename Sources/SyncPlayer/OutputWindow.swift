@@ -91,8 +91,12 @@ final class AspectBox: NSView {
         return pv.overlay
     }
 
+    /// A strip of grey kept around the picture when it is fitted (points), so a box-select or a click can
+    /// start just outside the Screen's edge (Akira 2026-12-07: dragging from outside the picture did not pick).
+    /// Presses from other panels cannot reach this view, so the room is made inside it.
+    static let canvasMargin: CGFloat = 16
     private var fitSize: CGSize {
-        let b = bounds
+        let b = bounds.insetBy(dx: AspectBox.canvasMargin, dy: AspectBox.canvasMargin)
         guard b.width > 0, b.height > 0, aspect > 0 else { return .zero }
         var w = b.width, h = b.width / aspect
         if h > b.height { h = b.height; w = h * aspect }

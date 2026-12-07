@@ -656,22 +656,16 @@ struct TopBar: View {
                 .help(status.isMaster ? "" : L("再生と位置はマスターの Mac で操作する", "Playback is controlled on the master Mac"))
 
                 HStack(spacing: 0) {
-                // Small captions over the two times, like Premiere's current time / duration. The caption is
-                // centred over the three items "time / loop" (Akira 2026-12-07: it sat to one side).
-                CaptionedGroup(caption: HStack(spacing: 0) {
-                    Text(L("位置", "Current"))
-                    Text(" / ")
-                    Text(L("ループ", "Loop") + (model.show.loopClip.map { " = " + model.clipName($0) } ?? ""))
-                        .lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: 140)   // a long name doesn't squeeze the bar (check 67 L5)
-                }.font(.system(size: 9)).foregroundColor(.secondary)) {
+                // No caption over the two times and bigger digits (Akira 2026-12-07: "remove Current / Loop and make the
+                // timecode larger"): "now / length" reads from the order of the numbers.
+                CaptionedGroup(caption: EmptyView()) {
                 HStack(spacing: 0) {
                     if editingTime {
                         TextField("", text: $timeText)
                             .renameFieldStyle()
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 17, design: .monospaced))
                             .multilineTextAlignment(.trailing)
-                            .frame(width: 56)
+                            .frame(width: 80)
                             .focused($timeFocused)
                             .onSubmit { jumpTyped(timeText); editingTime = false }
                             .onExitCommand { editingTime = false; leaveField() }
@@ -680,8 +674,8 @@ struct TopBar: View {
                     } else {
                         Text(timeString(dragging ? value : status.position))
                             .editableNumber(status.isMaster)
-                            .font(.system(size: 12, design: .monospaced))
-                            .frame(width: 56, alignment: .trailing)
+                            .font(.system(size: 17, design: .monospaced))
+                            .frame(width: 80, alignment: .trailing)
                             .numberBox()
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -701,12 +695,12 @@ struct TopBar: View {
                                             }))
                             .help(status.isMaster ? L("押すと位置を打てる。After Effects のように数字だけなら右から 1/100 秒・秒・分（200 で 2 秒、10000 で 1 分）。1:23.5 の形でもよい。Return で全部の Mac がその位置へ", "Click to type a time. Digits read from the right as 1/100 s, seconds, minutes, like After Effects (200 = 2 s, 10000 = 1 min). 1:23.5 also works. Return moves all Macs there") : L("いまの位置", "Current time"))
                     }
-                    Text(" / ").font(.system(size: 12, design: .monospaced))
+                    Text(" / ").font(.system(size: 17, design: .monospaced))
                     if editingLoop {
                         TextField("", text: $loopText)
                             .renameFieldStyle()
-                            .font(.system(size: 12, design: .monospaced))
-                            .frame(width: 56)
+                            .font(.system(size: 17, design: .monospaced))
+                            .frame(width: 80)
                             .focused($loopFocused)
                             .onSubmit { setLoopTyped(loopText); editingLoop = false }
                             .onExitCommand { editingLoop = false; leaveField() }
@@ -715,7 +709,7 @@ struct TopBar: View {
                     } else {
                         Text(timeString(loopScrub ?? status.duration))
                             .editableNumber(status.isMaster)
-                            .font(.system(size: 12, design: .monospaced))
+                            .font(.system(size: 17, design: .monospaced))
                             .numberBox()
                             .contentShape(Rectangle())
                             .onTapGesture {
@@ -758,7 +752,7 @@ struct TopBar: View {
                             .menuIndicator(.hidden)
                             .fixedSize()
                             .padding(.leading, 2)
-                            .help(L("ループの長さを合わせる映像を選ぶ（数字を打つかドラッグすると、その長さに戻る）", "Choose the clip the loop length follows (typing or dragging the time sets a length instead)"))
+                            .help((model.show.loopClip.map { L("ループ = ", "Loop = ") + model.clipName($0) + "。" } ?? "") + L("ループの長さを合わせる映像を選ぶ（数字を打つかドラッグすると、その長さに戻る）", "Choose the clip the loop length follows (typing or dragging the time sets a length instead)"))
                     }
                 }
                 .frame(minWidth: 120)
@@ -1896,11 +1890,12 @@ struct PreviewBar: View {
             // text itself and it sat higher than the icons beside it (Akira 2026-12-04).
             Button { zoomOpen.toggle() } label: {
                 HStack(spacing: 3) {
-                    Text(zoomText).font(.system(size: 12).monospacedDigit())
+                    Text(zoomText).font(.system(size: 11).monospacedDigit())
                     Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
                 }
-                .foregroundColor(Color(nsColor: UIColors.select))
-                .frame(minWidth: 52, minHeight: 18)
+                // No colour of its own: the style draws it in the text colour, and in the select-text colour on
+                // the green (open) state (a green label vanished there, Akira 2026-12-07).
+                .frame(width: 58, height: 18)
             }
             .buttonStyle(BlenderButtonStyle(selected: zoomOpen))
             .popover(isPresented: $zoomOpen, arrowEdge: .bottom) {
@@ -3065,16 +3060,26 @@ struct AudioSoundsList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            // The header is the master switch of the whole Seat's sound (Akira 2026-12-07: make it clear that it
+            // is the whole): a larger icon, bigger bold title and its own band, like a master fader strip; the
+            // rows below are the single movies.
+            HStack(spacing: 10) {
                 Button { model.setAudio(!model.viewAudioOn) } label: {
-                    Image(systemName: model.viewAudioOn ? "speaker.wave.2.fill" : "speaker.slash")
-                        .foregroundColor(model.viewAudioOn ? .primary : .secondary).frame(width: 18)
+                    Image(systemName: model.viewAudioOn ? "speaker.wave.3.fill" : "speaker.slash.fill")
+                        .font(.system(size: 18))
+                        .foregroundColor(model.viewAudioOn ? .primary : .secondary).frame(width: 28, height: 24)
                 }
                 .buttonStyle(BlenderButtonStyle())
                 .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
-                Text(model.isViewingOtherSeat ? "Audio · Seat \(model.viewSeatName)" : "Audio").font(.caption.bold())
-                    .foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.isViewingOtherSeat ? "Audio · Seat \(model.viewSeatName)" : "Audio").font(.system(size: 14, weight: .bold))
+                        .foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .primary)
+                    Text(L("全体（この Seat の全 Screen の音）", "Master (all Screens of this Seat)")).font(.caption2).foregroundColor(.secondary)
+                }
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 8).padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
             // Sound exists only for movies on this seat's Layers (Akira 2026-12-07): one row per such movie, a switch each.
             if model.viewAudioChoices.isEmpty {
                 Text(L("この Seat の Layer に映像がありません。音は Layer にある映像からだけ出せます", "No movie on this seat's layers. Sound can only come from movies on a layer")).font(.caption).foregroundColor(.secondary)
@@ -3157,38 +3162,39 @@ enum ListLayout {
 }
 
 
-/// The preview grid's spacing (% of the Screen's width): a number that is typed in place.
+/// The preview grid's spacing (% of the Screen's width), chosen from a list like the zoom beside it
+/// (Akira 2026-12-07: "make 10% a pulldown"); the same size and look as the other bar buttons.
 struct GridPercentField: View {
     @ObservedObject var model: AppModel
-    @State private var editing = false
-    @State private var text = ""
-    @FocusState private var focused: Bool
+    @State private var open = false
+    static let choices: [Double] = [2, 5, 10, 12.5, 20, 25, 50]
     var body: some View {
-        Group {
-            if editing {
-                TextField("", text: $text)
-                    .renameFieldStyle()
-                    .font(.system(size: 11, design: .monospaced))
-                    .multilineTextAlignment(.trailing)
-                    .frame(width: 40)
-                    .focused($focused)
-                    .onSubmit { commit() }
-                    .onExitCommand { editing = false }
-                    .onAppear { focused = true }
-            } else {
-                Text(String(format: "%g%%", model.gridPercent))
-                    .editableNumber()
-                    .font(.system(size: 11, design: .monospaced))
-                    .frame(width: 40, alignment: .trailing)
-                    .contentShape(Rectangle())
-                    .onTapGesture { text = String(format: "%g", model.gridPercent); editing = true }
-                    .help(L("格子の間隔（Screen の幅の %）。押すと数字を打てる（Return で決める、esc でやめる）", "Grid spacing (% of the Screen's width). Click to type (Return to set, esc to cancel)"))
+        Button { open.toggle() } label: {
+            HStack(spacing: 3) {
+                Text(String(format: "%g%%", model.gridPercent)).font(.system(size: 11).monospacedDigit())
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
             }
+            .frame(width: 58, height: 18)
         }
-    }
-    private func commit() {
-        let t = (text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text).replacingOccurrences(of: "%", with: "")
-        if let v = Double(t.trimmingCharacters(in: .whitespaces)), v.isFinite { model.gridPercent = v }
-        editing = false
+        .buttonStyle(BlenderButtonStyle(selected: open))
+        .help(L("格子の間隔（Screen の幅の %）。押して選ぶ", "Grid spacing (% of the Screen's width). Press to choose"))
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(GridPercentField.choices, id: \.self) { v in
+                    Button {
+                        model.gridPercent = v; open = false
+                    } label: {
+                        HStack {
+                            Text(String(format: "%g %%", v))
+                            Spacer(minLength: 12)
+                            if model.gridPercent == v { Image(systemName: "checkmark") }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(10).frame(minWidth: 110, alignment: .leading)
+        }
     }
 }
