@@ -305,6 +305,10 @@ pub enum Change {
     RemoveScreen { screen: String },
     /// A Screen, with its layers and adjustments, goes to another seat (that seat's id) (Mac #133).
     MoveScreen { screen: String, seat: String },
+    /// A copy of a Screen with its layers, folders and Slices under new ids (Mac #288): next to it in its own seat,
+    /// or at the end of `seat`'s; its name gets " 2", " 3"… when the seat has one like it. `ids`: the Screen's,
+    /// then one for each of its folders and layers, in order (made by the caller, so the step can be redone).
+    DuplicateScreen { screen: String, seat: Option<String>, ids: Vec<String> },
     ScreenDisplay { screen: String, display: u64 },
     ScreenFull { screen: String, on: bool },
     DuplicateLayer { layer: String, id: String },
@@ -349,7 +353,6 @@ pub enum Change {
     /// The seat's theme colour (an index into theme::LABELS; Orange = none written), as the Mac's Seat.color (#334).
     SeatColor { seat: String, color: u8 },
     /// A Screen's layers in a grid, the front one first (Show.swift arrangeGrid).
-    Tile { screen: String },
     Mask { layer: String, path: Option<String> },
     MaskInvert { layer: String, on: bool },
     Blend { screen: String, edge: Edge, value: f64 },
@@ -414,18 +417,6 @@ fn new_seat_name(doc: &Value) -> String {
     k.to_string()
 }
 
-/// `n` cells filling the Screen, row by row from the top left; each is BL, BR, TR, TL with y up.
-pub fn grid_corners(n: usize) -> Vec<[f64; 8]> {
-    if n == 0 { return vec![]; }
-    let cols = (n as f64).sqrt().ceil() as usize;
-    let rows = n.div_ceil(cols);
-    (0..n).map(|k| {
-        let (c, r) = (k % cols, k / cols);
-        let (x0, x1) = (c as f64 / cols as f64, (c + 1) as f64 / cols as f64);
-        let (top, bottom) = (1.0 - r as f64 / rows as f64, 1.0 - (r + 1) as f64 / rows as f64);
-        [x0, bottom, x1, bottom, x1, top, x0, top]
-    }).collect()
-}
 
 /// A free clip id, as Show.swift newClipID.
 fn new_clip_id(clips: &[Value]) -> String {
@@ -599,15 +590,6 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             let o = s.as_object_mut().ok_or_else(gone)?;
             if color == crate::theme::DEFAULT_LABEL { o.remove("color"); } else { o.insert("color".into(), json!(color)); }
         }
-        Change::Tile { screen } => {
-            let layers = list_mut(screen_mut(doc, screen).ok_or_else(gone)?, "layers");
-            let cells = grid_corners(layers.len());
-            // the list shows the front layer (last in the file) first: it takes the first cell
-            for (k, l) in layers.iter_mut().rev().enumerate() {
-                if !l.get("look").map(|v| v.is_object()).unwrap_or(false) { l["look"] = json!({}); }
-                (l["look"]["corners"], l["look"]["mesh"]) = (json!(cells[k]), json!([]));
-            }
-        }
         Change::ResetTransform { layer } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
@@ -697,6 +679,36 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             let k = outputs.iter().position(|o| text(o, "id") == screen).ok_or_else(gone)?;
             let moved = outputs.remove(k);
             list_mut(&mut seats[to], "outputs").push(moved);
+        }
+        Change::DuplicateScreen { screen, seat, ids } => {
+            let mut taken = cut_ids(doc);
+            let seats = list_mut(doc, "seats");
+            let from = (0..seats.len()).find(|&k| list_mut(&mut seats[k], "outputs").iter().any(|o| text(o, "id") == screen)).ok_or_else(gone)?;
+            let to = match seat { Some(id) => seats.iter().position(|s| text(s, "id") == id).ok_or_else(gone)?, None => from };
+            let k = list_mut(&mut seats[from], "outputs").iter().position(|o| text(o, "id") == screen).ok_or_else(gone)?;
+            let mut c = list_mut(&mut seats[from], "outputs")[k].clone();
+            let mut fresh = ids.iter();
+            let mut next = || fresh.next().cloned().unwrap_or_else(new_id);
+            c["id"] = json!(next());
+            let mut folders = std::collections::HashMap::new();
+            let has_folders = c.get("layerFolders").is_some_and(Value::is_array);
+            for f in if has_folders { list_mut(&mut c, "layerFolders").iter_mut() } else { [].iter_mut() } { let n = next(); folders.insert(text(f, "id").to_string(), n.clone()); f["id"] = json!(n); }
+            for l in list_mut(&mut c, "layers") {
+                l["id"] = json!(next());
+                if let Some(n) = folders.get(text(l, "folder")) { l["folder"] = json!(n); }
+                if l.get("cut").is_some_and(Value::is_object) {
+                    let kid = new_cut_id(taken.iter().map(String::as_str));
+                    l["cut"]["id"] = json!(kid);
+                    taken.push(kid);
+                }
+            }
+            let names: Vec<String> = list_mut(&mut seats[to], "outputs").iter().map(|o| text(o, "name").to_string()).collect();
+            let base = text(&c, "name").to_string();
+            let (mut name, mut n) = (base.clone(), 2);
+            while names.contains(&name) { name = format!("{base} {n}"); n += 1; }
+            c["name"] = json!(name);
+            let outputs = list_mut(&mut seats[to], "outputs");
+            if to == from { outputs.insert(k + 1, c); } else { outputs.push(c); }
         }
         Change::ScreenDisplay { screen, display } => {
             screen_mut(doc, screen).ok_or_else(gone)?["screen"] = json!(display);
@@ -1257,6 +1269,26 @@ mod tests {
         assert_eq!(d, before, "already there");
         assert!(apply(&mut d, &Change::MoveScreen { screen: "two".into(), seat: "gone".into() }).is_err());
     }
+    /// Mac #288: a duplicate Screen has its own ids (layers, folders, Slices), a name of its own, next to it or in another seat.
+    #[test]
+    fn a_screen_is_duplicated_with_new_ids() {
+        let mut d = sample();
+        let a = first_screen(&d, 1);
+        let ids: Vec<String> = (0..10).map(|k| format!("n{k}")).collect();
+        apply(&mut d, &Change::DuplicateScreen { screen: a.clone(), seat: None, ids: ids.clone() }).unwrap();
+        let outs = d["seats"][1]["outputs"].as_array().unwrap().clone();
+        assert_eq!(outs.len(), 2);
+        assert_eq!(outs[1]["id"], "n0");
+        assert_ne!(outs[1]["name"], outs[0]["name"], "a name of its own");
+        let old: Vec<&str> = outs[0]["layers"].as_array().unwrap().iter().map(|l| l["id"].as_str().unwrap()).collect();
+        assert!(outs[1]["layers"].as_array().unwrap().iter().all(|l| !old.contains(&l["id"].as_str().unwrap())));
+        let seat_a = d["seats"][0]["id"].as_str().unwrap().to_string();
+        let before = d["seats"][0]["outputs"].as_array().unwrap().len();
+        apply(&mut d, &Change::DuplicateScreen { screen: a, seat: Some(seat_a), ids }).unwrap();
+        assert_eq!(d["seats"][0]["outputs"].as_array().unwrap().len(), before + 1, "into the other seat");
+        assert_eq!(d["seats"][1]["outputs"].as_array().unwrap().len(), 2, "kept where it was");
+    }
+
     #[test]
     fn screens_are_added_moved_and_removed_with_one_full_to_a_display() {
         let mut d = sample();
@@ -1406,13 +1438,6 @@ mod tests {
         apply(&mut d, &Change::SeatColor { seat: b.clone(), color: crate::theme::DEFAULT_LABEL }).unwrap();
         assert!(d["seats"][1].get("color").is_none());
         assert!(apply(&mut d, &Change::SeatColor { seat: b.clone(), color: 16 }).is_err());
-        let screen = first_screen(&d, 1);
-        apply(&mut d, &Change::Tile { screen }).unwrap();
-        // two layers: side by side, the front one (last in the file) on the left
-        let corners = |l: usize| d["seats"][1]["outputs"][0]["layers"][l]["look"]["corners"].clone();
-        assert_eq!(corners(1), json!([0.0, 0.0, 0.5, 0.0, 0.5, 1.0, 0.0, 1.0]));
-        assert_eq!(corners(0), json!([0.5, 0.0, 1.0, 0.0, 1.0, 1.0, 0.5, 1.0]));
-        assert_eq!(grid_corners(4)[2], [0.0, 0.0, 0.5, 0.0, 0.5, 0.5, 0.0, 0.5]);
         for seat in ["new", "copy", &b] { apply(&mut d, &Change::RemoveSeat { seat: seat.into() }).unwrap(); }
         let last = text(&d["seats"][0], "id").to_string();
         assert!(apply(&mut d, &Change::RemoveSeat { seat: last }).is_err(), "one seat stays");

@@ -17,6 +17,10 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Preview transform frame, Illustrator style:** the selected layer shows a thin frame (in the selection colour) with white square handles at the corners and edge middles and a centre mark. Dragging a corner scales with the opposite corner held and the proportions kept (⌥: about the centre); ⌘ (Windows: Ctrl) pins that corner alone. Edge handles stretch one side (⇧ keeps the proportions, ⌘ moves the edge's two corners).
 - **Preview grid and snapping:** `'` shows a preview-only grid (spacing in % of the Screen's width, click to type). `;` turns snapping on/off: dragging a layer, a corner/mesh point or a corner scale snaps to the grid and to other layers' and the Screen's edges and middles, with magenta smart guides. Hold ⌃ while dragging for the opposite.
 
+### Unreleased (footage preview)
+
+- **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
+
 ### v0.5.3 (2026-12-07)
 
 - **Click a Screen behind the control window:** when the control window is raised above a full-screen Screen and you click that Screen, the Screen comes to the front and the control window goes behind it (S or the Dock brings the control window back).
@@ -32,6 +36,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: Duration right-aligned (as Mac #363):** the Duration heading and values end at the row's margin. Windows 版の Duration 列を右そろえに。
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
+- **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
 
 ### v0.5.2 (2026-12-07)
 
@@ -191,6 +196,10 @@ For exhibitions with many Macs.
 
 - **Preview の変形枠を Illustrator 風に:** 選んだレイヤーに細い枠、四隅と辺の中点に白い四角、中心の印。四隅のドラッグは反対の隅を止めて縦横比のまま拡縮（⌥ で中心から）、⌘（Windows は Ctrl）を押しながらだとその隅だけ動く。辺の点はその辺だけ伸び縮み（⇧ で縦横比そのまま、⌘ で辺の両端が動く）。
 - **Preview の格子と吸着:** `'` でプレビューだけの格子（間隔は Screen の幅の %、押して打てる）。`;` で吸着の入／切。レイヤーの移動・四隅やメッシュの点・四隅の拡縮が、格子とほかのレイヤー・Screen の端と中心に吸着し、桃色のガイドが出る。ドラッグ中 ⌃ で逆。
+
+## 未リリース（素材のプレビュー）
+
+- **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
 
 ## v0.5.3（2026-12-07）
 

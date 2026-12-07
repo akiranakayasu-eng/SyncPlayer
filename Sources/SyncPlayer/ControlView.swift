@@ -784,9 +784,9 @@ struct Sidebar: View {
     @AppStorage("ui.fold.clipDetails") private var clipDetailsOpen = true
     /// The selected footage's details are three tabs (Akira 2026-12-04): 0 Preview, 1 Info, 2 Cuts.
     @AppStorage("ui.clipDetailTab") private var clipDetailTab = 0
-    /// The footage preview's size: 100 % is the old fixed height (200 pt), the start is half
-    /// (Akira 2026-11-30). Kept per Mac.
-    @AppStorage("ui.clipPreviewScale") private var clipPreviewScale = 0.5
+    /// The footage preview's height (pt), dragged by the line under it (Akira 2026-12-07; it was a Size
+    /// slider). The start is 100 pt, the old default. Kept per Mac.
+    @AppStorage("ui.clipPreviewH") private var clipPreviewH = 100.0
     @AppStorage("ui.h.layers") private var hLayers: Double = 0
     @AppStorage("ui.h.clips") private var hClips: Double = 0
 
@@ -946,7 +946,7 @@ struct Sidebar: View {
             ZStack {
                 Color.black
                 if let id = replaceHover, let c = model.show.clip(id) {
-                    ClipPreview(path: c.path, sound: false).id(c.path)
+                    ClipHoverPreview(path: c.path).id(c.path)
                 } else {
                     Text(L("映像に重ねると、ここに小さく再生", "Point at a clip to preview it here")).font(.caption).foregroundColor(.secondary)
                 }
@@ -1385,25 +1385,18 @@ struct Sidebar: View {
                     .buttonStyle(.plain)
                     .help(c.path)
                 default:
-                    Group {
-                        if model.showPlaying { ClipStill(path: c.path) }
-                        else { ClipPreview(path: c.path, sound: clipPreviewSound) }
-                    }
-                        .id(c.path + (model.showPlaying ? "#still" : ""))   // a new player for each clip, so the last one stops
-                        // A fixed height: the player fits the picture inside (black bars), so tall
-                        // movies and a wide column never push its controls out (check 61 M3).
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 200 * min(max(clipPreviewScale, 0.3), 1))
-                        .background(Color.black)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
-                    SliderRow(label: "Size", value: $clipPreviewScale, range: 0.3...1, defaultValue: 0.5, unit: ValueText.percent,
-                              help: L("プレビューの大きさ（最大は 100 %、既定は 50 %）。数字をクリックで入力、ダブルクリックか ↺ で 50 % に戻す", "Preview size (max 100 %, default 50 %). Click the number to type; double-click the name or ↺ for 50 %"))
-                    HStack(spacing: 6) {
-                        Toggle(isOn: $clipPreviewSound) { Image(systemName: clipPreviewSound ? "speaker.wave.2" : "speaker.slash") }
-                            .toggleStyle(.button).controlSize(.small)
-                            .help(L("プレビューの音（既定は切。入れると展示のスピーカーからも出る）", "Preview sound (off by default; when on it plays through the show's speakers)"))
-                        Spacer()
-                        IconButton("folder", L("ソースの場所を Finder で開く", "Reveal Source in Finder")) { model.revealClip(id) }
+                    if model.showPlaying {
+                        // While the show plays, one still picture instead of a player (it costs frames).
+                        ClipStill(path: c.path)
+                            .id(c.path + "#still")
+                            .frame(maxWidth: .infinity)
+                            .frame(height: CGFloat(min(max(clipPreviewH, 60), 600)))
+                            .background(Color.black)
+                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        HeightHandle(height: $clipPreviewH, auto: 100, range: 60...600)
+                    } else {
+                        ClipPlayerView(path: c.path, sound: $clipPreviewSound, height: $clipPreviewH) { model.revealClip(id) }
+                            .id(c.path)   // a new player for each clip, so the last one stops
                     }
                 }
                 }
