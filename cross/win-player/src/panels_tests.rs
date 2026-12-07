@@ -2541,7 +2541,8 @@ fn full_marks(u: &Ui2) -> Vec<Pos2> {
     }
     let mut out = vec![];
     for c in &u.shapes { walk(&c.shape, &mut out); }
-    out.retain(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0);
+    // the rows' own marks are at the right end of the Status area, past where below() looks
+    out.retain(|p| p.x > 250.0 && p.y > 450.0);
     out.sort_by(|a, b| a.y.total_cmp(&b.y));
     out
 }
