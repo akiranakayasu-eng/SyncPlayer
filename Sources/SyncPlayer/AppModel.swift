@@ -63,6 +63,14 @@ final class AppModel: ObservableObject {
     /// Nothing is selected on purpose (a click on empty space in the preview, or the selected layer
     /// was hidden; Akira 2026-12-03): fixSelection does not pick the front layer again.
     private var layerDeselected = false
+    /// Pick a Screen in the Screens list / menu: no Layer is selected afterwards, and coming back to a Screen keeps
+    /// it that way (Akira 2026-12-07; before, the front Layer was picked on every switch). Picking the same Screen again changes nothing.
+    func chooseScreen(_ id: String) {
+        guard selectedOutput != id else { return }
+        selectedOutput = id
+        deselectLayers()
+    }
+
     /// Select nothing, like Illustrator's click on empty artboard / Deselect All.
     func deselectLayers() {
         layerDeselected = true

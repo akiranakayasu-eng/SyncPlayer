@@ -26,7 +26,7 @@ final class ScreensMenu: NSObject, NSMenuDelegate {
         head.isEnabled = false
         menu.addItem(head)
         for (n, o) in outs.enumerated() {
-            menu.addItem(item(o.name, key: n < 9 ? String(n + 1) : "", mask: .control, checked: m.selectedOutput == o.id) { m.selectedOutput = o.id })
+            menu.addItem(item(o.name, key: n < 9 ? String(n + 1) : "", mask: .control, checked: m.selectedOutput == o.id) { m.chooseScreen(o.id) })
         }
         menu.addItem(.separator())
         let canSend = !m.isViewingOtherSeat

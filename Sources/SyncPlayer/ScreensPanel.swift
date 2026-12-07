@@ -55,7 +55,7 @@ struct ScreensPanel: View {
             } else {
                 Text(o.name).lineLimit(1).truncationMode(.tail)
                     .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                    .simultaneousGesture(TapGesture().onEnded { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil })
+                    .simultaneousGesture(TapGesture().onEnded { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil })
                     .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
             }
             // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
@@ -98,7 +98,7 @@ struct ScreensPanel: View {
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
         .tag(Optional(o.id))
         // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-        .selectedRow(model.selectedOutput == o.id) { model.selectedOutput = o.id; model.deleteTarget = nil; model.arrowTarget = nil }
+        .selectedRow(model.selectedOutput == o.id) { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil }
         .contextMenu {
             if !model.isViewingOtherSeat {
             Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
