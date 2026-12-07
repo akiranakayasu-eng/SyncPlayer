@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Fixed: the app closed when a value was picked in the Preview grid's % pulldown (Mac):** the setting held itself inside 1–50 % by assigning to itself in `didSet`, which never ends for a published property. It now assigns only when the value is out of range (Akira 2026-12-07, Pro d5d0622).
 - **New Show starts as No-Sync (Mac):** making a new show turns Sync off; the saved passphrase stays. 新規ショーを作ると No-Sync に戻る（保存した合言葉は残る）。
 - **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
