@@ -436,8 +436,6 @@ pub struct Edit {
     marquee: Option<Marquee>,
     /// The picked layer right-clicked in the preview while several are picked: its menu is the group's.
     menu_layer: Option<String>,
-    /// The grid spacing being typed (click-to-edit).
-    grid_typing: Option<String>,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -965,7 +963,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; p.prop_tab = 0; }
         // the preview's own grid ('), its spacing, and snapping (;) (Mac #379)
         if drawn_icon(ui, t, p.preview_grid, l(p, "プレビューの格子（'）。Screen には出ない", "Preview grid ('). Not shown on the Screens"), grid_glyph) { p.preview_grid = !p.preview_grid; }
-        if p.preview_grid { grid_percent_field(ui, p, e); }
+        if p.preview_grid { grid_percent_menu(ui, p); }
         if drawn_icon(ui, t, p.snap_grid, l(p, "格子に吸着（;）。ドラッグ中に Ctrl を押すと逆", "Snap to the grid (;). Hold Ctrl while dragging for the opposite"), magnet_glyph) { p.snap_grid = !p.snap_grid; }
         if drawn_icon(ui, t, p.snap_objects, l(p, "ほかのレイヤーと Screen の端・中心に吸着（スマートガイド）。Ctrl で逆", "Snap to other layers and the Screen's edges and middles (smart guides). Ctrl for the opposite"), guide_glyph) { p.snap_objects = !p.snap_objects; }
         ui.add_space(4.0);
@@ -986,9 +984,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         let has_cut = e.one_layer(v).is_some_and(|l| l.cut.is_some());
         if bar_icon(ui, t, I_SCISSORS, v.cut_path_on, has_cut || v.cut_path_on, l(p, "Slice のパス。選んだレイヤーの Slice のパスを絵の上に出し、点とハンドルをドラッグで直す（Shift で複数、Delete で消す、線をクリックで点を足す）。新しいパスは Slice の編集窓のペンで", "Slice paths. Shows the chosen layer's Slice paths on the picture; drag points and handles (Shift: several, Delete: remove, click the line: add a point). New paths: the pen of the Slice editor")) { out.push(Action::CutPathMode); }
         if bar_icon(ui, t, "\u{ec8c}", matches!(editing, Some(Mode::Mesh) | Some(Mode::Bezier)), layer, l(p, "曲面メッシュ（W）。点をドラッグ、押した点のハンドルで曲げる", "Mesh (W). Drag points; bend with the picked point's handles")) { out.push(Action::EditMode(Mode::Bezier)); p.right_tab = 0; p.prop_tab = 0; }
-        ui.add_space(4.0);
-        let full = v.shown().map(|o| o.full).unwrap_or(false);
-        if bar_icon(ui, t, "\u{e1d0}", full, v.shown().is_some(), l(p, "選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) { out.push(Action::SetFull(!full)); }
+        // no full-screen button here: full screen is each Screen's own, on its Screens row (Mac #412; F still works)
     });
 }
 
@@ -1072,29 +1068,23 @@ fn guide_glyph(p: &egui::Painter, r: egui::Rect, s: egui::Stroke) {
     p.rect_stroke(egui::Rect::from_center_size(egui::pos2(x, r.bottom() - 3.0), egui::vec2(6.0, 5.0)), 0.0, s, egui::StrokeKind::Inside);
 }
 
-/// The grid's spacing in % of the Screen's width: a number that is typed in place (Return sets, Esc cancels).
-fn grid_percent_field(ui: &mut Ui, p: &mut Prefs, e: &mut Edit) {
-    match e.grid_typing.as_mut() {
-        Some(text) => {
-            let field = readable(egui::TextEdit::singleline(text).desired_width(36.0).horizontal_align(egui::Align::Max).font(egui::FontId::monospace(11.0)), ui);
-            let r = ui.add(field);
-            if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
-            if r.lost_focus() {
-                if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                    let t: String = text.chars().map(|c| match c { '０'..='９' => char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap_or(c), '．' => '.', c => c }).filter(|c| *c != '%' && *c != '％').collect();
-                    if let Ok(v) = t.trim().parse::<f32>() { if v.is_finite() { p.grid_percent = v.clamp(1.0, 50.0); } }
-                }
-                e.grid_typing = None;
+/// The preview grid's spacing as a pulldown of set steps (Mac, Akira 2026-12-07), the same size and look as the
+/// zoom's; its words stay readable on the open (selected) fill.
+const GRID_STEPS: [f32; 7] = [2.0, 5.0, 10.0, 12.5, 20.0, 25.0, 50.0];
+fn grid_percent_menu(ui: &mut Ui, p: &mut Prefs) {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
+        let open_ink = ui.visuals().selection.stroke.color;
+        ui.visuals_mut().widgets.open.fg_stroke.color = open_ink;
+        let tip = l(p, "格子の間隔（Screen の幅の %）", "Grid spacing (% of the Screen's width)");
+        let mut chosen = None;
+        ui.menu_button(format!("{}%  {I_CARET_DOWN}", p.grid_percent), |ui| {
+            for s in GRID_STEPS {
+                if ui.selectable_label((p.grid_percent - s).abs() < 0.01, format!("{s}%")).clicked() { chosen = Some(s); ui.close(); }
             }
-        }
-        None => {
-            let words = format!("{}%", p.grid_percent);
-            let r = ui.add(egui::Label::new(RichText::new(words).monospace().size(11.0)).sense(egui::Sense::click()).selectable(false))
-                .on_hover_text(l(p, "格子の間隔（Screen の幅の %）。押すと数字を打てる（Enter で決める、Esc でやめる）", "Grid spacing (% of the Screen's width). Click to type (Enter to set, Esc to cancel)"));
-            if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Text); }
-            if r.clicked() { e.grid_typing = Some(format!("{}", p.grid_percent)); }
-        }
-    }
+        }).response.on_hover_text(tip);
+        if let Some(s) = chosen { p.grid_percent = s; }
+    });
 }
 
 fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &str) -> bool {
@@ -1802,12 +1792,24 @@ fn recent_items(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
 /// movie on the shown seat's layers with its own ON/OFF, volume and output. Sound only comes from Layers: a movie is
 /// listed while a layer shows it, so nothing is added, removed or chosen here (a new layer's sound starts OFF).
 fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
-    ui.horizontal(|ui| {
-        let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
-        let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
-            else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
-        if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
-        ui.label(if v.audio_on { l(p, "この PC で音を出す", "Sound on for this PC") } else { l(p, "この PC では音を出さない", "No sound on this PC") });
+    // the whole seat's sound as a band over the movies' rows: a large icon, a bold "Audio" and what it covers, so
+    // the two levels read apart (Mac, Akira 2026-12-07)
+    egui::Frame::new().fill(t.header).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            let glyph = if v.audio_on { icon(I_SPEAKER, 24.0).color(t.text) } else { icon(I_MUTE, 24.0).color(weak(ui)) };
+            let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
+                else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
+            if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(30.0, 30.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.horizontal(|ui| {
+                    ui.add(egui::Label::new(RichText::new("Audio").size(t.body + 4.0).strong()).selectable(false));
+                    ui.add(egui::Label::new(RichText::new(l(p, "全体（この Seat の全 Screen の音）", "Whole (all of this seat's Screens)")).color(weak(ui))).selectable(false));
+                });
+                ui.add(egui::Label::new(RichText::new(if v.audio_on { l(p, "この PC で音を出す", "Sound on for this PC") } else { l(p, "この PC では音を出さない", "No sound on this PC") }).small()).selectable(false));
+            });
+        });
     });
     if v.sounds.is_empty() {
         ui.label(RichText::new(l(p, "音はレイヤーの映像から出ます。レイヤーを足すと、ここに並びます。", "Sound comes from the movies on the layers; add a layer and it is listed here.")).color(weak(ui)));
@@ -1938,15 +1940,11 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
         let loop_shown = e.loop_drag.map(|d| d.value).unwrap_or(v.duration);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
+            // no caption over the two times (Mac, Akira 2026-12-07): they are larger instead; what the loop follows is
+            // the menu's tip
             let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
-            // the caption is centred over "time / loop" (Mac #399); it takes no width of its own, so a long movie name
-            // overhangs both sides evenly instead of pushing the fields
-            let caption = format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"));
-            let (cap, _) = ui.allocate_exact_size(egui::vec2(0.0, 11.0), egui::Sense::hover());
-            let mut span = (0.0f32, 0.0f32);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
-                span.0 = ui.cursor().left();
                 let color = if v.is_master { t.editable } else { plain };
                 let end = (v.duration - 0.001).max(0.0);
                 match time_field(ui, t, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
@@ -1968,7 +1966,6 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     TimeOut::Dragged(s) => out.push(Action::SetLoop(s)),
                     TimeOut::None => {}
                 }
-                span.1 = ui.min_rect().right();
                 // What the loop length follows, switched in one place.
                 if v.is_master {
                     ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
@@ -1981,11 +1978,9 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                                 out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close();
                             }
                         }
-                    }).response.on_hover_text(l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows"));
+                    }).response.on_hover_text(format!("{}{follows}", l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows")));
                 }
             });
-            // centred over the two time fields, not the menu at their right
-            ui.painter().text(egui::pos2((span.0 + span.1) / 2.0, cap.center().y), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(9.0), weak(ui));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut together = v.loop_together;
