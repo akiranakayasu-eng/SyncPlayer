@@ -82,8 +82,17 @@ struct ScreensPanel: View {
                 .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
             }
             Spacer()
-            Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
+            Text("Display \(o.screen + 1)").foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            // Full Screen per Screen, in its own row (F key = the selected Screen).
+            Button { model.setOutputFullscreen(o.id, !o.fullscreen) } label: {
+                Image(systemName: o.fullscreen ? "rectangle.inset.filled" : "rectangle")
+                    .font(.system(size: 13))
+                    .foregroundColor(o.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isViewingOtherSeat)
+            .help(o.fullscreen ? L("全画面を戻す（F）", "Leave Full Screen (F)") : L("この Screen を全画面にする（F）", "Make this screen full screen (F)"))
         }
         .frame(height: 30)
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
@@ -170,8 +179,6 @@ struct ScreensPanel: View {
             }
             .labelsHidden()
             .help(model.screenNames.joined(separator: "\n"))
-            Toggle(L("全画面にする（F）", "Full Screen (F)"), isOn: model.outputBinding(\.fullscreen, false))
-                .help(L("このディスプレイいっぱいに出す。操作の窓とカーソルはそのディスプレイから消える", "Fill this display. The control window and pointer leave that display"))
         }
         if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
             Toggle(L("すべての Screen を全画面にする", "All Screens Full Screen"), isOn: Binding(get: { model.allFullscreen }, set: { model.setAllFullscreen($0) }))

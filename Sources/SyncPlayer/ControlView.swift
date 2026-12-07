@@ -2463,7 +2463,7 @@ struct Inspector: View {
         StepHeader(title: "1. Play on one Mac", anchor: "step1")
         StepLine(done: !model.show.clips.isEmpty, text: L("映像を開く（練習用でも自分の映像でも）", "Open clips (practice or your own)"))
         StepLine(done: model.learnedSet.contains("played"), text: L("再生・停止する（space か上の「再生」）", "Play and stop (space or ▶ at the top)"))
-        StepLine(done: model.learnedSet.contains("fullscreen"), text: L("左の「全画面にする（F）」を入れ、S で操作の窓を出し入れする", "Turn on Full Screen (F) at the left; S shows and hides the control window"))
+        StepLine(done: model.learnedSet.contains("fullscreen"), text: L("Screens の各行の全画面ボタン（F）を押し、S で操作の窓を出し入れする", "Press the Full Screen button (F) on a Screen row; S shows and hides the control window"))
 
         StepHeader(title: "2. Build the picture", anchor: "step2")
         StepLine(done: model.learnedSet.contains("added"), text: L("左の Footage の ＋ か、右クリックの「差し替え」で自分の映像を入れる", "Add your clips with + or right-click › Replace Footage in Footage"))

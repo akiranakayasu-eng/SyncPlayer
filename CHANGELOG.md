@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. "All Screens Full Screen" stays below the list. 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
 ### v0.5.3 (2026-12-07)
