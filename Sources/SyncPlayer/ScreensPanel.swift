@@ -28,10 +28,19 @@ struct FullscreenButton: View {
     }
 }
 
+struct ScreenRowFramesKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
 struct ScreensPanel: View {
     @ObservedObject var model: AppModel
     @AppStorage("ui.h.screens") private var hScreens: Double = 0
-    private var screensAuto: CGFloat { CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 16 }
+    private var screensAuto: CGFloat { CGFloat(min(max(model.viewSeatOutputs.count, 2), 8)) * 40 + 40 }
+    /// The rows' frames (window coordinates) and the box being dragged from the empty part below them.
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var band: CGRect?
+    @State private var bandBase: Set<String>?
     @State private var renamingOutput: String?
     @State private var renameText = ""
     @FocusState private var renameFocused: Bool
@@ -220,8 +229,34 @@ struct ScreensPanel: View {
         List {
             ForEach(model.viewSeatOutputs) { o in
                 outputRow(o)
+                    .background(GeometryReader { g in Color.clear.preference(key: ScreenRowFramesKey.self, value: [o.id: g.frame(in: .global)]) })
             }
+            // The empty part under the rows: drag from it to pick the rows the box touches (⇧ / ⌘ add to the picked ones).
+            Color.clear.frame(maxWidth: .infinity, minHeight: 24).contentShape(Rectangle()).listRowSeparator(.hidden)
+                .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                    .onChanged { g in
+                        let r = CGRect(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y),
+                                       width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))
+                        if bandBase == nil {
+                            let f = NSEvent.modifierFlags
+                            bandBase = f.contains(.shift) || f.contains(.command) ? Set(model.pickedOutputs) : []
+                        }
+                        band = r
+                        let touched = Set(rowFrames.filter { $0.value.intersects(r) }.map(\.key))
+                        model.pickScreens(Array(touched.union(bandBase ?? [])))
+                    }
+                    .onEnded { _ in band = nil; bandBase = nil })
         }
+        .onPreferenceChange(ScreenRowFramesKey.self) { rowFrames = $0 }
+        .overlay(GeometryReader { g in
+            if let b = band {
+                let o = g.frame(in: .global)
+                Rectangle().fill(Color.accentColor.opacity(0.15))
+                    .overlay(Rectangle().stroke(Color.accentColor, lineWidth: 1))
+                    .frame(width: b.width, height: b.height)
+                    .position(x: b.midX - o.minX, y: b.midY - o.minY)
+            }
+        }.allowsHitTesting(false))
         .frame(height: hScreens > 0 ? CGFloat(hScreens) : screensAuto)
         .scrollContentBackground(.hidden)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))

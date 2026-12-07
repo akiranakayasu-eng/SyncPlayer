@@ -10,6 +10,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 - **⌘A in the Preview (Mac):** after a click in the Preview (or anywhere in the window outside a text field and the lists), ⌘A picks every Layer of the shown Screen; the group frame then appears (Akira 2026-12-07).
 - **Group transform of several picked Layers (Mac):** with two or more Layers picked, the Preview draws one solid frame around them with four square handles. Drag inside to move them all, a corner to scale all about the frame's centre, just outside a corner to turn all (⇧ = 15° steps). Each Layer's position / scale / rotation changes, so a mesh follows. One undo step per drag (Akira 2026-12-07).
+- **Fixed: the app closed when a value was picked in the Preview grid's % pulldown (Mac):** the setting held itself inside 1–50 % by assigning to itself in `didSet`, which never ends for a published property. It now assigns only when the value is out of range (Akira 2026-12-07, Pro d5d0622).
 - **New Show starts as No-Sync (Mac):** making a new show turns Sync off; the saved passphrase stays. 新規ショーを作ると No-Sync に戻る（保存した合言葉は残る）。
 - **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
@@ -53,6 +54,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Show / hide a Screen's window (Mac):** an eye at the left of each Screens row hides that Screen's window (it stays see-through and playing, in sync; the Screen and its Layers are kept); the eye by the "Screens" title does all. Saved with the show. Screen の窓を隠す／出す目のアイコン（各行と見出しの全 Screen 用）。再生と同期は続き、ショーに保存される。
 - **Pick several Screens (Mac):** ⌘-click adds / removes a Screen, ⇧-click picks a range in the Screens list; right-clicking a picked Screen shows what works on all of them: show / hide windows, full screen, duplicate, move / copy to a Seat, send to a Display, delete. Screens を ⌘／⇧ クリックで複数選び、右クリックで窓の表示・非表示、全画面、複製、Seat への移動・複製、Display への移動、削除をまとめて行える。
 - **Screens rows: readable Display, one-colour full-screen button (Mac):** "Display N" is readable on the selected green row; the full-screen button no longer changes colour (orange looked like a follower) — large outward arrows = not full screen, small inward arrows = full screen. 選択行で Display の文字が読める。全画面ボタンは色を変えず、大きい外向き矢印＝まだ、小さい内向き矢印＝全画面中。
+- **Pick Screens by dragging a box or with ⌘A (Mac):** drag from the empty part under the Screens rows to pick the rows the box touches (⇧ / ⌘ keep the picked ones); ⌘A in the Screens list picks every Screen. Screens は下の空きから箱をドラッグして選べる。⌘A で全選択。
 
 ### v0.5.3 (2026-12-07)
 
