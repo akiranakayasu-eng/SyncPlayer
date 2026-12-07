@@ -290,7 +290,7 @@ struct SeatMapView: View {
     private func colorDot(_ seat: Seat) -> some View {
         Menu { colorItems(seat) } label: { Image(nsImage: UIColors.labelSwatch(seat.color ?? UIColors.defaultLabel)) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .help(L("この Seat の色（フォロワーの画面の色）。押すと選べる（標準は緑）", "This seat's colour (its follower's window). Click to choose (default: green)"))
+            .help(L("この Seat の色（フォロワーの画面の色）。押すと選べる（標準は橙）", "This seat's colour (its follower's window). Click to choose (default: orange)"))
     }
 
     /// The seat's actions: the ⋯ menu and the right-click menu share it.
@@ -348,7 +348,7 @@ struct SeatMapView: View {
             ForEach(devs) { d in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        dot(d.issue != nil ? .orange : .green)
+                        dot(d.issue != nil ? .orange : roleColor(d))
                         Image(systemName: kindSymbol(d.os)).help(kindName(d.os))
                         Text(d.name + (d.thisMac ? L("（この Mac）", " (this Mac)") : "")).lineLimit(1).truncationMode(.middle)
                         assignMenu(d)
@@ -407,6 +407,13 @@ struct SeatMapView: View {
         }
     }
 
+    /// A healthy machine's dot follows its role, like the theme: the master green, a follower in its seat's colour (orange by default).
+    private func roleColor(_ d: Device) -> Color {
+        let i: Int
+        if d.master { i = 8 } else { i = model.show.seats.first(where: { $0.name == d.seat })?.color ?? UIColors.defaultLabel }
+        let c = UIColors.labels.indices.contains(i) ? UIColors.labels[i].dark : UIColors.labels[UIColors.defaultLabel].dark
+        return Color(red: Double((c >> 16) & 0xff) / 255, green: Double((c >> 8) & 0xff) / 255, blue: Double(c & 0xff) / 255)
+    }
     private func dot(_ c: Color) -> some View { Circle().fill(c).frame(width: 8, height: 8) }
 
     // MARK: list
@@ -426,7 +433,7 @@ struct SeatMapView: View {
                     Button((busy ? "⚠︎ " : "") + L("にする: ", "Make it: ") + model.seatMenuTitle(st) + (busy ? L("（ほかの機器がいる）", " (other machines there)") : "")) { model.requestMove(machine: d.name, seat: st.name) }
                         .disabled(st.name == d.seat)
                 }
-            } label: { Image(systemName: "arrow.left.arrow.right").foregroundColor(Color(nsColor: UIColors.seatEdit)) }
+            } label: { Image(systemName: "arrow.left.arrow.right") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help(L("この機器を別の Seat にする（その機器が自分で切り替わる）", "Move this machine to another seat (it switches by itself)") + (model.isMaster ? "" : L("（マスターに頼む）", " (asks the master)")))
         }
@@ -488,7 +495,7 @@ struct SeatMapView: View {
             .lineLimit(1)
             .frame(width: col.flatMap { ColumnSpec.width(colSpec, $0) }, alignment: .leading)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(selectedSeat == seat.id ? Color(nsColor: UIColors.seatEdit).opacity(0.3) : Color.clear)
+            .background(selectedSeat == seat.id ? Color(nsColor: UIColors.select).opacity(0.3) : Color.clear)
             .contentShape(Rectangle())
             .onTapGesture { selectedSeat = seat.id }
             .contextMenu { seatMenu(seat) }
@@ -560,7 +567,7 @@ struct SeatMapView: View {
                 ForEach(ds) { d in
                     GridRow {
                         seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
-                        menu(VStack(alignment: .leading, spacing: 2) { HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }; screenPick(d, note: false) }, seat, col: 1)
+                        menu(VStack(alignment: .leading, spacing: 2) { HStack(spacing: 5) { dot(d.issue != nil ? .orange : roleColor(d)); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }; screenPick(d, note: false) }, seat, col: 1)
                         menu(Text(kindName(d.os)), seat, col: 2)
                         menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
