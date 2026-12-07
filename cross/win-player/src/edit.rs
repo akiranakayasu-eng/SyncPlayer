@@ -307,6 +307,8 @@ pub enum Change {
     /// A new Screen for the seat, with a layer showing the show's first movie (AppModel.swift :1126).
     AddScreen { seat: String, id: String, name: String, display: u64 },
     RemoveScreen { screen: String },
+    /// Several picked Screens as one step (Mac #423); each seat keeps at least one.
+    RemoveScreens { screens: Vec<String> },
     /// A Screen, with its layers and adjustments, goes to another seat (that seat's id) (Mac #133).
     MoveScreen { screen: String, seat: String },
     /// A copy of a Screen with its layers, folders and Slices under new ids (Mac #288): next to it in its own seat,
@@ -699,6 +701,18 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 return Ok(());
             }
             return Err(gone());
+        }
+        Change::RemoveScreens { screens } => {
+            let mut found = 0;
+            for s in list_mut(doc, "seats") {
+                let outputs = list_mut(s, "outputs");
+                let here = outputs.iter().filter(|o| screens.iter().any(|x| x == text(o, "id"))).count();
+                if here == 0 { continue; }
+                if here >= outputs.len() { return Err("a seat needs at least one Screen".into()); }
+                outputs.retain(|o| !screens.iter().any(|x| x == text(o, "id")));
+                found += here;
+            }
+            if found == 0 { return Err(gone()); }
         }
         Change::MoveScreen { screen, seat } => {
             let seats = list_mut(doc, "seats");
@@ -1352,6 +1366,19 @@ mod tests {
         apply(&mut d, &Change::ScreensHidden { screens: vec![a], hidden: false }).unwrap();
         assert!(d["seats"][1]["outputs"][0].get("hidden").is_none());
         assert!(apply(&mut d, &Change::ScreensHidden { screens: vec!["gone".into()], hidden: true }).is_err());
+    }
+
+    /// Mac #423: several Screens deleted as one step; a seat keeps at least one.
+    #[test]
+    fn several_screens_go_in_one_step_and_one_stays() {
+        let mut d = sample();
+        let a = first_screen(&d, 1);
+        apply(&mut d, &Change::AddScreen { seat: "B".into(), id: "two".into(), name: "Screen 2".into(), display: 1 }).unwrap();
+        apply(&mut d, &Change::AddScreen { seat: "B".into(), id: "three".into(), name: "Screen 3".into(), display: 0 }).unwrap();
+        assert!(apply(&mut d, &Change::RemoveScreens { screens: vec![a.clone(), "two".into(), "three".into()] }).is_err(), "one stays");
+        apply(&mut d, &Change::RemoveScreens { screens: vec![a, "two".into()] }).unwrap();
+        let left: Vec<&str> = d["seats"][1]["outputs"].as_array().unwrap().iter().map(|o| o["id"].as_str().unwrap()).collect();
+        assert_eq!(left, ["three"]);
     }
 
     #[test]

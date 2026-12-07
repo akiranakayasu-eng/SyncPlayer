@@ -440,6 +440,8 @@ pub struct Edit {
     marquee: Option<Marquee>,
     /// The picked layer right-clicked in the preview while several are picked: its menu is the group's.
     menu_layer: Option<String>,
+    /// Screens picked with Ctrl / Shift (Mac #423); their right-click menu acts on all of them.
+    pub screen_picks: Picked,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -2382,14 +2384,19 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     let other = v.view_seat.is_some();
     // a display's name, also for the one set while it is not connected
     let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
+    let order: Vec<String> = v.outputs.iter().map(|o| o.id.clone()).collect();
+    e.screen_picks.picks.retain(|id| order.contains(id));
+    if other { e.screen_picks = Picked::default(); }
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
+        // lit: the chosen row, or each one picked with Ctrl / Shift (Mac #423)
+        let lit = e.screen_picks.lit(&o.id, chosen.as_deref());
         let mut typed = None;
         let mut full_at = egui::Rect::NOTHING;
         let mut disp_at = egui::Rect::NOTHING;
         let mut eye_at = egui::Rect::NOTHING;
-        let r = row(ui, t, here, |ui| {
+        let r = row(ui, t, lit, |ui| {
             // its window shown or hidden, at the row's left end (Mac #419)
             if !other {
                 let glyph = if o.hidden { icon(I_EYE_OFF, 14.0).color(weak(ui)) } else { icon(I_EYE, 14.0) };
@@ -2426,12 +2433,17 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             // the pulldown over the row's label: put after the row, so the press is its own (Mac #412)
             // a child that takes no room in the list: the row has kept the place
             let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(disp_at.expand2(egui::vec2(6.0, 2.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
-            let ink = here.then_some(t.select_text);
+            // the row's own ink on a lit (green) row, so the words read there too (Mac #423)
+            let ink = if lit { t.select_text } else { ui.visuals().text_color() };
             { let ui = &mut menu;
                 ui.spacing_mut().button_padding = egui::vec2(0.0, 0.0);
                 ui.visuals_mut().button_frame = false;
-                ui.visuals_mut().override_text_color = ink;
-                ui.menu_button(RichText::new(format!("{}  {I_CARET_DOWN}", name(o.display))).small(), |ui| {
+                ui.visuals_mut().override_text_color = Some(ink);
+                let wv = &mut ui.visuals_mut().widgets;
+                for w in [&mut wv.inactive, &mut wv.hovered, &mut wv.active, &mut wv.open] { w.fg_stroke.color = ink; }
+                ui.menu_button(RichText::new(format!("{}  {I_CARET_DOWN}", name(o.display))).small().color(ink), |ui| {
+                    // the list itself in the window's own colours, not the row's
+                    *ui.visuals_mut() = ui.ctx().style().visuals.clone();
                     // the connected ones, and the one set even when it is not there
                     for i in 0..v.displays.len().max(o.display + 1) {
                         if ui.selectable_label(i == o.display, name(i)).clicked() {
@@ -2445,14 +2457,28 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if r.clicked() && on_full { out.push(Action::ScreenFull(o.id.clone(), !o.full)); continue; }
         let r = if on_full { r.on_hover_text(if o.full { l(p, "この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)") } else { l(p, "押すと、この Screen を選んだ Display いっぱいに全画面表示する（F）", "Press to show this screen full screen on its display (F)") }) } else { r };
         if r.clicked() || r.secondary_clicked() { e.last_list = None; }
-        if (r.clicked() || r.secondary_clicked()) && !here {
+        // Ctrl / Shift: pick several Screens for the right-click menu (Mac #423); the chosen one stays
+        let m = ui.input(|i| i.modifiers);
+        let picking = r.clicked() && !other && (m.command || m.shift);
+        if picking { e.screen_picks = e.screen_picks.click(&o.id, chosen.as_deref(), &order, m.command, m.shift); }
+        else if r.clicked() || (r.secondary_clicked() && !e.screen_picks.picks.contains(&o.id)) { e.screen_picks = Picked::default(); }
+        if (r.clicked() || r.secondary_clicked()) && !here && !picking && e.screen_picks.picks.is_empty() {
             // another Screen: no Layer is chosen there, also on coming back (Mac #412)
             e.deselect();
             out.push(Action::SelectScreen(o.id.clone()));
         }
         if other { continue; }
-        if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
+        if r.double_clicked() && !renaming && !picking { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
+        let targets = e.screen_picks.target(&o.id, &order);
+        if targets.len() > 1 {
+            r.context_menu(|ui| screens_menu(ui, v, p, e, out, &targets, &name));
+            continue;
+        }
         r.context_menu(|ui| {
+            // its window and full screen, as for several (Mac #423)
+            if ui.button(if o.hidden { l(p, "窓を出す", "Show Window") } else { l(p, "窓を隠す", "Hide Window") }).clicked() { out.push(Action::HideScreens(vec![o.id.clone()], !o.hidden)); ui.close(); }
+            if ui.button(if o.full { l(p, "全画面をやめる", "Leave Full Screen") } else { l(p, "全画面にする", "Full Screen") }).clicked() { out.push(Action::ScreenFull(o.id.clone(), !o.full)); ui.close(); }
+            ui.separator();
             if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
             // A copy next to it, or in another seat (Mac #288): layers, folders and Slices with new ids.
             let ids = || (0..1 + o.layers.len() + o.folders.len()).map(|_| edit::new_id()).collect::<Vec<_>>();
@@ -2531,34 +2557,92 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     });
 }
 
+/// The right-click menu of several picked Screens (Mac #423): each item acts on all of them.
+fn screens_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, ids: &[String], name: &dyn Fn(usize) -> String) {
+    let picked: Vec<&OutputView> = v.outputs.iter().filter(|o| ids.contains(&o.id)).collect();
+    let n = picked.len();
+    ui.label(RichText::new(if p.japanese { format!("{n} 個の Screen") } else { format!("{n} Screens") }).small().color(weak(ui)));
+    let all_hidden = picked.iter().all(|o| o.hidden);
+    if ui.button(if all_hidden { l(p, "窓を出す", "Show Windows") } else { l(p, "窓を隠す", "Hide Windows") }).clicked() {
+        out.push(Action::HideScreens(ids.to_vec(), !all_hidden)); ui.close();
+    }
+    let all_full = picked.iter().all(|o| o.full);
+    if ui.button(if all_full { l(p, "全画面をやめる", "Leave Full Screen") } else { l(p, "全画面にする（同じ Display では最後の 1 つ）", "Full Screen (last one on a display)") }).clicked() {
+        for o in &picked { if o.full == all_full { out.push(Action::ScreenFull(o.id.clone(), !all_full)); } }
+        ui.close();
+    }
+    ui.menu_button(l(p, "Display を変える", "Move to Display"), |ui| {
+        for i in 0..v.displays.len().max(1) {
+            if ui.button(name(i)).clicked() {
+                for o in &picked { if o.display != i { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); } }
+                ui.close();
+            }
+        }
+    });
+    ui.separator();
+    let ids_for = |o: &OutputView| (0..1 + o.layers.len() + o.folders.len()).map(|_| edit::new_id()).collect::<Vec<_>>();
+    if v.is_master && ui.button(l(p, "Screen を複製", "Duplicate Screens")).clicked() {
+        for o in &picked { out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: None, ids: ids_for(o) })); }
+        ui.close();
+    }
+    if v.is_master && v.seat_rows.len() > 1 {
+        ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
+            for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
+                if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
+                    for o in &picked { out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: Some(seat.id.clone()), ids: ids_for(o) })); }
+                    ui.close();
+                }
+            }
+        });
+        // all of a seat's Screens cannot leave it: one stays
+        ui.add_enabled_ui(n < v.outputs.len(), |ui| ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
+            for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
+                if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
+                    e.layer = None;
+                    for o in &picked { out.push(Action::Edit(Change::MoveScreen { screen: o.id.clone(), seat: seat.id.clone() })); }
+                    e.screen_picks = Picked::default();
+                    ui.close();
+                }
+            }
+        }));
+    }
+    let words = if p.japanese { format!("{n} 個の Screen を消す…") } else { format!("Delete {n} Screens…") };
+    if ui.add_enabled(n < v.outputs.len(), egui::Button::new(words)).on_disabled_hover_text(l(p, "Screen は 1 つ以上残す", "At least one screen stays")).clicked() {
+        e.layer = None;
+        let names: Vec<String> = picked.iter().map(|o| o.name.clone()).collect();
+        crate::settings::ask(p, e, out, crate::settings::delete_screens(p, &names, ids.to_vec()));
+        e.screen_picks = Picked::default();
+        ui.close();
+    }
+}
+
 /// The full-screen switch (Mac #412 FullscreenButton): arrows pointing out in an outlined box = not full screen (press
 /// to go), arrows pointing in on a filled box = full screen now (press to leave), a half-strong fill = only some of
 /// the screens are (the title's all-screens one). On a chosen (filled) row the colours turn to the row's text
 /// colour, or they would melt into the same green.
 fn full_mark(ui: &mut Ui, t: &Theme, state: u8) -> egui::Response {
+    // one colour whatever the state (Mac #423): the arrows tell it. Large arrows out to the corners = not full screen
+    // (press to go); small arrows in to the middle = full screen now; the heading's switch with only some full shows
+    // the large ones a little lighter. On a chosen (filled) row everything takes the row's text colour.
     let (rect, r) = ui.allocate_exact_size(egui::vec2(26.0, 20.0), egui::Sense::click());
     let on_row = ui.visuals().override_text_color;
-    let fill = on_row.unwrap_or(t.seat_edit);
-    let glyph = if on_row.is_some() { t.select } else { t.seat_edit_text };
-    let line = on_row.unwrap_or_else(|| if r.hovered() { t.text } else { weak(ui) });
+    let line = on_row.unwrap_or_else(|| if r.hovered() { t.text } else { ui.visuals().text_color() });
+    let line = if state == 1 { line.gamma_multiply(0.6) } else { line };
     let painter = ui.painter();
-    match state {
-        2 => { painter.rect_filled(rect, 5.0, fill); }
-        1 => { painter.rect_filled(rect, 5.0, fill.gamma_multiply(0.55)); }
-        _ => {}
-    }
-    painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, if state == 0 { line } else { fill }), egui::StrokeKind::Inside);
-    // two diagonal arrows, out to the corners or in to the middle
-    let ink = egui::Stroke::new(1.6, if state == 0 { line } else { glyph });
+    if r.hovered() && on_row.is_none() { painter.rect_filled(rect, 5.0, t.hover.gamma_multiply(0.35)); }
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, line), egui::StrokeKind::Inside);
+    let ink = egui::Stroke::new(1.6, line);
     let c = rect.center();
+    let inward = state == 2;
+    let (far, near, head) = if inward { (3.4, 0.9, 2.2) } else { (5.5, 1.2, 3.2) };
     for s in [-1.0f32, 1.0] {
-        let (far, near) = (c + egui::vec2(4.5, 4.5) * s, c + egui::vec2(1.2, 1.2) * s);
-        let (from, tip) = if state == 2 { (far, near) } else { (near, far) };
+        let (out_end, in_end) = (c + egui::vec2(far, far) * s, c + egui::vec2(near, near) * s);
+        let (from, tip) = if inward { (out_end, in_end) } else { (in_end, out_end) };
         painter.line_segment([from, tip], ink);
         // the head: two short strokes back from the tip along the axes
-        let back = if state == 2 { s } else { -s };
-        painter.line_segment([tip, tip + egui::vec2(3.0 * back, 0.0)], ink);
-        painter.line_segment([tip, tip + egui::vec2(0.0, 3.0 * back)], ink);
+        let back = if inward { s } else { -s };
+        painter.line_segment([tip, tip + egui::vec2(head * back, 0.0)], ink);
+        painter.line_segment([tip, tip + egui::vec2(0.0, head * back)], ink);
     }
     r
 }

@@ -2812,8 +2812,8 @@ fn the_audio_rows_name_the_screens_using_them() {
     assert!(u.find_all("Screen 1").iter().filter(|p| p.y > 450.0).count() >= 2, "the movies on Screen 1 only");
 }
 
-/// Mac #412: on the chosen (green) Screens row a full-screen mark that is on keeps the row's text colour, so it does
-/// not vanish into the row's fill; the row's Display label stays too.
+/// Mac #412 / #423: on the chosen (green) Screens row the full-screen mark and the Display words take the row's
+/// text colour, so they read there; the mark is never filled (the arrows tell the state).
 #[test]
 fn a_full_mark_shows_on_the_chosen_row() {
     let mut u = Ui2::new();
@@ -2821,9 +2821,9 @@ fn a_full_mark_shows_on_the_chosen_row() {
     u.ctx.memory_mut(|m| *m = Default::default());
     u.view.outputs[0].full = true;
     u.time_passes();
-    fn walk(s: &Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+    fn walk(s: &Shape, out: &mut Vec<(Rect, egui::Color32, egui::Color32)>) {
         match s {
-            Shape::Rect(r) => out.push((r.rect, r.fill)),
+            Shape::Rect(r) => out.push((r.rect, r.fill, r.stroke.color)),
             Shape::Vec(v) => for s in v { walk(s, out) },
             _ => {}
         }
@@ -2831,11 +2831,61 @@ fn a_full_mark_shows_on_the_chosen_row() {
     let mut rects = vec![];
     for c in &u.shapes { walk(&c.shape, &mut rects); }
     let mark = full_marks(&u)[0];
-    let filled = rects.iter().find(|(r, f)| (r.width() - 26.0).abs() < 0.1 && (r.height() - 20.0).abs() < 0.1 && r.center().distance(mark) < 1.0 && *f != egui::Color32::TRANSPARENT)
-        .expect("the mark is filled");
-    let row = rects.iter().filter(|(r, f)| r.contains(mark) && r.width() > 100.0 && *f != egui::Color32::TRANSPARENT).min_by(|a, b| a.0.area().total_cmp(&b.0.area())).expect("the chosen row's fill");
-    assert_ne!(filled.1, row.1, "the filled mark differs from the row it sits on");
-    assert!(!u.find_all(&format!("Display 1 (1920×1080)  {I_CARET_DOWN}")).is_empty(), "the row's Display pulldown");
+    let outline = rects.iter().find(|(r, _, _)| (r.width() - 26.0).abs() < 0.1 && (r.height() - 20.0).abs() < 0.1 && r.center().distance(mark) < 1.0).expect("the mark");
+    assert_eq!(outline.1, egui::Color32::TRANSPARENT, "not filled");
+    let row = rects.iter().filter(|(r, f, _)| r.contains(mark) && r.width() > 100.0 && *f != egui::Color32::TRANSPARENT).min_by(|a, b| a.0.area().total_cmp(&b.0.area())).expect("the chosen row's fill");
+    assert_ne!(outline.2, row.1, "the mark's line differs from the row it sits on");
+    let words = format!("Display 1 (1920×1080)  {I_CARET_DOWN}");
+    fn color_of(u: &Ui2, word: &str) -> Option<egui::Color32> {
+        fn walk(s: &Shape, word: &str) -> Option<egui::Color32> {
+            match s {
+                Shape::Text(t) if t.galley.text() == word => Some(t.galley.job.sections[0].format.color),
+                Shape::Vec(v) => v.iter().find_map(|s| walk(s, word)),
+                _ => None,
+            }
+        }
+        u.shapes.iter().find_map(|c| walk(&c.shape, word))
+    }
+    let ink = color_of(&u, &words).expect("the row's Display pulldown");
+    assert_ne!(ink, row.1, "the Display words read on the green row");
+}
+
+/// Mac #423: Ctrl / Shift click picks several Screens; their right-click menu acts on all of them, and deleting
+/// them is one question and one step.
+#[test]
+fn several_screens_are_picked_and_changed_together() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    for (id, name) in [("o2", "Wall"), ("o3", "Floor")] {
+        let mut s = u.view.outputs[0].clone();
+        (s.id, s.name) = (id.into(), name.into());
+        u.view.outputs.push(s);
+    }
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    u.modifiers = Modifiers::CTRL;
+    u.click(wall);
+    u.modifiers = Modifiers::NONE;
+    assert!(!u.take().iter().any(|a| matches!(a, Action::SelectScreen(_))), "Ctrl picks; the chosen Screen stays");
+    let mut picked: Vec<String> = u.edit.screen_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["o1", "o2"]);
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    u.right_click(wall);
+    assert!(!u.find_all("2 Screens").is_empty(), "the group's menu");
+    let hide = u.find("Hide Windows");
+    u.click(hide);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o1".into(), "o2".into()], true)]);
+    // the same two, deleted together after one question
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    u.right_click(wall);
+    let del = u.find("Delete 2 Screens…");
+    u.click(del);
+    assert!(edits(&u.take()).is_empty(), "it asks first");
+    assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreens { screens: vec!["o1".into(), "o2".into()] }]);
 }
 
 /// Mac #419: each Screens row has an eye at its left end (that Screen's window hidden / shown); the heading's eye does

@@ -61,6 +61,15 @@ pub fn delete_screen(p: &Prefs, name: &str, id: &str) -> Question {
         ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreen { screen: id.into() }), never_again: false, cancel_first: false }
 }
 
+/// Several picked Screens deleted as one step (Mac #423).
+pub fn delete_screens(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
+    let ja = p.japanese;
+    Question { kind: Some(ConfirmKind::Screen),
+        title: if ja { format!("Screen {} 個（{}）を消しますか？", ids.len(), names.join("・")) } else { format!("Delete {} screens ({})?", ids.len(), names.join(", ")) },
+        detail: pick(ja, "これらの Screen のレイヤーと、その調整（四隅・メッシュなど）も消えます（Ctrl+Z で 1 回で戻せます）。", "Their layers and adjustments (corners, mesh…) are deleted too (one Ctrl+Z brings them back)."),
+        ok: pick(ja, "消す", "Delete"), then: Action::Edit(crate::edit::Change::RemoveScreens { screens: ids }), never_again: false, cancel_first: false }
+}
+
 pub fn remove_clips(p: &Prefs, names: &[String], ids: Vec<String>) -> Question {
     let ja = p.japanese;
     let title = match names {
