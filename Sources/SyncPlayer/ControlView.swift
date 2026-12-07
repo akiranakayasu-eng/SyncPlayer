@@ -1404,6 +1404,18 @@ struct Sidebar: View {
 }
 
 /// A borderless transport symbol (play is larger).
+/// Moves a symbol so that its visual centre (not its box) is at the button's centre (Akira 2026-12-07).
+/// A play triangle's box is centred but its weight is on the left (its centroid is a third of the way in),
+/// so it is moved right by a sixth of its width, less a little so it does not look pushed.
+enum SymbolCentre {
+    static func dx(_ icon: String, size: CGFloat) -> CGFloat {
+        switch icon {
+        case "play.fill": return (size * 0.8 / 6).rounded(.toNearestOrAwayFromZero)   // 15 → 2, 20 → 3
+        default: return 0
+        }
+    }
+}
+
 struct TransportButton: View {
     let icon: String
     let help: String
@@ -1417,6 +1429,7 @@ struct TransportButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: big ? 20 : 15, weight: .medium))
+                .offset(x: SymbolCentre.dx(icon, size: big ? 20 : 15))
                 .frame(width: big ? 34 : 26, height: 26)
                 .contentShape(Rectangle())
         }
@@ -1662,7 +1675,7 @@ struct IconButton: View {
     let action: () -> Void
     init(_ icon: String, _ help: String, action: @escaping () -> Void) { self.icon = icon; self.help = help; self.action = action }
     var body: some View {
-        Button(action: action) { Image(systemName: icon).frame(width: 18, height: 14) }
+        Button(action: action) { Image(systemName: icon).offset(x: SymbolCentre.dx(icon, size: 13)).frame(width: 18, height: 14) }
             .buttonStyle(BlenderButtonStyle())
             .help(help)
     }
