@@ -23,7 +23,8 @@ pub struct Frame { pub room: Rect, pub aspect: f32, pub screen_px: f32, pub ppp:
 
 impl Frame {
     fn fit_size(&self) -> Vec2 {
-        let r = self.room.shrink(8.0).size();
+        // a 16 pt margin around the fitted picture, where a rectangle pick or an empty click can start (Mac, Akira 2026-12-07)
+        let r = self.room.shrink(16.0).size();
         let (mut w, mut h) = (r.x, r.x / self.aspect);
         if h > r.y { (w, h) = (r.y * self.aspect, r.y); }
         vec2(w.max(1.0), h.max(1.0))
@@ -115,7 +116,7 @@ mod tests {
     use super::*;
     use egui::pos2;
 
-    fn frame() -> Frame { Frame { room: Rect::from_min_size(Pos2::ZERO, vec2(816.0, 616.0)), aspect: 2.0, screen_px: 1600.0, ppp: 1.0 } }
+    fn frame() -> Frame { Frame { room: Rect::from_min_size(Pos2::ZERO, vec2(832.0, 632.0)), aspect: 2.0, screen_px: 1600.0, ppp: 1.0 } }
 
     #[test]
     fn zooming_keeps_the_point_under_the_pointer_and_fit_goes_back() {
@@ -148,7 +149,7 @@ mod tests {
         let p = z.picture(&f);
         let middle = pos2(p.left() + 0.75 * p.width(), p.bottom() - 0.75 * p.height());
         assert!((middle - f.room.center()).length() < 0.5, "{middle:?}");
-        assert!((p.width() * 0.5 - 0.9 * 816.0).abs() < 1.0, "{}", p.width());
+        assert!((p.width() * 0.5 - 0.9 * 832.0).abs() < 1.0, "{}", p.width());
     }
 
     #[test]
