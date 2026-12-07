@@ -416,6 +416,9 @@ struct App {
     /// This PC plays sound (the seat's switch), and the sounds playing now, one for each movie switched on.
     sound_on: bool,
     voices: Vec<(String, audio::Sound)>,
+    /// The Footage preview's sound (Mac #380): its file and where its player is, and the voice playing it.
+    preview: Option<(std::path::PathBuf, Schedule)>,
+    preview_voice: Option<audio::Sound>,
     missing: Vec<String>,
     // network
     /// Sync is on now (else nothing is opened or sent and this PC plays alone). Changed in place by
@@ -697,7 +700,7 @@ impl App {
             f
         });
         let mut app = App {
-            audio, audio_saved, sound_on, voices: Vec::new(),
+            audio, audio_saved, sound_on, voices: Vec::new(), preview: None, preview_voice: None,
             path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, want_quit: false, dropped_files: Vec::new(), checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
@@ -1096,6 +1099,17 @@ impl App {
             let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(a.len) }).filter(|f| f.span > 0.0);
             v.set_output(r.volume, r.device.clone());
             if let Some(p) = v.tick(a.path.as_deref(), feed, now) { news.push(p); }
+        }
+        // the Footage preview's own sound, apart from the seat's switch (it is asked for in the preview)
+        match &self.preview {
+            Some((path, s)) => {
+                let device = rows.first().and_then(|r| r.device.clone());
+                let v = self.preview_voice.get_or_insert_with(|| audio::Sound::new(true, self.start));
+                v.set_output(1.0, device);
+                let feed = audio::Feed { schedule: s.clone(), offset: 0.0, span: 1.0e9 };
+                if let Some(p) = v.tick(Some(path.as_path()), Some(feed), now) { news.push(p); }
+            }
+            None => self.preview_voice = None,
         }
         for p in news { let words = self.problem_words(&p); self.notify(words); }
     }

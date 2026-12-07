@@ -30,6 +30,8 @@ pub struct Control {
     stills: crate::thumbs::Thumbs,
     /// The Cut editor's picture, following the playing position.
     live: crate::thumbs::Live,
+    /// The Footage preview's player picture (Mac #380).
+    clip_live: crate::thumbs::Live,
     /// "Replace Clip": the movie under the pointer, played small and silent (Mac #168), and since when.
     hover_live: crate::thumbs::Live,
     hover_since: Option<(String, Instant)>,
@@ -97,7 +99,7 @@ impl Control {
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
         let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand, bar_theme: None })
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), clip_live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand, bar_theme: None })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -241,6 +243,10 @@ impl Control {
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
+        // the Footage preview's player picture while it plays or has been moved (Mac #380)
+        let play = self.edit.clip_play.clone();
+        view.clip_live = self.edit.details_of(view, prefs).filter(|c| c.id == play.id && play.live() && prefs.clip_tab == 0)
+            .and_then(|c| self.clip_live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), play.at.max(0.02).min((c.length - 0.05).max(0.02)), c.length).map(|t| (c.id.clone(), t)));
         // the Cut editor's picture: at its own playing position, or the show's (Mac #149)
         let at = self.edit.cuts.shown_position(view.position);
         view.cut_still = self.edit.cut_clip_of(view, prefs).and_then(|c| self.live.get(&self.ctx, &c.path, c.info.map(|(w, h, ..)| (w, h)), at, c.length).map(|id| (c.id.clone(), id)));
@@ -261,6 +267,12 @@ impl Control {
         crate::theme::set_role(&self.ctx, (!view.is_master).then(|| view.seat_color.unwrap_or(crate::theme::DEFAULT_LABEL)));
         self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
         self.edit = edit;
+        // the preview's player stops when its movie is no longer shown (another tab, nothing chosen)
+        let shown = self.edit.details_of(view, prefs).map(|c| c.id.clone()).filter(|_| prefs.clip_tab == 0);
+        if shown.as_deref() != Some(self.edit.clip_play.id.as_str()) && (self.edit.clip_play.playing || self.edit.clip_play.at > 0.0) {
+            self.edit.clip_play.reset();
+            actions.push(panels::Action::PreviewSound(None));
+        }
         // the menu bar's names follow the language, and its look the window's (dark or light)
         crate::winmenu::refresh(self.ctx.theme() == egui::Theme::Dark);
         actions

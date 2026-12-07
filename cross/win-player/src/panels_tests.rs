@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, cut_still: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, preview_size: 0.5, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -506,17 +506,69 @@ fn a_column_header_sorts_only_what_the_list_shows() {
     }
 }
 #[test]
-fn choosing_a_row_opens_its_details_and_the_size_goes_back_to_half() {
+fn choosing_a_row_opens_its_details_with_the_preview_player() {
     let mut u = Ui2::new();
     // the front layer is chosen at first
     assert_eq!(u.edit.details_of(&u.view, &u.prefs).map(|c| c.name.clone()).as_deref(), Some("bravo.mp4"));
     let row = u.find_all("alpha.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
     u.click(row);
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.name.clone()).as_deref(), Some("alpha.mp4"));
-    u.prefs.preview_size = 0.8;
     u.frame(vec![]);
+    // Mac #380: no size slider; play, seek, "now / length", sound and folder in one row
+    assert!(u.find_all("Size").is_empty(), "the size slider is gone");
+    let clock = u.find("0:00.0 / 0:10.0");
+    let play = u.find_all(I_PLAY).into_iter().find(|p| p.x < 250.0 && (p.y - clock.y).abs() < 6.0).expect("a play button beside the clock");
+    let folder = u.find_all(I_FOLDER).into_iter().find(|p| (p.y - clock.y).abs() < 6.0).expect("the folder in the same row");
+    let mute = u.find_all(I_MUTE).into_iter().find(|p| (p.y - clock.y).abs() < 6.0).expect("the sound switch in the same row, off at first");
+    assert!(play.x < clock.x && clock.x < mute.x && mute.x < folder.x, "play, seek, clock, sound, folder");
+    u.take();
+    u.click(play);
+    assert!(u.edit.clip_play.playing, "the preview plays");
+    for _ in 0..20 { u.frame(vec![]); }
+    assert!(u.edit.clip_play.at > 0.5, "its own time moves on: {}", u.edit.clip_play.at);
+    assert!(!u.take().iter().any(|a| matches!(a, Action::PreviewSound(_) | Action::TogglePlay)), "silent, and the show's time does not move");
+    // the sound switched on follows the player
+    u.click(mute);
+    assert!(u.edit.clip_play.sound);
+    assert!(u.take().iter().any(|a| matches!(a, Action::PreviewSound(Some((c, at, true))) if c == "c2" && *at > 0.5)), "the sound is told where the player is");
+    // the folder reveals the source
+    u.click(folder);
+    assert!(u.take().iter().any(|a| matches!(a, Action::Reveal(c) if c == "c2")));
+}
+
+#[test]
+fn the_line_under_the_preview_sets_its_height() {
+    let mut u = Ui2::new();
     u.frame(vec![]);
-    assert!(!u.find_all("80 %").is_empty(), "the size is shown");
+    let clock = u.find("0:00.0 / 0:04.0");
+    // the line is just under the controls row
+    let line = egui::pos2(120.0, clock.y + 13.0);
+    u.drag(line, line + egui::vec2(0.0, 60.0));
+    assert!((u.prefs.clip_height - 160.0).abs() < 2.0, "dragged 60 down: {}", u.prefs.clip_height);
+    u.time_passes();
+    let clock = u.find("0:00.0 / 0:04.0");
+    let line = egui::pos2(120.0, clock.y + 13.0);
+    u.frame(vec![Event::PointerMoved(line)]);
+    u.frame(vec![Ui2::button(line, true)]);
+    u.frame(vec![Ui2::button(line, false)]);
+    u.frame(vec![Ui2::button(line, true)]);
+    u.frame(vec![Ui2::button(line, false)]);
+    assert_eq!(u.prefs.clip_height, CLIP_H_AUTO, "a double-click: back to 100");
+}
+
+#[test]
+fn the_preview_player_pauses_at_the_end_and_starts_again() {
+    let mut cp = ClipPlay::default();
+    assert_eq!(ClipPlay::clock(0.0), "0:00.0");
+    assert_eq!(ClipPlay::clock(75.25), "1:15.2");
+    cp.toggle(4.0);
+    cp.step(10.0, 4.0);
+    cp.step(13.0, 4.0);
+    assert!(cp.playing && (cp.at - 3.0).abs() < 1e-9);
+    cp.step(15.0, 4.0);
+    assert!(!cp.playing && cp.at == 4.0, "paused at the end");
+    cp.toggle(4.0);
+    assert!(cp.playing && cp.at == 0.0, "from the end it starts again");
 }
 /// Presses the question's button (in the middle of the window) and gives the changes asked for.
 fn answer(u: &mut Ui2, button: &str) -> Vec<Change> {
