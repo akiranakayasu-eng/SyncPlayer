@@ -742,7 +742,7 @@ final class EditOverlay: NSView {
         path.stroke()
     }
 
-    /// Illustrator's selection look: a thin bounding line (with a faint dark edge so it reads on any
+    /// Illustrator's selection look: a thin bounding line in the selection colour (with a faint dark edge so it reads on any
     /// picture), small white squares with a dark edge at the corners and edge middles, and a small
     /// cross at the centre.
     private func drawFrame(P: Warp.Place, q: [Double], s: DisplaySettings) {
@@ -751,7 +751,7 @@ final class EditOverlay: NSView {
         line.move(to: c[0]); for k in 1..<4 { line.line(to: c[k]) }; line.close()
         NSColor.black.withAlphaComponent(0.35).setStroke()
         line.lineWidth = 3; line.stroke()
-        NSColor(calibratedRed: 0.0, green: 0.55, blue: 1.0, alpha: 1).setStroke()
+        UIColors.select.setStroke()   // the selection colour (green on the master, the seat's colour on a follower), not blue
         line.lineWidth = 1; line.stroke()
         let pts = c + (0..<4).map { NSPoint(x: (c[$0].x + c[($0 + 1) % 4].x) / 2, y: (c[$0].y + c[($0 + 1) % 4].y) / 2) }
         let r: CGFloat = 3.5
