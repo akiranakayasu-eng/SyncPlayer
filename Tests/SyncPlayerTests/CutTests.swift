@@ -363,6 +363,38 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(Set(m.editOutputs[m.editOutputIndex!].layers.map(\.id)), ["l1", "l2"], "undo brings the layer back")
     }
 
+    // C-9l List keys: ⌘A all rows, ⇧↑↓ extend, Esc deselect, ⌘C in Footage then ⌘V in Layers adds layers.
+    func testListKeysSelectAllExtendDeselectAndCopyFootageToLayers() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        var o = s.seats[0].outputs[0]
+        o.layers = ["l1", "l2", "l3"].map { id in var l = Layer(clipID: "c1"); l.id = id; return l }
+        s.seats[0].outputs[0] = o
+        m.show = s
+        m.selectedOutput = o.id
+        let rows = m.layersInListOrder.map(\.id)
+        XCTAssertEqual(rows.count, 3)
+        m.selectedLayer = rows[0]
+        m.selectAllRows(layers: true)
+        XCTAssertEqual(m.layerPicks, Set(rows), "⌘A picks every layer")
+        m.deselectRows(layers: true)
+        XCTAssertNil(m.selectedLayer); XCTAssertTrue(m.layerPicks.isEmpty)
+        // ⇧↓ twice from the first row picks three rows; ⇧↑ gives one back
+        m.selectedLayer = rows[0]
+        m.extendRows(layers: true, 1); XCTAssertEqual(m.layerPicks, Set(rows[0...1]))
+        m.extendRows(layers: true, 1); XCTAssertEqual(m.layerPicks, Set(rows[0...2]))
+        m.extendRows(layers: true, -1); XCTAssertEqual(m.layerPicks, Set(rows[0...1]))
+        // Footage: ⌘A all clips, ⌘C then ⌘V in Layers = one new layer per clip
+        m.selectAllRows(layers: false)
+        let clips = m.clipsInListOrder.map(\.id)
+        XCTAssertEqual(m.clipPicks, Set(clips))
+        m.copyClips()
+        let before = m.editOutputs[m.editOutputIndex!].layers.count
+        m.pasteLayers()
+        XCTAssertEqual(m.editOutputs[m.editOutputIndex!].layers.count, before + clips.count)
+    }
+
     // C-9i Open Recent Show: newest first, one row per file, rows told apart by their time (and folder when equal).
     func testRecentShowsList() {
         UserDefaults.standard.removeObject(forKey: "recentShows")

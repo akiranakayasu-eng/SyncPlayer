@@ -830,6 +830,13 @@ struct Sidebar: View {
     // MARK: picking rows and the right-click menus
 
     // No # column: the numbers are not shown (Akira 2026-12-04). The order is still front-to-back.
+    /// Return on the picked layer (from the key handler) opens the name field in its row.
+    private func startRenameFromKey(_ id: String?) {
+        guard let id, let l = model.layersInListOrder.first(where: { $0.id == id }) else { return }
+        renameText = l.name ?? ""; renamingLayer = id
+        model.layerRenameRequest = nil
+    }
+
     private func clickLayer(_ id: String) {
         if Date().timeIntervalSince(model.lastEyeAt) < 0.4 { return }   // a press on the eye column does not select the row
         let order = model.layersInListOrder.map(\.id)
@@ -1197,6 +1204,7 @@ struct Sidebar: View {
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
             // Keep the row picked with ↑ ↓ in view.
             .onChange(of: model.selectedLayer) { id in if let id { proxy.scrollTo(id) } }
+            .onChange(of: model.layerRenameRequest) { startRenameFromKey($0) }
             }
             // One row of small icon buttons under the list, like the + − bar under macOS lists.
             ListBar {

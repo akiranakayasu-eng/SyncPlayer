@@ -1980,12 +1980,41 @@ final class AppModel: ObservableObject {
     var copiedLayers: Set<String> = []
     /// The Layers list was the last list clicked (so ⌘C / ⌘V mean layers there, and text elsewhere).
     var layerListActive = false
+    /// ⌘C in Footage copies the picked movies; ⌘V in Layers then adds each as a new layer (Adobe: copy from the project, paste into the timeline).
+    var copiedClips: Set<String> = []
+    var copiedClipsLast = false
+    func copyClips() {
+        let ids = clipPicks.isEmpty ? Set([selectedClip].compactMap { $0 }) : clipPicks
+        guard !ids.isEmpty else { return }
+        copiedClips = ids; copiedClipsLast = true
+        notify(L("映像 \(ids.count) 本をコピーしました（Layers で ⌘V すると新しいレイヤーになる）", "Copied \(ids.count) clip(s) (⌘V in Layers adds them as new layers)"))
+    }
+    /// ⌘V in Footage: movie files copied in Finder are read in (a file already there is not added twice).
+    @discardableResult
+    func pasteFilesIntoFootage() -> Bool {
+        let types = [UTType.movie, .video, .quickTimeMovie, .mpeg4Movie]
+        let urls = (NSPasteboard.general.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? [])
+            .filter { u in (UTType(filenameExtension: u.pathExtension)).map { t in types.contains { t.conforms(to: $0) } } ?? false }
+        guard !urls.isEmpty else { return false }
+        var s = show
+        for u in urls { _ = s.clipReusing(path: u.path) }
+        show = s
+        learned("added")
+        notify(L("映像を Footage に \(urls.count) つ足しました", "Added \(urls.count) clip(s) to Footage"))
+        return true
+    }
     func copyLayers() {
+        copiedClipsLast = false
         let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
         guard !ids.isEmpty else { return }
         copiedLayers = ids
     }
     func pasteLayers() {
+        if copiedClipsLast {
+            let have = Set(show.clips.map(\.id))
+            let ids = copiedClips.intersection(have)
+            if !ids.isEmpty { addLayers(clips: ids); return }
+        }
         let have = Set(editOutputs.flatMap { $0.layers.map(\.id) })
         let ids = copiedLayers.intersection(have)
         duplicateLayers(ids.isEmpty ? (layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks) : ids)
@@ -2032,6 +2061,62 @@ final class AppModel: ObservableObject {
         return (id, [])
     }
     private var lastRowClick: TimeInterval = -2
+    /// ⇧ ↑ ↓ extends the picked rows from where the extension began (Finder / Premiere): the first row and the moving end.
+    var extendAnchor: String?
+    var extendCursor: String?
+    /// Return on the picked layer asks the Layers list to start renaming it (the list's field lives in the view).
+    @Published var layerRenameRequest: String?
+
+    // MARK: list keys (⌘A, Esc, Return, ⇧ ↑ ↓; Akira 2026-12-07: "通常考えられる操作はすべて")
+
+    /// ⌘A in a list: every row of the list that has the keyboard (Layers of the shown Screen, or all Footage rows).
+    func selectAllRows(layers: Bool) {
+        if layers {
+            let ids = layersInListOrder.map(\.id)
+            guard !ids.isEmpty else { return }
+            rowClicking = true; defer { rowClicking = false }
+            selectedLayerFolder = nil
+            layerListActive = true
+            if selectedLayer == nil || !ids.contains(selectedLayer!) { selectedLayer = ids[0] }
+            layerPicks = ids.count > 1 ? Set(ids) : []
+        } else {
+            let ids = clipsInListOrder.map(\.id)
+            guard !ids.isEmpty else { return }
+            layerListActive = false
+            if selectedClip == nil || !ids.contains(selectedClip!) { selectedClip = ids[0] }
+            clipPicks = ids.count > 1 ? Set(ids) : []
+        }
+        extendAnchor = nil; extendCursor = nil
+    }
+
+    /// Esc in a list: nothing picked (the list keeps the keyboard for nothing, so Delete does nothing).
+    func deselectRows(layers: Bool) {
+        if layers { deselectLayers() } else { selectedClip = nil; clipPicks = [] }
+        extendAnchor = nil; extendCursor = nil
+        deleteTarget = nil
+    }
+
+    /// ⇧ ↑ ↓: the picked rows grow or shrink from the row where the extension began.
+    func extendRows(layers: Bool, _ d: Int) {
+        let order = layers ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
+        let focus = layers ? selectedLayer : selectedClip
+        let picks = layers ? layerPicks : clipPicks
+        if picks.isEmpty || extendAnchor == nil || extendCursor == nil || !order.contains(extendAnchor!) || !order.contains(extendCursor!) {
+            extendAnchor = focus; extendCursor = focus
+        }
+        guard let an = extendAnchor, let cu = extendCursor, let a = order.firstIndex(of: an), let c = order.firstIndex(of: cu) else { return }
+        let n = min(max(c + d, 0), order.count - 1)
+        let r = Set(order[min(a, n)...max(a, n)])
+        extendCursor = order[n]
+        if layers {
+            rowClicking = true; defer { rowClicking = false }
+            if selectedLayer != an { selectedLayer = an }
+            layerPicks = r.count > 1 ? r : []
+        } else {
+            if selectedClip != an { selectedClip = an }
+            clipPicks = r.count > 1 ? r : []
+        }
+    }
 
     /// Move the selected layer toward the front (+1) or back (-1).
     func moveLayer(_ d: Int) {
