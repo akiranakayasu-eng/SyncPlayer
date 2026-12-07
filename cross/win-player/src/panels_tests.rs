@@ -2736,3 +2736,19 @@ fn a_rectangle_picks_layers_and_they_spread() {
     picked.sort();
     assert_eq!(picked, ["l1", "l3"]);
 }
+
+/// Mac (Preview thread, Akira 2026-12-07): each Audio row names the Screens using that movie, small, as "Screen 1・2".
+#[test]
+fn the_audio_rows_name_the_screens_using_them() {
+    assert_eq!(join_screen_names(&["Screen 1", "Screen 2"]), "Screen 1・2");
+    assert_eq!(join_screen_names(&["Screen 1", "Wall"]), "Screen 1・Wall");
+    let mut u = Ui2::new();
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name) = ("o2".into(), "Screen 2".into());
+    two.layers.truncate(1);
+    u.view.outputs.push(two);
+    u.prefs.bottom_tab = 3;
+    u.time_passes();
+    assert_eq!(u.find_all("Screen 1・2").len(), 1, "the movie on both Screens");
+    assert!(u.find_all("Screen 1").iter().filter(|p| p.y > 450.0).count() >= 2, "the movies on Screen 1 only");
+}
