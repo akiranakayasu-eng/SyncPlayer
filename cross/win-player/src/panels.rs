@@ -57,7 +57,7 @@ pub struct View {
     pub can_switch_role: bool,
     /// Sync is on now (chosen and a passphrase is there); changed in place by Sync Settings.
     pub sync_live: bool,
-    /// This seat's label colour (theme::LABELS index; None = Green): the follower's chosen rows (Mac #334).
+    /// This seat's label colour (theme::LABELS index; None = Orange): the follower's chosen rows (Mac #334).
     pub seat_color: Option<u8>,
     pub playing: bool,
     pub position: f64,
@@ -1393,7 +1393,7 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
 }
 
 /// An on/off switch like macOS's.
-/// Master / Follower as a pull-down in the role's colour (orange on the master, the seat's colour, green by default,
+/// Master / Follower as a pull-down in the role's colour (green on the master, the seat's colour, orange by default,
 /// on a follower) with black words, as the Mac's (Akira 2026-12-07: "master/follower 切り替えのプルダウンにして").
 /// Shown only in Sync; M switches too.
 fn role_menu(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {

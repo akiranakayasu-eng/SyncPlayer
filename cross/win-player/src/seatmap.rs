@@ -31,7 +31,7 @@ const I_INFO: &str = "\u{e2ce}";
 /// A seat of the show: its Screens' names and how many layers they have together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeatInfo { pub id: String, pub name: String, pub screens: Vec<String>, pub layers: usize,
-    /// The seat's colour (theme::LABELS index; None = Green): its follower's chosen rows (Mac #334).
+    /// The seat's colour (theme::LABELS index; None = Orange): its follower's chosen rows (Mac #334).
     pub color: Option<u8> }
 
 /// A machine, as it is heard (or as this PC is).
@@ -253,7 +253,7 @@ fn color_items(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo)
 /// The dot before a seat's name: its colour; a click chooses it (on the master).
 fn color_dot(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
     let c = theme::label_color(seat.color.unwrap_or(theme::DEFAULT_LABEL));
-    let tip = if v.japanese { "この Seat の色（フォロワーの画面の色）。押すと選べる（標準は緑）" } else { "This seat's colour (its follower's window). Click to choose (default: green)" };
+    let tip = if v.japanese { "この Seat の色（フォロワーの画面の色）。押すと選べる（標準は橙）" } else { "This seat's colour (its follower's window). Click to choose (default: orange)" };
     let _ = ui.menu_button(RichText::new("●").color(c), |ui| color_items(ui, v, out, seat)).response.on_hover_text(tip);
 }
 
@@ -437,7 +437,7 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
 }
 
 
-/// A fine machine's dot: orange for the master, its seat's colour (green by default) for a follower (Akira 2026-12-07).
+/// A fine machine's dot: green for the master, its seat's colour (orange by default) for a follower (Akira 2026-12-07).
 fn machine_color(ui: &Ui, v: &MapView, m: &Machine) -> Color32 {
     let label = m.seat.as_ref().and_then(|s| v.seats.iter().find(|i| &i.name == s)).and_then(|i| i.color);
     theme::role_color(ui.visuals().dark_mode, m.master, label)
