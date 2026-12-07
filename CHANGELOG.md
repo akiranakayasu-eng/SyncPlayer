@@ -10,7 +10,9 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 - **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 
+- **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
+- **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
 
 ### Unreleased
 
@@ -200,6 +202,7 @@ For exhibitions with many Macs.
 ## 未リリース（素材のプレビュー）
 
 - **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
+- **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
 
 ## v0.5.3（2026-12-07）
 
