@@ -356,6 +356,7 @@ final class CutTests: XCTestCase {
         m.setAsks(.layer, false)   // as if "don't ask again" were ticked (the alert itself cannot run in a test)
         defer { m.setAsks(.layer, true) }
         m.selectedLayer = "l1"
+        Thread.sleep(forTimeInterval: 0.9)   // changes within 0.7 s are one undo step: keep the setup apart from the deletion
         m.removeLayer()
         XCTAssertEqual(m.editOutputs[m.editOutputIndex!].layers.map(\.id), ["l2"])
         m.undoShow()
