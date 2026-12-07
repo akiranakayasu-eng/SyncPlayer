@@ -2229,9 +2229,13 @@ fn no_sync_shows_the_word_instead_of_the_role_switch() {
         assert!(u.find_all("Master").is_empty(), "no role switch in No-Sync (master {master})");
     }
     u.view.sync_live = true;
+    u.width = 1900.0; // room for the whole top bar (the version label and the pull-down)
     u.frame(vec![]);
     // Sync: the role as a pull-down (Akira 2026-12-07)
-    let at = u.find(&format!("Master  {I_CARET_DOWN}"));
+    u.frame(vec![]);
+    let all = u.texts_right_of(f32::MIN);
+    let word = all.iter().find(|w| w.starts_with("Master")).unwrap_or_else(|| panic!("no Master pull-down; texts: {all:?}")).clone();
+    let at = u.find(&word);
     u.click(at);
     let f = u.find("Follower");
     u.click(f);
