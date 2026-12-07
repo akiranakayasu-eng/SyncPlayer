@@ -948,4 +948,22 @@ final class PracticeShowTests: XCTestCase {
         XCTAssertNotNil(s.outputs[0].layers[3].mask)
         for c in s.clips { XCTAssertTrue(FileManager.default.fileExists(atPath: c.path)) }
     }
+
+    /// Switching Screens leaves no Layer selected, and coming back keeps it that way (Akira 2026-12-07).
+    func testChooseScreenLeavesNoLayerSelected() {
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        var a = s.seats[0].outputs[0]
+        a.layers = ["la1", "la2"].map { id in var l = Layer(clipID: "c1"); l.id = id; return l }
+        var b = OutputConfig(name: "Screen B"); b.id = "ob"
+        b.layers = ["lb1"].map { id in var l = Layer(clipID: "c1"); l.id = id; return l }
+        s.seats[0].outputs = [a, b]
+        m.show = s
+        m.selectedOutput = a.id
+        m.selectedLayer = "la1"
+        m.chooseScreen("ob")
+        XCTAssertNil(m.selectedLayer)
+        m.chooseScreen(a.id)
+        XCTAssertNil(m.selectedLayer, "coming back does not pick a layer either")
+    }
 }
