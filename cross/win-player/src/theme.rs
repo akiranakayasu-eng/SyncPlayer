@@ -46,7 +46,7 @@ pub struct Theme {
 const fn rgb(v: u32) -> Color32 { Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8) }
 
 /// After Effects' layer label colours, as the Mac's (UIColors.labels, Mac #334): a follower's theme colour is
-/// its seat's one (`color` in the show's seat, an index here; none = Green). Japanese, English, dark, light.
+/// its seat's one (`color` in the show's seat, an index here; none = Orange). Japanese, English, dark, light.
 pub const LABELS: [(&str, &str, u32, u32); 16] = [
     ("赤", "Red", 0xe8625c, 0xf08a85), ("黄", "Yellow", 0xe6c43a, 0xf1d56a), ("水", "Aqua", 0x5fd0d0, 0x8fe0e0),
     ("桃", "Pink", 0xf08ac0, 0xf5aed4), ("藤", "Lavender", 0xb9a2e8, 0xd0c0f2), ("橙桃", "Peach", 0xf4b08a, 0xf8caaf),
@@ -54,8 +54,8 @@ pub const LABELS: [(&str, &str, u32, u32); 16] = [
     ("紫", "Purple", 0x9b5fd9, 0xb68ae6), ("橙", "Orange", 0xe87d0d, 0xf5a040), ("茶", "Brown", 0xa8754a, 0xc09468),
     ("赤紫", "Fuchsia", 0xe85ad1, 0xf088de), ("空", "Cyan", 0x3fb9e8, 0x76d0f0), ("砂", "Sandstone", 0xc8b48a, 0xdccaa8),
     ("深緑", "Dark Green", 0x3a9a5a, 0x5fb87c)];
-/// Green: a seat's colour when none is chosen.
-pub const DEFAULT_LABEL: u8 = 8;
+/// Orange: a seat's colour when none is chosen (Akira 2026-12-07: master green, follower orange by default).
+pub const DEFAULT_LABEL: u8 = 10;
 /// No label: the master's orange.
 const MASTER: u8 = u8::MAX;
 static ROLE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(MASTER);
@@ -68,17 +68,28 @@ pub fn seat_label(seat: &serde_json::Value) -> Option<u8> {
     seat.get("color").and_then(|c| c.as_u64()).filter(|&i| (i as usize) < LABELS.len()).map(|i| i as u8)
 }
 
-/// The chosen rows, tabs and switches: orange on the master, the seat's label colour on a follower
+/// The chosen rows, tabs and switches: green on the master, the seat's label colour on a follower
 /// (Akira 2026-12-06, Mac #334). Changes the look at once when the role or the colour changes.
 pub fn set_role(ctx: &egui::Context, follower_label: Option<u8>) {
     let want = follower_label.filter(|&i| (i as usize) < LABELS.len()).unwrap_or(MASTER);
     if ROLE.swap(want, std::sync::atomic::Ordering::Relaxed) != want { apply(ctx); ctx.request_repaint(); }
 }
 
+/// The master's green (its chosen rows, and its dot in the Seat Map; Akira 2026-12-07).
+pub fn master_color(dark: bool) -> Color32 { if dark { rgb(0x4cc97f) } else { rgb(0x6fd89a) } }
+
+/// A machine's dot in the Seat Map when it is fine: its role's colour (Akira 2026-12-07, "この緑も master/follower に
+/// 合わせて"): the master green, a follower its seat's colour (Orange when none).
+pub fn role_color(dark: bool, master: bool, seat_label: Option<u8>) -> Color32 {
+    if master { return master_color(dark); }
+    let c = LABELS[seat_label.filter(|&i| (i as usize) < LABELS.len()).unwrap_or(DEFAULT_LABEL) as usize];
+    rgb(if dark { c.2 } else { c.3 })
+}
+
 fn select(dark: bool) -> Color32 {
     match LABELS.get(ROLE.load(std::sync::atomic::Ordering::Relaxed) as usize) {
         Some(c) => rgb(if dark { c.2 } else { c.3 }),
-        None => if dark { rgb(0xe87d0d) } else { rgb(0xf5a040) },
+        None => master_color(dark),
     }
 }
 
@@ -92,14 +103,14 @@ fn base(dark: bool) -> Theme {
         Theme { panel: rgb(0x303030), gap: rgb(0x161616), well: rgb(0x262626), line: rgb(0x424242), header: rgb(0x3d3d3d),
             text: rgb(0xe0e0e0), weak: rgb(0x9e9e9e), button: rgb(0x545454), hover: rgb(0x656565), active: rgb(0x767676),
             select: rgb(0xe87d0d), select_text: rgb(0x151515), editable: rgb(0xffffff),
-            good: rgb(0x4cd964), warn: rgb(0xffa022), bad: rgb(0xff5a4f), master_text: rgb(0xf5b200), seat_edit: rgb(0x4cc97f), seat_edit_text: rgb(0x0b2616),
+            good: rgb(0x4cd964), warn: rgb(0xffa022), bad: rgb(0xff5a4f), master_text: rgb(0x4cc97f), seat_edit: rgb(0x4cc97f), seat_edit_text: rgb(0x0b2616),
             radius: 5, gap_width: 2, body: 11.5, small: 10.0, time: 15.0, spacing: [5.0, 3.0], padding: [7.0, 2.0] }
     } else {
         // Light: panels a soft grey on a darker one, white-ish boxes, the same orange.
         Theme { panel: rgb(0xd6d6d6), gap: rgb(0x9a9a9a), well: rgb(0xbdbdbd), line: rgb(0xb0b0b0), header: rgb(0xc6c6c6),
             text: rgb(0x151515), weak: rgb(0x4d4d4d), button: rgb(0xf2f2f2), hover: rgb(0xffffff), active: rgb(0xaaaaaa),
             select: rgb(0xf5a040), select_text: rgb(0x151515), editable: rgb(0x0b0b0b),
-            good: rgb(0x146c2e), warn: rgb(0x8a4b00), bad: rgb(0xb3140c), master_text: rgb(0x6e4800), seat_edit: rgb(0x1c7f46), seat_edit_text: rgb(0xffffff),
+            good: rgb(0x146c2e), warn: rgb(0x8a4b00), bad: rgb(0xb3140c), master_text: rgb(0x146c2e), seat_edit: rgb(0x1c7f46), seat_edit_text: rgb(0xffffff),
             radius: 5, gap_width: 2, body: 11.5, small: 10.0, time: 15.0, spacing: [5.0, 3.0], padding: [7.0, 2.0] }
     }
 }
@@ -182,18 +193,18 @@ mod tests {
         }
     }
 
-    /// 回帰項目 113: the master's chosen rows are orange, a follower's are its seat's colour (Green when none).
+    /// 回帰項目 113: the master's chosen rows are green, a follower's are its seat's colour (Orange when none).
     #[test]
     fn the_role_colours_what_is_chosen() {
         let ctx = egui::Context::default();
-        assert_eq!(theme(true).select, rgb(0xe87d0d));
-        set_role(&ctx, Some(DEFAULT_LABEL));
         assert_eq!(theme(true).select, rgb(0x4cc97f));
-        assert_eq!(theme(false).select, rgb(0x6fd89a));
+        set_role(&ctx, Some(DEFAULT_LABEL));
+        assert_eq!(theme(true).select, rgb(0xe87d0d));
+        assert_eq!(theme(false).select, rgb(0xf5a040));
         set_role(&ctx, Some(7));
         assert_eq!(theme(true).select, rgb(0x5b8fe8));
         set_role(&ctx, None);
-        assert_eq!(theme(true).select, rgb(0xe87d0d));
+        assert_eq!(theme(true).select, rgb(0x4cc97f));
         assert_eq!(seat_label(&serde_json::json!({ "color": 3 })), Some(3));
         assert_eq!(seat_label(&serde_json::json!({ "color": 40 })), None);
         assert_eq!(seat_label(&serde_json::json!({})), None);

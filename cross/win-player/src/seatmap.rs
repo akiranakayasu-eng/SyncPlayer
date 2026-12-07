@@ -31,7 +31,7 @@ const I_INFO: &str = "\u{e2ce}";
 /// A seat of the show: its Screens' names and how many layers they have together.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SeatInfo { pub id: String, pub name: String, pub screens: Vec<String>, pub layers: usize,
-    /// The seat's colour (theme::LABELS index; None = Green): its follower's chosen rows (Mac #334).
+    /// The seat's colour (theme::LABELS index; None = Orange): its follower's chosen rows (Mac #334).
     pub color: Option<u8> }
 
 /// A machine, as it is heard (or as this PC is).
@@ -253,7 +253,7 @@ fn color_items(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo)
 /// The dot before a seat's name: its colour; a click chooses it (on the master).
 fn color_dot(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
     let c = theme::label_color(seat.color.unwrap_or(theme::DEFAULT_LABEL));
-    let tip = if v.japanese { "この Seat の色（フォロワーの画面の色）。押すと選べる（標準は緑）" } else { "This seat's colour (its follower's window). Click to choose (default: green)" };
+    let tip = if v.japanese { "この Seat の色（フォロワーの画面の色）。押すと選べる（標準は橙）" } else { "This seat's colour (its follower's window). Click to choose (default: orange)" };
     let _ = ui.menu_button(RichText::new("●").color(c), |ui| color_items(ui, v, out, seat)).response.on_hover_text(tip);
 }
 
@@ -414,7 +414,7 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
             }
             for m in &here {
                 ui.horizontal(|ui| {
-                    dot(ui, if m.issue.is_some() { t.warn } else { t.good });
+                    dot(ui, if m.issue.is_some() { t.warn } else { machine_color(ui, v, m) });
                     let (g, name) = kind(m.os.as_deref());
                     ui.label(glyph(g, 13.0)).on_hover_text(name);
                     let mine = if !m.this_pc { "" } else if v.japanese { "（この PC）" } else { " (this PC)" };
@@ -436,6 +436,12 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
     ui.interact(frame.response.rect, ui.scope_id().with(("seat card", &seat.id)), egui::Sense::click()).context_menu(|ui| seat_menu(ui, v, p, e, out, seat));
 }
 
+
+/// A fine machine's dot: green for the master, its seat's colour (orange by default) for a follower (Akira 2026-12-07).
+fn machine_color(ui: &Ui, v: &MapView, m: &Machine) -> Color32 {
+    let label = m.seat.as_ref().and_then(|s| v.seats.iter().find(|i| &i.name == s)).and_then(|i| i.color);
+    theme::role_color(ui.visuals().dark_mode, m.master, label)
+}
 
 /// The seat's Screens as small 16:9 boxes (S1, S2 …), dim when no machine is in the seat.
 fn screen_boxes(ui: &mut Ui, v: &MapView, t: &Theme, seat: &SeatInfo, on: bool) {
@@ -504,7 +510,7 @@ fn rows(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
                 let cell = |ui: &mut Ui, text: RichText| ui.add(egui::Label::new(text).selectable(false).sense(egui::Sense::click()));
                 match m {
                     Some(m) => {
-                        crate::cols::cell(ui, cw[1], &mut seen[1], |ui| { ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { t.good }); cells.push(cell(ui, RichText::new(&m.name))); }); });
+                        crate::cols::cell(ui, cw[1], &mut seen[1], |ui| { ui.horizontal(|ui| { dot(ui, if m.issue.is_some() { t.warn } else { machine_color(ui, v, m) }); cells.push(cell(ui, RichText::new(&m.name))); }); });
                         crate::cols::cell(ui, cw[2], &mut seen[2], |ui| cells.push(cell(ui, RichText::new(kind(m.os.as_deref()).1))));
                         crate::cols::cell(ui, cw[3], &mut seen[3], |ui| cells.push(cell(ui, RichText::new(if m.master { "Master" } else { "Follower" }))));
                         crate::cols::cell(ui, cw[4], &mut seen[4], |ui| cells.push(cell(ui, RichText::new(if m.master { "—".into() } else { err_text(m, v.japanese) }).monospace())));

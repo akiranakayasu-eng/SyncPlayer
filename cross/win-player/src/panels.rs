@@ -57,7 +57,9 @@ pub struct View {
     pub can_switch_role: bool,
     /// Sync is on now (chosen and a passphrase is there); changed in place by Sync Settings.
     pub sync_live: bool,
-    /// This seat's label colour (theme::LABELS index; None = Green): the follower's chosen rows (Mac #334).
+    /// Other machines heard now (the master: its followers; a follower: the master's list, or the master itself).
+    pub others_seen: usize,
+    /// This seat's label colour (theme::LABELS index; None = Orange): the follower's chosen rows (Mac #334).
     pub seat_color: Option<u8>,
     pub playing: bool,
     pub position: f64,
@@ -448,7 +450,6 @@ impl Edit {
 #[derive(Clone, Copy)]
 struct Scrub { from: f64, points: f64, value: f64 }
 
-const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 /// Kept among the folded sections when the Cut section was opened.
 const CUT_OPEN: &str = "cut:open";
 /// A section bar folds with a press.
@@ -1134,10 +1135,21 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
 /// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
 /// it takes effect at once (no reopening, Akira 2026-12-06). Opened from the menu bar or Setup.
 /// The words for this PC's sync state (as the Mac's Sync Settings): on for this run, or why not.
-fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> &'static str {
-    if v.sync_live { l(p, "Sync（ほかの機器とつながっている）", "Sync (connected to other devices)") }
-    else if p.sync && !has_pass { l(p, "No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)") }
-    else { l(p, "No-Sync（この PC だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this PC only; nothing goes on the network)") }
+/// Sync says how many other machines are seen now, so "connected" is never shown alone (Akira 2026-12-07).
+fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> String {
+    if v.sync_live {
+        if v.others_seen == 0 { l(p, "Sync（ほかの機器はまだ見えていない。同じ合言葉の機器を待っている）", "Sync (no other device seen yet; waiting for devices with the same passphrase)").into() }
+        else if p.japanese { format!("Sync（ほかの機器 {} 台とつながっている）", v.others_seen) }
+        else { format!("Sync (connected to {} other device{})", v.others_seen, if v.others_seen == 1 { "" } else { "s" }) }
+    }
+    else if p.sync && !has_pass { l(p, "No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)").into() }
+    else { l(p, "No-Sync（この PC だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this PC only; nothing goes on the network)").into() }
+}
+
+/// What Sync puts on the network, so its risk can be judged (Akira 2026-12-07: "ネットワーク利用のリスクに関してわかるように").
+fn sync_network_note(p: &Prefs) -> &'static str {
+    l(p, "Sync の間は、同じネットワークの機器に向けて合図を出し続けます（UDP のブロードキャストと、機器を見つける mDNS のマルチキャスト。ポート 47800〜47802 と 5353）。合図は合言葉で暗号化され、合言葉の違う機器には読めません。学校や会社のネットワークでは止められていることがあります。",
+        "While in Sync, this PC keeps sending signals to the machines on the same network (UDP broadcast, and mDNS multicast to find devices; ports 47800–47802 and 5353). They are encrypted with the passphrase and cannot be read without it. School or company networks may block them.")
 }
 
 /// The passphrase part of the Sync window: 0 = the buttons, 1 = confirm a new room, 2 = enter one, 3 = show one.
@@ -1205,7 +1217,8 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
         egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).default_width(460.0).max_width(460.0).open(&mut open).show(ui.ctx(), |ui| {
             let has_pass = crate::passphrase::exists();
             ui.label(RichText::new(l(p, "今の状態", "Current state")).strong());
-            ui.colored_label(if v.sync_live { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+            ui.colored_label(if v.sync_live && v.others_seen > 0 { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+            if v.sync_live { ui.add(egui::Label::new(RichText::new(sync_network_note(p)).small().color(weak(ui))).wrap()); }
             ui.separator();
             ui.label(RichText::new(l(p, "変える", "Change")).strong());
             ui.horizontal(|ui| {
@@ -1292,6 +1305,9 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // the version and commit, always in sight (Akira 2026-12-07: "バージョンがすぐわかるように、ヘッダーに")
+            ui.add(egui::Label::new(RichText::new(crate::version_label()).small().color(weak(ui))).selectable(false))
+                .on_hover_text(l(p, "この SyncPlayer のバージョン（括弧はコミット番号）", "This SyncPlayer's version (the commit in brackets)"));
             let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
                 l(p, "左の欄を出す・隠す", "Show / hide the left column")].map(String::from);
             panel_toggle(ui, &mut p.hide_right, icon(I_RIGHT_HALF, 16.0), &words[0]);
@@ -1304,13 +1320,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
             // OFF にできない" when NAKA-MOUSE had no passphrase yet). The switch shows only in Sync (as Mac #344).
             if v.sync_live {
-                let word = RichText::new(l(p, "マスター", "Master"));
-                let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
-                ui.label(word);
-                if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
-                    "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
-                    out.push(Action::SetMaster(!v.is_master));
-                }
+                role_menu(ui, v, p, t, out);
             } else {
                 let tip = if p.sync {
                     l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れると、すぐ Sync になり、マスター・フォロワーを選べます",
@@ -1397,14 +1407,36 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
 }
 
 /// An on/off switch like macOS's.
-fn switch(ui: &mut Ui, t: &Theme, on: bool, enabled: bool) -> egui::Response {
-    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 18.0), sense);
-    let track = if on { MASTER_AMBER } else { t.active };
-    ui.painter().rect_filled(rect, 9.0, track);
-    let x = if on { rect.right() - 9.0 } else { rect.left() + 9.0 };
-    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, Color32::WHITE);
-    resp
+/// Master / Follower as a pull-down in the role's colour (green on the master, the seat's colour, orange by default,
+/// on a follower) with black words, as the Mac's (Akira 2026-12-07: "master/follower 切り替えのプルダウンにして").
+/// Shown only in Sync; M switches too.
+fn role_menu(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let (master, follower) = (l(p, "マスター", "Master"), l(p, "フォロワー", "Follower"));
+    let now = if v.is_master { master } else { follower };
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.weak_bg_fill = t.select; s.bg_fill = t.select; s.bg_stroke = egui::Stroke::NONE; }
+        ui.add_enabled_ui(v.can_switch_role, |ui| {
+            ui.menu_button(RichText::new(format!("{now}  {I_CARET_DOWN}")).strong().color(t.select_text), |ui| {
+                ui.reset_style();
+                for (on, word) in [(true, master), (false, follower)] {
+                    if ui.add(egui::Button::selectable(v.is_master == on, word)).clicked() {
+                        if v.is_master != on { out.push(Action::SetMaster(on)); }
+                        ui.close();
+                    }
+                }
+            }).response.on_hover_text(l(p, "この PC の役。マスターは全台で 1 台だけ（M キーでも切り替わる）", "This PC's role. Only one master (M also switches)."));
+        });
+    });
+}
+
+/// Paints an icon so the middle of its drawn shape is the middle of the button, both ways
+/// (Akira 2026-12-07: "図の中心がボタンの中心にして"); the font's own box puts some glyphs off by a pixel or two.
+fn centre_glyph(ui: &Ui, r: &egui::Response, glyph: &str, size: f32) {
+    let color = ui.style().interact(r).text_color();
+    let g = ui.painter().layout_no_wrap(glyph.to_string(), egui::FontId::new(size, egui::FontFamily::Name(ICONS.into())), color);
+    let at = r.rect.center() - g.mesh_bounds.center().to_vec2();
+    ui.painter().galley(at, g, color);
 }
 
 /// The four transport buttons, joined into one rounded group.
@@ -1419,10 +1451,12 @@ fn transport_buttons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<
         ];
         let n = buttons.len();
         for (k, (glyph, size, tip, a)) in buttons.into_iter().enumerate() {
-            let mut b = egui::Button::new(icon(glyph, size)).min_size(egui::vec2(34.0, 30.0));
+            let mut b = egui::Button::new("").min_size(egui::vec2(34.0, 30.0));
             let (first, last) = (if k == 0 { t.radius } else { 0 }, if k + 1 == n { t.radius } else { 0 });
             b = b.corner_radius(CornerRadius { nw: first, sw: first, ne: last, se: last });
-            if ui.add(b).on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
+            let r = ui.add(b);
+            centre_glyph(ui, &r, glyph, size);
+            if r.on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
         }
     });
 }
@@ -1624,7 +1658,8 @@ fn tabs_as(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, n
 pub(crate) fn tab_button_sized(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>, width: Option<f32>, sense: egui::Sense) -> egui::Response {
     let t = theme::theme(ui.visuals().dark_mode);
     let text: egui::WidgetText = text.into();
-    let text = if on { text.strong() } else { text };
+    // dark words on the colour, as the Mac's (Akira 2026-12-07); `strong` would turn them to egui's strong (white) text colour
+    let text = if on { text.color(t.select_text) } else { text };
     let room = width.map(|w| (w - 8.0).max(8.0)).unwrap_or(f32::INFINITY);
     let galley = text.into_galley(ui, Some(egui::TextWrapMode::Truncate), room, egui::TextStyle::Button);
     let w = width.unwrap_or(galley.size().x + 20.0);
