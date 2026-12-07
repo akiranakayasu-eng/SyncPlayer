@@ -75,10 +75,21 @@ pub fn set_role(ctx: &egui::Context, follower_label: Option<u8>) {
     if ROLE.swap(want, std::sync::atomic::Ordering::Relaxed) != want { apply(ctx); ctx.request_repaint(); }
 }
 
+/// The master's orange (its chosen rows, and its dot in the Seat Map).
+pub fn master_color(dark: bool) -> Color32 { if dark { rgb(0xe87d0d) } else { rgb(0xf5a040) } }
+
+/// A machine's dot in the Seat Map when it is fine: its role's colour (Akira 2026-12-07, "この緑も master/follower に
+/// 合わせて"): the master orange, a follower its seat's colour (Green when none).
+pub fn role_color(dark: bool, master: bool, seat_label: Option<u8>) -> Color32 {
+    if master { return master_color(dark); }
+    let c = LABELS[seat_label.filter(|&i| (i as usize) < LABELS.len()).unwrap_or(DEFAULT_LABEL) as usize];
+    rgb(if dark { c.2 } else { c.3 })
+}
+
 fn select(dark: bool) -> Color32 {
     match LABELS.get(ROLE.load(std::sync::atomic::Ordering::Relaxed) as usize) {
         Some(c) => rgb(if dark { c.2 } else { c.3 }),
-        None => if dark { rgb(0xe87d0d) } else { rgb(0xf5a040) },
+        None => master_color(dark),
     }
 }
 
