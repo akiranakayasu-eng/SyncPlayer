@@ -148,15 +148,15 @@ pub fn draw(root: &mut Ui, p: &mut Prefs, v: &crate::panels::View, out: &mut Vec
     let pane_id = egui::Id::new("settings pane");
     let mut pane = root.data(|d| d.get_temp::<usize>(pane_id)).unwrap_or(0).min(PANES.len() - 1);
     root.painter().rect_filled(root.max_rect(), 0.0, t.panel);
-    egui::SidePanel::left("settings side").resizable(false).exact_width(160.0)
-        .frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10))).show_inside(root, |ui| {
+    egui::Panel::left("settings side").show_separator_line(true).resizable(false).default_size(160.0).size_range(160.0..=160.0)
+        .frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(10))).show(root, |ui| {
         for (k, name) in PANES.iter().enumerate() {
             let r = ui.add_sized([ui.available_width(), 28.0], egui::Button::selectable(pane == k, RichText::new(*name).strong()));
             if r.clicked() { pane = k; }
         }
     });
     root.data_mut(|d| d.insert_temp(pane_id, pane));
-    egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(16))).show_inside(root, |ui| {
+    egui::CentralPanel::default().frame(egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(16))).show(root, |ui| {
         ui.label(RichText::new(PANES[pane]).heading().strong());
         ui.add_space(8.0);
         egui::ScrollArea::vertical().id_salt(("settings body", pane)).auto_shrink(false).show(ui, |ui| match pane {
