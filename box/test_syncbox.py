@@ -360,15 +360,18 @@ class SyncSettingTests(unittest.TestCase):
 
     PW = {"passphrase": "K7QM-4XNP-R2"}
 
-    def test_sync_is_the_default_with_a_passphrase(self):
-        self.assertTrue(sb.merged(sb.parse_args([]), dict(self.PW))["sync"])
+    def test_no_sync_is_the_default(self):
+        self.assertFalse(sb.merged(sb.parse_args([]), dict(self.PW))["sync"])
+        self.assertFalse(sb.merged(sb.parse_args([]), {})["syncWanted"])
+
+    def test_sync_with_a_passphrase(self):
         self.assertTrue(sb.merged(sb.parse_args([]), {"sync": True, **self.PW})["sync"])
 
     def test_sync_needs_a_passphrase(self):
-        o = sb.merged(sb.parse_args([]), {})
+        o = sb.merged(sb.parse_args([]), {"sync": True})
         self.assertFalse(o["sync"])
         self.assertTrue(o["syncWanted"])
-        self.assertTrue(sb.merged(sb.parse_args(["--passphrase", "K7QM-4XNP-R2"]), {})["sync"])
+        self.assertTrue(sb.merged(sb.parse_args(["--passphrase", "K7QM-4XNP-R2"]), {"sync": True})["sync"])
 
     def test_config_file_can_say_no_sync(self):
         self.assertFalse(sb.merged(sb.parse_args([]), {"sync": False})["sync"])
