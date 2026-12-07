@@ -68,7 +68,18 @@ struct ScreensPanel: View {
         let picked = model.selectedOutput == o.id
         let accent = Color(nsColor: picked ? UIColors.selectText : UIColors.seatEdit)
         HStack {
+            // The eye column (Adobe): the Screen's window shown / hidden. Hidden keeps the Screen, its Layers and playback.
+            Button { model.setOutputHidden(o.id, !o.hidden) } label: {
+                Image(systemName: o.hidden ? "eye.slash" : "eye").font(.system(size: 13))
+                    .frame(width: 20)
+                    .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : (o.hidden ? .secondary : .primary))
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isViewingOtherSeat)
+            .help(o.hidden ? L("この Screen の窓は隠れている。押すと出す（Screen・Layer・再生はそのまま）", "This screen's window is hidden. Press to show it (the screen, layers and playback are unchanged)")
+                           : L("押すと、この Screen の窓を隠す（Screen・Layer は消えず、再生の同期は続く）", "Press to hide this screen's window (the screen and layers stay and playback stays in sync)"))
             ScreenThumb(output: o, clips: model.show.clips, width: 40)
+                .opacity(o.hidden ? 0.4 : 1)
             // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
             if renamingOutput == o.id {
                 TextField("", text: $renameText)
@@ -173,6 +184,16 @@ struct ScreensPanel: View {
         VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 6) {
             Text("Screens").font(.system(size: 14, weight: .semibold)).foregroundColor(.secondary)
+            if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+                let hn = model.editOutputs.filter(\.hidden).count
+                Button { model.setAllHidden(!model.allHidden) } label: {
+                    Image(systemName: model.allHidden ? "eye.slash" : (hn > 0 ? "eye.circle" : "eye")).font(.system(size: 13))
+                        .foregroundColor(hn > 0 ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(model.allHidden ? L("すべての Screen の窓を出す", "Show all screen windows")
+                                      : L("すべての Screen の窓を隠す（一部だけ隠れているときも全部隠す）。Screen・Layer・再生は続く", "Hide all screen windows (also when only some are hidden). Screens, layers and playback go on"))
+            }
             if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
                 // Parent switch of the row buttons: all on / all off; half-filled while only some are on.
                 let n = model.editOutputs.filter(\.fullscreen).count
