@@ -2396,7 +2396,11 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
                 if !other { full_at = full_mark(ui, t, if o.full { 2 } else { 0 }).rect.expand(3.0); }
                 // and the display it is on, a pulldown left of it (Mac #412); another seat's rows only show it
                 let words = if other { format!("Display {}", o.display + 1) } else { format!("{}  {I_CARET_DOWN}", name(o.display)) };
-                disp_at = ui.add(egui::Label::new(RichText::new(words).small()).truncate().selectable(false)).rect.expand(2.0);
+                // its place only: the pulldown itself is put over it after the row, so the row does not take its presses
+                let ink = if other { None } else { Some(Color32::TRANSPARENT) };
+                let mut text = RichText::new(words).small();
+                if let Some(c) = ink { text = text.color(c); }
+                disp_at = ui.add(egui::Label::new(text).truncate().selectable(false)).rect;
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if renaming { typed = name_field(ui, e, &o.name); }
                     else { ui.add(egui::Label::new(format!("{}  {}", k + 1, o.name)).truncate().selectable(false)); }
@@ -2414,18 +2418,24 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
                 .on_hover_text(if o.hidden { l(p, "この Screen の窓は隠れている。押すと出す（再生と同期は続いている）", "This screen's window is hidden. Press to show it (it keeps playing and following)") }
                     else { l(p, "押すと、この Screen の窓を隠す（Screen とレイヤーは消えない。再生と同期は続く）", "Press to hide this screen's window (the screen and its layers stay; it keeps playing and following)") });
             if eye.clicked() { out.push(Action::HideScreens(vec![o.id.clone()], !o.hidden)); }
-            // the pulldown over the row's label: registered after the row, so the press is its own (Mac #412)
-            let pick = ui.interact(disp_at, ui.id().with(("display pick", &o.id)), egui::Sense::click())
-                .on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
-            egui::Popup::menu(&pick).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-                // the connected ones, and the one set even when it is not there
-                for i in 0..v.displays.len().max(o.display + 1) {
-                    if ui.selectable_label(i == o.display, name(i)).clicked() {
-                        if i != o.display { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
-                        ui.close();
+            // the pulldown over the row's label: put after the row, so the press is its own (Mac #412)
+            // a child that takes no room in the list: the row has kept the place
+            let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(disp_at.expand2(egui::vec2(6.0, 2.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            let ink = here.then_some(t.select_text);
+            { let ui = &mut menu;
+                ui.spacing_mut().button_padding = egui::vec2(0.0, 0.0);
+                ui.visuals_mut().button_frame = false;
+                ui.visuals_mut().override_text_color = ink;
+                ui.menu_button(RichText::new(format!("{}  {I_CARET_DOWN}", name(o.display))).small(), |ui| {
+                    // the connected ones, and the one set even when it is not there
+                    for i in 0..v.displays.len().max(o.display + 1) {
+                        if ui.selectable_label(i == o.display, name(i)).clicked() {
+                            if i != o.display { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
+                            ui.close();
+                        }
                     }
-                }
-            });
+                }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
+            }
         }
         if r.clicked() && on_full { out.push(Action::ScreenFull(o.id.clone(), !o.full)); continue; }
         let r = if on_full { r.on_hover_text(if o.full { l(p, "この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)") } else { l(p, "押すと、この Screen を選んだ Display いっぱいに全画面表示する（F）", "Press to show this screen full screen on its display (F)") }) } else { r };
