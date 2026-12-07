@@ -1435,7 +1435,9 @@ fn role_menu(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
 fn centre_glyph(ui: &Ui, r: &egui::Response, glyph: &str, size: f32) {
     let color = ui.style().interact(r).text_color();
     let g = ui.painter().layout_no_wrap(glyph.to_string(), egui::FontId::new(size, egui::FontFamily::Name(ICONS.into())), color);
-    let at = r.rect.center() - g.mesh_bounds.center().to_vec2();
+    let mut at = r.rect.center() - g.mesh_bounds.center().to_vec2();
+    // a play triangle looks centred by its weight, not its box: a sixth of its width to the right (as Mac #355)
+    if glyph == I_PLAY { at.x += g.mesh_bounds.width() / 6.0; }
     ui.painter().galley(at, g, color);
 }
 
