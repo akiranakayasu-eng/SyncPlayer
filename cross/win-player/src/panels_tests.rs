@@ -270,6 +270,7 @@ fn loop_together_and_the_loop_menu() {
 fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     let mut u = Ui2::new();
     (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());   // the panel takes the new height
     let mut two = u.view.outputs[0].clone();
     (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, true);
     two.layers.truncate(1);
@@ -2500,6 +2501,7 @@ fn one_switch_makes_every_screen_full_screen() {
     let mut u = Ui2::new();
     // room for the rows, the title and the chosen Screen's settings
     (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());   // the panel takes the new height
     u.time_passes();
     assert_eq!(full_marks(&u).len(), 2, "one Screen: its row and its Fullscreen row, no switch");
     assert!(u.find_all("Full Screen (F)").is_empty() && u.find_all("All Screens Full Screen").is_empty(), "no checkboxes");
