@@ -2355,3 +2355,114 @@ fn delete_takes_the_layer_chosen_in_the_preview() {
     let q = u.edit.question.as_ref().expect("asked before the layer goes");
     assert!(q.title.starts_with("Delete layer"), "{}", q.title);
 }
+
+/// Akira 2026-12-07 「通常考えられる操作はすべて」 (Mac #371): Ctrl+A, Esc, Shift+↑ ↓, Home / End, F2, Ctrl+D in Layers.
+#[test]
+fn the_layers_list_takes_the_usual_keys() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let ids: Vec<String> = u.view.shown().unwrap().layers.iter().map(|l| l.id.clone()).collect();
+    // nothing pressed in a list yet: the keys are not the lists'
+    u.edit.list_cmds.push(ListCmd::Clear);
+    u.frame(vec![]);
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    u.take();
+    let first = u.edit.layer.clone().unwrap();
+    // Ctrl+A: every layer
+    u.edit.select_all_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(u.edit.layer_picks.picks.len(), ids.len(), "{:?}", u.edit.layer_picks);
+    // Esc: nothing chosen, and the list still takes the keys
+    assert!(u.edit.list_has_choice());
+    u.edit.list_cmds.push(ListCmd::Clear);
+    u.frame(vec![]);
+    assert!(!u.edit.list_has_choice() && u.edit.list_takes_arrows());
+    assert!(u.edit.layer_picks.picks.is_empty());
+    // Home, then Shift+↓ twice: the first three rows
+    u.edit.list_cmds.push(ListCmd::Edge { last: false, shift: false });
+    u.frame(vec![]);
+    assert_eq!(u.edit.layer.as_deref(), Some(ids[0].as_str()));
+    u.edit.list_cmds.extend([ListCmd::Extend(1), ListCmd::Extend(1)]);
+    u.frame(vec![]);
+    assert_eq!(u.edit.layer_picks.picks.len(), 3.min(ids.len()), "{:?}", u.edit.layer_picks);
+    // End: the last row alone
+    u.edit.list_cmds.push(ListCmd::Edge { last: true, shift: false });
+    u.frame(vec![]);
+    assert_eq!((u.edit.layer.as_deref(), u.edit.layer_picks.picks.len()), (ids.last().map(|s| s.as_str()), 0));
+    // F2: its name is typed
+    u.edit.list_cmds.push(ListCmd::Rename);
+    u.frame(vec![]);
+    assert_eq!(u.edit.renaming.as_ref().map(|r| r.0.clone()), ids.last().cloned());
+    u.edit.renaming = None;
+    u.frame(vec![]);
+    // Ctrl+D: duplicated, as one step
+    u.take();
+    u.edit.list_cmds.push(ListCmd::Duplicate);
+    u.frame(vec![]);
+    assert!(matches!(edits(&u.take()).as_slice(), [Change::DuplicateLayer { .. }]));
+    let _ = first;
+}
+
+/// Mac #371: Ctrl+A, Shift+↓, Esc in Footage; Ctrl+C there, then Ctrl+V in Layers: those movies as new layers.
+#[test]
+fn footage_rows_take_the_keys_and_paste_into_layers_as_new_layers() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    u.take();
+    assert!(u.edit.clip.is_some());
+    u.edit.select_all_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(u.edit.clip_picks.picks.len(), u.view.clips.len());
+    u.edit.list_cmds.push(ListCmd::Clear);
+    u.frame(vec![]);
+    assert!(u.edit.clip.is_none() && u.edit.clip_picks.picks.is_empty());
+    // Ctrl+V reads Explorer's files only from Footage (or no list)
+    assert!(u.edit.pastes_files());
+    let a = in_list(&u, "alpha.mp4");
+    u.click(a);
+    u.edit.list_cmds.push(ListCmd::Extend(1));
+    u.frame(vec![]);
+    assert_eq!(u.edit.clip_picks.picks.len(), 2);
+    u.edit.copy_wanted = true;
+    u.frame(vec![]);
+    assert_eq!(u.edit.copied_clips.len(), 2);
+    // into Layers
+    u.prefs.left_tab = 0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let row = in_list(&u, "charlie.mp4");
+    u.click(row);
+    u.take();
+    assert!(!u.edit.pastes_files());
+    u.edit.paste_wanted = true;
+    u.frame(vec![]);
+    let done = edits(&u.take());
+    assert!(matches!(done.as_slice(), [Change::AddLayers { layers, .. }] if layers.len() == 2), "{done:?}");
+}
+
+/// Mac #370 (Akira 2026-12-07): under the Screens, one switch makes every Screen of the seat full screen, and
+/// back; only with two or more Screens, and not while another seat is shown.
+#[test]
+fn one_switch_makes_every_screen_full_screen() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(u.find_all("All Screens Full Screen").is_empty(), "one Screen: no switch");
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, false);
+    u.view.outputs.push(two);
+    u.time_passes();
+    let all = below(&u, "All Screens Full Screen");
+    u.click(all);
+    assert_eq!(u.take(), vec![Action::SetAllFull(true)]);
+    for o in &mut u.view.outputs { o.full = true; }
+    u.time_passes();
+    let all = below(&u, "All Screens Full Screen");
+    u.click(all);
+    assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
+}

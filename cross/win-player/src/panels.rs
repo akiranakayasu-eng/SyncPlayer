@@ -164,6 +164,8 @@ pub enum Action {
     /// Choose a Screen; the chosen one full screen or not (F).
     SelectScreen(String),
     SetFull(bool),
+    /// Every Screen of this seat full screen at once, or all back (Mac #370; Akira 2026-12-07).
+    SetAllFull(bool),
     SeatMap,
     Collect,
     Settings,
@@ -208,6 +210,8 @@ pub enum Action {
     Quit,
     CopyLayers(bool),
     SelectAll,
+    /// Edit ▸ Duplicate / Select None: as the keys (ListCmd).
+    ListKey(ListCmd),
     /// File ▸ Storage Location (storage.rs): choose a folder, show it in Explorer, back to the standard one.
     ChooseDataFolder,
     RevealDataFolder,
@@ -376,6 +380,11 @@ pub struct Edit {
     pub copy_wanted: bool,
     pub paste_wanted: bool,
     copied: Vec<String>,
+    /// Ctrl+C in Footage: the movies copied, for Ctrl+V in Layers (new layers; Mac `copyClips`). A copy in one
+    /// list empties the other's.
+    copied_clips: Vec<String>,
+    /// The list keys typed in the control window, not yet taken (Akira 2026-12-07, Mac #371).
+    pub list_cmds: Vec<ListCmd>,
     /// A name being typed in a list: (layer or Screen id, the text, still to be focused).
     pub(crate) renaming: Option<(String, String, bool)>,
     /// The layer or folder being dragged in the Layers list.
@@ -396,6 +405,11 @@ pub struct Edit {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum List { Layers, Footage, Folder, CutPoints, PreviewCut }
 
+/// The keys every list takes (Akira 2026-12-07 "通常考えられる操作はすべて"; Mac #371): Esc, Shift+↑ ↓,
+/// Home / End, Ctrl+D, F2 / Enter. Ctrl+A, Ctrl+C / V, Delete and ↑ ↓ have their own flags.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename }
+
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
 
@@ -404,6 +418,18 @@ impl Edit {
 
     /// ↑ ↓ belong to a list (a layer or footage row was pressed last).
     pub fn list_takes_arrows(&self) -> bool { matches!(self.last_list, Some(List::Layers) | Some(List::Footage)) }
+
+    /// Esc belongs to the list: a row of it is chosen (else Esc does what it does elsewhere, e.g. ends full screen).
+    pub fn list_has_choice(&self) -> bool {
+        match self.last_list {
+            Some(List::Layers) => self.layer.as_deref().is_some_and(|l| !l.is_empty()) || !self.layer_picks.picks.is_empty(),
+            Some(List::Footage) => self.clip.is_some(),
+            _ => false,
+        }
+    }
+
+    /// Ctrl+V reads movie files copied in Explorer into Footage: Footage pressed last, or no list (Mac `pasteFilesIntoFootage`).
+    pub fn pastes_files(&self) -> bool { matches!(self.last_list, Some(List::Footage) | None) }
 
     pub fn chosen_id(&self) -> Option<&str> { self.layer.as_deref() }
 
@@ -597,19 +623,38 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     }
     if std::mem::take(&mut e.cuts.pressed_here) { e.last_list = Some(List::CutPoints); }
     if std::mem::take(&mut e.delete_wanted) && e.question.is_none() { delete_pressed(v, p, e, out); }
-    // Ctrl+C / Ctrl+V with Layers pressed last: the picked layers duplicated, as the menu's Duplicate (Mac #210)
+    // Ctrl+C / Ctrl+V with Layers pressed last: the picked layers duplicated, as the menu's Duplicate (Mac #210);
+    // Ctrl+C in Footage, then Ctrl+V in Layers: those movies as new layers (Mac #371).
     let (copy, paste) = (std::mem::take(&mut e.copy_wanted), std::mem::take(&mut e.paste_wanted));
     if e.last_list == Some(List::Layers) && e.question.is_none() {
-        if copy { e.copied = picked_layers(v, e); }
+        if copy { (e.copied, e.copied_clips) = (picked_layers(v, e), vec![]); }
         if paste {
             let here: Vec<String> = v.shown().map(|o| o.layers.iter().filter(|l| e.copied.contains(&l.id)).map(|l| l.id.clone()).collect()).unwrap_or_default();
+            let clips: Vec<String> = v.clips.iter().filter(|c| e.copied_clips.contains(&c.id)).map(|c| c.id.clone()).collect();
             if !here.is_empty() { duplicate_layers(e, out, here); }
+            else if !clips.is_empty() { add_layers(p, v, e, out, clips); e.last_list = Some(List::Layers); }
         }
     }
-    // Ctrl+A with the outline pressed last: all its points.
-    if std::mem::take(&mut e.select_all_wanted) && e.last_list == Some(List::CutPoints) {
-        if let Some(n) = v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); }
+    if e.last_list == Some(List::Footage) && copy {
+        let ids = picked_clips(v, e);
+        if !ids.is_empty() { (e.copied_clips, e.copied) = (ids, vec![]); }
     }
+    // Ctrl+A: every row of the list pressed last, or all the points of the outline.
+    if std::mem::take(&mut e.select_all_wanted) {
+        match e.last_list {
+            Some(List::CutPoints) => if let Some(n) = v.clips.iter().find_map(|c| c.cuts.iter().find(|k| Some(&k.id) == e.cuts.selected.as_ref()).map(|k| k.viewing(e.cuts.ap.min(k.path_count() - 1)).shape.len())) { e.cuts.select_all(n); },
+            Some(List::Layers) => {
+                let order = layer_order(v, e);
+                let chosen = e.chosen_layer(v).map(|l| l.id.clone());
+                let all = Picked::all(chosen.as_deref(), &order);
+                if all.focus != chosen { out.push(Action::Chosen); }
+                (e.layer, e.layer_picks, e.chosen_folder) = (all.focus.clone(), all, None);
+            }
+            Some(List::Footage) => { let all = Picked::all(e.clip.as_deref(), &clip_order(v, e)); (e.clip, e.clip_picks) = (all.focus.clone(), all); }
+            _ => {}
+        }
+    }
+    for cmd in std::mem::take(&mut e.list_cmds) { if e.question.is_none() { list_cmd(v, p, e, out, cmd); } }
     crate::settings::question(ui, p, e, out);
     removed(e, out);
 }
@@ -1966,9 +2011,17 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             }
         }
     }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
-    let mut full = o.full;
-    if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
-        .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+    // Full screen, and all of them at once on the same row (Mac #370): this seat's own Screens, two or more
+    ui.horizontal_wrapped(|ui| {
+        let mut full = o.full;
+        if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
+            .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+        if v.view_seat.is_none() && v.outputs.len() > 1 {
+            let mut all = v.outputs.iter().all(|o| o.full);
+            if ui.checkbox(&mut all, l(p, "すべての Screen を全画面にする", "All Screens Full Screen"))
+                .on_hover_text(l(p, "この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen")).changed() { out.push(Action::SetAllFull(all)); }
+        }
+    });
 }
 
 /// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
@@ -2015,6 +2068,42 @@ fn layer_order(v: &View, e: &Edit) -> Vec<String> {
     o.layers.iter().map(|l| l.id.clone()).collect()
 }
 fn clip_order(v: &View, e: &Edit) -> Vec<String> { lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length).into_iter().map(|k| v.clips[k].id.clone()).collect() }
+
+/// The picked movies (else the chosen one), in the list's order.
+fn picked_clips(v: &View, e: &Edit) -> Vec<String> {
+    let Some(id) = e.clip.clone() else { return vec![] };
+    e.clip_picks.target(&id, &clip_order(v, e)).into_iter().filter(|c| v.clips.iter().any(|k| &k.id == c)).collect()
+}
+
+/// A list key (ListCmd) on the list pressed last.
+fn list_cmd(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cmd: ListCmd) {
+    let layers = e.last_list == Some(List::Layers);
+    let footage = e.last_list == Some(List::Footage);
+    match cmd {
+        // Esc: nothing chosen; the list keeps the keys, so Ctrl+A still picks all
+        ListCmd::Clear if layers => e.deselect(),
+        ListCmd::Clear if footage => (e.clip, e.clip_picks) = (None, Picked::default()),
+        ListCmd::Extend(_) | ListCmd::Edge { .. } if layers => {
+            let order = layer_order(v, e);
+            let chosen = e.chosen_layer(v).map(|l| l.id.clone());
+            let next = match cmd { ListCmd::Extend(by) => e.layer_picks.extend(chosen.as_deref(), &order, by), ListCmd::Edge { last, shift } => e.layer_picks.edge(chosen.as_deref(), &order, last, shift), _ => None };
+            if let Some(next) = next {
+                if next.focus != chosen { out.push(Action::Chosen); }
+                (e.layer, e.layer_picks, e.chosen_folder) = (next.focus.clone(), next, None);
+            }
+        }
+        ListCmd::Extend(_) | ListCmd::Edge { .. } if footage => {
+            let order = clip_order(v, e);
+            let next = match cmd { ListCmd::Extend(by) => e.clip_picks.extend(e.clip.as_deref(), &order, by), ListCmd::Edge { last, shift } => e.clip_picks.edge(e.clip.as_deref(), &order, last, shift), _ => None };
+            if let Some(next) = next { (e.clip, e.clip_picks) = (next.focus.clone(), next); }
+        }
+        ListCmd::Duplicate if layers => { let ids = picked_layers(v, e); if !ids.is_empty() { duplicate_layers(e, out, ids); } }
+        ListCmd::Rename if layers => if let Some(l) = e.one_layer(v) {
+            e.renaming = Some((l.id.clone(), if l.named { l.name.clone() } else { String::new() }, true));
+        },
+        _ => {}
+    }
+}
 
 /// ↑ ↓: the row above or below becomes the chosen one (the picks are dropped).
 fn step_row(v: &View, e: &mut Edit, by: i32, out: &mut Vec<Action>) {

@@ -343,6 +343,7 @@ impl App {
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
+            Action::SetAllFull(on) => self.set_all_full(on),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
             Action::ClearShow => self.clear_show(),
@@ -402,8 +403,10 @@ impl App {
             Action::Undo(redo) => self.undo(redo),
             Action::KeyList => self.want_keys = true,
             Action::Quit => self.want_quit = true,
-            Action::CopyLayers(paste) => if let Some(c) = &mut self.control { c.copy_layers(paste) },
+            Action::CopyLayers(true) => self.paste(),
+            Action::CopyLayers(false) => if let Some(c) = &mut self.control { c.copy_layers(false) },
             Action::SelectAll => if let Some(c) = &mut self.control { c.select_all() },
+            Action::ListKey(k) => if let Some(c) = &mut self.control { c.list_key(k); },
             Action::ChooseDataFolder => {
                 let title = self.tr("自動のバックアップ・受け取ったショーと映像・練習用の素材・新規ショーを置くフォルダ（いまの中身は写し、元は消しません）",
                     "Folder for backups, received shows and movies, practice files and new shows (the current ones are copied; nothing is deleted)");

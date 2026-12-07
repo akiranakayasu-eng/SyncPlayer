@@ -134,6 +134,20 @@ impl Control {
         true
     }
 
+    /// A list key typed in this window (Esc, Shift+↑ ↓, Home / End, Ctrl+D, F2 / Enter): true when a list
+    /// takes it (a layer or footage row was pressed last; Esc only while a row of it is chosen).
+    pub fn list_key(&mut self, cmd: crate::panels::ListCmd) -> bool {
+        let taken = match cmd { crate::panels::ListCmd::Clear => self.edit.list_has_choice(), _ => self.edit.list_takes_arrows() };
+        if !taken { return false; }
+        self.edit.list_cmds.push(cmd);
+        self.wake();
+        self.next_paint = self.last_use;
+        true
+    }
+
+    /// Ctrl+V reads files copied in Explorer (Footage pressed last, or no list).
+    pub fn pastes_files(&self) -> bool { self.edit.pastes_files() }
+
     /// Delete was pressed in this window: the row last pressed in the left lists goes (asked).
     pub fn delete_row(&mut self) {
         self.edit.delete_wanted = true;
