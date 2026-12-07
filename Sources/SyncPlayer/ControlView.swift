@@ -1990,11 +1990,8 @@ struct PreviewBar: View {
                 model.cutPathMode.toggle()
             }
             .disabled(!model.selectedLayerHasCutPath)
-            BarSep()
-            BarIcon("rectangle.inset.filled", on: model.selectedOutputConfig?.fullscreen == true, L("選んだ Screen を全画面に（F）", "Selected screen full screen (F)")) {
-                model.toggleFullscreen()
-            }
-            .disabled(model.selectedOutputConfig == nil)
+            // Full screen is a setting of each Screen, so its button lives in the Screens rows (#412), not in
+            // this bar (Akira 2026-12-07). The F key still does it for the selected Screen.
         }
         .padding(.top, 2)
     }

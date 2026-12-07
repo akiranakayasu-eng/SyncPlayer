@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Full screen button leaves the Preview bar (Mac):** full screen is a setting of each Screen, so it stays in the Screens rows only (Akira 2026-12-07: it sat next to the Slice scissors and did not work well there). The F key still switches the selected Screen.
 - **Preview bar (Mac):** the grid spacing is now a pulldown (2 / 5 / 10 / 12.5 / 20 / 25 / 50 %) in the same size and look as the zoom beside it; the zoom's label no longer disappears in green while its list is open.
 - **Preview margin (Mac):** a 16 pt strip of grey is kept around the fitted picture, so a box-select (or a click that clears the selection) can start just outside the Screen's edge. Presses from other panels cannot reach the preview, so the room is made inside it.
 - **Audio tab header (Mac):** the "Audio" line is a band with a larger icon, a larger bold title and the words "Master (all Screens of this Seat)", so it reads as the whole Seat's sound and the rows below as single movies.
