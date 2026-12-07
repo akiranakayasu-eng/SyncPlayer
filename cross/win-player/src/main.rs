@@ -1360,7 +1360,8 @@ impl App {
                 // else the copied layers (or Footage's copied movies) go into Layers
                 "v" if !repeat => self.paste(),
                 "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
-                "y" => self.undo(true),
+                // Ctrl+Y redoes; Ctrl+Shift+Y (below) hides the status bar, as before
+                "y" if !self.shift => self.undo(true),
                 "m" if !repeat && self.shift => self.want_seat_map = true,
                 "e" if !repeat && self.shift => self.want_collect = true,
                 "," if !repeat => self.want_settings = true,
