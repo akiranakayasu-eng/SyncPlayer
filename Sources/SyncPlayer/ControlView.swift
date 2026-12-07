@@ -81,7 +81,7 @@ struct ControlView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         // Debug (the per-clip Status) and Seat Map as tabs in one place (Akira 2026-12-01).
                         HStack(spacing: 6) {
-                            BlenderTabs(items: [(2, "Screens"), (1, "Seat Map"), (0, "Debug")], selection: $bottomTab, spread: false, reorderKey: "bottom")
+                            BlenderTabs(items: [(2, "Screens"), (1, "Seat Map"), (3, "Audio"), (0, "Debug")], selection: $bottomTab, spread: false, reorderKey: "bottom")
                             if bottomTab == 0 {
                             DebugLegend()
                             }
@@ -99,7 +99,7 @@ struct ControlView: View {
                                 .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
                             }
                         }
-                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else if bottomTab == 1 { SeatMapView(model: model, embedded: true) } else { ScreensPanel(model: model) }
+                        if bottomTab == 0 { StatusText(status: status, wrap: debugWrap) } else if bottomTab == 1 { SeatMapView(model: model, embedded: true) } else if bottomTab == 3 { ScrollView { AudioSoundsList(model: model, inTab: true) } } else { ScreensPanel(model: model) }
                     }
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     // The preview keeps at least 200 pt (the window is at least 600 tall).
@@ -293,6 +293,31 @@ func isMaster_help(_ on: Bool) -> String {
     + L("入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")
 }
 
+/// A clearly pressable chip (Akira 2026-12-07): fill, a light border, a brighter fill on hover, a darker one while pressed.
+struct ChipLook: ViewModifier {
+    let fill: Color
+    let text: Color
+    var pressed = false
+    @State private var hover = false
+    func body(content: Content) -> some View {
+        content
+            .foregroundColor(text)
+            .padding(.horizontal, 10).frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6).fill(fill).brightness(pressed ? -0.15 : (hover ? 0.12 : 0)))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(hover ? 0.7 : 0.4), lineWidth: 1))
+            .shadow(color: .black.opacity(pressed ? 0 : 0.35), radius: pressed ? 0 : 1.5, y: pressed ? 0 : 1)
+            .offset(y: pressed ? 1 : 0)
+            .onHover { hover = $0 }
+    }
+}
+struct ChipButtonStyle: ButtonStyle {
+    let fill: Color
+    let text: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ChipLook(fill: fill, text: text, pressed: configuration.isPressed))
+    }
+}
+
 /// Which seat the control window is editing (Akira 2026-12-05): a badge in the top row, "Seat B" tags on the
 /// panels' titles, an orange band with a way back, and an orange frame on the Preview. Nothing shows while the
 /// show has one seat; on this Mac's own seat only the grey badge "This Mac: Seat A".
@@ -315,11 +340,9 @@ struct EditSeatBadge: View {
                 }
                 .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
                 // Seat-linked UI is green (Akira 2026-12-05), whether this Mac's own seat or another one.
-                .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
+                .modifier(ChipLook(fill: Color(nsColor: UIColors.seatEdit), text: Color(nsColor: UIColors.seatEditText)))
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help(other ? L("いま編集している Seat の Screens。押すと別の Seat に切り替え（再生とプロジェクターはこの Mac の Seat のまま）", "Screens of the seat being edited. Click to switch seat (playback and projectors stay on this Mac's seat)")
                         : L("いま表示している Seat の Screens（この Mac が再生している Seat）。押すと別の Seat の Screens を見て直せる", "Screens of the seat shown (the one this Mac plays). Click to look at and edit another seat"))
         }
@@ -397,8 +420,13 @@ struct RoleSwitch: View {
     /// off = follower (grey).
     var body: some View {
         if !sync {
-            Button(action: openSyncSettings) { Text("No-Sync").font(.system(size: 12, weight: .bold)) }
-                .buttonStyle(.plain)
+            Button(action: openSyncSettings) {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .bold))
+                    Text("No-Sync").font(.system(size: 12, weight: .bold))
+                }
+            }
+                .buttonStyle(ChipButtonStyle(fill: Color(white: 0.38), text: .white))
                 .help(L("No-Sync: この Mac だけで再生しています（マスター・フォロワーはありません）。クリックで Sync 設定を開く", "No-Sync: this Mac plays alone (no master or follower). Click to open Sync Settings"))
         } else {
         // A pulldown (Akira 2026-12-07): the word and the fill follow the role, like the theme: the master in orange,
@@ -412,11 +440,10 @@ struct RoleSwitch: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
             }
             .lineLimit(1).fixedSize()
-            .foregroundColor(Color(nsColor: UIColors.selectText))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.select)))
+            .modifier(ChipLook(fill: Color(nsColor: UIColors.select), text: Color(nsColor: UIColors.selectText)))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(L("Sync 中: 押すとマスター／フォロワーを切り替える", "Sync is on: click to switch Master / Follower"))
         }
     }
 }
@@ -485,13 +512,18 @@ extension View {
 struct StatusBadge: View {
     @ObservedObject var status: StatusModel
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
-                .frame(width: 10, height: 10)
-            Text(status.headline.isEmpty ? L("準備中", "Starting") : status.headline)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1).truncationMode(.tail)
+        // Not enough room: the dot alone (the words are in the tooltip), never a word cut to "space…".
+        let dot = Circle()
+            .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
+            .frame(width: 10, height: 10)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                dot
+                Text(status.headline.isEmpty ? L("準備中", "Starting") : status.headline)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1).fixedSize()
+            }
+            dot
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
@@ -594,24 +626,10 @@ struct TopBar: View {
                 ControlChip(model: model)
                 // The version at a glance (Akira 2026-12-07): small, digits only; the commit follows when built from source.
                 Text("v" + AppModel.version).font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
-                    .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
                     .help(L("SyncPlayer のバージョン（括弧はビルドしたコミット）", "SyncPlayer version (the commit it was built from in brackets)"))
                 Spacer(minLength: 8)
-                // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
-                // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
-                HStack(spacing: 6) {
-                    Button { model.setAudio(!model.viewAudioOn) } label: {
-                        Image(systemName: model.viewAudioOn ? "speaker.wave.2.fill" : "speaker.slash")
-                            .foregroundColor(model.viewAudioOn ? .primary : .secondary)
-                            .frame(width: 18)
-                    }
-                    .buttonStyle(BlenderButtonStyle())
-                    .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
-                    Text(L("音声", "Audio")).font(.caption.bold()).foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
-                    AudioSoundsControl(model: model)
-                }
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : Color.secondary.opacity(0.35), lineWidth: model.isViewingOtherSeat ? 1.5 : 1))
+                Spacer(minLength: 0)
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
@@ -2487,7 +2505,7 @@ struct Inspector: View {
         StepHeader(title: "1. Play on one Mac", anchor: "step1")
         StepLine(done: !model.show.clips.isEmpty, text: L("映像を開く（練習用でも自分の映像でも）", "Open clips (practice or your own)"))
         StepLine(done: model.learnedSet.contains("played"), text: L("再生・停止する（space か上の「再生」）", "Play and stop (space or ▶ at the top)"))
-        StepLine(done: model.learnedSet.contains("fullscreen"), text: L("左の「全画面にする（F）」を入れ、S で操作の窓を出し入れする", "Turn on Full Screen (F) at the left; S shows and hides the control window"))
+        StepLine(done: model.learnedSet.contains("fullscreen"), text: L("Screens の各行の全画面ボタン（F）を押し、S で操作の窓を出し入れする", "Press the Full Screen button (F) on a Screen row; S shows and hides the control window"))
 
         StepHeader(title: "2. Build the picture", anchor: "step2")
         StepLine(done: model.learnedSet.contains("added"), text: L("左の Footage の ＋ か、右クリックの「差し替え」で自分の映像を入れる", "Add your clips with + or right-click › Replace Footage in Footage"))
@@ -3007,33 +3025,11 @@ struct ColumnHeader: View {
 
 
 /// The seat's sounds: a button (the first movie's name and how many more) that opens the list.
-struct AudioSoundsControl: View {
-    @ObservedObject var model: AppModel
-    @State private var open = false
-
-    private var summary: String {
-        let list = model.viewSounds
-        guard let f = list.first, let c = model.show.clips.first(where: { $0.id == f.clip }) else { return L("音なし", "No sound") }
-        return list.count > 1 ? "\(c.name) +\(list.count - 1)" : c.name
-    }
-
-    var body: some View {
-        Button { open.toggle() } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "waveform")
-                Text(summary).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .leading)
-                Image(systemName: "chevron.down").font(.caption2)
-            }
-        }
-        .buttonStyle(BlenderButtonStyle())
-        .popover(isPresented: $open, arrowEdge: .bottom) { AudioSoundsList(model: model) }
-        .help(L("音声: 鳴らす映像の音を選び、映像ごとに音量・出力先・ミュートを決める。押すと一覧が開く", "Audio: choose the movies whose sound plays and set volume, output and mute for each. Press to open the list"))
-    }
-}
-
 /// One row per sound: mute, movie, volume, output device, remove. "Add a sound" adds a row.
 struct AudioSoundsList: View {
     @ObservedObject var model: AppModel
+    /// In the Audio tab (full width, scrolls) instead of the old popover (Akira 2026-12-07).
+    var inTab = false
     @State private var devices: [AudioDevices.Device] = []
 
     private func deviceName(_ uid: String?) -> String {
@@ -3043,60 +3039,76 @@ struct AudioSoundsList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(model.isViewingOtherSeat ? L("音声（Seat \(model.viewSeatName)）", "Audio (Seat \(model.viewSeatName))") : L("音声", "Audio")).font(.caption.bold())
-            if model.viewSounds.isEmpty {
-                Text(L("音がありません。「音を足す」で映像を選ぶ", "No sound yet. Add one to pick a movie")).font(.caption).foregroundColor(.secondary)
+            HStack(spacing: 8) {
+                Button { model.setAudio(!model.viewAudioOn) } label: {
+                    Image(systemName: model.viewAudioOn ? "speaker.wave.2.fill" : "speaker.slash")
+                        .foregroundColor(model.viewAudioOn ? .primary : .secondary).frame(width: 18)
+                }
+                .buttonStyle(BlenderButtonStyle())
+                .help(model.isViewingOtherSeat ? L("Seat \(model.viewSeatName) の音の入／切（その Seat の PC で鳴る）", "Sound on/off for Seat \(model.viewSeatName) (plays on that seat's PC)") : model.audioOn ? L("この Mac で音を出している（A キーで消す）", "Sound on for this Mac (A to mute)") : L("この Mac では音を出さない（A キーで出す）", "Sound off for this Mac (A to turn on)"))
+                Text(model.isViewingOtherSeat ? "Audio · Seat \(model.viewSeatName)" : "Audio").font(.caption.bold())
+                    .foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
             }
-            ForEach(model.viewSounds) { s in row(s) }
-            HStack {
-                Button { model.addSound() } label: { Label(L("音を足す", "Add a sound"), systemImage: "plus") }
-                    .disabled(model.viewAudioChoices.allSatisfy { c in model.viewSounds.contains { $0.clip == c.id } })
-                    .help(L("このSeat の Layer にある映像のうち、まだ音の行が無いものを足す", "Adds a movie on this seat's layers that has no sound row yet"))
-                Spacer()
+            // Sound exists only for movies on this seat's Layers (Akira 2026-12-07): one row per such movie, a switch each.
+            if model.viewAudioChoices.isEmpty {
+                Text(L("この Seat の Layer に映像がありません。音は Layer にある映像からだけ出せます", "No movie on this seat's layers. Sound can only come from movies on a layer")).font(.caption).foregroundColor(.secondary)
+            }
+            ForEach(model.viewAudioChoices) { c in
+                row(model.viewSounds.first { $0.clip == c.id }, clip: c)
             }
             Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
                 .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(12)
-        .frame(width: 520)
+        .padding(inTab ? 4 : 12)
+        .frame(width: inTab ? nil : 520, alignment: .leading)
+        .frame(maxWidth: inTab ? .infinity : nil, alignment: .leading)
         .onAppear { devices = AudioDevices.outputs() }
     }
 
-    private func row(_ s: SeatSound) -> some View {
-        HStack(spacing: 6) {
-            Button { model.updateSound(s.clip) { $0.muted = ($0.muted == true) ? nil : true } } label: {
-                Image(systemName: s.muted == true ? "speaker.slash" : "speaker.wave.2.fill").frame(width: 18)
+    /// Change this movie's sound row, making it first if it has none.
+    private func edit(_ clip: String, _ f: @escaping (inout SeatSound) -> Void) {
+        model.editSounds { l in
+            if let k = l.firstIndex(where: { $0.clip == clip }) { f(&l[k]) } else { var n = SeatSound(clip: clip); f(&n); l.append(n) }
+        }
+    }
+
+    private func row(_ cur: SeatSound?, clip c: Clip) -> some View {
+        let s = cur ?? SeatSound(clip: c.id)
+        let on = cur != nil && cur?.muted != true
+        return HStack(spacing: 6) {
+            Button { if cur == nil { edit(c.id) { _ in } } else { edit(c.id) { $0.muted = ($0.muted == true) ? nil : true } } } label: {
+                Image(systemName: on ? "speaker.wave.2.fill" : "speaker.slash").frame(width: 18)
+                    .foregroundColor(on ? .primary : .secondary)
             }
             .buttonStyle(BlenderButtonStyle())
-            .help(s.muted == true ? L("この音は消音中。押すと出す", "This sound is muted. Press to play it") : L("押すとこの音だけ消す", "Press to mute this sound only"))
-            Picker("", selection: Binding(get: { s.clip }, set: { model.setSoundClip(s.clip, to: $0) })) {
-                ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
-            }
-            .labelsHidden()
-            .frame(width: 140)
-            Slider(value: Binding(get: { s.level }, set: { v in model.updateSound(s.clip) { $0.volume = v } }), in: 0...1)
-                .frame(width: 90)
-                .help(L("この音の音量", "Volume of this sound"))
-            Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
-            Menu {
-                Button { model.updateSound(s.clip) { $0.device = nil } } label: {
-                    Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
-                }
-                Divider()
-                ForEach(devices) { d in
-                    Button { model.updateSound(s.clip) { $0.device = d.id } } label: {
-                        Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
+            .help(on ? L("この映像の音を出している。押すと消す", "This movie's sound plays. Press to mute it") : L("この映像の音は出さない。押すと出す", "This movie's sound is off. Press to play it"))
+            Label(c.name, systemImage: "waveform").lineLimit(1).truncationMode(.middle)
+                .frame(minWidth: 140, maxWidth: inTab ? 420 : 140, alignment: .leading)
+                .foregroundColor(on ? .primary : .secondary)
+            Group {
+                Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
+                    .frame(width: 90)
+                    .help(L("この音の音量", "Volume of this sound"))
+                Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
+                Menu {
+                    Button { edit(c.id) { $0.device = nil } } label: {
+                        Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
                     }
+                    Divider()
+                    ForEach(devices) { d in
+                        Button { edit(c.id) { $0.device = d.id } } label: {
+                            Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
+                        }
+                    }
+                } label: {
+                    Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
                 }
-            } label: {
-                Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
+                .menuStyle(.borderlessButton)
+                .frame(width: 120)
+                .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
             }
-            .menuStyle(.borderlessButton)
-            .frame(width: 120)
-            .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
-            Button { model.removeSound(s.clip) } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.plain)
-                .help(L("この音の行を消す", "Remove this sound"))
+            .disabled(cur == nil)
+            .opacity(cur == nil ? 0.45 : 1)
         }
     }
 }

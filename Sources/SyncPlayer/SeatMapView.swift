@@ -300,6 +300,8 @@ struct SeatMapView: View {
         Menu(L("Seat の色", "Seat Colour")) { colorItems(seat) }
         Button(L("名前を変える", "Rename")) { anyDo { renameText = seat.name; renamingSeat = seat.id } }
         Button(L("複製", "Duplicate")) { anyDo { model.duplicateSeat(seat.id) } }
+        Button(L("この Seat の Screens を見て直す", "Edit This Seat's Screens")) { model.viewSeat(seat.id) }
+            .disabled(seat.name == model.viewSeatName)
         Button(L("この Mac をこの Seat にする", "Make This Mac This Seat")) { model.switchSeat(seat.id) }
             .disabled(seat.id == model.show.seatID)
         Divider()
@@ -333,6 +335,8 @@ struct SeatMapView: View {
                 if master { Image(systemName: "crown.fill").foregroundColor(Color(nsColor: UIColors.masterText)).font(.caption) }
                 Spacer()
                 Text("Seat \(index + 1)").font(.caption2).foregroundColor(.secondary)
+                IconButton(seat.name == model.viewSeatName ? "pencil.circle.fill" : "pencil.circle", seat.name == model.viewSeatName ? L("いま Screens とレイヤーに出している Seat", "The seat shown in Screens and Layers") : L("この Seat の Screens を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit this seat's screens (this Mac keeps playing its own seat)")) { model.viewSeat(seat.id) }
+                .disabled(seat.name == model.viewSeatName)
                 IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { anyDo { model.deleteSeat(seat.id) } }
                     .disabled(model.show.seats.count < 2)
                 Menu { seatMenu(seat) } label: { Image(systemName: "ellipsis") }
@@ -506,6 +510,8 @@ struct SeatMapView: View {
     /// The row's two icon buttons, as on the card: make this Mac the seat, delete the seat.
     private func rowActions(_ seat: Seat) -> some View {
         menu(HStack(spacing: 4) {
+            IconButton(seat.name == model.viewSeatName ? "pencil.circle.fill" : "pencil.circle", seat.name == model.viewSeatName ? L("いま Screens とレイヤーに出している Seat", "The seat shown in Screens and Layers") : L("この Seat の Screens を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit this seat's screens (this Mac keeps playing its own seat)")) { model.viewSeat(seat.id) }
+                .disabled(seat.name == model.viewSeatName)
             IconButton("arrow.left.arrow.right", L("この Mac をこの Seat にする", "Make this Mac this seat")) { model.switchSeat(seat.id) }
                 .disabled(seat.id == model.show.seatID)
             IconButton("trash", L("この Seat を消す（⌘Z で戻せる）", "Delete this seat (⌘Z brings it back)")) { anyDo { model.deleteSeat(seat.id) } }
@@ -514,7 +520,7 @@ struct SeatMapView: View {
         .frame(width: Self.actionsWidth)
     }
 
-    static let actionsWidth: CGFloat = 70
+    static let actionsWidth: CGFloat = 96
 
     /// The Seat column: the name (double-click to rename in place) and the crown at its right.
     @ViewBuilder private func seatNameCell(_ seat: Seat, crown: Bool, dim: Bool, clash: Bool = false) -> some View {
