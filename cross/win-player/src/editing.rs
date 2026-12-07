@@ -49,9 +49,102 @@ pub enum CutTarget { Point(usize, usize), Out(usize, usize), In(usize, usize), S
 /// inside the layer it moves, just outside a corner it turns, ⇧ or ⌥ on a point scales.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Gesture {
-    Move { start: (f64, f64), last: (f64, f64) },
+    /// `pos0`: the layer's position when the drag began (the snapping is measured from it).
+    Move { start: (f64, f64), last: (f64, f64), pos0: (f64, f64) },
     Rotate { look0: f64, last: f64, total: f64 },
     Scale { look0: f64, dist0: f64 },
+    /// The transform frame (Mac #379): a uniform scale with frame point `a` (at `anchor`) held still; the
+    /// pressed point began at `h0`.
+    Fit { a: usize, anchor: (f64, f64), h0: (f64, f64), look0: f64, dist0: f64 },
+    /// Ctrl on a frame corner: that corner alone (a corner pin), from `p0` where it was.
+    Pin { k: usize, start: (f64, f64), p0: (f64, f64) },
+    /// An edge handle: the edge k (corners k and k + 1) goes across with the pointer, the opposite edge stays.
+    Edge { k: usize, last: (f64, f64) },
+    /// Ctrl on an edge handle: both ends of the edge move with the pointer.
+    EdgePin { k: usize, last: (f64, f64) },
+}
+
+/// How a press on a frame point takes it (Mac #379; the Mac's ⌘ is Ctrl here).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FrameGrab {
+    /// A corner: scale about the opposite corner, proportions kept. Shift on an edge handle: the same
+    /// about the opposite edge's middle.
+    Fit,
+    /// Alt: scale about the middle.
+    Centre,
+    /// Ctrl: a corner alone / an edge's two corners.
+    Pin,
+    /// An edge handle: stretch one side.
+    Edge,
+}
+
+/// 「Screen に対して均等配置」(Mac #379): in a row, in a column, or in a grid of so many columns.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Spread { Horizontal, Vertical, Grid(usize) }
+
+/// The corners (BL, BR, TR, TL; fractions of the Screen, y up) of the largest rectangle of the movie's
+/// aspect that fits in the cell (x, y bottom, w, h) of a Screen of aspect `view`, centred (AppModel.fitRect).
+pub fn fit_rect(cell: (f64, f64, f64, f64), video: f64, view: f64) -> [f64; 8] {
+    let (cx, cy, cw, ch) = cell;
+    let ratio = video.max(0.01) / view.max(0.01);
+    let (mut w, mut h) = (cw, cw / ratio);
+    if h > ch { h = ch; w = ch * ratio; }
+    let (x0, y0) = (cx + (cw - w) / 2.0, cy + (ch - h) / 2.0);
+    [x0, y0, x0 + w, y0, x0 + w, y0 + h, x0, y0 + h]
+}
+
+/// Where each of `n` layers goes (their box middles `at`, in the same order): its cell (x, y bottom, w, h),
+/// in the Mac's order: a row left to right, a column top down, a grid by rows from the top, a short
+/// last row centred.
+pub fn spread_cells(at: &[(f64, f64)], kind: Spread) -> Vec<(usize, (f64, f64, f64, f64))> {
+    let n = at.len();
+    if n == 0 { return vec![]; }
+    let mut idx: Vec<usize> = (0..n).collect();
+    let (cols, rows) = match kind {
+        Spread::Horizontal => { idx.sort_by(|a, b| at[*a].0.total_cmp(&at[*b].0)); (n, 1) }
+        Spread::Vertical => { idx.sort_by(|a, b| at[*b].1.total_cmp(&at[*a].1)); (1, n) }
+        Spread::Grid(c) => {
+            let cols = c.clamp(1, n);
+            let rows = n.div_ceil(cols);
+            idx.sort_by(|a, b| at[*b].1.total_cmp(&at[*a].1));
+            let mut ordered = vec![];
+            for r in 0..rows {
+                let mut row: Vec<usize> = idx[r * cols..((r + 1) * cols).min(n)].to_vec();
+                row.sort_by(|a, b| at[*a].0.total_cmp(&at[*b].0));
+                ordered.extend(row);
+            }
+            idx = ordered;
+            (cols, rows)
+        }
+    };
+    let (cw, ch) = (1.0 / cols as f64, 1.0 / rows as f64);
+    idx.into_iter().enumerate().map(|(k, i)| {
+        let (r, c) = (k / cols, k % cols);
+        let in_row = if r == rows - 1 { n - (rows - 1) * cols } else { cols };
+        let x0 = ((cols - in_row) as f64 / 2.0 + c as f64) * cw;
+        let y1 = 1.0 - r as f64 * ch;
+        (i, (x0, y1 - ch, cw, ch))
+    }).collect()
+}
+
+/// The shift that puts one of `vals` on a target within `tol`, and the guide to draw (an object
+/// target; grid lines are already on screen). `grid`: the grid's step when it snaps; `objects`: the
+/// Screen's and the other layers' edges and middles when they snap (EditOverlay.snapShift).
+pub fn snap_shift(vals: &[f64], tol: f64, grid: Option<f64>, objects: Option<&[(f64, f64)]>) -> Option<(f64, Option<f64>)> {
+    if tol <= 0.0 || vals.is_empty() { return None; }
+    let mut best: Option<(f64, Option<f64>)> = None;
+    let mut offer = |t: f64, guide: bool| {
+        for v in vals {
+            let d = t - v;
+            if d.abs() <= tol && best.is_none_or(|b| d.abs() < b.0.abs()) { best = Some((d, guide.then_some(t))); }
+        }
+    };
+    if let Some(st) = grid.filter(|s| *s > 0.0) { for v in vals { offer((v / st).round() * st, false); } }
+    if let Some(spans) = objects {
+        for t in [0.0, 0.5, 1.0] { offer(t, true); }
+        for (lo, hi) in spans { for t in [*lo, (lo + hi) / 2.0, *hi] { offer(t, true); } }
+    }
+    best
 }
 
 const LINE: [f32; 4] = [1.0, 0.84, 0.04, 0.85];
@@ -239,7 +332,8 @@ impl App {
         let (_, look, video) = self.chosen_layer()?;
         let g = Geometry { look: &look, view: self.view_aspect(), video, anchor: self.anchor };
         let f = |p: (f64, f64)| (p.0 as f32, p.1 as f32);
-        let points: Vec<(f32, f32)> = g.handles(mode).into_iter().map(f).collect();
+        // the frame (no edit mode): its corners and the middles of its edges (Mac #379)
+        let points: Vec<(f32, f32)> = if always && mode == Mode::Corners { g.frame() } else { g.handles(mode) }.into_iter().map(f).collect();
         let chosen = self.handle.min(points.len().saturating_sub(1));
         let mut lines: Vec<Vec<(f32, f32)>> = g.lines(mode).into_iter().map(|r| r.into_iter().map(f).collect()).collect();
         let mut knobs_from = None;
@@ -341,9 +435,11 @@ impl App {
     pub fn press_layer(&mut self, at: (f64, f64), reach: f64, scale: bool) {
         self.gesture = None;
         let aspect = self.view_aspect();
+        // snapping reaches 6 px of the preview (the turn zone is 40)
+        if reach > 0.0 { let ty = reach * 6.0 / 40.0; self.snap_tol = (ty / aspect.max(0.01), ty); }
         // Nothing chosen: a press on a layer chooses it and begins to move it; elsewhere nothing.
         if self.chosen_layer().is_none() {
-            if self.top_layer_at(at).is_some() { self.pick_layer(at); if self.chosen_layer().is_some() { self.gesture = Some(Gesture::Move { start: at, last: at }); } }
+            if self.top_layer_at(at).is_some() { self.pick_layer(at); if self.chosen_layer().is_some() { self.gesture = Some(self.move_gesture(at)); } }
             return;
         }
         let Some((_, look, video)) = self.chosen_layer() else { return };
@@ -356,17 +452,95 @@ impl App {
         // clears the choice.
         let chosen = self.chosen_layer().map(|c| c.0);
         match self.top_layer_at(at) {
-            Some((id, _)) if Some(&id) == chosen.as_ref() => self.gesture = Some(Gesture::Move { start: at, last: at }),
+            Some((id, _)) if Some(&id) == chosen.as_ref() => self.gesture = Some(self.move_gesture(at)),
             // another layer on top: just outside a corner of the chosen one, its own turn zone wins
             Some(_) if !crate::zoom::on_layer(&look, aspect, video, at) && corners.iter().any(|c| dist(*c, at) < reach) => {
                 self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
             }
-            Some(_) => { self.pick_layer(at); self.gesture = Some(Gesture::Move { start: at, last: at }); }
+            Some(_) => { self.pick_layer(at); self.gesture = Some(self.move_gesture(at)); }
             None if corners.iter().any(|c| dist(*c, at) < reach) => {
                 self.gesture = Some(Gesture::Rotate { look0: look.rotation, last: Self::angle(middle, at, aspect), total: 0.0 });
             }
             None => self.pick_layer(at),
         }
+    }
+
+    /// A move of the chosen layer from `at` (its position now is where the snapping measures from).
+    fn move_gesture(&self, at: (f64, f64)) -> Gesture {
+        let pos0 = self.chosen_layer().map(|c| (c.1.pos_x, c.1.pos_y)).unwrap_or_default();
+        Gesture::Move { start: at, last: at, pos0 }
+    }
+
+    /// A press on the transform frame's point `k` (0–3 corners, 4–7 edge middles; Mac #379). `tol`: 6 px of
+    /// the preview, as fractions of the Screen, for the snapping.
+    pub fn press_frame(&mut self, k: usize, grab: FrameGrab, at: (f64, f64), tol: (f64, f64)) {
+        self.gesture = None;
+        self.snap_tol = tol;
+        let Some((_, look, video)) = self.chosen_layer() else { return };
+        let aspect = self.view_aspect();
+        let f = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.frame();
+        let Some(&h) = f.get(k) else { return };
+        let dist = |a: (f64, f64), b: (f64, f64)| ((a.0 - b.0) * aspect).hypot(a.1 - b.1);
+        let middle = f.iter().take(4).fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
+        self.gesture = Some(match grab {
+            FrameGrab::Pin if k < 4 => { self.handle = k; Gesture::Pin { k, start: at, p0: h } }
+            FrameGrab::Pin => Gesture::EdgePin { k: k - 4, last: at },
+            FrameGrab::Centre => Gesture::Scale { look0: look.scale, dist0: dist(h, middle).max(1e-3) },
+            FrameGrab::Edge if k >= 4 => Gesture::Edge { k: k - 4, last: at },
+            _ => {
+                let a = if k < 4 { (k + 2) % 4 } else { (k - 4 + 2) % 4 + 4 };
+                Gesture::Fit { a, anchor: f[a], h0: h, look0: look.scale, dist0: dist(h, f[a]).max(1e-3) }
+            }
+        });
+    }
+
+    /// The other visible layers' spans across (x) or up (y), for the snapping.
+    fn other_spans(&self, chosen: &str, across: bool) -> Vec<(f64, f64)> {
+        self.layer_boxes().into_iter().filter(|(id, _)| id != chosen)
+            .filter_map(|(_, q)| crate::marks::box_of(&q.iter().map(|p| (p.0 as f64, p.1 as f64)).collect::<Vec<_>>()))
+            .map(|b| if across { (b[0] as f64, b[2] as f64) } else { (b[1] as f64, b[3] as f64) }).collect()
+    }
+
+    /// The shift that snaps one of `vals` (across, else up), with the grid and the objects as the switches
+    /// say (Ctrl held: the opposite), and its guide.
+    fn snap(&self, chosen: &str, vals: &[f64], across: bool) -> Option<(f64, Option<f64>)> {
+        let rev = self.snap_rev;
+        let step = (self.prefs.grid_percent as f64 / 100.0).max(0.002) * if across { 1.0 } else { self.view_aspect() };
+        let grid = (self.prefs.preview_grid && self.prefs.snap_grid != rev).then_some(step);
+        let spans = (self.prefs.snap_objects != rev).then(|| self.other_spans(chosen, across));
+        editing_snap(vals, if across { self.snap_tol.0 } else { self.snap_tol.1 }, grid, spans.as_deref())
+    }
+
+    /// Each visible layer of the shown Screen with its four placed corners (BL, BR, TR, TL), front first: the
+    /// preview's rectangle selection and the snapping use them.
+    pub fn layer_boxes(&self) -> Vec<(String, [(f32, f32); 4])> {
+        let aspect = self.view_aspect();
+        let (Some(output), Some(screen)) = (self.shown_outputs().get(self.screen_index()), self.chosen_screen()) else { return vec![] };
+        output.layers.iter().filter(|l| l.visible).filter_map(|l| {
+            let (_, clip, look, cut) = screen.looks.iter().find(|x| x.0 == l.id)?;
+            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
+            let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
+            (c.len() == 4).then(|| (l.id.clone(), [0, 1, 2, 3].map(|k| (c[k].0 as f32, c[k].1 as f32))))
+        }).collect()
+    }
+
+    /// 「Screen に対して均等配置（縦横比を保つ）」(Mac #379): each of the layers fitted in its cell at its own
+    /// aspect, centred; their place, size, turn, corners and mesh are set anew; one undo step.
+    pub fn spread(&mut self, ids: Vec<String>, kind: Spread) {
+        let aspect = self.view_aspect();
+        let Some(screen) = self.chosen_screen() else { return };
+        let items: Vec<(String, f64, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0)).filter_map(|(id, clip, look, cut)| {
+            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).filter(|v| *v > 0.0).unwrap_or(16.0 / 9.0);
+            let b = crate::marks::box_of(&Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Mesh))?;
+            Some((id.clone(), video, (((b[0] + b[2]) / 2.0) as f64, ((b[1] + b[3]) / 2.0) as f64)))
+        }).collect();
+        let n = items.len();
+        if n < 2 { return; }
+        let at: Vec<(f64, f64)> = items.iter().map(|i| i.2).collect();
+        let layers = spread_cells(&at, kind).into_iter().map(|(i, cell)| (items[i].0.clone(), fit_rect(cell, items[i].1, aspect))).collect();
+        self.change(Change::Spread { layers });
+        let t = if self.prefs.japanese { format!("{n} つのレイヤーを均等に並べました（Ctrl+Z で戻せる）") } else { format!("Distributed {n} layers evenly (Ctrl+Z undoes)") };
+        self.notify(t);
     }
 
     /// The angle of `at` about `middle` in degrees, in the Screen's own proportions.
@@ -375,18 +549,71 @@ impl App {
     }
 
     /// The pointer moved while a gesture is held. ⇧: a move keeps to one axis, a turn to 15°.
-    pub fn drag_layer(&mut self, at: (f64, f64), shift: bool) {
+    pub fn drag_layer(&mut self, at: (f64, f64), shift: bool, ctrl: bool) {
         let Some(g) = self.gesture else { return };
         let Some((layer, look, video)) = self.chosen_layer() else { return };
         let aspect = self.view_aspect();
-        let middle = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.handles(Mode::Corners)
-            .iter().fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
+        let geo = Geometry { look: &look, view: aspect, video, anchor: self.anchor };
+        let corners = geo.handles(Mode::Corners);
+        let middle = corners.iter().fold((0.0, 0.0), |s, c| (s.0 + c.0 / 4.0, s.1 + c.1 / 4.0));
+        // Ctrl held: the snapping switches the other way for this drag (the Mac's ⌃)
+        self.snap_rev = ctrl;
+        self.guides = (vec![], vec![]);
         match g {
-            Gesture::Move { start, last } => {
-                let mut d = (at.0 - last.0, at.1 - last.1);
-                if shift { if ((at.0 - start.0) * aspect).abs() >= (at.1 - start.1).abs() { d.1 = 0.0 } else { d.0 = 0.0 } }
-                self.gesture = Some(Gesture::Move { start, last: at });
-                if d != (0.0, 0.0) { self.change(Change::Position { layer, x: look.pos_x + d.0, y: look.pos_y + d.1 }); }
+            Gesture::Move { start, last, pos0 } => {
+                let mut d = (at.0 - start.0, at.1 - start.1);
+                let lock = shift.then(|| ((at.0 - start.0) * aspect).abs() >= (at.1 - start.1).abs());
+                if let Some(across) = lock { if across { d.1 = 0.0 } else { d.0 = 0.0 } }
+                // the layer's box (edges and middle) snaps to the grid, the other layers and the Screen
+                let off = (pos0.0 + d.0 - look.pos_x, pos0.1 + d.1 - look.pos_y);
+                let (xs, ys): (Vec<f64>, Vec<f64>) = corners.iter().map(|c| (c.0, c.1)).unzip();
+                let span = |v: &[f64], o: f64| { let (lo, hi) = (v.iter().cloned().fold(f64::INFINITY, f64::min), v.iter().cloned().fold(f64::NEG_INFINITY, f64::max)); [lo + o, (lo + hi) / 2.0 + o, hi + o] };
+                if lock != Some(false) { if let Some((s, g)) = self.snap(&layer, &span(&xs, off.0), true) { d.0 += s; if let Some(g) = g { self.guides.0 = vec![g as f32]; } } }
+                if lock != Some(true) { if let Some((s, g)) = self.snap(&layer, &span(&ys, off.1), false) { d.1 += s; if let Some(g) = g { self.guides.1 = vec![g as f32]; } } }
+                self.gesture = Some(Gesture::Move { start, last: at, pos0 });
+                let (x, y) = (pos0.0 + d.0, pos0.1 + d.1);
+                if (x, y) != (look.pos_x, look.pos_y) { self.change(Change::Position { layer, x, y }); }
+            }
+            Gesture::Fit { a, anchor, h0, look0, dist0 } => {
+                let dist = |p: (f64, f64), q: (f64, f64)| ((p.0 - q.0) * aspect).hypot(p.1 - q.1);
+                let mut r = dist(at, anchor) / dist0;
+                if r > 0.001 {
+                    // the handle moves along the line from the anchor: its place snaps on either axis
+                    let mut best: Option<(f64, f64, Option<f32>, Option<f32>)> = None;   // (shift in px-ish, r, guide x, guide y)
+                    if (h0.0 - anchor.0).abs() > 1e-4 {
+                        if let Some((s, g)) = self.snap(&layer, &[anchor.0 + (h0.0 - anchor.0) * r], true) { best = Some((s.abs() / self.snap_tol.0.max(1e-9), r + s / (h0.0 - anchor.0), g.map(|g| g as f32), None)); }
+                    }
+                    if (h0.1 - anchor.1).abs() > 1e-4 {
+                        if let Some((s, g)) = self.snap(&layer, &[anchor.1 + (h0.1 - anchor.1) * r], false) {
+                            let px = s.abs() / self.snap_tol.1.max(1e-9);
+                            if best.is_none_or(|b| px < b.0) { best = Some((px, r + s / (h0.1 - anchor.1), None, g.map(|g| g as f32))); }
+                        }
+                    }
+                    if let Some((_, r2, gx, gy)) = best.filter(|b| b.1 > 0.001) {
+                        r = r2;
+                        self.guides = (gx.into_iter().collect(), gy.into_iter().collect());
+                    }
+                }
+                // the anchor's point stays: the position follows the new size
+                let scale = (look0 * r).max(0.01);
+                let Some((x, y)) = fit_place(&look, video, aspect, a, anchor, scale) else { return };
+                self.change(Change::Place { layer, x, y, scale });
+            }
+            Gesture::Pin { k, start, p0 } => {
+                let mut want = (p0.0 + at.0 - start.0, p0.1 + at.1 - start.1);
+                if let Some((s, g)) = self.snap(&layer, &[want.0], true) { want.0 += s; if let Some(g) = g { self.guides.0 = vec![g as f32]; } }
+                if let Some((s, g)) = self.snap(&layer, &[want.1], false) { want.1 += s; if let Some(g) = g { self.guides.1 = vec![g as f32]; } }
+                let Some(c) = corners.get(k) else { return };
+                let d = (want.0 - c.0, want.1 - c.1);
+                if d != (0.0, 0.0) { self.change(Change::Corners { layer, corners: Some(edge_moved(&geo, &corners, &[k], d)) }); }
+            }
+            Gesture::Edge { k, last } | Gesture::EdgePin { k, last } => {
+                let d = (at.0 - last.0, at.1 - last.1);
+                let pin = matches!(g, Gesture::EdgePin { .. });
+                self.gesture = Some(if pin { Gesture::EdgePin { k, last: at } } else { Gesture::Edge { k, last: at } });
+                let (i, j) = (k, (k + 1) % 4);
+                let m = if pin { d } else { across_edge(&corners, k, d, aspect) };
+                if m != (0.0, 0.0) { self.change(Change::Corners { layer, corners: Some(edge_moved(&geo, &corners, &[i, j], m)) }); }
             }
             Gesture::Rotate { look0, last, total } => {
                 let now = Self::angle(middle, at, aspect);
@@ -640,13 +867,43 @@ impl App {
         let s = w.inner_size();
         let Some(from) = self.handle_drag else {
             // a scale begun on a point of this window
-            if matches!(self.gesture, Some(Gesture::Scale { .. })) { self.drag_layer(on_screen(at, (s.width, s.height)), false); }
+            if matches!(self.gesture, Some(Gesture::Scale { .. })) { self.drag_layer(on_screen(at, (s.width, s.height)), false, false); }
             return;
         };
         self.handle_drag = Some(at);
         self.move_point(self.handle, ((at.0 - from.0) / s.width.max(1) as f64, -(at.1 - from.1) / s.height.max(1) as f64));
     }
 }
+
+/// The position that keeps frame point `a` at `anchor` when the layer's size becomes `scale` (a frame corner's
+/// drag, Mac #379 EditOverlay.fit).
+pub fn fit_place(look: &Look, video: f64, view: f64, a: usize, anchor: (f64, f64), scale: f64) -> Option<(f64, f64)> {
+    let mut next = look.clone();
+    next.scale = scale;
+    let now = *Geometry { look: &next, view, video, anchor: 0 }.frame().get(a)?;
+    Some((look.pos_x + anchor.0 - now.0, look.pos_y + anchor.1 - now.1))
+}
+
+/// The part of a move `d` that goes across edge k (corners k and k + 1), measured in the Screen's own
+/// proportions (EditOverlay.stretchEdge).
+pub fn across_edge(corners: &[(f64, f64)], k: usize, d: (f64, f64), view: f64) -> (f64, f64) {
+    let (i, j) = (k, (k + 1) % 4);
+    let e = ((corners[j].0 - corners[i].0) * view, corners[j].1 - corners[i].1);
+    let len = e.0.hypot(e.1);
+    if len < 1e-9 { return (0.0, 0.0); }
+    let n = (-e.1 / len, e.0 / len);
+    let t = d.0 * view * n.0 + d.1 * n.1;
+    (n.0 * t / view, n.1 * t)
+}
+
+/// The corners to store when the placed corners `ks` move by `d` (the others stay).
+fn edge_moved(g: &Geometry, corners: &[(f64, f64)], ks: &[usize], d: (f64, f64)) -> [f64; 8] {
+    let mut on = corners.to_vec();
+    for k in ks { if let Some(p) = on.get_mut(*k) { *p = (p.0 + d.0, p.1 + d.1); } }
+    g.landing(&on)
+}
+
+fn editing_snap(vals: &[f64], tol: f64, grid: Option<f64>, objects: Option<&[(f64, f64)]>) -> Option<(f64, Option<f64>)> { snap_shift(vals, tol, grid, objects) }
 
 /// A place on a Screen window in pixels (y down) as fractions of it, y up.
 fn on_screen(at: (f64, f64), size: (u32, u32)) -> (f64, f64) {
@@ -656,6 +913,95 @@ fn on_screen(at: (f64, f64), size: (u32, u32)) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const VIEW: f64 = 16.0 / 9.0;
+    fn placed(look: &Look) -> Vec<(f64, f64)> { Geometry { look, view: VIEW, video: VIEW, anchor: 0 }.handles(Mode::Corners) }
+    fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
+
+    /// Mac FrameDragTests: the frame has its corners and edge middles.
+    #[test]
+    fn the_frame_has_corners_and_edge_middles() {
+        let look = Look::default();
+        let f = Geometry { look: &look, view: VIEW, video: VIEW, anchor: 0 }.frame();
+        assert_eq!(f.len(), 8);
+        assert!(near(f[4].0, (f[0].0 + f[1].0) / 2.0) && near(f[4].1, (f[0].1 + f[1].1) / 2.0));
+    }
+
+    /// A corner scales about the opposite corner, proportions kept, no corner pin made.
+    #[test]
+    fn a_corner_scales_about_the_opposite_corner() {
+        let mut look = Look::default();
+        look.scale = 0.5;
+        let before = placed(&look);
+        let (x, y) = fit_place(&look, VIEW, VIEW, 0, before[0], 0.8).unwrap();
+        let mut after_look = look.clone();
+        (after_look.pos_x, after_look.pos_y, after_look.scale) = (x, y, 0.8);
+        let after = placed(&after_look);
+        assert!(near(after[0].0, before[0].0) && near(after[0].1, before[0].1), "the held corner stays: {before:?} {after:?}");
+        let (wb, hb) = ((before[1].0 - before[0].0) * VIEW, before[3].1 - before[0].1);
+        let (wa, ha) = ((after[1].0 - after[0].0) * VIEW, after[3].1 - after[0].1);
+        assert!(near(wa / ha, wb / hb) && near(wa / wb, 1.6));
+        assert!(after_look.corners.is_none());
+    }
+
+    /// An edge handle stretches its side only.
+    #[test]
+    fn an_edge_stretches_one_side_only() {
+        let look = Look::default();
+        let before = placed(&look);
+        let g = Geometry { look: &look, view: VIEW, video: VIEW, anchor: 0 };
+        // the right edge (corners 1–2), 0.1 to the right, a little up as well: only the sideways part counts
+        let m = across_edge(&before, 1, (0.1, 0.05), VIEW);
+        assert!(near(m.0, 0.1) && near(m.1, 0.0), "{m:?}");
+        let mut next = look.clone();
+        next.corners = Some(edge_moved(&g, &before, &[1, 2], m));
+        let after = placed(&next);
+        assert!(near(after[0].0, before[0].0) && near(after[3].0, before[3].0));
+        assert!(near(after[1].0, before[1].0 + 0.1) && near(after[2].0, before[2].0 + 0.1));
+        assert!(near(after[1].1, before[1].1));
+    }
+
+    /// Mac testGridAndObjectSnap: within reach of a grid line, or another layer's middle.
+    #[test]
+    fn snapping_to_the_grid_and_the_other_layers() {
+        let tol = 6.0 / 1600.0;
+        let s = snap_shift(&[0.3 + 3.0 / 1600.0], tol, Some(0.1), None).unwrap();
+        assert!(near(s.0, -3.0 / 1600.0) && s.1.is_none(), "grid lines draw no guide");
+        assert!(snap_shift(&[0.3 + 20.0 / 1600.0], tol, Some(0.1), None).is_none());
+        assert!(snap_shift(&[0.3 + 3.0 / 1600.0], tol, None, None).is_none(), "snapping off");
+        let o = snap_shift(&[0.3 + 2.0 / 1600.0], tol, None, Some(&[(0.2, 0.4)])).unwrap();
+        assert!(near(o.1.unwrap(), 0.3), "the other layer's middle, with its guide");
+        let e = snap_shift(&[0.998], tol, None, Some(&[])).unwrap();
+        assert!(near(e.1.unwrap(), 1.0), "the Screen's edge");
+    }
+
+    /// Mac DistributeTests: a 16:9 picture in a tall cell, a portrait one in a wide cell.
+    #[test]
+    fn a_layer_fits_its_cell_at_its_own_aspect() {
+        let c = fit_rect((0.0, 0.0, 1.0 / 3.0, 1.0), VIEW, VIEW);
+        let (w, h) = (c[2] - c[0], c[5] - c[1]);
+        assert!(near(w, 1.0 / 3.0) && near(w * VIEW / h, VIEW) && near((c[1] + c[5]) / 2.0, 0.5));
+        let c = fit_rect((0.5, 0.0, 0.5, 1.0), 9.0 / 16.0, VIEW);
+        let (w, h) = (c[2] - c[0], c[5] - c[1]);
+        assert!(near(h, 1.0) && near(w * VIEW / h, 9.0 / 16.0) && near((c[0] + c[2]) / 2.0, 0.75));
+    }
+
+    #[test]
+    fn spreading_in_a_row_a_column_and_a_grid() {
+        let at = [(0.8, 0.5), (0.1, 0.2), (0.5, 0.9)];
+        // a row: left to right, equal cells
+        let row = spread_cells(&at, Spread::Horizontal);
+        assert_eq!(row.iter().map(|c| c.0).collect::<Vec<_>>(), [1, 2, 0]);
+        assert!(row.iter().enumerate().all(|(k, c)| near(c.1 .0, k as f64 / 3.0) && near(c.1 .2, 1.0 / 3.0) && near(c.1 .3, 1.0)));
+        // a column: top down
+        let col = spread_cells(&at, Spread::Vertical);
+        assert_eq!(col.iter().map(|c| c.0).collect::<Vec<_>>(), [2, 0, 1]);
+        assert!(near(col[0].1 .1, 2.0 / 3.0));
+        // a 2-column grid of 3: the short last row is centred
+        let grid = spread_cells(&at, Spread::Grid(2));
+        let last = grid.last().unwrap().1;
+        assert!(near(last.0 + last.2 / 2.0, 0.5) && near(last.1, 0.0), "{grid:?}");
+    }
     #[test]
     fn lines_and_points_become_triangles_inside_their_place() {
         let d = Drawing { mode: Mode::Corners, lines: vec![vec![(0.0, 0.0), (1.0, 0.0)]], points: vec![(0.5, 0.5), (0.2, 0.2)], chosen: 0, knobs_from: None, always: false };

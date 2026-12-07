@@ -29,7 +29,7 @@ pub fn sample_view() -> View {
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
         outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
-        status: vec![], busy: false, serial: 0, still: None, cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
+        status: vec![], busy: false, serial: 0, still: None, cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, boxes: vec![], guides: (vec![], vec![]), cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
         seat_rows: ["A", "B"].iter().enumerate().map(|(k, n)| crate::seats::SeatRow { id: format!("s{k}"), name: n.to_string(), summary: "1 screen".into(), who: vec![] }).collect(),
     }
@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2670,4 +2670,69 @@ fn the_time_caption_is_centred_over_the_fields() {
     let cap = u.find("Current / Loop");
     let slash = u.find_all("/").into_iter().filter(|p| p.y > cap.y && p.y < cap.y + 30.0).min_by(|a, b| (a.x - cap.x).abs().total_cmp(&(b.x - cap.x).abs())).expect("the / between the fields");
     assert!((cap.x - slash.x).abs() < 8.0, "caption {cap:?}, fields' middle {slash:?}");
+}
+
+/// Mac #379: the transform frame's points: a corner scales about the opposite one, an edge stretches, Ctrl pins,
+/// Alt scales about the middle, Shift on an edge keeps the proportions.
+#[test]
+fn the_transform_frame_takes_its_points() {
+    use crate::editing::FrameGrab;
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    let pts = vec![(0.25, 0.25), (0.75, 0.25), (0.75, 0.75), (0.25, 0.75), (0.5, 0.25), (0.75, 0.5), (0.5, 0.75), (0.25, 0.5)];
+    u.view.editing = Some(crate::editing::Drawing { mode: crate::handles::Mode::Corners, lines: vec![], points: pts.clone(), chosen: 0, knobs_from: None, always: true });
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.edit.preview_picture.expect("a picture");
+    let on = |q: (f32, f32)| pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    // white squares, not the yellow circles
+    assert!(u.circles(4.0, 6.0).is_empty(), "no circles on the frame");
+    for (k, held, want) in [(0, Modifiers::NONE, FrameGrab::Fit), (0, Modifiers::CTRL, FrameGrab::Pin), (0, Modifiers::ALT, FrameGrab::Centre),
+        (5, Modifiers::NONE, FrameGrab::Edge), (5, Modifiers::SHIFT, FrameGrab::Fit), (5, Modifiers::CTRL, FrameGrab::Pin)] {
+        u.time_passes();
+        u.take();
+        u.modifiers = held;
+        u.drag(on(pts[k]), on(pts[k]) + egui::vec2(20.0, 10.0));
+        u.modifiers = Modifiers::NONE;
+        let asked = u.take();
+        assert!(asked.iter().any(|a| matches!(a, Action::PressFrame(kk, g, ..) if *kk == k && *g == want)), "{k} {held:?}: {asked:?}");
+        assert!(asked.iter().any(|a| matches!(a, Action::DragLayer(..))) && asked.contains(&Action::ReleaseLayer), "{asked:?}");
+        assert!(!asked.iter().any(|a| matches!(a, Action::PressLayer(..) | Action::PickLayer(..) | Action::MovePoint(..))), "{asked:?}");
+    }
+}
+
+/// Mac #379: a rectangle from empty space picks every layer it touches; Ctrl-click takes one out; the group's menu
+/// spreads them over the Screen.
+#[test]
+fn a_rectangle_picks_layers_and_they_spread() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    u.view.boxes = vec![("l1".into(), quad(0.1, 0.6, 0.3, 0.9)), ("l2".into(), quad(0.4, 0.6, 0.6, 0.9)), ("l3".into(), quad(0.7, 0.1, 0.9, 0.3))];
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.edit.preview_picture.expect("a picture");
+    let on = |q: (f32, f32)| pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    u.take();
+    u.drag(on((0.05, 0.95)), on((0.5, 0.5)));
+    let mut picked: Vec<String> = u.edit.layer_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["l1", "l2"], "the rectangle's layers");
+    assert!(u.take().contains(&Action::Chosen));
+    assert!(!u.shapes.is_empty());
+    // Ctrl-click on a picked one takes it out: one is left, a plain choice
+    u.time_passes();
+    u.modifiers = Modifiers::CTRL;
+    u.click(on((0.5, 0.75)));
+    u.modifiers = Modifiers::NONE;
+    assert!(u.edit.layer_picks.picks.is_empty());
+    assert_eq!(u.edit.chosen_id(), Some("l1"));
+    // Shift and a rectangle from empty space adds
+    u.time_passes();
+    u.modifiers = Modifiers::SHIFT;
+    u.drag(on((0.65, 0.35)), on((0.95, 0.05)));
+    u.modifiers = Modifiers::NONE;
+    let mut picked: Vec<String> = u.edit.layer_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["l1", "l3"]);
 }

@@ -396,6 +396,11 @@ struct App {
     hand: bool,
     /// What a left drag on the preview's picture is doing while editing (move, turn, scale).
     gesture: Option<editing::Gesture>,
+    /// The preview's snapping (Mac #379): its reach (6 px of the preview, as fractions of the Screen), Ctrl
+    /// held (the opposite of the switches), and the magenta guides of the drag going on (x lines, y lines).
+    snap_tol: (f64, f64),
+    snap_rev: bool,
+    guides: (Vec<f32>, Vec<f32>),
     /// The Cut paths mode of the preview (Mac #167): on, the picked points (path, point), and the
     /// point or handle held with the Cut as it was and the held place (the Cut's own, y down).
     cut_path_on: bool,
@@ -709,7 +714,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, snap_tol: (0.0, 0.0), snap_rev: false, guides: (vec![], vec![]), cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
         };
         app.note_seat_chosen();
         app.follow_loop_clip();
@@ -1304,7 +1309,7 @@ impl ApplicationHandler for App {
                 self.hide_pointer_here(&screen);
             }
             WindowEvent::CursorEntered { .. } => self.hide_pointer_here(&screen),
-            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => (self.handle_drag, self.gesture) = (None, None),
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Left, .. } => { (self.handle_drag, self.gesture) = (None, None); self.guides = (vec![], vec![]); }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Left, .. } => {
                 self.select_screen(screen);
                 if self.grab_point(self.pointer) { return; }
@@ -1420,7 +1425,10 @@ impl App {
             Key::Named(NamedKey::ArrowUp) if self.edit_mode != handles::Mode::None => self.nudge(0.0, 1.0),
             Key::Named(NamedKey::ArrowDown) if self.edit_mode != handles::Mode::None => self.nudge(0.0, -1.0),
             Key::Character(c) if c.as_str() == "0" => self.reset_chosen(),
-            Key::Character(c) if matches!(c.as_str(), "+" | "=" | ";") => self.bump(edit::Field::Scale, true),
+            // ' the preview's grid, ; snapping (Illustrator's keys, Mac #379); + = still scale
+            Key::Character(c) if c.as_str() == "'" && !repeat => { self.prefs.preview_grid = !self.prefs.preview_grid; control::save_prefs(&self.prefs); self.redraw_all(); }
+            Key::Character(c) if c.as_str() == ";" && !repeat => { let on = !self.prefs.snap_grid; (self.prefs.snap_grid, self.prefs.snap_objects) = (on, on); control::save_prefs(&self.prefs); let t = if on { self.tr("吸着 入", "Snapping on") } else { self.tr("吸着 切", "Snapping off") }; self.notify(t); }
+            Key::Character(c) if matches!(c.as_str(), "+" | "=") => self.bump(edit::Field::Scale, true),
             Key::Character(c) if matches!(c.as_str(), "-" | "_") => self.bump(edit::Field::Scale, false),
             Key::Character(c) if c.as_str() == "[" => self.bump(edit::Field::Rotation, true),
             Key::Character(c) if c.as_str() == "]" => self.bump(edit::Field::Rotation, false),
