@@ -6,6 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Unreleased
+
+- **Seat Map in No-Sync (Mac):** this Mac's row no longer shows a crown or "Master" in No-Sync; the Role cell reads No-Sync. No-Sync のとき、Seat Map に王冠と「Master」を出さず、役は「No-Sync」と出す。
+
 ### v0.5.1 (2026-12-07)
 
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
@@ -142,6 +146,10 @@ For exhibitions with many Macs.
 - The site is now https://lecture.nakayasu.com/syncplayer/ and downloads are at github.com/akiranakayasu-eng/SyncPlayer (repository rename; old addresses redirect).
 
 ---
+
+## 未公開
+
+- **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
 ## v0.5.1（2026-12-07）
 
