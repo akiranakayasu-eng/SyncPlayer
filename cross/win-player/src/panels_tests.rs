@@ -269,6 +269,8 @@ fn loop_together_and_the_loop_menu() {
 #[test]
 fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());   // the panel takes the new height
     let mut two = u.view.outputs[0].clone();
     (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, true);
     two.layers.truncate(1);
@@ -294,7 +296,9 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert!(edits(&u.take()).is_empty(), "it asks first");
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
-    let full = below(&u, "Full Screen (F)");
+    // the chosen Screen's Fullscreen row (Mac #381): its mark is the last one down
+    let full = *full_marks(&u).last().expect("the Fullscreen row");
+    assert!((full.y - below(&u, "Fullscreen").y).abs() < 6.0);
     u.click(full);
     assert_eq!(u.take(), vec![Action::SetFull(true)]);
     u.view.screen = 1;
@@ -586,7 +590,7 @@ fn open_seats(master: bool) -> Ui2 {
     u.height = 900.0;
     (u.prefs.bottom_tab, u.prefs.status_height, u.prefs.seat_list) = (1, 480, true);
     let seats: Vec<SeatInfo> = ["A", "B"].iter().enumerate().map(|(k, n)| SeatInfo { id: format!("s{k}"), name: n.to_string(), screens: vec!["Screen 1".into()], layers: 1, color: None }).collect();
-    u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), listed: false, japanese: false, status: vec![] });
+    u.view.map = Some(MapView { seats, machines: vec![], is_master: master, own: "B".into(), shown: "B".into(), listed: false, japanese: false, status: vec![] });
     u.time_passes();
     u.time_passes();
     u
@@ -2474,25 +2478,67 @@ fn footage_rows_take_the_keys_and_paste_into_layers_as_new_layers() {
     assert!(matches!(done.as_slice(), [Change::AddLayers { layers, .. }] if layers.len() == 2), "{done:?}");
 }
 
-/// Mac #370 (Akira 2026-12-07): under the Screens, one switch makes every Screen of the seat full screen, and
-/// back; only with two or more Screens, and not while another seat is shown.
+/// The screen-shaped full-screen marks under the preview, top first (rows, the title's switch, the Fullscreen row).
+fn full_marks(u: &Ui2) -> Vec<Pos2> {
+    fn walk(s: &Shape, out: &mut Vec<Pos2>) {
+        match s {
+            Shape::Rect(r) if (r.rect.width() - 16.0).abs() < 0.1 && (r.rect.height() - 11.0).abs() < 0.1 && r.stroke.width > 1.0 => out.push(r.rect.center()),
+            Shape::Vec(v) => for s in v { walk(s, out) },
+            _ => {}
+        }
+    }
+    let mut out = vec![];
+    for c in &u.shapes { walk(&c.shape, &mut out); }
+    // the rows' own marks are at the right end of the Status area, past where below() looks
+    out.retain(|p| p.x > 250.0 && p.y > 450.0);
+    out.sort_by(|a, b| a.y.total_cmp(&b.y));
+    out
+}
+
+/// Mac #370 / #381 (Akira 2026-12-07): each Screen row has its own full-screen mark; the mark beside the title
+/// makes every Screen of the seat full screen and back (half filled while some are); only with two or more Screens.
 #[test]
 fn one_switch_makes_every_screen_full_screen() {
     let mut u = Ui2::new();
+    // room for the rows, the title and the chosen Screen's settings
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());   // the panel takes the new height
     u.time_passes();
-    assert!(u.find_all("All Screens Full Screen").is_empty(), "one Screen: no switch");
+    assert_eq!(full_marks(&u).len(), 2, "one Screen: its row and its Fullscreen row, no switch");
+    assert!(u.find_all("Full Screen (F)").is_empty() && u.find_all("All Screens Full Screen").is_empty(), "no checkboxes");
     let mut two = u.view.outputs[0].clone();
     (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, false);
     u.view.outputs.push(two);
     u.time_passes();
-    let all = below(&u, "All Screens Full Screen");
-    u.click(all);
+    let marks = full_marks(&u);
+    assert_eq!(marks.len(), 4, "{marks:?}");
+    // a row's own mark: that Screen only, the row is not chosen
+    u.click(marks[1]);
+    assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
+    u.click(marks[2]);
     assert_eq!(u.take(), vec![Action::SetAllFull(true)]);
+    u.view.outputs[1].full = true;
+    u.time_passes();
+    let marks = full_marks(&u);
+    u.click(marks[2]);
+    assert_eq!(u.take(), vec![Action::SetAllFull(true)], "some are full (half filled): all of them");
     for o in &mut u.view.outputs { o.full = true; }
     u.time_passes();
-    let all = below(&u, "All Screens Full Screen");
-    u.click(all);
+    let marks = full_marks(&u);
+    u.click(marks[2]);
     assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
+}
+
+/// Mac #381: the Screens title names the seat shown, with no menu: seats are switched in the Seat Map's pencils.
+#[test]
+fn seats_are_switched_in_the_seat_map_only() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    below(&u, "Seat B");
+    assert!(u.find_all(&format!("Seat B  {I_CARET_DOWN}")).is_empty(), "no seat menu in Screens");
+    let map = u.find_all("\u{e464}").into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).expect("the Seat Map button");
+    u.click(map);
+    assert_eq!(u.take(), vec![Action::SeatMap]);
 }
 
 /// Mac #166: a drag down the eye column gives every row it passes the first row's new state; the rows do not move.
@@ -2521,4 +2567,46 @@ fn the_sound_list_shows_whole_names() {
     u.prefs.bottom_tab = 3;
     u.time_passes();
     below(&u, long);
+}
+
+/// Mac #381: each seat in the Seat Map has a pencil that shows its Screens and Layers here; the one shown is lit
+/// and does nothing; this PC's own seat goes back to it.
+#[test]
+fn a_seat_map_pencil_shows_that_seat() {
+    let mut u = open_seats(true);
+    let mut pens: Vec<Pos2> = u.find_all("\u{e3b4}").into_iter().filter(|p| p.y > 300.0).collect();
+    pens.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert_eq!(pens.len(), 2, "{pens:?}");
+    u.click(pens[0]);
+    assert_eq!(u.take(), vec![Action::ViewSeat(Some("s0".into()))]);
+    u.time_passes();
+    u.click(pens[1]);
+    assert!(u.take().is_empty(), "the seat shown now");
+    // another seat shown: B's pencil goes back to this PC's own
+    u.view.map.as_mut().unwrap().shown = "A".into();
+    u.time_passes();
+    u.click(pens[1]);
+    assert_eq!(u.take(), vec![Action::ViewSeat(None)]);
+}
+
+/// Mac #381: the top bar never cuts words to "…": the version is whole, and without room the state is its dot alone.
+#[test]
+fn the_top_bar_cuts_no_words() {
+    let mut u = Ui2::new();
+    let long = "Playing in sync with the master — 3 machines, error 0.4 ms, loop 2 of 12, all screens full screen";
+    u.view.headline = long.into();
+    u.time_passes();
+    assert!(u.uncut(long), "room enough: the whole words");
+    u.width = 760.0;
+    for _ in 0..3 { u.frame(vec![]); }
+    assert!(u.find_all(long).is_empty(), "no room: the dot alone");
+    assert!(u.uncut(&crate::version_label()), "the version is whole");
+    assert!(!u.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text().contains(long) && t.galley.text() != long)));
+    // No-Sync is a button that opens Sync Settings
+    u.width = 1360.0;
+    u.time_passes();
+    let no_sync = u.find("No-Sync");
+    u.click(no_sync);
+    u.time_passes();
+    assert!(!u.find_all("Sync Settings").is_empty());
 }

@@ -167,6 +167,14 @@ impl App {
         self.change(Change::ScreenFull { screen: id, on });
     }
 
+    /// A Screen row's own full-screen button (Mac #381).
+    pub fn set_full_of(&mut self, screen: String, on: bool) {
+        if self.own_seat_only() { return; }
+        self.force_full = false;
+        self.windows_dirty = true;
+        self.change(Change::ScreenFull { screen, on });
+    }
+
     /// Screens ▸ All Screens Full Screen (Mac #370): every Screen of this seat full screen, or all back. Of Screens
     /// on one display only the last stays full (the show's rule).
     pub fn set_all_full(&mut self, on: bool) {

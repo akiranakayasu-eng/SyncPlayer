@@ -27,6 +27,7 @@ const I_SWITCH: &str = "\u{e094}";
 const I_TRASH: &str = "\u{e4a6}";
 const I_MORE: &str = "\u{e1fe}";
 const I_INFO: &str = "\u{e2ce}";
+const I_PENCIL: &str = "\u{e3b4}";
 
 /// A seat of the show: its Screens' names and how many layers they have together.
 #[derive(Debug, Clone, PartialEq)]
@@ -119,7 +120,9 @@ pub struct MapView { pub seats: Vec<SeatInfo>, pub machines: Vec<Machine>, pub i
     /// This PC's seat (name).
     pub own: String,
     /// A follower with the master's list of every machine (devices.rs): it sees the whole picture too.
-    pub listed: bool, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
+    pub listed: bool,
+    /// The seat (name) whose Screens and Layers the control window shows: this PC's, or another one looked at.
+    pub shown: String, pub japanese: bool, pub status: Vec<crate::panels::StatusLine> }
 
 fn glyph(g: &str, size: f32) -> RichText { RichText::new(g).family(egui::FontFamily::Name(ICONS.into())).size(size) }
 
@@ -214,6 +217,10 @@ fn add_seat(e: &mut Edit, out: &mut Vec<Action>) {
 /// A seat's actions: the ⋯ menu and the right-click menu share them.
 fn seat_menu(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo) {
     let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    if seat.name != v.shown && ui.button(l("この Seat の Screen を表示", "Show This Seat's Screens")).clicked() {
+        out.push(Action::ViewSeat((seat.name != v.own).then(|| seat.id.clone())));
+        ui.close();
+    }
     ui.menu_button(l("Seat の色", "Seat Colour"), |ui| color_items(ui, v, out, seat));
     if ui.add_enabled(v.is_master, egui::Button::new(l("名前を変える", "Rename"))).clicked() { e.renaming = Some((seat.id.clone(), seat.name.clone(), true)); ui.close(); }
     if ui.add_enabled(v.is_master, egui::Button::new(l("複製", "Duplicate"))).clicked() {
@@ -258,8 +265,23 @@ fn color_dot(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
 }
 
 /// The ⇄ (this PC becomes the seat) and the bin, as on a card and at the end of a row.
+/// The pencil that shows this seat's Screens and Layers in the control window (Mac #381, Akira 2026-12-07): seats are
+/// switched only here. The one shown is filled.
+fn show_button(ui: &mut Ui, v: &MapView, out: &mut Vec<Action>, seat: &SeatInfo) {
+    let shown = seat.name == v.shown;
+    let tip = match (shown, v.japanese) {
+        (true, true) => "この Seat の Screen とレイヤーを表示中", (true, false) => "This seat's screens and layers are shown",
+        (false, true) => "この Seat の Screen とレイヤーを表示して直す（再生はこの PC の Seat のまま）",
+        (false, false) => "Show and edit this seat's screens and layers (this PC keeps playing its own seat)",
+    };
+    if ui.add(egui::Button::selectable(shown, glyph(I_PENCIL, 13.0))).on_hover_text(tip).clicked() && !shown {
+        out.push(Action::ViewSeat((seat.name != v.own).then(|| seat.id.clone())));
+    }
+}
+
 fn seat_buttons(ui: &mut Ui, v: &MapView, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, seat: &SeatInfo) {
     let l = |ja: &'static str, en: &'static str| if v.japanese { ja } else { en };
+    show_button(ui, v, out, seat);
     if ui.add_enabled(seat.name != v.own, egui::Button::new(glyph(I_SWITCH, 13.0))).on_hover_text(l("この PC をこの Seat にする（Screen・レイヤー・音がこの Seat のものになる）", "Make this PC this seat (its screens, layers and sound)")).clicked() {
         crate::seats::ask_switch(p, &v.own, e, out, &seat.name);
     }
@@ -391,6 +413,8 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button(glyph(I_MORE, 13.0), |ui| seat_menu(ui, v, p, e, out, seat));
+                    // a narrow card keeps its name: the pencil is then in the ⋯ and right-click menus
+                    if width >= 220.0 { show_button(ui, v, out, seat); }
                     if ui.add_enabled(v.is_master && v.seats.len() > 1, egui::Button::new(glyph(I_TRASH, 13.0)).frame(false)).clicked() {
                         crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
                     }
@@ -590,7 +614,8 @@ impl App {
         let japanese = self.prefs.japanese;
         let now = self.host();
         let peers = self.master.as_ref().map(|m| m.peers(now)).unwrap_or_default();
-        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, own: self.seat_name.clone(), listed: !is_master && self.has_list(), japanese, status: self.status_lines(now, &peers) }
+        MapView { machines: judge(&seats, all, crate::VERSION, japanese), seats, is_master, own: self.seat_name.clone(), listed: !is_master && self.has_list(), japanese,
+            shown: self.other.as_ref().map(|o| o.seat_name.clone()).unwrap_or(self.seat_name.clone()), status: self.status_lines(now, &peers) }
     }
 
     /// True when a full-screen Screen is on that display (by the monitor the window is on).
@@ -710,7 +735,7 @@ mod tests {
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
         let status = vec![crate::panels::StatusLine { text: "movie.mp4: 60.0 s  error +0.00 ms".into(), level: 1, fix: None }];
-        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), listed: false, japanese: false, status };
+        let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), shown: "A".into(), listed: false, japanese: false, status };
         let (mut as_list, mut at) = (list, tab);
         let mut out = None;
         let (mut e, mut asked) = (crate::panels::Edit::default(), vec![]);
@@ -742,7 +767,7 @@ mod tests {
         let mut me = machine("NAKA-MOUSE-DESKTOP", "win", Some(long), None, "0.2.0-win");
         (me.this_pc, me.master, me.warn) = (true, true, Some("missing mask".into()));
         let all = vec![me, machine("air", "mac", Some(long), Some(-12.4), "0.3.9"), machine("quiet", "mac", None, Some(2.5), "0.3.9")];
-        let v = MapView { machines: judge(&named, all, "0.2.0-win", japanese), seats: named, is_master: true, own: "A".into(), listed: false, japanese, status: vec![] };
+        let v = MapView { machines: judge(&named, all, "0.2.0-win", japanese), seats: named, is_master: true, own: "A".into(), shown: "A".into(), listed: false, japanese, status: vec![] };
         let (mut e, mut asked, mut as_list) = (crate::panels::Edit::default(), vec![], list);
         let p = crate::panels::tests::Ui2::new().prefs;
         let mut out = None;
@@ -782,7 +807,7 @@ mod tests {
                 let ctx = egui::Context::default();
                 ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
                 crate::theme::apply(&ctx);
-                let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), listed: false, japanese: false, status: vec![] };
+                let v = MapView { machines: judge(&seats(), sample(), "1.0", false), seats: seats(), is_master: true, own: "A".into(), shown: "A".into(), listed: false, japanese: false, status: vec![] };
                 let (mut e, mut asked, mut as_list) = (crate::panels::Edit::default(), vec![], from_list);
                 let p = crate::panels::tests::Ui2::new().prefs;
                 let target = if from_list { I_CARDS } else { I_LIST };
