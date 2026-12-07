@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
 - **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 - **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
 
@@ -198,6 +199,9 @@ For exhibitions with many Macs.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
+## 未リリース（再生位置の見出し）
+
+- **再生位置:** 時間の欄の上の「位置 / ループ」の見出しを、欄（時刻 / ループの長さ）の真上の中心にそろえた（左にずれていた）。
 ## 未リリース（Preview の複数選択）
 
 - **Preview で複数のレイヤーを選ぶ・均等配置:** 何もない所からドラッグした四角に触れるレイヤーをまとめて選べる（⇧・⌘ で足す。⇧・⌘ クリックで 1 枚ずつ足し引き）。選んだレイヤーは点線の枠で示す。その上で右クリック →「Screen に対して均等配置（縦横比を保つ）」で、水平・垂直・格子（列 × 行）に並べる。各レイヤーは割り当てられた枠に自分の縦横比のまま最大の大きさで入り、真ん中に置く（最後の行が短いときも真ん中）。⌘Z で 1 回で戻せる。Layers の右クリックにも同じ項目。
