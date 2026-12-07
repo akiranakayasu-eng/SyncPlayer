@@ -1292,6 +1292,9 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // the version and commit, always in sight (Akira 2026-12-07: "バージョンがすぐわかるように、ヘッダーに")
+            ui.add(egui::Label::new(RichText::new(crate::version_label()).small().color(weak(ui))).selectable(false))
+                .on_hover_text(l(p, "この SyncPlayer のバージョン（括弧はコミット番号）", "This SyncPlayer's version (the commit in brackets)"));
             let words = [l(p, "右の欄を出す・隠す", "Show / hide the right column"), l(p, "詳しい状態を出す・隠す", "Show / hide the status panel"),
                 l(p, "左の欄を出す・隠す", "Show / hide the left column")].map(String::from);
             panel_toggle(ui, &mut p.hide_right, icon(I_RIGHT_HALF, 16.0), &words[0]);

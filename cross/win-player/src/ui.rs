@@ -57,7 +57,7 @@ pub fn title_bar_theme(theme: u8) -> Option<winit::window::Theme> {
 
 impl Control {
     pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
-        let mut c = Self::new_window(el, gpu, "SyncPlayer — Control", (1100.0, 680.0), (900.0, 600.0))?;
+        let mut c = Self::new_window(el, gpu, &format!("SyncPlayer {} — Control", crate::version_label()), (1100.0, 680.0), (900.0, 600.0))?;
         // --control-size: an exact size in pixels (for screenshots).
         if let Some((w, h)) = size { let _ = c.window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
         // Windows' own menu bar (menu.rs, winmenu.rs), as the Mac's menu bar
