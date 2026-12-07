@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Left column has no scroll bar (Mac):** picking a Layer made the left column's scroll bar appear, which narrowed every row so the selection band shrank and names were cut ("r…4"). The bar is hidden; the wheel and trackpad still scroll (Akira 2026-12-07, Pro d5d0622 check 4).
 - **⌘A in the Preview (Mac):** after a click in the Preview (or anywhere in the window outside a text field and the lists), ⌘A picks every Layer of the shown Screen; the group frame then appears (Akira 2026-12-07).
 - **Group transform of several picked Layers (Mac):** with two or more Layers picked, the Preview draws one solid frame around them with four square handles. Drag inside to move them all, a corner to scale all about the frame's centre, just outside a corner to turn all (⇧ = 15° steps). Each Layer's position / scale / rotation changes, so a mesh follows. One undo step per drag (Akira 2026-12-07).
 - **Fixed: the app closed when a value was picked in the Preview grid's % pulldown (Mac):** the setting held itself inside 1–50 % by assigning to itself in `didSet`, which never ends for a published property. It now assigns only when the value is out of range (Akira 2026-12-07, Pro d5d0622).

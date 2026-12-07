@@ -1439,7 +1439,7 @@ struct Sidebar: View {
         }
         .padding(8)
         }
-        .scrollIndicators(.visible)
+        .scrollIndicators(.hidden)   // a scroller that appeared once a Layer was picked narrowed the whole column and cut the names (Akira 2026-12-07); the wheel still scrolls
     }
 
     /// The selected footage's details: under Footage for the picked clip, and under Layers for the
