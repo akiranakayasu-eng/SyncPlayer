@@ -71,5 +71,8 @@ final class SoundsFollowLayersTests: XCTestCase {
         m.show.seats[k].outputs[0].layers.removeAll { $0.id == "f2" }
         XCTAssertTrue(m.viewSounds.isEmpty, "removing the last Layer of a movie removes its sound")
         XCTAssertTrue(m.show.seats[k].sounds?.isEmpty ?? false, "and the saved row is gone, not just hidden")
+        // The removed Layer's movie leaves the transport too (Akira 2026-12-07: "the sound keeps going after
+        // deleting the Layer in Preview"): the follow-up change must still compare with the show before the delete.
+        XCTAssertNil(m.transport.nodes[clip2], "the movie of a deleted Layer no longer plays (nor sounds)")
     }
 }
