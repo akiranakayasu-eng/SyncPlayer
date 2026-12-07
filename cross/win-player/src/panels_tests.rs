@@ -2265,3 +2265,44 @@ fn the_duration_heading_lines_up_with_its_values() {
     let value = left(&u, "0:04.0");
     assert!((head - value).abs() <= 1.5, "Layers: heading at {head}, values at {value}");
 }
+
+/// Every icon drawn on a framed button sits in the button's middle: the middle of its drawn pixels
+/// (ink) is within 1 px of the frame's middle, both ways (Akira 2026-12-07, as Mac #359's IconCentreTests).
+/// The play triangle is measured from halfway between its box and its weight.
+#[test]
+fn icons_sit_in_the_middle_of_their_buttons() {
+    let mut u = Ui2::new();
+    u.view.sync_live = true;
+    u.width = 1900.0;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let (mut rects, mut glyphs) = (vec![], vec![]);
+    fn walk(s: &Shape, rects: &mut Vec<Rect>, glyphs: &mut Vec<(String, Rect)>) {
+        match s {
+            Shape::Rect(r) if r.fill.a() > 0 && (16.0..=70.0).contains(&r.rect.width()) && (16.0..=50.0).contains(&r.rect.height()) => rects.push(r.rect),
+            Shape::Text(t) => {
+                let text = t.galley.text();
+                let mut c = text.chars();
+                if let (Some(ch), None) = (c.next(), c.next()) {
+                    if ('\u{e000}'..='\u{f8ff}').contains(&ch) && t.galley.mesh_bounds.is_positive() {
+                        glyphs.push((text.to_string(), t.galley.mesh_bounds.translate(t.pos.to_vec2())));
+                    }
+                }
+            }
+            Shape::Vec(v) => for s in v { walk(s, rects, glyphs) },
+            _ => {}
+        }
+    }
+    for c in &u.shapes { walk(&c.shape, &mut rects, &mut glyphs); }
+    let mut report = vec![];
+    let mut bad = 0;
+    for (g, ink) in &glyphs {
+        let Some(frame) = rects.iter().filter(|r| r.contains(ink.center())).min_by(|a, b| a.area().total_cmp(&b.area())) else { continue };
+        let want_x = if g == I_PLAY { frame.center().x + ink.width() / 12.0 } else { frame.center().x };
+        let (dx, dy) = (ink.center().x - want_x, ink.center().y - frame.center().y);
+        if dx.abs() > 1.0 || dy.abs() > 1.0 { bad += 1; }
+        report.push(format!("U+{:04X} in {:.0}x{:.0} at ({:.0},{:.0}): dx {dx:+.2} dy {dy:+.2}", g.chars().next().unwrap() as u32, frame.width(), frame.height(), frame.min.x, frame.min.y));
+    }
+    assert!(!report.is_empty(), "no icon on a framed button was found");
+    assert!(bad == 0, "{bad} icons are off by more than 1 px:\n{}", report.join("\n"));
+}
