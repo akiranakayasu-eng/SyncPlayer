@@ -347,7 +347,9 @@ pub struct Blend { pub l: f64, pub r: f64, pub t: f64, pub b: f64, pub gamma: f6
 impl Default for Blend { fn default() -> Self { Blend { l: 0.0, r: 0.0, t: 0.0, b: 0.0, gamma: 2.2 } } }
 
 #[derive(Debug, Clone)]
-pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pub blend: Blend }
+pub struct Output { pub id: String, pub name: String, pub layers: Vec<Layer>, pub blend: Blend,
+    /// Its window hidden (Mac #419 OutputConfig.hidden); it still plays and follows. Older shows have none: shown.
+    pub hidden: bool }
 #[derive(Debug, Clone)]
 pub struct Seat { pub id: String, pub name: String, pub outputs: Vec<Output> }
 
@@ -401,7 +403,8 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
             }
         }
         blend.gamma = blend.gamma.clamp(0.5, 4.0);
-        Output { id: o.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(), name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend }
+        Output { id: o.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string(), name: o.get("name").and_then(|v| v.as_str()).unwrap_or("Screen").to_string(), layers, blend,
+            hidden: o.get("hidden").and_then(|v| v.as_bool()).unwrap_or(false) }
     }).collect()).unwrap_or_default()
 }
 
@@ -501,6 +504,14 @@ pub fn file_key(folder: &Path, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// Mac #419: `hidden` is read; a show without it (older, or from Windows before) opens with every Screen shown.
+    #[test]
+    fn a_screens_hidden_word_is_read_and_missing_means_shown() {
+        let v = serde_json::json!([{ "id": "a", "name": "A", "layers": [], "hidden": true }, { "id": "b", "name": "B", "layers": [] }]);
+        let outs = outputs_of(Some(&v));
+        assert_eq!(outs.iter().map(|o| o.hidden).collect::<Vec<_>>(), vec![true, false]);
+    }
+
     use super::*;
     #[test]
     fn a_copy_of_a_movie_has_its_key() {

@@ -19,6 +19,8 @@ pub struct Screen {
     /// The display it is on: 0 = the main display.
     pub display: usize,
     pub full: bool,
+    /// Its window hidden (Mac #419): it keeps playing and following, only not shown.
+    pub hidden: bool,
     pub blend: Blend,
     pub layer_info: Vec<String>,
     /// Its layers, back first: (id, which clip, look), for editing their points.
@@ -41,10 +43,12 @@ pub struct Win {
     pointer_hidden_at: Option<Instant>,
     /// The look last given to its title bar (Prefs::theme).
     bar_theme: Option<u8>,
+    /// Hidden by the Screens eye (Mac #419), as last told to the window.
+    hidden: bool,
 }
 
 impl Win {
-    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None, pointer_hidden_at: None, bar_theme: None } }
+    pub fn new(id: String, window: Arc<Window>) -> Win { Win { id, window, placed: None, windowed_on: None, moved: None, pointer_hidden_at: None, bar_theme: None, hidden: false } }
 
     /// The video window's title bar follows the chosen look too (Dark: a dark bar), as the control windows do.
     pub fn follow_theme(&mut self, theme: u8) {
@@ -175,6 +179,13 @@ impl App {
         self.change(Change::ScreenFull { screen, on });
     }
 
+    /// The Screens eyes (Mac #419): these Screens' windows hidden or shown again; they keep playing and following.
+    pub fn hide_screens(&mut self, ids: Vec<String>, hidden: bool) {
+        if self.own_seat_only() || ids.is_empty() { return; }
+        self.windows_dirty = true;
+        self.change(Change::ScreensHidden { screens: ids, hidden });
+    }
+
     /// Screens ▸ All Screens Full Screen (Mac #370): every Screen of this seat full screen, or all back. Of Screens
     /// on one display only the last stays full (the show's rule).
     pub fn set_all_full(&mut self, on: bool) {
@@ -223,7 +234,8 @@ impl App {
         }
         if let Some(e) = problem { self.notify(e); }
         self.flush_layers();
-        let wanted: Vec<(usize, bool)> = self.screens.iter().map(|s| (s.display, s.full)).collect();
+        // a hidden Screen takes no display (Mac #419)
+        let wanted: Vec<(usize, bool)> = self.screens.iter().map(|s| (s.display, s.full && !s.hidden)).collect();
         let full = full_wanted(&wanted, self.force_full, self.displays.len());
         let mut moved = false;
         for (k, s) in self.screens.iter().enumerate() {
@@ -232,6 +244,17 @@ impl App {
             // An exhibition screen shows no pointer; nor does a full screen (not while editing points).
             w.window.set_cursor_visible(!(self.args.exhibit || (place.1 && self.edit_mode == crate::handles::Mode::None)));
             w.pointer_hidden_at = None;
+            if w.hidden != s.hidden {
+                w.window.set_visible(!s.hidden);
+                w.hidden = s.hidden;
+                moved = true;
+            }
+            if s.hidden {
+                // put away whole: no full screen left behind it, placed afresh when it is shown again
+                if w.window.fullscreen().is_some() { w.window.set_fullscreen(None); }
+                (w.placed, w.windowed_on) = (None, None);
+                continue;
+            }
             if w.placed == Some(place) { continue; }
             moved = true;
             let on = if s.display < monitors.len() { s.display } else { 0 };

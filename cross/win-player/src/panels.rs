@@ -40,6 +40,8 @@ pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: 
 pub struct OutputView { pub folders: Vec<crate::folders::FolderView>, pub id: String, pub name: String, pub layers: Vec<LayerView>,
     /// The display it is on (0 = main) and whether it is full screen there.
     pub display: usize, pub full: bool,
+    /// Its window hidden (Mac #419).
+    pub hidden: bool,
     /// Edge blend: left, right, top, bottom (fractions) and gamma.
     pub blend: [f64; 5] }
 #[derive(Clone)]
@@ -179,6 +181,8 @@ pub enum Action {
     SetAllFull(bool),
     /// One Screen full screen or back, from its row (Mac #381).
     ScreenFull(String, bool),
+    /// Screens' windows hidden (true) or shown (Mac #419).
+    HideScreens(Vec<String>, bool),
     SeatMap,
     Collect,
     Settings,
@@ -2379,7 +2383,13 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         let mut typed = None;
         let mut full_at = egui::Rect::NOTHING;
         let mut disp_at = egui::Rect::NOTHING;
+        let mut eye_at = egui::Rect::NOTHING;
         let r = row(ui, t, here, |ui| {
+            // its window shown or hidden, at the row's left end (Mac #419)
+            if !other {
+                let glyph = if o.hidden { icon(I_EYE_OFF, 14.0).color(weak(ui)) } else { icon(I_EYE, 14.0) };
+                eye_at = ui.add(egui::Label::new(glyph).selectable(false)).rect.expand(2.0);
+            }
             ui.label(icon(I_MONITOR, 14.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // its own full-screen button at the row's end (Mac #381; F still switches the chosen one)
@@ -2399,6 +2409,11 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         let at = r.interact_pointer_pos().or_else(|| r.hover_pos());
         let on_full = at.is_some_and(|at| full_at.contains(at));
         if !other {
+            // the eye over the row: registered after it, so the press is its own
+            let eye = ui.interact(eye_at, ui.id().with(("screen eye", &o.id)), egui::Sense::click())
+                .on_hover_text(if o.hidden { l(p, "この Screen の窓は隠れている。押すと出す（再生と同期は続いている）", "This screen's window is hidden. Press to show it (it keeps playing and following)") }
+                    else { l(p, "押すと、この Screen の窓を隠す（Screen とレイヤーは消えない。再生と同期は続く）", "Press to hide this screen's window (the screen and its layers stay; it keeps playing and following)") });
+            if eye.clicked() { out.push(Action::HideScreens(vec![o.id.clone()], !o.hidden)); }
             // the pulldown over the row's label: registered after the row, so the press is its own (Mac #412)
             let pick = ui.interact(disp_at, ui.id().with(("display pick", &o.id)), egui::Sense::click())
                 .on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
@@ -2461,6 +2476,21 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     if other { ui.horizontal_wrapped(|ui| seat_back(ui, v, p, t, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
+        // every Screen's window at once (Mac #419): an eye with a ring while only some are hidden
+        let hidden = v.outputs.iter().filter(|o| o.hidden).count();
+        let all = hidden == v.outputs.len();
+        let glyph = if all { icon(I_EYE_OFF, 15.0).color(weak(ui)) } else { icon(I_EYE, 15.0) };
+        let tip = if all { l(p, "すべての Screen の窓が隠れている。押すと全部出す", "All screens' windows are hidden. Press to show them all") }
+            else if hidden > 0 { l(p, "一部の Screen の窓が隠れている。押すと全部出す", "Some screens' windows are hidden. Press to show them all") }
+            else { l(p, "押すと、すべての Screen の窓を隠す（再生と同期は続く）", "Press to hide every screen's window (they keep playing and following)") };
+        let eye = ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(22.0, 20.0))).on_hover_text(tip);
+        if hidden > 0 && !all {
+            ui.painter().circle_stroke(eye.rect.center(), 8.5, egui::Stroke::new(1.2, t.seat_edit));
+        }
+        if eye.clicked() {
+            let show = hidden > 0;
+            out.push(Action::HideScreens(v.outputs.iter().filter(|o| o.hidden == show).map(|o| o.id.clone()).collect(), !show));
+        }
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
             // the first display no Screen is on
             let display = (0..v.displays.len()).find(|d| !v.outputs.iter().any(|o| o.display == *d)).unwrap_or(0);

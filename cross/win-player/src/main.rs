@@ -558,7 +558,7 @@ impl Loaded {
         let length = |id: &str| match found(id) { Some(Ok(m)) => m.len, _ => 0.0 };
         let base = |p: &str| p.rsplit(['/', '\\']).next().unwrap_or(p).to_string();
         let mut outs = seat.outputs.clone();
-        if outs.is_empty() { outs.push(show::Output { id: "win-no-screen".into(), name: "Screen".into(), layers: vec![], blend: show::Blend::default() }); }
+        if outs.is_empty() { outs.push(show::Output { id: "win-no-screen".into(), name: "Screen".into(), layers: vec![], blend: show::Blend::default(), hidden: false }); }
         // where each Screen goes, as saved ("screen" and "fullscreen", Show.swift OutputConfig)
         let saved = doc["seats"].as_array().and_then(|a| a.iter().find(|s| s["name"] == seat.name.as_str()));
         let place = |id: &str| saved.and_then(|s| s["outputs"].as_array()).and_then(|a| a.iter().find(|o| o["id"] == id))
@@ -606,7 +606,7 @@ impl Loaded {
             let layer_info = out.layers.iter().enumerate().rev().map(|(i, l)| format!("{} {} {}%{}", i + 1, sh.clip_label(l),
                 (l.opacity * 100.0).round(), if l.visible { "" } else { " (hidden)" })).collect();
             let (display, full) = place(&out.id);
-            screens.push(screens::Screen { id: out.id.clone(), name: out.name.clone(), display, full, blend: out.blend, layer_info, looks });
+            screens.push(screens::Screen { id: out.id.clone(), name: out.name.clone(), display, full, hidden: out.hidden, blend: out.blend, layer_info, looks });
             layers.push((out.id.clone(), specs));
         }
         (screens, layers)
@@ -624,7 +624,7 @@ impl Loaded {
         missing.retain(|m| seen.insert(m.clone()));
 
         let view_of = |outputs: &[show::Output], place: &dyn Fn(&str) -> (usize, bool)| -> Vec<panels::OutputView> { outputs.iter().map(|o| panels::OutputView { folders: vec![], id: o.id.clone(), name: o.name.clone(), blend: [o.blend.l, o.blend.r, o.blend.t, o.blend.b, o.blend.gamma],
-            display: place(&o.id).0, full: place(&o.id).1,
+            display: place(&o.id).0, full: place(&o.id).1, hidden: o.hidden,
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());

@@ -354,6 +354,7 @@ impl App {
             Action::SetFull(on) => self.set_full(on),
             Action::SetAllFull(on) => self.set_all_full(on),
             Action::ScreenFull(id, on) => self.set_full_of(id, on),
+            Action::HideScreens(ids, hidden) => self.hide_screens(ids, hidden),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
             Action::ClearShow => self.clear_show(),
