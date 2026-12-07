@@ -93,7 +93,7 @@ final class DurationColumnTests: XCTestCase {
             ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: .constant(nil), nameKey: .fileName, help: "")
             HStack(spacing: 0) { Spacer(minLength: 0); LengthText(seconds: 4, loop: false) }.padding(.horizontal, 10)
         }
-        .foregroundColor(.white).frame(width: 200, height: 70, alignment: .top)
+        .environment(\.colorScheme, .dark).frame(width: 200, height: 70, alignment: .top)
         let r = ImageRenderer(content: ZStack { Color.black; strip }.frame(width: 200, height: 70)); r.scale = 8
         let img = try XCTUnwrap(r.cgImage)
         let w = img.width, h = img.height
@@ -103,7 +103,7 @@ final class DurationColumnTests: XCTestCase {
         ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
         func rightEdge(rows: Range<Int>) -> Double {
             var m = -1
-            for y in rows { for x in 0..<w where Double(px[(y * w + x) * 4 + 1]) / 255 > 0.3 { m = max(m, x) } }
+            for y in rows { for x in 0..<w where Double(px[(y * w + x) * 4 + 1]) / 255 > 0.15 { m = max(m, x) } }
             return Double(m + 1) / 8
         }
         let head = rightEdge(rows: 0..<(h / 2 - 4)), value = rightEdge(rows: (h / 2)..<h)
