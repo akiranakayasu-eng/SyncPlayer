@@ -337,7 +337,7 @@ struct Show: Codable, Equatable {
         let ids = Set(layerClipIDs(of: seat))
         return list.filter { ids.contains($0.clip) }
     }
-    /// Sound only comes from Layers (Akira 2026-12-07): adding a Layer adds its movie's sound (on), and a movie
+    /// Sound only comes from Layers (Akira 2026-12-07): adding a Layer adds its movie's sound (OFF at first), and a movie
     /// that no Layer of the seat shows any more loses its sound row. `old` is the show before the change. Seats
     /// are matched by id; a seat whose Layers did not change is left alone (a show opened or undone is applied
     /// with the flag set by the caller and never reaches here). Returns true when a seat's sounds changed.
@@ -352,7 +352,7 @@ struct Show: Codable, Equatable {
             if added.isEmpty && gone.isEmpty { continue }
             var list = Show.sounds(of: old.seats[i])      // the old seat's own list (an older show's single sound too)
             list.removeAll { gone.contains($0.clip) || !now.contains($0.clip) }
-            for c in added where !list.contains(where: { $0.clip == c }) { list.append(SeatSound(clip: c, muted: true))   // OFF at first (Akira 2026-12-07): not every Layer sounds at once }
+            for c in added where !list.contains(where: { $0.clip == c }) { list.append(SeatSound(clip: c, muted: true)) }   // OFF at first (Akira 2026-12-07): not every Layer sounds at once
             list = SeatSound.cleaned(list)
             if seats[i].sounds != list {
                 seats[i].sounds = list
