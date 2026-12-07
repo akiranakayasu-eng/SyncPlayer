@@ -2499,16 +2499,6 @@ final class AppModel: ObservableObject {
         if let c = selectedLayerIndex.flatMap({ show.clip(editOutputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
     }
 
-    func arrangeGrid() {
-        guard let o = editOutputIndex else { return }
-        var s = show
-        if isViewingOtherSeat, let v = viewSeatID {   // the show's own method works on the seat the copy is "on"
-            let own = s.seatID; s.seatID = v; s.arrangeGrid(output: o); s.seatID = own
-        } else { s.arrangeGrid(output: o) }
-        show = s
-        notify(L("レイヤーを格子に並べました", "Layers tiled in a grid"))
-    }
-
     // MARK: clips
 
     private func pickMovies(message: String, multiple: Bool, images: Bool = false) -> [URL] {
