@@ -167,7 +167,14 @@ final class AppModel: ObservableObject {
     @Published var previewGrid = UserDefaults.standard.bool(forKey: "previewGrid") { didSet { UserDefaults.standard.set(previewGrid, forKey: "previewGrid"); redrawOverlays() } }
     /// Spacing as a percent of the Screen's width.
     @Published var gridPercent = (UserDefaults.standard.object(forKey: "previewGridPercent") as? Double) ?? 10 {
-        didSet { gridPercent = min(50, max(1, gridPercent)); UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays() }
+        didSet {
+            // Held inside 1…50 %. Assigning to itself in didSet only stops after one round for a plain stored
+            // property; for a @Published one the setter runs didSet again every time, without end (the app
+            // closed when a value was picked in the grid pulldown, Akira 2026-12-07). So assign only when it differs.
+            let c = min(50, max(1, gridPercent))
+            if c != gridPercent { gridPercent = c; return }
+            UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays()
+        }
     }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
