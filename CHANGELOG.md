@@ -6,6 +6,10 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### Next
+
+- **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
+
 ### v0.5.3 (2026-12-07)
 
 - **All Screens full screen:** one switch under the Screens list ("All Screens Full Screen"; also in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Screens on one display keep only the last.

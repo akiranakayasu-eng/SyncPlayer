@@ -101,7 +101,7 @@ fn version_label() -> String { format!("{} ({COMMIT})", env!("CARGO_PKG_VERSION"
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
     master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool,
-    /// --sync on|off: sync for this launch (else the setting, default off; --master / --follower mean on).
+    /// --sync on|off: sync for this launch (else the setting, default off; --master / --follower alone do not turn Sync on).
     sync: Option<bool>,
     /// --passphrase XXXX-XXXX-XX: the room's passphrase for this launch only (tests, automation); not saved.
     passphrase: Option<String> }
@@ -164,8 +164,8 @@ fn parse_args() -> Result<Args, String> {
 }
 
 /// Master at start: as --master / --follower say, else the exhibition master (AppModel.swift :321).
-/// Sync on for this run: --sync, else on with --master / --follower, else the setting (default off). --local never syncs.
-fn sync_wanted(a: &Args, p: &panels::Prefs) -> bool { !a.local && a.sync.unwrap_or(a.master || a.follower || p.sync) }
+/// Sync on for this run: --sync, else the setting (default off); --master / --follower alone do not turn it on. --local never syncs.
+fn sync_wanted(a: &Args, p: &panels::Prefs) -> bool { !a.local && a.sync.unwrap_or(p.sync) }
 /// The socket the master's beacons come to (Sync only).
 fn open_beacon(port: u16) -> Result<UdpSocket, String> {
     let s = UdpSocket::bind(("0.0.0.0", port)).map_err(|e| format!(
