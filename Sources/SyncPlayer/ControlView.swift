@@ -1515,12 +1515,14 @@ struct HeightHandle: View {
             .fill(hover || start != nil ? Color.accentColor : Color(nsColor: .separatorColor))
             .frame(height: 1)
             .overlay(Rectangle().fill(hover || start != nil ? Color.accentColor : .clear).frame(height: 3))
-            .padding(.vertical, 4)
+            .padding(.vertical, 5)   // a 11 pt tall target (it was 9)
             .contentShape(Rectangle())
             .onHover { inside in hover = inside }
             .background(CursorArea(cursor: .resizeUpDown).allowsHitTesting(false))
             // Measured on the screen, not on the line itself: the line moves while dragged, which made it jitter (Akira 2026-11-26).
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            // highPriorityGesture, and the double-click beside it (not after it): a suspected macOS 13 (Ventura) quirk: a
+            // double-tap added after a drag can take the first presses (MacBook Pro 2017, Akira 2026-12-07; not yet confirmed there).
+            .highPriorityGesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
                 .onChanged { g in
                     NSCursor.resizeUpDown.set()
                     if start == nil { start = shown ?? (height > 0 ? height : Double(auto)) }
@@ -1529,7 +1531,7 @@ struct HeightHandle: View {
                     if h != height { height = h }
                 }
                 .onEnded { _ in start = nil; cursorAfterDrag() })
-            .onTapGesture(count: 2) { height = 0 }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { height = 0 })
             .help(below ? L("ドラッグして下の Status の高さを変える（ダブルクリックで元の高さ）", "Drag to change the height of Status below (double-click: default height)")
                         : L("ドラッグして上の一覧の高さを変える（ダブルクリックで行の数に合わせた高さに戻る）", "Drag to change the height of the list above (double-click: fit to its rows)"))
     }
