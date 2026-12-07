@@ -55,12 +55,12 @@ final class SoundsFollowLayersTests: XCTestCase {
         m.selectedOutput = o.id
         let k = m.show.seats.firstIndex { $0.id == m.show.seatID } ?? 0
         XCTAssertTrue(m.viewSounds.isEmpty)
-        // A new Layer with a movie that has no sound yet: the sound is added (on)
+        // A new Layer with a movie that has no sound yet: the sound is added (off at first)
         let clip2 = m.show.clips.first { $0.id != "c1" }?.id ?? "c2"
         var l2 = Layer(clipID: clip2); l2.id = "f2"
         m.show.seats[k].outputs[0].layers.append(l2)
         XCTAssertEqual(Set(m.viewSounds.map(\.clip)), [clip2], "adding a Layer adds its sound")
-        XCTAssertEqual(m.viewSounds.first?.muted, nil)
+        XCTAssertEqual(m.viewSounds.first?.muted, true)
         // Another Layer of the same movie: still one sound
         var l3 = Layer(clipID: clip2); l3.id = "f3"
         m.show.seats[k].outputs[0].layers.append(l3)

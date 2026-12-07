@@ -8,7 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
-- **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (on); removing the last Layer of a movie removes it.
+- **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (OFF at first, so not every Layer sounds at once; press the speaker once to turn it on); removing the last Layer of a movie removes it.
 - **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
 - **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 - **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.

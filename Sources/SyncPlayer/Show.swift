@@ -352,7 +352,7 @@ struct Show: Codable, Equatable {
             if added.isEmpty && gone.isEmpty { continue }
             var list = Show.sounds(of: old.seats[i])      // the old seat's own list (an older show's single sound too)
             list.removeAll { gone.contains($0.clip) || !now.contains($0.clip) }
-            for c in added where !list.contains(where: { $0.clip == c }) { list.append(SeatSound(clip: c)) }
+            for c in added where !list.contains(where: { $0.clip == c }) { list.append(SeatSound(clip: c, muted: true))   // OFF at first (Akira 2026-12-07): not every Layer sounds at once }
             list = SeatSound.cleaned(list)
             if seats[i].sounds != list {
                 seats[i].sounds = list
