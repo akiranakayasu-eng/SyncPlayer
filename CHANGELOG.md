@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Group transform of several picked Layers (Mac):** with two or more Layers picked, the Preview draws one solid frame around them with four square handles. Drag inside to move them all, a corner to scale all about the frame's centre, just outside a corner to turn all (⇧ = 15° steps). Each Layer's position / scale / rotation changes, so a mesh follows. One undo step per drag (Akira 2026-12-07).
 - **New Show starts as No-Sync (Mac):** making a new show turns Sync off; the saved passphrase stays. 新規ショーを作ると No-Sync に戻る（保存した合言葉は残る）。
 - **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
