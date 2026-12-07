@@ -357,8 +357,13 @@ fn the_seat_map_is_asked_for_in_setup() {
 #[test]
 fn the_speaker_and_the_sound_source() {
     let mut u = Ui2::new();
+    // the Audio tab under the preview, before Debug (Mac: Screens / Seat Map / Audio / Debug)
+    let names: Vec<f32> = ["Screens", "Seat Map", "Audio", "Debug"].iter().map(|n| below(&u, n).x).collect();
+    assert!(names.windows(2).all(|w| w[0] < w[1]), "{names:?}");
+    u.prefs.bottom_tab = 3;
+    u.time_passes();
     // the source can be chosen only while sound is on
-    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    let shown = below(&u, "bravo.mp4");
     u.click(shown);
     u.frame(vec![]);
     assert!(u.take().is_empty());
@@ -367,10 +372,10 @@ fn the_speaker_and_the_sound_source() {
     assert_eq!(u.take(), vec![Action::SetAudio(true)]);
     u.view.audio_on = true;
     u.time_passes();
-    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    let shown = below(&u, "bravo.mp4");
     u.click(shown);
     u.frame(vec![]);
-    let item = *u.find_all("charlie.mp4").first().unwrap();
+    let item = u.find_all("charlie.mp4").into_iter().find(|p| p.x > 250.0).expect("in the list");
     u.click(item);
     assert_eq!(u.take(), vec![Action::SetAudioClip("c3".into())]);
     let on = u.find(I_SPEAKER);
@@ -2483,8 +2488,9 @@ fn the_sound_source_list_shows_whole_names() {
     let long = "runway04_mask_round_854x480_4s_long_name.mp4";
     u.view.clips[2].name = long.into();
     u.view.audio_on = true;
+    u.prefs.bottom_tab = 3;
     u.time_passes();
-    let shown = *u.find_all("bravo.mp4").first().unwrap();
+    let shown = below(&u, "bravo.mp4");
     u.click(shown);
     u.frame(vec![]);
     assert!(!u.find_all(long).is_empty(), "the whole name is in the list");
