@@ -28,6 +28,8 @@ pub struct Control {
     renderer: egui_wgpu::Renderer,
     edit: Edit,
     stills: crate::thumbs::Thumbs,
+    /// First frames for the Footage icons (Mac #424).
+    icons: crate::thumbs::Thumbs,
     /// The Cut editor's picture, following the playing position.
     live: crate::thumbs::Live,
     /// The Footage preview's player picture (Mac #380).
@@ -99,7 +101,7 @@ impl Control {
         let renderer = egui_wgpu::Renderer::new(&gpu.device, format, egui_wgpu::RendererOptions::default());
         let now = Instant::now();
         let hand = crate::grab::closed_hand().map(|s| el.create_custom_cursor(s));
-        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), live: Default::default(), clip_live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand, bar_theme: None })
+        Ok(Control { window, surface, config, ctx, input, renderer, edit: Edit::default(), stills: Default::default(), icons: crate::thumbs::Thumbs::first_frames(), live: Default::default(), clip_live: Default::default(), hover_live: crate::thumbs::Live::of_width(240), hover_since: None, visible: false, last_paint: now, next_paint: now, pace: IDLE, preview: None, last_use: now, hand, bar_theme: None })
     }
 
     pub fn monitor(&self) -> Option<winit::monitor::MonitorHandle> { self.window.current_monitor() }
@@ -242,6 +244,14 @@ impl Control {
         let mut actions = vec![];
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
+        // the Footage icons' first frames: only while they are shown, and nothing new is read while playing (Mac #424)
+        if prefs.left_tab == 1 && prefs.footage_icons {
+            let read_new = !view.playing;
+            let got: Vec<(String, (egui::TextureId, [f32; 2]))> = view.clips.iter().filter(|c| !c.broken)
+                .filter_map(|c| self.icons.get_or_wait(&self.ctx, &c.path, read_new).map(|t| (c.id.clone(), t))).collect();
+            view.thumbs = got.into_iter().collect();
+            if view.thumbs.len() < view.clips.len() { self.ctx.request_repaint_after(std::time::Duration::from_millis(250)); }
+        }
         view.still = self.edit.details_of(view, prefs).and_then(|c| self.stills.get(&self.ctx, &c.path).map(|(id, size)| (c.id.clone(), id, size)));
         // the Footage preview's player picture while it plays or has been moved (Mac #380)
         let play = self.edit.clip_play.clone();
