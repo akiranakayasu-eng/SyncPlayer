@@ -8,6 +8,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound.
+
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 - **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
 
@@ -181,6 +183,10 @@ For exhibitions with many Macs.
 
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（Layer の音）
+
+- **Layers:** 目の隣のスピーカーのボタンで、そのレイヤーの音を入切できる。Audio の欄のその映像の行と同じ状態（片方で消音するともう片方にも出る。レイヤーの音を入れると Seat の音も入る）。同じ映像のレイヤーは 1 つの音を共有する。
 
 ## 未リリース（素材のプレビュー）
 

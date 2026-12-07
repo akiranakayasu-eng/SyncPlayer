@@ -968,6 +968,18 @@ struct Sidebar: View {
                                 }
                                 .onEnded { _ in model.lastEyeAt = Date(); model.eyeDragTarget = nil })
                             .help(vis.wrappedValue ? L("見えている（押すと隠す。押したまま縦になぞると、通った行も同じに切り替わる）", "Visible (click to hide; drag down or up to set the rows you pass over the same)") : L("隠している（押すと見せる。押したまま縦になぞると、通った行も同じに切り替わる）", "Hidden (click to show; drag down or up to set the rows you pass over the same)"))
+                        // The Layer's sound on / off, next to the eye (After Effects' audio column; Akira 2026-12-07). The same
+                        // state as that movie's row in the Audio panel.
+                        let soundOn = model.layerSoundOn(l)
+                        Button { model.toggleLayerSound(l.id) } label: {
+                            Image(systemName: soundOn ? "speaker.wave.2" : "speaker.slash")
+                                .foregroundColor(soundOn ? .primary : .secondary)
+                                .frame(width: 18, height: 22)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(soundOn ? L("音が出る（押すと消す。Audio の欄と同じ状態。同じ映像のレイヤーは 1 つの音を共有する）", "Sound on (click to mute; the same state as the Audio panel. Layers of the same movie share one sound)")
+                                      : L("音は出ない（押すと出す。Seat の音も入る）", "Sound off (click to turn on; the seat's sound is switched on too)"))
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
                         // The layer's own name: double-click to type it (empty = the movie's name).
@@ -2882,7 +2894,7 @@ struct ColumnHeader: View {
                 .buttonStyle(.plain)
                 .help(help)
             }
-            if gapForEye { Color.clear.frame(width: 18, height: 1) }
+            if gapForEye { Color.clear.frame(width: 18, height: 1); Color.clear.frame(width: 18, height: 1) }   // eye, sound
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).
             head("Name", nameKey, alignment: .leading)

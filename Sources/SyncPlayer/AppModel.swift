@@ -3153,6 +3153,31 @@ final class AppModel: ObservableObject {
         if viewSeatIndex == nil { applyAudio() }
     }
 
+    /// A Layer's sound switch (Akira 2026-12-07): sound only comes from Layers, so a Layer's switch is the
+    /// shown seat's sound row for the Layer's movie, and the Sounds panel is the same rows. ON = the row exists and
+    /// is not muted. Layers that show the same movie share the one switch.
+    func layerSoundOn(_ l: Layer) -> Bool { viewSounds.contains { $0.clip == l.clipID && $0.muted != true } }
+
+    func toggleLayerSound(_ layerID: String) {
+        guard let l = viewSeatLayer(layerID) else { return }
+        setLayerSound(l, on: !layerSoundOn(l))
+    }
+
+    func setLayerSound(_ l: Layer, on: Bool) {
+        if viewSounds.contains(where: { $0.clip == l.clipID }) {
+            updateSound(l.clipID) { $0.muted = on ? nil : true }
+        } else if on {
+            editSounds { $0.append(SeatSound(clip: l.clipID)) }
+        }
+        // A Layer's sound is heard only while the seat's sound is on: switching a Layer on switches it on.
+        if on && !viewAudioOn { setAudio(true) }
+    }
+
+    private func viewSeatLayer(_ id: String) -> Layer? {
+        let seat = viewSeatIndex.map { show.seats[$0] } ?? show.seat
+        return seat.outputs.flatMap(\.layers).first { $0.id == id }
+    }
+
     /// Add a sound row: the first movie on the seat's layers that has none yet. Nil when every movie has one.
     @discardableResult func addSound() -> Bool {
         let have = Set(viewSounds.map(\.clip))
