@@ -2959,6 +2959,13 @@ struct AudioSoundsControl: View {
 struct AudioSoundsList: View {
     @ObservedObject var model: AppModel
     @State private var devices: [AudioDevices.Device] = []
+    /// The window's width, kept between runs; the grip at the bottom right changes it (the movie names get the room).
+    @AppStorage("audioSoundsWidth") private var storedWidth = 720.0
+    @State private var dragStart: Double?
+    private static let widthRange: ClosedRange<Double> = 520...1400
+    private var width: Double { min(max(storedWidth, Self.widthRange.lowerBound), Self.widthRange.upperBound) }
+    /// The movie name's room: what the width leaves after the other columns.
+    private var nameWidth: CGFloat { CGFloat(max(140, width - 400)) }
 
     private func deviceName(_ uid: String?) -> String {
         guard let uid else { return L("システムの出力", "System output") }
@@ -2978,11 +2985,25 @@ struct AudioSoundsList: View {
                     .help(L("このSeat の Layer にある映像のうち、まだ音の行が無いものを足す", "Adds a movie on this seat's layers that has no sound row yet"))
                 Spacer()
             }
-            Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
-                .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .bottom, spacing: 6) {
+                Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
+                    .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Image(systemName: "arrow.left.and.right")
+                    .font(.caption).foregroundColor(.secondary)
+                    .padding(4)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                        .onChanged { g in
+                            if dragStart == nil { dragStart = width }
+                            storedWidth = min(max((dragStart ?? width) + Double(g.translation.width), Self.widthRange.lowerBound), Self.widthRange.upperBound)
+                        }
+                        .onEnded { _ in dragStart = nil })
+                    .help(L("左右にドラッグして、この窓の幅を変える（音声データの名前が長いとき）。幅は覚える", "Drag sideways to change this window's width (for long movie names). The width is remembered"))
+            }
         }
         .padding(12)
-        .frame(width: 520)
+        .frame(width: CGFloat(width))
         .onAppear { devices = AudioDevices.outputs() }
     }
 
@@ -2997,7 +3018,7 @@ struct AudioSoundsList: View {
                 ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
             }
             .labelsHidden()
-            .frame(width: 140)
+            .frame(width: nameWidth)
             Slider(value: Binding(get: { s.level }, set: { v in model.updateSound(s.clip) { $0.volume = v } }), in: 0...1)
                 .frame(width: 90)
                 .help(L("この音の音量", "Volume of this sound"))

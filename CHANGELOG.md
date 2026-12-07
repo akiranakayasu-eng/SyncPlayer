@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **The Audio list can be widened (Mac):** drag the ↔ grip at the bottom right of the Audio list sideways to widen it so long movie names show in full; the width is remembered (it also starts wider). 音声の一覧は、右下の ↔ を左右にドラッグして幅を変えられる（長い映像名が切れない）。幅は覚え、初期の幅も広げた。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
 ### v0.5.3 (2026-12-07)
@@ -174,6 +175,7 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **音声の一覧の幅を変えられる（Mac）:** 右下の ↔ を左右にドラッグすると、一覧が広がって音声データの名前が全部見える。幅は覚える（初期の幅も広げた）。 / The Audio list can be widened by dragging the ↔ grip at its bottom right; the width is remembered.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
