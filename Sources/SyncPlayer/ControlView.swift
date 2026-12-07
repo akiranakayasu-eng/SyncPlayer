@@ -803,6 +803,9 @@ struct Sidebar: View {
     @AppStorage("ui.clipPreviewH") private var clipPreviewH = 100.0
     @AppStorage("ui.h.layers") private var hLayers: Double = 0
     @AppStorage("ui.h.clips") private var hClips: Double = 0
+    /// Footage as a list or as icons (thumbnails), and the thumbnail size (pt); kept per Mac (Akira 2026-12-07).
+    @AppStorage("ui.footage.view") private var footageView = "list"
+    @AppStorage("ui.footage.thumb") private var footageThumb = FootageGrid.defaultSize
 
 
     @State private var renamingOutput: String?
@@ -1286,6 +1289,71 @@ struct Sidebar: View {
                         .dropDestination(for: String.self) { items, _ in dropClips(items, into: c.folder) }
     }
 
+    /// List / icons switch, and for icons the thumbnail size and the sort (Finder and Premiere's Project panel).
+    private var footageViewBar: some View {
+        HStack(spacing: 6) {
+            BarIcon("list.bullet", on: footageView != "icons", L("リスト表示", "List view")) { footageView = "list" }
+            BarIcon("square.grid.2x2", on: footageView == "icons", L("アイコン表示（サムネイル）", "Icon view (thumbnails)")) { footageView = "icons" }
+            if footageView == "icons" {
+                Image(systemName: "photo").font(.system(size: 9)).foregroundColor(.secondary)
+                Slider(value: $footageThumb, in: FootageGrid.sizeRange)
+                    .controlSize(.mini).frame(maxWidth: 140)
+                    .help(L("サムネイルの大きさ。ダブルクリックで元に戻す", "Thumbnail size. Double-click to reset"))
+                    .simultaneousGesture(TapGesture(count: 2).onEnded { footageThumb = FootageGrid.defaultSize })
+                Image(systemName: "photo").font(.system(size: 14)).foregroundColor(.secondary)
+                Menu {
+                    Button(L("元の順", "Original order")) { model.clipViewSort = nil }
+                    Button(L("名前順", "By name")) { model.clipViewSort = AppModel.ListSort(key: .fileName, ascending: true) }
+                    Button(L("長い順", "Longest first")) { model.clipViewSort = AppModel.ListSort(key: .length, ascending: false) }
+                    Button(L("短い順", "Shortest first")) { model.clipViewSort = AppModel.ListSort(key: .length, ascending: true) }
+                } label: { Image(systemName: "arrow.up.arrow.down") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                    .help(L("並べ替え（ショーの中の順は変わらない）", "Sort (the show's own order does not change)"))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// Footage as thumbnails: the same clips, selection, drag, menu and delete as the list rows.
+    @ViewBuilder private var footageIcons: some View {
+        let size = CGFloat(min(max(footageThumb, FootageGrid.sizeRange.lowerBound), FootageGrid.sizeRange.upperBound))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(FootageGrid.runs(model.footageRows).enumerated()), id: \.offset) { _, run in
+                    switch run {
+                    case .folder(let f, let n): footageFolderRow(f, count: n)
+                    case .clips(let cs, _):
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: size), spacing: FootageGrid.spacing, alignment: .top)],
+                                  alignment: .leading, spacing: FootageGrid.spacing) {
+                            ForEach(cs) { c in
+                                let sel = model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)
+                                FootageThumb(clip: c, size: size, selected: sel, broken: model.clipBroken(c.id), playing: model.showPlaying)
+                                    .contentShape(Rectangle())
+                                    .onTapGesture { clickClip(c.id) }
+                                    .draggable(ClipDrag.prefix + c.id)
+                                    .contextMenu { clipMenu(c) }
+                                    .background(GeometryReader { g in Color.clear.preference(key: ClipRowFramesKey.self, value: [c.id: g.frame(in: .global)]) })
+                                    .help(c.name)
+                            }
+                        }
+                    }
+                }
+                // The empty part clears the selection, and a drag from it draws the picking box.
+                Color.clear.frame(maxWidth: .infinity, minHeight: 24).contentShape(Rectangle())
+                    .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
+                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                        .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                        .onEnded { _ in model.bandEnd() })
+            }
+            .padding(6)
+        }
+        .onPreferenceChange(ClipRowFramesKey.self) { model.clipRowFrames = $0 }
+        .overlay(BandBox(model: model, layers: false))
+        .frame(height: CGFloat(max(hClips, 0) > 0 ? hClips : 240))
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
+        .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
+    }
+
     @ViewBuilder private var footageSection: some View {
                 // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
                 VStack(alignment: .leading, spacing: 6) {
@@ -1298,6 +1366,8 @@ struct Sidebar: View {
                 }
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
+                footageViewBar
+                if footageView == "icons" { footageIcons } else {
                 clipsHeader
                 ScrollViewReader { proxy in
                 List {
@@ -1327,6 +1397,7 @@ struct Sidebar: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
                 .onChange(of: model.selectedClip) { id in if let id { proxy.scrollTo(id) } }
                 }
+                }
                 ListBar {
                     IconButton("plus", L("映像を Footage に足す…（ファイルを選ぶ。Layers には入らない）", "Add clips to Footage… (choose files; they do not go on a Layer)")) { model.addClips() }
                     IconButton("folder.badge.plus", L("フォルダを作る（選んだ映像はその中へ）。映像をドラッグして入れる。Layers のフォルダとは別", "New folder (picked clips go in). Drag clips onto it. Separate from the Layers folders")) {
@@ -1335,7 +1406,7 @@ struct Sidebar: View {
                     }
                     HelpButton(anchor: "clips")
                 }
-                HeightHandle(height: $hClips, auto: listHeight(model.footageRows.count, max: 6))
+                HeightHandle(height: $hClips, auto: footageView == "icons" ? 240 : listHeight(model.footageRows.count, max: 6))
                 if let id = model.selectedClip, model.clipPicks.count < 2 { clipDetails(id) }
                 }
     }
