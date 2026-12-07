@@ -465,7 +465,7 @@ pub fn emptied(doc: &Value, seat: &str, keep_footage: bool) -> Value {
 
 /// Applies one change. Err: it cannot be done (the show is left as it was).
 pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
-    let before: Vec<(String, Vec<String>)> = doc["seats"].as_array().map(|a| a.iter().map(|s| (text(s, "id").to_string(), layer_clips(s))).collect()).unwrap_or_default();
+    let before: Vec<(String, Vec<String>, Vec<SeatSound>)> = doc["seats"].as_array().map(|a| a.iter().map(|s| (text(s, "id").to_string(), layer_clips(s), sounds_of(s))).collect()).unwrap_or_default();
     apply_change(doc, c)?;
     sounds_follow_layers(doc, &before);
     // a mesh that follows its Cut's shape is made again when what it follows changed (AppModel.showDidChange)
@@ -1747,15 +1747,17 @@ fn set_sounds(seat: &mut Value, list: &[SeatSound]) {
 
 /// Sound only comes from Layers (Akira 2026-12-07): a movie put on a seat's layers gets a sound row, OFF until
 /// switched on, and a movie no layer of the seat shows any more loses its row (Show.swift syncSoundsToLayers).
-/// `before`: each seat's id and layer movies before the change. A seat whose layer movies did not change is left alone.
-fn sounds_follow_layers(doc: &mut Value, before: &[(String, Vec<String>)]) {
+/// `before`: each seat's id, layer movies and sounds before the change (an older show's one sound is worked out
+/// from the layers as they were, so taking its movie away does not give another movie's sound instead).
+/// A seat whose layer movies did not change is left alone.
+fn sounds_follow_layers(doc: &mut Value, before: &[(String, Vec<String>, Vec<SeatSound>)]) {
     for s in list_mut(doc, "seats") {
-        let Some((_, was)) = before.iter().find(|(id, _)| id == text(s, "id")) else { continue };
+        let Some((_, was, old)) = before.iter().find(|(id, _, _)| id == text(s, "id")) else { continue };
         let now = layer_clips(s);
         let added: Vec<&String> = now.iter().filter(|c| !was.contains(c)).collect();
         let gone = was.iter().any(|c| !now.contains(c));
         if added.is_empty() && !gone { continue; }
-        let mut list = sounds_of(s);
+        let mut list = old.clone();
         list.retain(|r| now.contains(&r.clip));
         for c in added { if !list.iter().any(|r| &r.clip == c) { list.push(SeatSound { clip: c.clone(), volume: 1.0, device: None, muted: true }); } }
         set_sounds(s, &list);

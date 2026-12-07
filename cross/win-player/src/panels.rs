@@ -1444,7 +1444,6 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
         return;
     }
     let wide = (ui.available_width() - 40.0).max(160.0);
-    let names = crate::audio::output_names();
     for s in &v.sounds {
         ui.separator();
         ui.horizontal(|ui| {
@@ -1475,7 +1474,8 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
                     if ui.selectable_label(s.device.is_none(), system).clicked() && s.device.is_some() {
                         out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(None) });
                     }
-                    for n in &names {
+                    // the outputs are asked for only when the list opens (asking Windows every frame is slow)
+                    for n in &crate::audio::output_names() {
                         if ui.selectable_label(s.device.as_deref() == Some(n.as_str()), n.as_str()).clicked() && s.device.as_deref() != Some(n.as_str()) {
                             out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(Some(n.clone())) });
                         }
