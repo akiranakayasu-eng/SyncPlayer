@@ -699,21 +699,29 @@ final class AppModel: ObservableObject {
 
     // MARK: show changes
 
-    private func showDidChange(_ old: Show) {
-        recordUndo(old)
+    /// Set when showDidChange follows up its own change (duplicate Footage merged, sounds following Layers):
+    /// the follow-up call must compare against the show before the first change (else a removed Layer's movie
+    /// never leaves the transport and keeps sounding), and must not record a second undo step.
+    private var changeOrigin: Show?
+
+    private func showDidChange(_ changed: Show) {
+        let old = changeOrigin ?? changed
+        if changeOrigin == nil { recordUndo(old) }
+        changeOrigin = nil
         refreshTheme()
         // The same movie is in Footage once, whatever the way it got there (pick, replace, a show received...).
         var dedup = show
         if dedup.mergeDuplicateClips() {
             if let c = selectedClip, !dedup.clips.contains(where: { $0.id == c }) { selectedClip = nil }
             clipPicks = clipPicks.filter { id in dedup.clips.contains { $0.id == id } }
+            changeOrigin = old
             show = dedup
             return
         }
         // Sound follows the Layers: adding a Layer adds its sound, removing the last Layer of a movie removes it.
         if !undoing {
             var withSounds = show
-            if withSounds.syncSoundsToLayers(from: old) { show = withSounds; return }
+            if withSounds.syncSoundsToLayers(from: old) { changeOrigin = old; show = withSounds; return }
         }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
