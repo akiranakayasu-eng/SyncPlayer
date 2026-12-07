@@ -3,11 +3,11 @@
   "clips": [
     {
       "id": "c1",
-      "path": "sample05_pattern.mp4"
+      "path": "runway06_pencil.mp4"
     },
     {
       "id": "c2",
-      "path": "sample07_gradient.mp4"
+      "path": "runway08_pingpong.mp4"
     }
   ],
   "loopLength": 0,
