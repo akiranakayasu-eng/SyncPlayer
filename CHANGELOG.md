@@ -11,6 +11,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
 
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
+- **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
 
 ### Unreleased (footage preview)
 
@@ -190,6 +191,7 @@ For exhibitions with many Macs.
 ## 未リリース（素材のプレビュー）
 
 - **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
+- **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
 
 ## v0.5.3（2026-12-07）
 
