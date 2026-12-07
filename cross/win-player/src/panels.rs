@@ -2402,7 +2402,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             // the pulldown over the row's label: registered after the row, so the press is its own (Mac #412)
             let pick = ui.interact(disp_at, ui.id().with(("display pick", &o.id)), egui::Sense::click())
                 .on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
-            egui::Popup::menu(&pick).show(|ui| {
+            egui::Popup::menu(&pick).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
                 // the connected ones, and the one set even when it is not there
                 for i in 0..v.displays.len().max(o.display + 1) {
                     if ui.selectable_label(i == o.display, name(i)).clicked() {
