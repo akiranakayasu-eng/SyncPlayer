@@ -11,6 +11,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Seat Map in No-Sync (Mac):** this Mac's row no longer shows a crown or "Master" in No-Sync; the Role cell reads No-Sync. No-Sync のとき、Seat Map に王冠と「Master」を出さず、役は「No-Sync」と出す。
 - **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master green, follower its seat's colour, orange by default) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
+- **Windows: Duration right-aligned (as Mac #363):** the Duration heading and values end at the row's margin. Windows 版の Duration 列を右そろえに。
 - **Windows: drop a movie on the preview (as Mac #361):** a Footage movie dragged onto the preview's picture becomes a new layer of the shown Screen, starting where it was let go; picked movies all come. Windows 版も Footage の映像をプレビューに落とすと、落とした位置に新しいレイヤー。
 - **Windows: dark menu bar:** in the dark look the menu bar and the menus it opens are dark too (the bar drawn by SyncPlayer, the menus by Windows' dark app mode), and follow a change of look at once. Windows 版のメニューバーと開いたメニューもダークで暗く。
 - **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。

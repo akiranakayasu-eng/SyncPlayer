@@ -2255,15 +2255,18 @@ fn sync_state_counts_the_machines_seen() {
     assert!(sync_network_note(&p).contains("multicast"));
 }
 
-/// The Duration heading starts where the durations below it start (Mac #355), in Layers and in Footage.
+/// The Duration heading and the durations below it end at the same place, right-aligned (Mac #355, #363).
 #[test]
 fn the_duration_heading_lines_up_with_its_values() {
     let mut u = Ui2::new();
     u.frame(vec![]);
-    let left = |u: &Ui2, word: &str| u.left_of(word);
-    let head = left(&u, "Duration");
-    let value = left(&u, "0:04.0");
-    assert!((head - value).abs() <= 1.5, "Layers: heading at {head}, values at {value}");
+    let right = |u: &Ui2, word: &str| u.shapes.iter().find_map(|c| match &c.shape {
+        Shape::Text(t) if t.galley.text() == word => Some(t.pos.x + t.galley.rect.right()), _ => None }).unwrap_or_else(|| panic!("'{word}' is not shown"));
+    let head = right(&u, "Duration");
+    for value in ["0:04.0", "0:10.0", "0:07.0"] {
+        let at = right(&u, value);
+        assert!((head - at).abs() <= 1.5, "Layers: heading ends at {head}, {value} at {at}");
+    }
 }
 
 /// Every icon drawn on a framed button sits in the button's middle: the middle of its drawn pixels
