@@ -8,7 +8,7 @@ import AppKit
 /// Prints one `CENTRE …` line per symbol and writes a PNG of each (set CENTRE_OUT to a folder to keep them).
 /// With CENTRE_STRICT=1 (tools/check-icon-centre.sh) a symbol more than 0.5 pt off centre fails the test.
 /// "box" = centre of the ink's bounding box; "mass" = its centre of mass. A play triangle is judged against the
-/// middle of the two (its optical centre); everything else against the box centre.
+/// middle of the two (its optical centre), the ±N-second arrows by the circle (mass) in y, everything else by the box.
 @MainActor
 final class IconCentreTests: XCTestCase {
     struct Ink { var bx: Double; var by: Double; var mx: Double; var my: Double }
@@ -49,12 +49,14 @@ final class IconCentreTests: XCTestCase {
     private func judge(_ label: String, _ icon: String, raw: Ink, now: Ink, img: CGImage) {
         func f(_ d: Double) -> String { String(format: "%+.2f", d) }
         let optical = icon == "play.fill"
+        let ring = icon.hasPrefix("gobackward") || icon.hasPrefix("goforward")   // the circle's centre, not the arrowhead's box
         let tx = optical ? (now.bx + now.mx) / 2 : now.bx
-        print("CENTRE \(label) \(icon): raw box(\(f(raw.bx)),\(f(raw.by))) mass(\(f(raw.mx)),\(f(raw.my))) | now box(\(f(now.bx)),\(f(now.by))) mass(\(f(now.mx)),\(f(now.my))) → off(\(f(tx)),\(f(now.by))) pt")
+        let ty = ring ? now.my : now.by
+        print("CENTRE \(label) \(icon): raw box(\(f(raw.bx)),\(f(raw.by))) mass(\(f(raw.mx)),\(f(raw.my))) | now box(\(f(now.bx)),\(f(now.by))) mass(\(f(now.mx)),\(f(now.my))) → off(\(f(tx)),\(f(ty))) pt")
         png(img, "\(label)-\(icon)")
         if strict {
             XCTAssertLessThanOrEqual(abs(tx), 0.5, "\(label) \(icon) is \(f(tx)) pt off in x")
-            XCTAssertLessThanOrEqual(abs(now.by), 0.5, "\(label) \(icon) is \(f(now.by)) pt off in y")
+            XCTAssertLessThanOrEqual(abs(ty), 0.5, "\(label) \(icon) is \(f(ty)) pt off in y")
         }
     }
 

@@ -1411,16 +1411,17 @@ struct Sidebar: View {
 
 /// A borderless transport symbol (play is larger).
 /// Moves a symbol so that its visual centre (not its box) is at the button's centre (Akira 2026-12-07).
-/// The amounts are fractions of the symbol's font size, measured by Tests/SyncPlayerTests/IconCentreTests.swift
-/// (it draws every button's symbol offscreen and measures the ink): a play triangle's weight is on its left, so
-/// it is aimed at the middle between its box centre and its centre of mass; the ±N-second arrows carry an
-/// arrowhead on top, which makes their circle sit low.
+/// The amounts are fractions of the symbol's font size, from Tests/SyncPlayerTests/IconCentreTests.swift (it draws
+/// every button's symbol offscreen and measures the ink). Measured on macOS 15: the play triangle needs no move (its
+/// box is a little right of centre and its weight a little left, they cancel; an earlier push to the right made it
+/// 1 pt off); the ±N-second arrows carry an arrowhead on top, so their circle sat 0.6 pt low; the folder with a badge
+/// is 0.9 pt right because of the badge.
 enum SymbolCentre {
     /// (dx, dy) as fractions of the font size; x to the right, y down.
     static let table: [String: (dx: CGFloat, dy: CGFloat)] = [
-        "play.fill": (0.0533, 0),
-        "gobackward.5": (0, -0.0667),
-        "goforward.5": (0, -0.0667),
+        "gobackward.5": (0, -0.0333),
+        "goforward.5": (0, -0.0333),
+        "folder.badge.plus": (-0.0677, 0),
     ]
     static func dx(_ icon: String, size: CGFloat) -> CGFloat { ((table[icon]?.dx ?? 0) * size * 2).rounded() / 2 }
     static func dy(_ icon: String, size: CGFloat) -> CGFloat { ((table[icon]?.dy ?? 0) * size * 2).rounded() / 2 }
