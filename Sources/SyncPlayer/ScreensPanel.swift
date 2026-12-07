@@ -47,10 +47,6 @@ struct ScreensPanel: View {
         DispatchQueue.main.async { NSApp.keyWindow?.makeFirstResponder(nil) }
     }
 
-    private var screenChoices: [Int] {
-        let n = max(model.screenNames.count, (model.selectedOutputConfig?.screen ?? 0) + 1)
-        return Array(0..<n)
-    }
 
     /// Right-click: send this Screen to a display, or gather every Screen of the seat on one display.
     @ViewBuilder private func displayMenus(_ o: OutputConfig) -> some View {
@@ -112,8 +108,23 @@ struct ScreensPanel: View {
                 .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
             }
             Spacer()
-            Text("Display \(o.screen + 1)").foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
-                .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            // Which display this Screen is on, changed here in the row (Akira 2026-12-07).
+            Menu {
+                ForEach(0..<max(model.screenNames.count, o.screen + 1), id: \.self) { i in
+                    Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)"))) {
+                        model.sendOutputs([o.id], toDisplay: i)
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text("Display \(o.screen + 1)").font(.caption).lineLimit(1)
+                    Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
+                }
+                .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : .secondary)
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            .disabled(model.isViewingOtherSeat)
+            .help((o.screen < model.screenNames.count ? model.screenNames[o.screen] + "\n" : "") + L("押すと、この Screen を出す Display を選ぶ", "Press to choose the display this screen plays on"))
             // Full Screen per Screen, in its own row (F key = the selected Screen).
             FullscreenButton(state: o.fullscreen ? .on : .off, onRow: picked,
                              help: o.fullscreen ? L("この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)")
@@ -156,13 +167,6 @@ struct ScreensPanel: View {
 
     var body: some View {
         ScrollView { content }
-    }
-
-    @ViewBuilder private func propRow<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        HStack(spacing: 8) {
-            Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary).frame(width: 66, alignment: .leading)
-            c()
-        }
     }
 
     @ViewBuilder private var content: some View {
@@ -208,36 +212,6 @@ struct ScreensPanel: View {
                 .disabled(model.isViewingOtherSeat)
         }
         HeightHandle(height: $hScreens, auto: screensAuto, range: 60...900)
-        if let sel = model.selectedOutputConfig, !model.isViewingOtherSeat {
-            // Properties of the selected Screen, one titled row each.
-            VStack(alignment: .leading, spacing: 6) {
-                propRow("Name") {
-                    Text(sel.name).lineLimit(1).truncationMode(.tail)
-                        .onTapGesture(count: 2) { renameText = sel.name; renamingOutput = sel.id }
-                        .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
-                    Spacer()
-                }
-                propRow("Display") {
-                    Picker("", selection: model.outputBinding(\.screen, 0)) {
-                        ForEach(screenChoices, id: \.self) { i in
-                            Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)
-                        }
-                    }
-                    .labelsHidden()
-                    .help(model.screenNames.joined(separator: "\n"))
-                }
-                propRow("Fullscreen") {
-                    FullscreenButton(state: sel.fullscreen ? .on : .off, onRow: false,
-                                     help: sel.fullscreen ? L("全画面で表示中。押すとやめる（F）", "Full screen now. Press to leave (F)")
-                                                          : L("押すと、この Display いっぱいに出す（F）。操作の窓とカーソルはその Display から消える", "Press to fill this display (F). The control window and pointer leave that display")) {
-                        model.setOutputFullscreen(sel.id, !sel.fullscreen)
-                    }
-                    Spacer()
-                }
-            }
-            .padding(8)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
-        }
         }
     }
 }
