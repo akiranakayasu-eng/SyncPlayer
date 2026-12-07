@@ -41,6 +41,8 @@ struct SeatMapView: View {
         var issue: String?
         /// Another machine is in the same seat (shown by its own mark even when `issue` is something else).
         var clash = false
+        /// This Mac is in No-Sync: it is nobody's master, so no crown and the role reads "No-Sync".
+        var noSync = false
     }
 
     private static let errLimit = 1.0   // ms, above this the card turns orange
@@ -67,9 +69,9 @@ struct SeatMapView: View {
     private func devices(ownErr: Double?) -> [Device] {
         let show = model.show
         var out: [Device] = []
-        var me = Device(name: model.opts.name, os: "mac", master: model.isMaster, thisMac: true,
+        var me = Device(name: model.opts.name, os: "mac", master: model.isMaster && model.syncEnabled, thisMac: true,
                         err: model.isMaster ? nil : ownErr.map { abs($0) }, ver: AppModel.version, warn: nil,
-                        seat: show.seat.name, issue: nil)
+                        seat: show.seat.name, issue: nil, noSync: !model.syncEnabled)
         // On a follower this Mac's own problem and offset count too (check 1 M2). The master's own row
         // has its own problems only: what it hears from the followers is in their rows.
         if !model.isMaster {
@@ -562,7 +564,7 @@ struct SeatMapView: View {
                         seatNameCell(seat, crown: d.master, dim: false, clash: d.clash)
                         menu(VStack(alignment: .leading, spacing: 2) { HStack(spacing: 5) { dot(d.issue != nil ? .orange : .green); Text(d.name).lineLimit(1).truncationMode(.middle); assignMenu(d) }; screenPick(d, note: false) }, seat, col: 1)
                         menu(Text(kindName(d.os)), seat, col: 2)
-                        menu(Text(d.master ? "Master" : "Follower"), seat, col: 3)
+                        menu(Text(d.noSync ? "No-Sync" : d.master ? "Master" : "Follower"), seat, col: 3)
                         menu(Text(d.master ? "—" : d.err.map { String(format: "%.1f ms", $0) } ?? "—")
                             .font(.system(size: 11, design: .monospaced)), seat, col: 4)
                         menu(Group { if let w = d.issue { Text("⚠︎ " + w).foregroundColor(.orange).lineLimit(1).warningHelp(w) } else { Text(d.ver).lineLimit(1) } }, seat, col: 5)
