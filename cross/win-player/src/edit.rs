@@ -315,6 +315,8 @@ pub enum Change {
     DuplicateScreen { screen: String, seat: Option<String>, ids: Vec<String> },
     ScreenDisplay { screen: String, display: u64 },
     ScreenFull { screen: String, on: bool },
+    /// Screens' windows hidden or shown again (Mac #419): saved as `hidden`, left out when shown.
+    ScreensHidden { screens: Vec<String>, hidden: bool },
     DuplicateLayer { layer: String, id: String },
     /// Several layers duplicated as one step (Mac #210: Ctrl+C / Ctrl+V, the menu with several picked): (layer, copy's id).
     DuplicateLayers { pairs: Vec<(String, String)> },
@@ -748,6 +750,12 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             // a Screen never made full screen is left without the word
             if *on || o.get("fullscreen").is_some() { o["fullscreen"] = json!(on); }
             one_full_to_a_display(doc, screen);
+        }
+        Change::ScreensHidden { screens, hidden } => {
+            for screen in screens {
+                let o = screen_mut(doc, screen).ok_or_else(gone)?;
+                if *hidden { o["hidden"] = json!(true); } else { o.as_object_mut().map(|m| m.remove("hidden")); }
+            }
         }
         Change::AddLayer { screen, clip, id } => {
             if !has_clip(doc, clip) { return Err(gone()); }
@@ -1332,6 +1340,18 @@ mod tests {
         apply(&mut d, &Change::DuplicateScreen { screen: a, seat: Some(seat_a), ids }).unwrap();
         assert_eq!(d["seats"][0]["outputs"].as_array().unwrap().len(), before + 1, "into the other seat");
         assert_eq!(d["seats"][1]["outputs"].as_array().unwrap().len(), 2, "kept where it was");
+    }
+
+    /// Mac #419: a Screen's window hidden is saved as `hidden: true`, and shown again leaves no word.
+    #[test]
+    fn screens_are_hidden_and_shown_in_the_show() {
+        let mut d = sample();
+        let a = first_screen(&d, 1);
+        apply(&mut d, &Change::ScreensHidden { screens: vec![a.clone()], hidden: true }).unwrap();
+        assert_eq!(d["seats"][1]["outputs"][0]["hidden"], json!(true));
+        apply(&mut d, &Change::ScreensHidden { screens: vec![a], hidden: false }).unwrap();
+        assert!(d["seats"][1]["outputs"][0].get("hidden").is_none());
+        assert!(apply(&mut d, &Change::ScreensHidden { screens: vec!["gone".into()], hidden: true }).is_err());
     }
 
     #[test]

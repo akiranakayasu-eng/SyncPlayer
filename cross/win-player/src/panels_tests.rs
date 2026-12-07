@@ -27,7 +27,7 @@ pub fn sample_view() -> View {
     View {
         seats: vec!["A".into(), "B".into()], seat_index: 1, headline: "headline".into(), tone: 0, is_master: true, can_switch_role: true, sync_live: false, others_seen: 0, seat_color: None,
         playing: false, position: 12.0, duration: 60.0, loop_together: true, loop_clip: None, loop_auto: true, preview: None, resting: false,
-        outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
+        outputs: vec![OutputView { folders: vec![], id: "o1".into(), name: "Screen 1".into(), layers: vec![layer(1, "bravo.mp4", 4.0), layer(2, "alpha.mp4", 10.0), layer(3, "charlie.mp4", 7.0)], blend: [0.0, 0.0, 0.0, 0.0, 2.2], display: 0, full: false, hidden: false }], screen: 0, displays: vec!["Display 1 (1920×1080)".into(), "Display 2 (1280×720)".into()],
         footage_folders: vec![], clips: vec![clip("c2", "alpha.mp4", 10.0), clip("c1", "bravo.mp4", 4.0), clip("c3", "charlie.mp4", 7.0)],
         status: vec![], busy: false, serial: 0, still: None, cut_still: None, clip_live: None, replace_still: None, view_seat: None, editing: None, boxes: vec![], guides: (vec![], vec![]), cut_overlay: None, cut_path_on: false, audio_on: false, sounds: vec![sound("c1", "bravo.mp4", true), sound("c2", "alpha.mp4", false), sound("c3", "charlie.mp4", false)],
         pc_name: "PC".into(), version: "0".into(), show_name: "x.syncshow".into(), opens_at_login: false, recent: Default::default(), show_info: true, show_ident: false, hand: false, labels: vec![], map: None, peers: vec![], chosen_box: Some([0.5, 0.5, 1.0, 1.0]), grid: false, show_labels: false, screen_px: 1920.0, checks: None, choose_seat: false,
@@ -2836,4 +2836,32 @@ fn a_full_mark_shows_on_the_chosen_row() {
     let row = rects.iter().filter(|(r, f)| r.contains(mark) && r.width() > 100.0 && *f != egui::Color32::TRANSPARENT).min_by(|a, b| a.0.area().total_cmp(&b.0.area())).expect("the chosen row's fill");
     assert_ne!(filled.1, row.1, "the filled mark differs from the row it sits on");
     assert!(!u.find_all(&format!("Display 1 (1920×1080)  {I_CARET_DOWN}")).is_empty(), "the row's Display pulldown");
+}
+
+/// Mac #419: each Screens row has an eye at its left end (that Screen's window hidden / shown); the heading's eye does
+/// all of them (shows them all while some are hidden).
+#[test]
+fn the_screens_eyes_hide_and_show_windows() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display) = ("o2".into(), "Wall".into(), 1);
+    u.view.outputs.push(two);
+    u.time_passes();
+    let mut eyes: Vec<Pos2> = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).collect();
+    eyes.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert_eq!(eyes.len(), 3, "two rows and the heading: {eyes:?}");
+    u.click(eyes[1]);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], true)], "the row's eye: that Screen only, not chosen");
+    u.click(eyes[2]);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o1".into(), "o2".into()], true)]);
+    u.view.outputs[1].hidden = true;
+    u.time_passes();
+    let off = u.find_all(I_EYE_OFF).into_iter().find(|p| p.x > 250.0 && p.y > 450.0).expect("the hidden one's eye");
+    u.click(off);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)]);
+    let head = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    u.click(head);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)], "some hidden: all shown");
 }
