@@ -389,6 +389,8 @@ pub struct Edit {
     pub(crate) renaming: Option<(String, String, bool)>,
     /// The layer or folder being dragged in the Layers list.
     dragging: Option<Dragged>,
+    /// A drag down the eye column (Mac #166): the state it gives, and the rows already given it.
+    eye_swipe: Option<(bool, HashSet<String>)>,
     /// The Layers folder row picked by a press (highlighted, Delete takes the folder away). It only
     /// counts while no layer is chosen: choosing one drops it.
     chosen_folder: Option<String>,
@@ -501,7 +503,6 @@ const I_PACKAGE: &str = "\u{e390}";
 const I_NEW_SHOW: &str = "\u{e236}";
 const I_CLEAR_SHOW: &str = "\u{e21e}"; // eraser, as on the Mac (#222)
 const I_MUTE: &str = "\u{e45a}";
-const I_TILE: &str = "\u{e464}";
 const I_SPEAKER: &str = "\u{e44a}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
@@ -614,6 +615,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     if !e.folded.contains("cut") { folded.push(CUT_OPEN.to_string()); }
     folded.sort();
     p.folded = folded;
+    if !ui.input(|i| i.pointer.primary_down()) { e.eye_swipe = None; }
     let step = std::mem::take(&mut e.arrow_step);
     if step != 0 { step_row(v, e, step, out); }
     // A press outside the left column: Delete and ↑ ↓ are no longer the lists'. (The Cut's outline,
@@ -1393,7 +1395,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 let color = match v.tone { 1 => t.good, 2 => t.warn, _ => t.weak };
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 5.0, color);
-                ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate()).on_hover_text(&v.headline);
+                ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate().show_tooltip_when_elided(false)).on_hover_text(&v.headline);
             });
         });
     });
@@ -1841,7 +1843,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
                 } else {
                     ui.label(RichText::new(l(p, "読み込み中…", "Reading…")).small().color(weak(ui)));
                 }
-                ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
+                ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate().show_tooltip_when_elided(false)).on_hover_text(&c.path);
             }
             _ => {
                 let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
@@ -1967,9 +1969,25 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if r.double_clicked() && !renaming { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
         r.context_menu(|ui| {
             if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
+            // A copy next to it, or in another seat (Mac #288): layers, folders and Slices with new ids.
+            let ids = || (0..1 + o.layers.len() + o.folders.len()).map(|_| edit::new_id()).collect::<Vec<_>>();
+            if v.is_master && ui.button(l(p, "Screen を複製", "Duplicate Screen")).clicked() {
+                out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: None, ids: ids() }));
+                ui.close();
+            }
+            if v.is_master && v.seat_rows.len() > 1 {
+                ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
+                    for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
+                        if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
+                            out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: Some(seat.id.clone()), ids: ids() }));
+                            ui.close();
+                        }
+                    }
+                });
+            }
             // The master shares a show out: a Screen goes to another seat (Mac #133).
             if v.is_master && v.seat_rows.len() > 1 && v.outputs.len() > 1 {
-                ui.menu_button(l(p, "別の Seat へ移す", "Move to Seat"), |ui| {
+                ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
                     for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
                         if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                             e.layer = None;
@@ -2183,9 +2201,6 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
                 out.push(Action::Edit(Change::DuplicateLayer { layer: c.0.clone(), id }));
             }
         }
-        if tool(ui, I_TILE, o.layers.len() > 1, l(p, "4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) {
-            out.push(Action::Edit(Change::Tile { screen: o.id.clone() }));
-        }
         new_folder_button(ui, p, e, out, Some(&o.id), picked.clone());
         ui.add_space(6.0);
         // number 1 is the front
@@ -2339,7 +2354,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                                     typed = name_field(ui, e, &layer.clip);
                                 } else {
                                     let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
-                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false).show_tooltip_when_elided(false)).on_hover_text(tip);
                                 }
                             });
                         });
@@ -2356,7 +2371,20 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         if r.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing); }
                         else if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
                     }
-                    if r.drag_started() && !renaming { e.dragging = Some(Dragged::Layer(layer.id.clone())); e.layer = Some(layer.id.clone()); }
+                    // A drag begun on the eye runs down the eyes: each row it passes takes the first row's new state
+                    // (Mac #166); begun anywhere else it moves the row.
+                    let from_eye = ui.input(|i| i.pointer.press_origin()).is_some_and(|at| eye.contains(at));
+                    if r.drag_started() && !renaming && from_eye {
+                        e.eye_swipe = Some((!layer.visible, HashSet::from([layer.id.clone()])));
+                        out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible }));
+                    } else if r.drag_started() && !renaming { e.dragging = Some(Dragged::Layer(layer.id.clone())); e.layer = Some(layer.id.clone()); }
+                    if let Some((on, done)) = e.eye_swipe.as_mut() {
+                        let at = ui.input(|i| i.pointer.latest_pos());
+                        if at.is_some_and(|at| at.y >= r.rect.top() && at.y < r.rect.bottom()) && !done.contains(&layer.id) {
+                            done.insert(layer.id.clone());
+                            if layer.visible != *on { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: *on })); }
+                        }
+                    }
                     // The row takes the pointer, so it says what the mark under it is.
                     let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
@@ -2483,7 +2511,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, c.length, column, false, p.japanese);   // the loop mark is the Layers rows' only (Mac #161)
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
+                                ui.add(egui::Label::new(&c.name).truncate().selectable(false).show_tooltip_when_elided(false)).on_hover_text(&c.path);
                             });
                         });
                     });
@@ -3123,7 +3151,7 @@ fn peer_table(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme) {
                 let mut short = |ui: &mut Ui, i: usize, text: RichText, most: f32, tip: &str| {
                     crate::cols::cell(ui, cw[i], &mut seen[i], |ui| {
                         if cw[i] <= 0.0 { ui.set_max_width(most); }
-                        ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip);
+                        ui.add(egui::Label::new(text.small()).truncate().show_tooltip_when_elided(false)).on_hover_text(tip);
                     });
                 };
                 short(ui, 0, RichText::new(&r.name), 80.0, &r.name);

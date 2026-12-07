@@ -14,6 +14,11 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
 - **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
+- **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
+
+### Unreleased (footage preview)
+
+- **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
 
 ### v0.5.3 (2026-12-07)
 
@@ -30,6 +35,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: Duration right-aligned (as Mac #363):** the Duration heading and values end at the row's margin. Windows 版の Duration 列を右そろえに。
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
+- **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
 
 ### v0.5.2 (2026-12-07)
 
@@ -178,7 +184,13 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（素材のプレビュー）
+
+- **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
+- **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
 
 ## v0.5.3（2026-12-07）
 

@@ -415,12 +415,12 @@ final class AppModel: ObservableObject {
             if n == 0 {
                 let a = NSAlert()
                 a.messageText = L("SyncPlayer へようこそ", "Welcome to SyncPlayer")
-                a.informativeText = L("はじめてなら「練習用の映像で始める」がおすすめです。番号入りの映像 4 本とマスクの見本をこの Mac で作って開きます（数秒）。自分の映像はあとから足せます。", "New here? Try Start with Practice Clips: it makes 4 numbered clips and a sample mask on this Mac and opens them (a few seconds). You can add your own clips later.")
+                a.informativeText = L("はじめてなら「練習用の映像で始める」がおすすめです。Runway の映像 4 本と丸いマスクの見本を開きます（ダウンロード不要）。自分の映像はあとから足せます。", "New here? Try Start with Practice Clips: it opens 4 Runway clips and a round-mask sample (nothing to download). You can add your own clips later.")
                 a.addButton(withTitle: L("練習用の映像で始める", "Start with Practice Clips"))
                 a.addButton(withTitle: L("自分の映像を選ぶ…", "Choose My Clips…"))
                 if a.runModal() == .alertFirstButtonReturn {
                     practice = Practice.makeShow()
-                    if practice == nil { notify(L("練習用の映像を作れませんでした。自分の映像を選んでください", "Couldn't make the practice clips. Please choose your own clips")) }
+                    if practice == nil { notify(L("練習用の映像を開けませんでした。自分の映像を選んでください", "Couldn't open the practice clips. Please choose your own clips")) }
                 }
             }
             let urls = practice != nil ? [] : pickMovies(message: msg, multiple: true)
@@ -1398,12 +1398,12 @@ final class AppModel: ObservableObject {
                     L("替えると、いまのショー（映像の並びや調整）は戻せません。残すときは「やめる」を押し、上の「別名で保存…」で保存してから開く。", "The current show (clips and adjustments) can't be brought back. To keep it, press Cancel and save it first."),
                     ok: L("替える", "Replace")) { return }
         notify(L("練習用の映像を用意しています…", "Preparing practice clips…"))
-        guard let s = Practice.makeShow() else { notify(L("練習用の映像を作れませんでした", "Couldn't make the practice clips")); return }
+        guard let s = Practice.makeShow() else { notify(L("練習用の映像を開けませんでした", "Couldn't open the practice clips")); return }
         saveNow()
         receivedURL = nil
         if showFile != nil { detachShowFile(forget: false) }
         applyShow(s)
-        notify(L("練習用のショーを開きました（4 本の映像、4 本目に丸いマスク）", "Opened the practice show (4 clips, a round mask on the 4th)"))
+        notify(L("練習用のショーを開きました（Runway の映像 4 本、4 本目に丸いマスク）", "Opened the practice show (4 Runway clips, a round mask on the 4th)"))
     }
 
     /// The manual's page for a part of the window (the "?" buttons).
@@ -2504,16 +2504,6 @@ final class AppModel: ObservableObject {
         let k = ids.firstIndex(where: { $0 == selectedLayer }) ?? -1
         selectedLayer = ids[(k + 1) % ids.count]
         if let c = selectedLayerIndex.flatMap({ show.clip(editOutputs[$0.o].layers[$0.l].clipID) }) { notify(L("レイヤー: \(c.name)", "Layer: \(c.name)")) }
-    }
-
-    func arrangeGrid() {
-        guard let o = editOutputIndex else { return }
-        var s = show
-        if isViewingOtherSeat, let v = viewSeatID {   // the show's own method works on the seat the copy is "on"
-            let own = s.seatID; s.seatID = v; s.arrangeGrid(output: o); s.seatID = own
-        } else { s.arrangeGrid(output: o) }
-        show = s
-        notify(L("レイヤーを格子に並べました", "Layers tiled in a grid"))
     }
 
     // MARK: clips
