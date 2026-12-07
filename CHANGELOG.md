@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.5.3 (2026-12-07)
 
+- **Click a Screen behind the control window:** when the control window is raised above a full-screen Screen and you click that Screen, the Screen comes to the front and the control window goes behind it (S or the Dock brings the control window back).
 - **All Screens full screen:** one switch under the Screens list ("All Screens Full Screen"; also in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Screens on one display keep only the last.
 - **Passphrase unreadable no longer drops to No-Sync silently (Mac, #367):** when the Keychain will not give the passphrase back, Sync Settings and the log say why, and the passphrase is saved again in a way that does not raise the permission prompt on each new version. **Each Mac must re-enter the passphrase once** (Sync Settings ▸ "Enter a passphrase…"); after that no more Keychain prompts across versions. 合言葉をキーチェーンから読めないとき、黙って No-Sync に落とさず理由を画面とログに出す。各 Mac で 1 回だけ「合言葉を入れる…」で入れ直す（以降、版が変わっても許可の確認は出ない）。
 - **Drag Footage onto the preview to add a Layer (Mac, #361):** a Footage movie dropped on the preview's picture becomes a new Layer. Footage をプレビューへドラッグしてレイヤー追加。

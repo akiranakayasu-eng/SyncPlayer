@@ -1549,6 +1549,9 @@ final class AppModel: ObservableObject {
         setupOverlay(w.picture.overlay, outputID: { id }, viewAspect: { [weak w] in w?.viewAspect ?? 16.0 / 9.0 })
         w.onBecomeKey = { [weak self] in
             if self?.selectedOutput != id { self?.selectedOutput = id }
+            // The control window was raised above a full-screen output (S, or opened over it): clicking the output
+            // brings the output to the front and the control window goes behind it (Akira 2026-12-07).
+            if let self, self.controlRaised { self.controlRaised = false; self.refreshLevels() }
         }
         w.onMovedToScreen = { [weak self] i in
             guard let self, let k = self.show.outputs.firstIndex(where: { $0.id == id }), self.show.outputs[k].screen != i else { return }
