@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
 ### Unreleased (footage preview)
