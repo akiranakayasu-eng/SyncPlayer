@@ -2445,7 +2445,7 @@ struct Inspector: View {
         Text(L("上から順に進めると、1 台で試すところから展示の形まで覚えられる。できたら ✓ が付く（この Mac で見えたことだけ）。", "Work from the top to learn everything from one Mac to an exhibition. A ✓ appears when done (only what this Mac can see)."))
             .font(.caption).foregroundColor(.secondary)
         Button(L("練習用のショーを開く", "Open the Practice Show")) { model.openPractice() }
-            .help(L("番号入りの映像 4 本と丸いマスクの見本。保存したショーはファイルに残る（保存前のショーは、替える前に確かめる）", "4 numbered clips and a round mask. Saved shows stay in their files (an unsaved show asks first)"))
+            .help(L("Runway の映像 4 本と丸いマスクの見本。保存したショーはファイルに残る（保存前のショーは、替える前に確かめる）", "4 Runway clips and a round mask. Saved shows stay in their files (an unsaved show asks first)"))
         Button(L("サンプル（映像と設定）をダウンロード…", "Download Samples (clips and shows)…")) {
             if let u = URL(string: "https://github.com/akiranakayasu-eng/SyncPlayer/releases/latest") { NSWorkspace.shared.open(u) }
         }

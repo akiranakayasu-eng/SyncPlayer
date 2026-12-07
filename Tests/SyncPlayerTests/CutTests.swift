@@ -937,3 +937,15 @@ final class PresenceTests: XCTestCase {
         XCTAssertEqual([back?.k, back?.name, back?.seat, back?.os], ["h", "box-1", "E", "linux"])
     }
 }
+
+final class PracticeShowTests: XCTestCase {
+    func testPracticeShowUsesBundledRunwayMovies() throws {
+        guard Practice.sourceDir() != nil else { throw XCTSkip("samples/ not found") }
+        let s = try XCTUnwrap(Practice.makeShow())
+        XCTAssertEqual(s.clips.count, 4)
+        XCTAssertEqual(s.clips.map { ($0.path as NSString).lastPathComponent }, Practice.movieNames)
+        XCTAssertEqual(s.outputs[0].layers.count, 4)
+        XCTAssertNotNil(s.outputs[0].layers[3].mask)
+        for c in s.clips { XCTAssertTrue(FileManager.default.fileExists(atPath: c.path)) }
+    }
+}
