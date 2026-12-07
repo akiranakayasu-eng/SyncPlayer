@@ -1443,10 +1443,11 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
         ui.label(RichText::new(l(p, "音はレイヤーの映像から出ます。レイヤーを足すと、ここに並びます。", "Sound comes from the movies on the layers; add a layer and it is listed here.")).color(weak(ui)));
         return;
     }
-    let wide = (ui.available_width() - 40.0).max(160.0);
-    for s in &v.sounds {
-        ui.separator();
-        ui.horizontal(|ui| {
+    // one line for each movie: its switch, its whole name (wrapped when long), volume and output
+    let name_w = (ui.available_width() - 20.0 - 110.0 - 170.0 - 3.0 * 12.0).max(110.0);
+    ui.add_space(4.0);
+    egui::Grid::new("sounds").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
+        for s in &v.sounds {
             let glyph = if s.on { icon(I_SPEAKER, 15.0).color(t.text) } else { icon(I_MUTE, 15.0).color(weak(ui)) };
             let tip = if s.on { l(p, "この映像の音を出す（押すと消す。Layers のスピーカーと同じ）", "This movie's sound is on (click to mute; the same as its Layers speaker)") }
                 else { l(p, "この映像の音は出さない（押すと出す）", "This movie's sound is off (click to turn on)") };
@@ -1454,22 +1455,21 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
                 out.push(Action::Sound { clip: s.clip.clone(), on: Some(!s.on), volume: None, device: None });
             }
             // the whole name, wrapped when it is long (Akira 2026-12-07 "runway04_m…")
-            ui.add(egui::Label::new(RichText::new(&s.name).color(if s.on { t.text } else { weak(ui) })).wrap());
-        });
-        ui.add_enabled_ui(v.audio_on && s.on, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_space(26.0);
+            ui.allocate_ui(egui::vec2(name_w, 20.0), |ui| {
+                ui.set_max_width(name_w);
+                ui.add(egui::Label::new(RichText::new(&s.name).color(if s.on { t.text } else { weak(ui) })).wrap());
+            });
+            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
                 let mut vol = s.volume as f32;
-                ui.spacing_mut().slider_width = (wide - 30.0).min(220.0).max(100.0);
+                ui.spacing_mut().slider_width = 110.0;
                 if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "この映像の音量", "This movie's volume")).changed() {
                     out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: Some(vol as f64), device: None });
                 }
             });
-            ui.horizontal(|ui| {
-                ui.add_space(26.0);
+            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
                 let system = l(p, "システムの出力", "System output");
                 let cur = s.device.clone().unwrap_or_else(|| system.to_string());
-                egui::ComboBox::from_id_salt(("audio device", &s.clip)).width((wide - 30.0).max(120.0)).selected_text(cur).show_ui(ui, |ui| {
+                egui::ComboBox::from_id_salt(("audio device", &s.clip)).width(170.0).selected_text(cur).show_ui(ui, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                     if ui.selectable_label(s.device.is_none(), system).clicked() && s.device.is_some() {
                         out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(None) });
@@ -1482,8 +1482,9 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
                     }
                 }).response.on_hover_text(l(p, "この映像の音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this movie's sound goes (speakers, HDMI, Bluetooth...)"));
             });
-        });
-    }
+            ui.end_row();
+        }
+    });
 }
 
 /// An on/off switch like macOS's.
