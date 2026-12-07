@@ -243,11 +243,16 @@ mod tests {
     /// Mac #206: sound only from a movie on the seat's layers.
     #[test]
     fn sound_comes_only_from_a_movie_on_the_layers() {
-        let on = vec!["c2".to_string(), "c3".to_string()];
-        assert_eq!(sound_clip(Some("c3"), &on).as_deref(), Some("c3"), "the chosen one, on a layer");
-        assert_eq!(sound_clip(Some("c1"), &on).as_deref(), Some("c2"), "not on a layer: the first on the layers");
-        assert_eq!(sound_clip(None, &on).as_deref(), Some("c2"));
-        assert_eq!(sound_clip(Some("c1"), &[]), None, "no layers: no sound");
+        // an older show's one sound: the chosen movie while a layer shows it, else the first on the layers; none without layers
+        let heard = |chosen: Option<&str>, layers: &[&str]| -> Vec<String> {
+            let mut seat = serde_json::json!({ "name": "A", "outputs": [{ "layers": layers.iter().map(|c| serde_json::json!({ "clipID": c })).collect::<Vec<_>>() }] });
+            if let Some(c) = chosen { seat["audioClip"] = serde_json::json!(c); }
+            edit::seat_sounds(&serde_json::json!({ "seats": [seat] }), "A").into_iter().filter(|r| !r.muted).map(|r| r.clip).collect()
+        };
+        assert_eq!(heard(Some("c3"), &["c2", "c3"]), ["c3"], "the chosen one, on a layer");
+        assert_eq!(heard(Some("c1"), &["c2", "c3"]), ["c2"], "not on a layer: the first on the layers");
+        assert_eq!(heard(None, &["c2", "c3"]), ["c2"]);
+        assert!(heard(Some("c1"), &[]).is_empty(), "no layers: no sound");
         let sh = show::ShowFile::parse(r#"{"clips":[{"id":"c1","path":"a.mp4"},{"id":"c2","path":"b.mp4"}],
             "seats":[{"name":"A","outputs":[{"layers":[{"clipID":"c2"},{"clipID":"c1"},{"clipID":"c2"}]}]}]}"#, std::path::Path::new("x.syncshow")).unwrap();
         assert_eq!(layer_clip_ids(&sh.seats[0]), ["c2", "c1"]);
@@ -405,10 +410,12 @@ struct App {
     choose_seat: bool,
     file_label: String,
     clips: Vec<ClipPlayer>,
-    /// The clip whose sound this seat plays, and what the show says about playing it.
-    audio: Source,
+    /// The movies whose sound this seat may play (those on its layers), and what the show says about playing sound.
+    audio: Vec<Source>,
     audio_saved: Option<bool>,
-    sound: audio::Sound,
+    /// This PC plays sound (the seat's switch), and the sounds playing now, one for each movie switched on.
+    sound_on: bool,
+    voices: Vec<(String, audio::Sound)>,
     missing: Vec<String>,
     // network
     /// Sync is on now (else nothing is opened or sent and this PC plays alone). Changed in place by
@@ -469,7 +476,7 @@ struct App {
     shift: bool,
 }
 
-/// The clip whose sound a seat plays (AppModel.swift applyAudio :1673).
+/// A movie whose sound a seat may play (AppModel.swift applyAudio :1673).
 #[derive(Clone, Default)]
 struct Source { id: String, path: Option<std::path::PathBuf>, len: f64 }
 
@@ -497,7 +504,7 @@ struct Loaded {
     /// A new number for every show or seat read (the lists forget their sorting and choice).
     serial: u64,
     doc: serde_json::Value,
-    audio: Source,
+    audio: Vec<Source>,
     audio_saved: Option<bool>,
 }
 
@@ -647,10 +654,9 @@ impl Loaded {
             for b in full.bytes() { h = (h ^ b as u32).wrapping_mul(16_777_619); }
             format!("{} 本（{}… #{:x}）", sh.clips.len(), full.chars().take(60).collect::<String>(), h)
         };
-        // Sound comes only from a movie on this seat's layers (Mac #206, Akira 2026-12-05): the chosen one while
-        // a layer uses it, else the first on the layers, else none.
-        let id = sound_clip(saved.and_then(|s| s["audioClip"].as_str()), &layer_clip_ids(seat)).unwrap_or_default();
-        let audio = Source { path: sh.clip_path(&id), len: length(&id), id };
+        // Sound comes only from the movies on this seat's layers (Mac #206 #402, Akira 2026-12-05/07): one possible
+        // sound for each; which are heard, how loud and where is read from the show as it plays (follow_sound).
+        let audio: Vec<Source> = layer_clip_ids(seat).into_iter().map(|id| Source { path: sh.clip_path(&id), len: length(&id), id }).collect();
         let audio_saved = saved.and_then(|s| s["audioOn"].as_bool());
         Ok(Loaded { audio, audio_saved, path, seat_name: seat.name.clone(), seat_id: seat.id.clone(), seats: sh.seats.iter().map(|s| s.name.clone()).collect(), file_label, clips, screens, layers, missing, loop_together: sh.loop_together, loop_fixed: sh.loop_length, loop_clip: sh.loop_clip.clone(),
             outputs, clip_views, own_clips, other, serial, doc })
@@ -664,11 +670,6 @@ fn layer_clip_ids(seat: &show::Seat) -> Vec<String> {
     out
 }
 
-/// The movie a seat's sound comes from (Show.swift soundClip): the chosen one while a layer uses it, else the
-/// first on its layers, else none.
-fn sound_clip(chosen: Option<&str>, on_layers: &[String]) -> Option<String> {
-    chosen.filter(|c| on_layers.iter().any(|x| x == c)).map(String::from).or_else(|| on_layers.first().cloned())
-}
 
 impl App {
     fn host(&self) -> f64 { self.start.elapsed().as_secs_f64() }
@@ -682,7 +683,7 @@ impl App {
         let Loaded { path, seat_name, seat_id, seats, file_label, clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, own_clips, other, serial, doc, audio, audio_saved } = loaded;
         let start = Instant::now();
         // As the Mac (AppModel.swift :322): --audio / --mute, else the seat's setting, else a master.
-        let sound = audio::Sound::new(args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs())), start);
+        let sound_on = args.audio.or(audio_saved).unwrap_or_else(|| start_role(&args, &control::load_prefs()));
 
         // Protocol 2: Sync needs the room's passphrase (kept on this PC, or --passphrase for this launch). Without it
         // this PC stays No-Sync (as the Mac, AppModel.swift); every datagram and connection is then in that room.
@@ -696,7 +697,7 @@ impl App {
             f
         });
         let mut app = App {
-            audio, audio_saved, sound,
+            audio, audio_saved, sound_on, voices: Vec::new(),
             path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, want_quit: false, dropped_files: Vec::new(), checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
@@ -770,7 +771,7 @@ impl App {
     fn update_show(&mut self, l: Loaded) {
         let Loaded { path, seat_name, seat_id, seats, file_label, mut clips, screens, layers, missing, loop_together, loop_fixed, loop_clip, outputs, clip_views, own_clips, other, serial: _, doc, audio, audio_saved } = l;
         // A show opened, another seat or an undo brings its sound setting with it (AppModel.swift :505).
-        if audio_saved != self.audio_saved && self.args.audio.is_none() { if let Some(on) = audio_saved { self.sound.on = on; } }
+        if audio_saved != self.audio_saved && self.args.audio.is_none() { if let Some(on) = audio_saved { self.sound_on = on; } }
         (self.audio, self.audio_saved) = (audio, audio_saved);
         let same = clips.len() == self.clips.len() && clips.iter().zip(&self.clips).all(|(a, b)| a.id == b.id && a.media.path == b.media.path && (a.w, a.h) == (b.w, b.h));
         let mut old: Vec<Option<ClipPlayer>> = std::mem::take(&mut self.clips).into_iter().map(Some).collect();
@@ -847,7 +848,7 @@ impl App {
         self.f.master_file.as_ref().map(|m| composed(m) != self.file_label).unwrap_or(false)
     }
 
-    fn longest(&self) -> f64 { self.clips.iter().take(self.own_clips).map(|c| c.media.len).fold(self.audio.len, f64::max) }
+    fn longest(&self) -> f64 { self.clips.iter().take(self.own_clips).map(|c| c.media.len).fold(self.audio.iter().map(|a| a.len).fold(0.0, f64::max), f64::max) }
 
     /// Become the master (M or --master). Continues what is playing (the followed schedule, moved
     /// to this PC's clock), so taking over is seamless, as on the Mac. Newest wins: `since` is the
@@ -1081,16 +1082,28 @@ impl App {
 
     /// The sound follows the same schedule as the pictures; without a common loop, the sound's
     /// clip loops by its own length, as its picture does.
+    /// Each movie switched on plays its own sound, with its own volume and output (Mac #310 #402); a movie
+    /// switched off, or the seat's sound off, holds no audio device.
     fn follow_sound(&mut self, sched: Option<&Schedule>, offset: f64, now: f64) {
-        let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(self.audio.len) })
-            .filter(|f| f.span > 0.0);
-        let (vol, dev) = edit::seat_audio(&self.doc, &self.seat_name);
-        self.sound.set_output(vol, dev);
-        if let Some(p) = self.sound.tick(self.audio.path.as_deref(), feed, now) {
-            let words = self.problem_words(&p);
-            self.notify(words);
+        let rows = edit::seat_sounds(&self.doc, &self.seat_name);
+        let wanted: Vec<(Source, edit::SeatSound)> = self.audio.iter().filter_map(|a| rows.iter().find(|r| r.clip == a.id && !r.muted).map(|r| (a.clone(), r.clone())))
+            .filter(|_| self.sound_on).collect();
+        self.voices.retain(|(id, _)| wanted.iter().any(|(a, _)| &a.id == id));
+        let mut news = vec![];
+        for (a, r) in &wanted {
+            if !self.voices.iter().any(|(id, _)| id == &a.id) { self.voices.push((a.id.clone(), audio::Sound::new(true, self.start))); }
+            let Some((_, v)) = self.voices.iter_mut().find(|(id, _)| id == &a.id) else { continue };
+            let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(a.len) }).filter(|f| f.span > 0.0);
+            v.set_output(r.volume, r.device.clone());
+            if let Some(p) = v.tick(a.path.as_deref(), feed, now) { news.push(p); }
         }
+        for p in news { let words = self.problem_words(&p); self.notify(words); }
     }
+
+    /// Why a sound switched on is not heard (the first one that has a reason).
+    fn sound_problem(&self) -> Option<&audio::Problem> { self.voices.iter().find_map(|(_, v)| v.problem.as_ref()) }
+    /// How the first sound playing keeps time (the debug line and the log).
+    fn sound_meter(&self) -> Option<audio::Meter> { self.voices.iter().find_map(|(_, v)| v.meter()) }
 
     fn problem_words(&self, p: &audio::Problem) -> String {
         match p {
@@ -1101,7 +1114,7 @@ impl App {
 
     /// A key and the speaker button (AppModel.swift setAudio :1675): kept in this seat's show.
     fn set_audio(&mut self, on: bool) {
-        self.sound.on = on;
+        self.sound_on = on;
         self.change(edit::Change::AudioOn { seat: self.seat_name.clone(), on });
         let words = if on { self.tr("音を出します", "Sound on") } else { self.tr("消音", "Muted") };
         self.notify(words);
@@ -1109,7 +1122,7 @@ impl App {
     }
 
     fn write_log(&mut self, now: f64, s: &Schedule) {
-        let sound = self.sound.meter().map(|m| format!("{:.3},{:.1},{}", m.error_ms, m.delay_ms, m.jumps)).unwrap_or(",,".into());
+        let sound = self.sound_meter().map(|m| format!("{:.3},{:.1},{}", m.error_ms, m.delay_ms, m.jumps)).unwrap_or(",,".into());
         let line = format!("{},{:.3},{:.3},{:.2},{:.3},{:.3},{},{},{},{},{},{},{sound}\n", wall_iso(), now,
             self.f.offset().unwrap_or(0.0) * 1000.0, self.f.clock.rtt * 1000.0, self.tick_err * 1000.0, self.max_abs_err * 1000.0,
             self.resyncs(), self.loops, s.epoch, s.playing as u8, self.seat_name, self.clips.len());
@@ -1149,9 +1162,9 @@ impl App {
             if !self.f.master_alive(now) { st.push("! master not seen (this PC goes on alone with the last schedule)".into()); }
             if self.master_has_other_movies() { st.push("! the master has other movies".into()); }
         }
-        if self.sound.on {
-            if let Some(p) = &self.sound.problem { st.push(format!("! {}", self.problem_words(p))); }
-            else if let Some(m) = self.sound.meter() { st.push(format!("sound err {:+.1} ms  out {:.0} ms  jumps {}", m.error_ms, m.delay_ms, m.jumps)); }
+        if self.sound_on {
+            if let Some(p) = self.sound_problem() { st.push(format!("! {}", self.problem_words(p))); }
+            else if let Some(m) = self.sound_meter() { st.push(format!("sound err {:+.1} ms  out {:.0} ms  jumps {}", m.error_ms, m.delay_ms, m.jumps)); }
         }
         st.extend(self.missing.iter().map(|m| format!("! {m}")));
         st.extend(self.footage.status());
@@ -1399,7 +1412,7 @@ impl App {
             Key::Character(c) if c.as_str() == "]" => self.bump(edit::Field::Rotation, false),
             Key::Character(c) if c.eq_ignore_ascii_case("s") && !repeat => self.toggle_control(el),
             Key::Character(c) if c.eq_ignore_ascii_case("i") && !repeat => { let on = !self.info_shown_now(); self.set_info(on) }
-            Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound.on),
+            Key::Character(c) if c.eq_ignore_ascii_case("a") && !repeat => self.set_audio(!self.sound_on),
             Key::Character(c) if c.eq_ignore_ascii_case("q") && !repeat => self.request_quit(el),
             Key::Character(c) if c.eq_ignore_ascii_case("n") && !repeat => { self.show_ident = !self.show_ident; self.redraw_all(); }
             Key::Character(c) if c.eq_ignore_ascii_case("t") && !repeat => { self.show_labels = !self.show_labels; self.redraw_all(); }

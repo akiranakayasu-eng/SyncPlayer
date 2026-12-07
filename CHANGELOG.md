@@ -8,7 +8,15 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
+
+- **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
+- **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
+
+### Unreleased (footage preview)
+
+- **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
 
 ### v0.5.3 (2026-12-07)
 
@@ -26,6 +34,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
 - **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
+- **Windows: sound follows the Layers (as Mac #402, Akira 2026-12-07):** each movie on the seat's layers has its own sound with ON/OFF, volume and output in the Audio tab, and a speaker next to each layer's eye (the same switch; layers of one movie share it). A new layer's sound starts OFF; removing the last layer of a movie removes its sound; nothing is added or chosen in the Audio tab. Several sounds play at once, each to its own output. Windows 版の音を Layer に連動: Audio タブは映像ごとの ON/OFF・音量・出力先だけ、Layers の各行にスピーカー、Layer を足した直後の音は OFF。
 - **Windows: Settings laid out sideways (as Mac #398):** one 700×440 window with Appearance / Playing / Confirmations / Sync on the left and the chosen pane on the right, scrolled inside when long; Sync and the passphrase are in it too (Sync ▸ Sync Settings… stays). Long notes are one line with the rest in the tooltip. Windows 版の設定の窓を横型に（左に項目、右に中身。Sync と合言葉も同じ窓に）。
 
 ### v0.5.2 (2026-12-07)
@@ -177,6 +186,11 @@ For exhibitions with many Macs.
 
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（素材のプレビュー）
+
+- **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
+- **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
 
 ## v0.5.3（2026-12-07）
 

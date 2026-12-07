@@ -17,6 +17,10 @@ use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
+/// One movie's sound on the shown seat, as the Audio tab and the Layers' speaker show it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SoundView { pub clip: String, pub name: String, pub on: bool, pub volume: f64, pub device: Option<String> }
+
 #[derive(Clone)]
 pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
     /// Position (fractions of the Screen), scale, rotation (degrees).
@@ -91,12 +95,10 @@ pub struct View {
     /// The chosen layer's Cut paths while their mode is on (Mac #167), and whether it is on.
     pub cut_overlay: Option<CutOverlay>,
     pub cut_path_on: bool,
-    /// This PC plays sound, and the clip (id) it plays.
+    /// This PC plays sound (the seat's switch).
     pub audio_on: bool,
-    /// This seat's volume (0...1) and output device name (None = the system's default).
-    pub audio_volume: f64,
-    pub audio_device: Option<String>,
-    pub audio_clip: String,
+    /// The shown seat's sounds, one for each movie on its layers (Mac #402): sound only comes from Layers.
+    pub sounds: Vec<SoundView>,
     /// For Setup: this PC's name and version, the open show's file, whether Windows opens the player
     /// at login, and whether the Screens show the status text.
     pub pc_name: String,
@@ -156,11 +158,10 @@ pub enum Action {
     SwitchSeat(String),
     /// Show and edit another seat's Screens here (None: back to this PC's own).
     ViewSeat(Option<String>),
-    /// Sound on this PC, and which clip's.
+    /// Sound on this PC (the seat's switch).
     SetAudio(bool),
-    SetAudioClip(String),
-    SetAudioVolume(f64),
-    SetAudioDevice(Option<String>),
+    /// One movie's sound on the shown seat: on/off, volume, output (Some(None) = the system's default).
+    Sound { clip: String, on: Option<bool>, volume: Option<f64>, device: Option<Option<String>> },
     /// Choose a Screen; the chosen one full screen or not (F).
     SelectScreen(String),
     SetFull(bool),
@@ -1436,54 +1437,62 @@ fn recent_items(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     }
 }
 
-/// The Audio tab under the preview (Akira 2026-12-07, as the Mac's Audio tab): sound on this PC, the clip it comes
-/// from, the volume and the output, each on its own row across the tab's width, so the names are seen whole.
+/// The Audio tab under the preview (Akira 2026-12-07, as the Mac's): the seat's sound switch, then one row for each
+/// movie on the shown seat's layers with its own ON/OFF, volume and output. Sound only comes from Layers: a movie is
+/// listed while a layer shows it, so nothing is added, removed or chosen here (a new layer's sound starts OFF).
 fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
-    let wide = (ui.available_width() - 110.0).max(200.0);
-    egui::Grid::new("audio tab").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
-        ui.label(RichText::new(l(p, "音", "Sound")).color(weak(ui)));
-        ui.horizontal(|ui| {
-            let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
-            let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
-                else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
-            if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
-            ui.label(if v.audio_on { l(p, "この PC で音を出す", "Sound on for this PC") } else { l(p, "この PC では音を出さない", "No sound on this PC") });
-        });
-        ui.end_row();
-        // only the movies on this seat's layers (Mac #206)
-        ui.label(RichText::new(l(p, "映像", "Clip")).color(weak(ui)));
-        let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
-        let mut on_layers: Vec<&str> = vec![];
-        for l in v.outputs.iter().flat_map(|o| o.layers.iter()) { if !on_layers.contains(&l.clip_id.as_str()) { on_layers.push(&l.clip_id); } }
-        ui.add_enabled_ui(v.audio_on, |ui| {
-            egui::ComboBox::from_id_salt("audio source").width(wide).selected_text(now).show_ui(ui, |ui| {
-                // whole names in the list, never cut short (Akira 2026-12-07 "runway04_m…", Mac #395)
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                for c in v.clips.iter().filter(|c| on_layers.contains(&c.id.as_str())) {
-                    if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
+    ui.horizontal(|ui| {
+        let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
+        let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
+            else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
+        if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
+        ui.label(if v.audio_on { l(p, "この PC で音を出す", "Sound on for this PC") } else { l(p, "この PC では音を出さない", "No sound on this PC") });
+    });
+    if v.sounds.is_empty() {
+        ui.label(RichText::new(l(p, "音はレイヤーの映像から出ます。レイヤーを足すと、ここに並びます。", "Sound comes from the movies on the layers; add a layer and it is listed here.")).color(weak(ui)));
+        return;
+    }
+    // one line for each movie: its switch, its whole name (wrapped when long), volume and output
+    let name_w = (ui.available_width() - 20.0 - 110.0 - 170.0 - 3.0 * 12.0).max(110.0);
+    ui.add_space(4.0);
+    egui::Grid::new("sounds").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
+        for s in &v.sounds {
+            let glyph = if s.on { icon(I_SPEAKER, 15.0).color(t.text) } else { icon(I_MUTE, 15.0).color(weak(ui)) };
+            let tip = if s.on { l(p, "この映像の音を出す（押すと消す。Layers のスピーカーと同じ）", "This movie's sound is on (click to mute; the same as its Layers speaker)") }
+                else { l(p, "この映像の音は出さない（押すと出す）", "This movie's sound is off (click to turn on)") };
+            if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() {
+                out.push(Action::Sound { clip: s.clip.clone(), on: Some(!s.on), volume: None, device: None });
+            }
+            // the whole name, wrapped when it is long (Akira 2026-12-07 "runway04_m…")
+            ui.allocate_ui(egui::vec2(name_w, 20.0), |ui| {
+                ui.set_max_width(name_w);
+                ui.add(egui::Label::new(RichText::new(&s.name).color(if s.on { t.text } else { weak(ui) })).wrap());
+            });
+            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
+                let mut vol = s.volume as f32;
+                ui.spacing_mut().slider_width = 110.0;
+                if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "この映像の音量", "This movie's volume")).changed() {
+                    out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: Some(vol as f64), device: None });
                 }
-            }).response.on_hover_text(format!("{now}\n{}", l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)")));
-        });
-        ui.end_row();
-        ui.label(RichText::new(l(p, "音量", "Volume")).color(weak(ui)));
-        ui.add_enabled_ui(v.audio_on, |ui| {
-            let mut vol = v.audio_volume as f32;
-            ui.spacing_mut().slider_width = wide;
-            if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "音量（この Seat）", "Volume (this seat)")).changed() { out.push(Action::SetAudioVolume(vol as f64)); }
-        });
-        ui.end_row();
-        ui.label(RichText::new(l(p, "出力先", "Output")).color(weak(ui)));
-        ui.add_enabled_ui(v.audio_on, |ui| {
-            let cur = v.audio_device.clone().unwrap_or_else(|| l(p, "システムの出力", "System output").to_string());
-            egui::ComboBox::from_id_salt("audio device").width(wide).selected_text(cur).show_ui(ui, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                if ui.selectable_label(v.audio_device.is_none(), l(p, "システムの出力", "System output")).clicked() && v.audio_device.is_some() { out.push(Action::SetAudioDevice(None)); }
-                for n in crate::audio::output_names() {
-                    if ui.selectable_label(v.audio_device.as_deref() == Some(n.as_str()), &n).clicked() && v.audio_device.as_deref() != Some(n.as_str()) { out.push(Action::SetAudioDevice(Some(n))); }
-                }
-            }).response.on_hover_text(l(p, "音の出力先（スピーカー・HDMI・Bluetooth など）", "Sound output (speakers, HDMI, Bluetooth...)"));
-        });
-        ui.end_row();
+            });
+            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
+                let system = l(p, "システムの出力", "System output");
+                let cur = s.device.clone().unwrap_or_else(|| system.to_string());
+                egui::ComboBox::from_id_salt(("audio device", &s.clip)).width(170.0).selected_text(cur).show_ui(ui, |ui| {
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                    if ui.selectable_label(s.device.is_none(), system).clicked() && s.device.is_some() {
+                        out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(None) });
+                    }
+                    // the outputs are asked for only when the list opens (asking Windows every frame is slow)
+                    for n in &crate::audio::output_names() {
+                        if ui.selectable_label(s.device.as_deref() == Some(n.as_str()), n.as_str()).clicked() && s.device.as_deref() != Some(n.as_str()) {
+                            out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(Some(n.clone())) });
+                        }
+                    }
+                }).response.on_hover_text(l(p, "この映像の音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this movie's sound goes (speakers, HDMI, Bluetooth...)"));
+            });
+            ui.end_row();
+        }
     });
 }
 
@@ -1840,7 +1849,8 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         // no # column (Mac #140): Layers' own order is kept, only not numbered
-        if sort.is_none() { ui.add_space(18.0); }
+        // the eye and the speaker (Mac #402)
+        if sort.is_none() { let gap = 18.0 + 13.0 + ui.spacing().item_spacing.x; ui.add_space(gap); }
         head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
@@ -2362,6 +2372,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let renaming = e.renaming.as_ref().map(|r| r.0 == layer.id).unwrap_or(false);
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
+                    let mut speaker = egui::Rect::NOTHING;
+                    let sound_on = v.sounds.iter().any(|s| s.clip == layer.clip_id && s.on);
                     let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
                     // It shows a Cut: the picture is only that part of the movie.
@@ -2369,6 +2381,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let r = row(ui, t, lit, |ui| {
                         // the eye first, in one column whatever the folder (Mac #146); only the name is indented
                         eye = ui.add(egui::Label::new(icon(if layer.visible { I_EYE } else { I_EYE_OFF }, 14.0)).selectable(false)).rect.expand(3.0);
+                        // the layer's sound next to the eye (After Effects' audio column, Mac #402): the same as its row in Audio
+                        let glyph = icon(if sound_on { I_SPEAKER } else { I_MUTE }, 13.0);
+                        speaker = ui.add(egui::Label::new(if sound_on { glyph } else { glyph.color(weak(ui)) }).selectable(false)).rect.expand(2.0);
                         if inside { ui.add_space(14.0); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
@@ -2404,6 +2419,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // A drag begun on the eye runs down the eyes: each row it passes takes the first row's new state
                     // (Mac #166); begun anywhere else it moves the row.
                     let from_eye = ui.input(|i| i.pointer.press_origin()).is_some_and(|at| eye.contains(at));
+                    let on_speaker = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| speaker.contains(at));
                     if r.drag_started() && !renaming && from_eye {
                         e.eye_swipe = Some((!layer.visible, HashSet::from([layer.id.clone()])));
                         out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible }));
@@ -2420,6 +2436,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
+                    else if r.clicked() && on_speaker { out.push(Action::Sound { clip: layer.clip_id.clone(), on: Some(!sound_on), volume: None, device: None }); }
                     else if r.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
@@ -2435,10 +2452,12 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         }
                         e.last_list = Some(List::Layers);
                     }
-                    if r.double_clicked() && !on_eye && !renaming {
+                    if r.double_clicked() && !on_eye && !on_speaker && !renaming {
                         e.renaming = Some((layer.id.clone(), if layer.named { layer.name.clone() } else { String::new() }, true));
                     }
                     let r = if on_eye { r.on_hover_text(if layer.visible { l(p, "見えている（押すと隠す）", "Visible (click to hide)") } else { l(p, "隠している（押すと見せる）", "Hidden (click to show)") }) } else { r };
+                    let r = if on_speaker { r.on_hover_text(if sound_on { l(p, "音が出る（押すと消す。Audio タブと同じ。同じ映像のレイヤーは 1 つの音を共有）", "Sound on (click to mute; the same as the Audio tab. Layers of one movie share one sound)") }
+                        else { l(p, "音は出ない（押すと出す。この PC の音も入る）", "Sound off (click to turn on; this PC's sound is switched on too)") }) } else { r };
                     r.context_menu(|ui| layer_menu(ui, v, p, e, out, layer, chosen.as_deref()));
 
                 }
@@ -2664,6 +2683,7 @@ fn folder_row(ui: &mut Ui, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Act
         // Layers: the eye in the same column as the layers' eyes, then the caret and the folder (Mac #146)
         if let Some(hidden) = all_hidden {
             eye = ui.add(egui::Label::new(icon(if hidden { I_EYE_OFF } else { I_EYE }, 14.0)).selectable(false)).rect.expand(3.0);
+            ui.add_space(13.0 + ui.spacing().item_spacing.x);   // under the layers' speakers
         }
         caret = ui.add(egui::Label::new(icon(if f.open { I_CARET_DOWN } else { I_CARET_RIGHT }, 12.0)).selectable(false)).rect.expand(4.0);
         ui.add(egui::Label::new(icon(I_OPEN, 14.0)).selectable(false));
