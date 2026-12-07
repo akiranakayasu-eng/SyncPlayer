@@ -47,8 +47,40 @@ final class AspectBox: NSView {
         layer?.backgroundColor = NSColor(white: 0.12, alpha: 1).cgColor
         layer?.masksToBounds = true
         addSubview(child)
+        registerForDraggedTypes([.string])
     }
     required init?(coder: NSCoder) { fatalError() }
+
+    // A movie dragged from Footage onto the preview becomes a new Layer of this Screen, at the drop point
+    // (Akira 2026-12-07). `onClipDrop` gets the clip ids and the drop point as an offset from the picture's
+    // centre in Screen widths / heights (x right, y up), the same units as a layer's Position.
+    var onClipDrop: (([String], CGPoint) -> Bool)?
+    private func clipIDs(_ info: NSDraggingInfo) -> [String] {
+        guard let t = info.draggingPasteboard.string(forType: .string), t.hasPrefix(ClipDrag.prefix) else { return [] }
+        return [String(t.dropFirst(ClipDrag.prefix.count))]
+    }
+    private func dropHint(_ on: Bool) {
+        layer?.borderColor = NSColor.controlAccentColor.cgColor
+        layer?.borderWidth = on ? 3 : 0
+    }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
+        guard onClipDrop != nil, !clipIDs(sender).isEmpty else { return [] }
+        dropHint(true); return .copy
+    }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
+        onClipDrop != nil && !clipIDs(sender).isEmpty ? .copy : []
+    }
+    override func draggingExited(_ sender: NSDraggingInfo?) { dropHint(false) }
+    override func draggingEnded(_ sender: NSDraggingInfo) { dropHint(false) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        dropHint(false)
+        let ids = clipIDs(sender)
+        let f = child.frame
+        guard !ids.isEmpty, f.width > 0, f.height > 0 else { return false }
+        let p = convert(sender.draggingLocation, from: nil)
+        let off = CGPoint(x: (p.x - f.midX) / f.width, y: (p.y - f.midY) / f.height)
+        return onClipDrop?(ids, off) ?? false
+    }
 
     /// In the preview the whole panel takes the presses, not only the picture: a corner point (or
     /// an empty click, which deselects) can lie outside the picture's edge, in the grey around it

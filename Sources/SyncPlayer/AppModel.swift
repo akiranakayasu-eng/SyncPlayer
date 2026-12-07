@@ -1843,6 +1843,31 @@ final class AppModel: ObservableObject {
         if order.count > 1 { notify(L("\(order.count) 本を新しいレイヤーにしました", "Added \(order.count) layers")) }
     }
 
+    /// Movies dragged from Footage onto the preview: a new Layer each on the Screen shown, at the drop point
+    /// (Akira 2026-12-07). Dragging a picked movie takes all the picked ones. `at` is the offset from the picture's
+    /// centre in Screen widths / heights (kept inside the picture so the layer cannot be dropped out of reach).
+    @discardableResult
+    func dropClipsOnPreview(_ ids: [String], at: CGPoint) -> Bool {
+        guard let o = editOutputIndex else { return false }
+        var set = Set(ids.filter { show.clip($0) != nil })
+        guard !set.isEmpty else { return false }
+        if set.count == 1, let one = set.first, clipPicks.contains(one) { set = clipPicks }
+        let order = clipsInListOrder.map(\.id).filter { set.contains($0) }
+        let x = min(max(Double(at.x), -0.5), 0.5), y = min(max(Double(at.y), -0.5), 0.5)
+        var last: String?
+        for id in order {
+            var l = Layer(clipID: id)
+            l.look.posX = x; l.look.posY = y
+            editOutputs[o].layers.append(l)
+            last = l.id
+        }
+        guard let last else { return false }
+        layerPicks = []; selectedLayer = last
+        notify(order.count > 1 ? L("\(order.count) 本を新しいレイヤーにしました", "Added \(order.count) layers")
+                               : L("レイヤーを足しました: \(clipName(order[0]))", "Added a layer: \(clipName(order[0]))"))
+        return true
+    }
+
     /// Deletes the picked layers (or the selected one), asking first.
     func removeLayer() {
         guard let o = editOutputIndex else { return }
@@ -3173,6 +3198,7 @@ final class AppModel: ObservableObject {
             return CGSize(width: sc.frame.width * sc.backingScaleFactor, height: sc.frame.height * sc.backingScaleFactor)
         }
         box.onZoom = { [weak self] z in self?.previewZoom = z }
+        box.onClipDrop = { [weak self] ids, at in self?.dropClipsOnPreview(ids, at: at) ?? false }
 
         let screen = NSScreen.main ?? NSScreen.screens[0]
         let vf = screen.visibleFrame

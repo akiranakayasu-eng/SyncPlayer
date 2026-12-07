@@ -318,6 +318,30 @@ final class CutTests: XCTestCase {
         XCTAssertEqual(Fixtures.problems(s), [])
     }
 
+    // C-9j A movie dragged from Footage onto the preview becomes a new Layer at the drop point (a picked movie takes all picked).
+    func testDropFootageOnPreviewAddsLayerAtPoint() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        s.seats[0].outputs[0].layers = []
+        m.show = s
+        m.selectedOutput = s.seats[0].outputs[0].id
+        let before = m.editOutputs[m.editOutputIndex!].layers.count
+        XCTAssertTrue(m.dropClipsOnPreview(["c1"], at: CGPoint(x: 0.25, y: -0.1)))
+        var layers = m.editOutputs[m.editOutputIndex!].layers
+        XCTAssertEqual(layers.count, before + 1)
+        XCTAssertEqual(layers.last?.clipID, "c1")
+        XCTAssertEqual(layers.last?.look.posX ?? 9, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(layers.last?.look.posY ?? 9, -0.1, accuracy: 1e-9)
+        XCTAssertEqual(m.selectedLayer, layers.last?.id)
+        // dropped far outside the picture: kept at the edge
+        XCTAssertTrue(m.dropClipsOnPreview(["c1"], at: CGPoint(x: 3, y: -3)))
+        layers = m.editOutputs[m.editOutputIndex!].layers
+        XCTAssertEqual(layers.last?.look.posX ?? 9, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(layers.last?.look.posY ?? 9, -0.5, accuracy: 1e-9)
+        XCTAssertFalse(m.dropClipsOnPreview(["nope"], at: .zero), "an unknown movie adds nothing")
+    }
+
     // C-9i Open Recent Show: newest first, one row per file, rows told apart by their time (and folder when equal).
     func testRecentShowsList() {
         UserDefaults.standard.removeObject(forKey: "recentShows")
