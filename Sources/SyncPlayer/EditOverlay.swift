@@ -49,6 +49,8 @@ final class EditOverlay: NSView {
         case edge(Int)
         /// ⌘ on an edge handle: both ends of the edge move together.
         case edgePin(Int)
+        /// A press on empty space: a selection rectangle (⇧ / ⌘ adds to the picked layers).
+        case marquee(additive: Bool)
         case pan
     }
     private var gesture: Gesture?
@@ -62,6 +64,15 @@ final class EditOverlay: NSView {
     var snapObjects: () -> Bool = { false }
     /// The other visible layers' boxes (normalized), for snapping.
     var otherBoxes: () -> [CGRect] = { [] }
+    /// Selecting several layers in the Preview (Akira 2026-12-07): the rectangle dragged from empty
+    /// space (normalized, additive), its end, ⇧ / ⌘ click on a layer (toggle), the right-click menu
+    /// of a picked group, and the boxes of the picked layers (drawn dashed).
+    var marquee: ((CGRect, Bool) -> Void)?
+    var marqueeEnd: (() -> Void)?
+    var toggleAt: ((SIMD2<Double>) -> Void)?
+    var multiMenu: ((SIMD2<Double>) -> NSMenu?)?
+    var pickedBoxes: () -> [CGRect] = { [] }
+    private var marqueeRect: NSRect?
     private var guideX: [Double] = [], guideY: [Double] = []
     private var moveOrigin: SIMD2<Double>?
     private var pointOrigin: SIMD2<Double>?
@@ -413,6 +424,9 @@ final class EditOverlay: NSView {
         let p = convert(e.locationInWindow, from: nil)
         guard mode == .bezier, !handTool(), let make = meshMenu else {
             // Not editing the mesh: a right-click on a layer selects it and offers what can be done with it.
+            if !handTool(), let n = norm(p), let multi = multiMenu, let menu = multi(n) {
+                NSMenu.popUpContextMenu(menu, with: e, for: self); return
+            }
             if !handTool(), let n = norm(p), let make = layerMenu {
                 pick?(n)
                 if settings() != nil, let menu = make() { NSMenu.popUpContextMenu(menu, with: e, for: self); return }
@@ -442,8 +456,14 @@ final class EditOverlay: NSView {
         if mode == .none {
             // A press picks the layer (the frame appears) and, over it, starts moving it at once.
             if let n = norm(p) {
+                let add = e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command)
+                if add, let t = toggleAt {
+                    if topIsSelected?(n) != nil { t(n) } else { gesture = .marquee(additive: true) }
+                    return
+                }
                 pick?(n)
                 if settings() != nil, let top = topIsSelected, top(n) == true { gesture = .move }
+                else if marquee != nil, topIsSelected?(n) == nil { gesture = .marquee(additive: false) }
             }
             return
         }
@@ -486,6 +506,11 @@ final class EditOverlay: NSView {
             return
         }
         guard let n = norm(p) else { return }
+        if e.modifierFlags.contains(.shift) || e.modifierFlags.contains(.command), let t = toggleAt, topIsSelected != nil {
+            // ⇧ / ⌘ click: add the layer to / take it out of the picked layers; on empty space start an adding rectangle.
+            if topIsSelected?(n) != nil { t(n) } else { gesture = .marquee(additive: true) }
+            return
+        }
         // The layer on top where the pointer is decides (like Illustrator's selection tool): the
         // selected one moves; another is selected and moved. Over no layer, just outside a corner of
         // the selected one turns it; elsewhere clears the selection.
@@ -501,7 +526,7 @@ final class EditOverlay: NSView {
             case nil:
                 if nearCorner(p), let s = settings() {
                     gesture = .rotate(look: s.rotation, last: layerCenter().map { angle(from: $0, to: p) } ?? 0, total: 0)
-                } else { pick?(n) }
+                } else { pick?(n); if marquee != nil { gesture = .marquee(additive: false) } }
             }
             return
         }
@@ -529,6 +554,11 @@ final class EditOverlay: NSView {
         case .pan:
             NSCursor.closedHand.set()
             panBy?(e.deltaX, -e.deltaY)
+        case .marquee(let add):
+            let r = NSRect(x: min(p.x, downPoint.x), y: min(p.y, downPoint.y), width: abs(p.x - downPoint.x), height: abs(p.y - downPoint.y))
+            marqueeRect = r
+            marquee?(CGRect(x: r.minX / bounds.width, y: r.minY / bounds.height, width: r.width / bounds.width, height: r.height / bounds.height), add)
+            needsDisplay = true
         case .fit(let o, let h, let look, let dist0):
             reverseSnap = e.modifierFlags.contains(.control)
             guideX = []; guideY = []
@@ -632,6 +662,7 @@ final class EditOverlay: NSView {
         // A click (no drag) on empty space within reach of a corner only began a turn: it deselects
         // like a click anywhere else on empty space (it was a dead zone before; Akira 2026-12-03).
         if case .rotate? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
+        if case .marquee? = gesture { marqueeRect = nil; marqueeEnd?(); needsDisplay = true }
         gesture = nil
         moveOrigin = nil; pointOrigin = nil
         if !guideX.isEmpty || !guideY.isEmpty { guideX = []; guideY = []; needsDisplay = true }
@@ -643,7 +674,7 @@ final class EditOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if gridOn() { drawGrid() }
         if showLabels() { drawLabels() }
-        defer { drawGuides() }
+        defer { drawGuides(); drawPickedAndMarquee() }
         guard mode != .none, let s = settings() else { return }
         let a = aspects()
         let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
@@ -736,6 +767,23 @@ final class EditOverlay: NSView {
         mid.move(to: NSPoint(x: 0, y: bounds.midY)); mid.line(to: NSPoint(x: bounds.width, y: bounds.midY))
         NSColor.white.withAlphaComponent(0.5).setStroke()
         mid.stroke()
+    }
+
+    /// The picked layers' boxes (dashed, selection colour) while several are picked, and the selection rectangle.
+    private func drawPickedAndMarquee() {
+        let dash: [CGFloat] = [4, 3]
+        for b in pickedBoxes() {
+            let r = NSRect(x: b.minX * bounds.width, y: b.minY * bounds.height, width: b.width * bounds.width, height: b.height * bounds.height)
+            let path = NSBezierPath(rect: r)
+            NSColor.black.withAlphaComponent(0.35).setStroke(); path.lineWidth = 3; path.stroke()
+            UIColors.select.setStroke(); path.lineWidth = 1; path.setLineDash(dash, count: 2, phase: 0); path.stroke()
+        }
+        if let r = marqueeRect {
+            let path = NSBezierPath(rect: r)
+            UIColors.select.withAlphaComponent(0.12).setFill(); path.fill()
+            NSColor.black.withAlphaComponent(0.35).setStroke(); path.lineWidth = 3; path.stroke()
+            UIColors.select.setStroke(); path.lineWidth = 1; path.setLineDash(dash, count: 2, phase: 0); path.stroke()
+        }
     }
 
     /// Smart guides: a thin magenta line where a drag has snapped to another layer or the Screen.

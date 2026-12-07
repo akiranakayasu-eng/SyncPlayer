@@ -902,6 +902,14 @@ struct Sidebar: View {
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
             Divider()
         }
+        if many {
+            Menu(L("Screen に対して均等配置（縦横比を保つ）", "Distribute Evenly on Screen (keep aspect)")) {
+                Button(L("水平に均等", "Horizontally")) { model.distributeOnScreen(.horizontal) }
+                Button(L("垂直に均等", "Vertically")) { model.distributeOnScreen(.vertical) }
+                Button(L("格子に均等（自動）", "Grid (auto)")) { model.distributeOnScreen(.grid(cols: Int(ceil(sqrt(Double(model.layerPicks.count)))))) }
+            }
+            Divider()
+        }
         Button(many ? L("レイヤー \(model.layerPicks.count) つを消す…", "Delete \(model.layerPicks.count) Layers…") : L("レイヤーを消す…", "Delete Layer…"), role: .destructive) {
             layerTarget(l.id); model.removeLayer()
         }
