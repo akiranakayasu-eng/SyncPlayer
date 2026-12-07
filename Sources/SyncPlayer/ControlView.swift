@@ -1217,8 +1217,6 @@ struct Sidebar: View {
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
-                Divider().frame(height: 14)
-                IconButton("square.grid.2x2", L("4 分割などに並べる: この Screen のレイヤーを、数に合わせて 2×2 などの格子に並べる", "Tile: arrange this screen's layers in a grid such as 2×2")) { model.arrangeGrid() }
             }
 
             HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
