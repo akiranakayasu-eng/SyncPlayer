@@ -16,10 +16,20 @@ struct SyncSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(L("今の状態", "Current state")).font(.headline)
-            Text(model.syncEnabled ? L("Sync（ほかの機器とつながっている）", "Sync (connected to other devices)")
-                 : model.syncWanted ? L("No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)")
-                                    : L("No-Sync（この Mac だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this Mac only; nothing goes on the network)"))
-                .foregroundColor(model.syncEnabled ? .green : .secondary)
+            TimelineView(.periodic(from: .now, by: 2)) { _ in
+                let n = model.syncEnabled ? model.presenceDevices.count : 0
+                Text(model.syncEnabled
+                     ? (n > 0 ? L("Sync（\(n) 台と通信中）", "Sync (\(n) device(s) in contact)")
+                              : L("Sync（待ち受け中。ほかの機器は見えていません）", "Sync (listening. No other device is visible yet)"))
+                     : model.syncWanted ? L("No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)")
+                                        : L("No-Sync（この Mac だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this Mac only; nothing goes on the network)"))
+                    .foregroundColor(model.syncEnabled ? (n > 0 ? .green : .orange) : .secondary)
+            }
+            if model.syncEnabled {
+                Text(L("同じネットワークに、ブロードキャスト（UDP）と Bonjour（マルチキャスト DNS）で存在を知らせ、ほかの機器の素材取得用に TCP の口を開きます。通信は合言葉で暗号化・認証されますが、機器の存在はネットワーク上の人に分かります。共有ネットワークでは No-Sync にしてください。",
+                       "This Mac announces itself on the network by UDP broadcast and Bonjour (multicast DNS), and opens a TCP port for other devices to fetch footage. Traffic is encrypted and authenticated with the passphrase, but anyone on the network can see that this device exists. Use No-Sync on shared networks."))
+                    .font(.caption).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             Divider()
             Text(L("変える", "Change")).font(.headline)
             SyncSlideSwitch(on: $pick)
