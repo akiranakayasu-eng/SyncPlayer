@@ -3,6 +3,33 @@ import AppKit
 
 /// The Screens list (the outputs of this Seat), its Display and Full Screen: one of the tabs under
 /// Preview with Seat Map and Debug (Akira 2026-12-04; it was in the left column).
+/// The full-screen switch: arrows pointing out = it is not full screen (press to go), pointing in = it is (press to leave).
+/// A filled chip when on, an outline when off, half when only some of the screens are on (the header's all-screens one).
+struct FullscreenButton: View {
+    enum State { case off, some, on }
+    let state: State
+    /// On the selected (filled) row the colours flip to the row's text colour.
+    let onRow: Bool
+    let help: String
+    let action: () -> Void
+    var body: some View {
+        let fill = Color(nsColor: onRow ? UIColors.selectText : UIColors.seatEdit)
+        let glyph = Color(nsColor: onRow ? UIColors.select : UIColors.seatEditText)
+        let line = onRow ? Color(nsColor: UIColors.selectText) : Color.secondary
+        Button(action: action) {
+            Image(systemName: state == .on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundColor(state == .off ? line : glyph)
+                .frame(width: 26, height: 20)
+                .background(RoundedRectangle(cornerRadius: 5).fill(state == .on ? fill : (state == .some ? fill.opacity(0.55) : Color.clear)))
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(state == .off ? line : fill, lineWidth: 1))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+}
+
 struct ScreensPanel: View {
     @ObservedObject var model: AppModel
     @AppStorage("ui.h.screens") private var hScreens: Double = 0
@@ -88,14 +115,12 @@ struct ScreensPanel: View {
             Text("Display \(o.screen + 1)").foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             // Full Screen per Screen, in its own row (F key = the selected Screen).
-            Button { model.setOutputFullscreen(o.id, !o.fullscreen) } label: {
-                Image(systemName: o.fullscreen ? "rectangle.inset.filled" : "rectangle")
-                    .font(.system(size: 13))
-                    .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : (o.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary))
+            FullscreenButton(state: o.fullscreen ? .on : .off, onRow: picked,
+                             help: o.fullscreen ? L("この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)")
+                                                : L("押すと、この Screen を選んだ Display いっぱいに全画面表示する（F）", "Press to show this screen full screen on its display (F)")) {
+                model.setOutputFullscreen(o.id, !o.fullscreen)
             }
-            .buttonStyle(.plain)
             .disabled(model.isViewingOtherSeat)
-            .help(o.fullscreen ? L("全画面を戻す（F）", "Leave Full Screen (F)") : L("この Screen を全画面にする（F）", "Make this screen full screen (F)"))
         }
         .frame(height: 30)
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
@@ -147,13 +172,11 @@ struct ScreensPanel: View {
             if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
                 // Parent switch of the row buttons: all on / all off; half-filled while only some are on.
                 let n = model.editOutputs.filter(\.fullscreen).count
-                Button { model.setAllFullscreen(!model.allFullscreen) } label: {
-                    Image(systemName: model.allFullscreen ? "rectangle.inset.filled" : (n > 0 ? "rectangle.lefthalf.filled" : "rectangle"))
-                        .font(.system(size: 13))
-                        .foregroundColor(n > 0 ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                FullscreenButton(state: model.allFullscreen ? .on : (n > 0 ? .some : .off), onRow: false,
+                                 help: model.allFullscreen ? L("すべての Screen が全画面。押すと全部やめる", "All screens are full screen. Press to leave full screen on all")
+                                                           : L("押すと、すべての Screen を全画面にする（一部だけ全画面のときも全部にする）。同じ Display の Screen は最後の 1 つだけが全画面になる", "Press to make all screens full screen (also when only some are). Of screens on one display only the last becomes full screen")) {
+                    model.setAllFullscreen(!model.allFullscreen)
                 }
-                .buttonStyle(.plain)
-                .help(L("すべての Screen を全画面に / 戻す（一部だけ全画面のときは半分塗り）。同じディスプレイの Screen は最後の 1 つだけが全画面になる", "All screens full screen / back (half-filled when only some are). Of screens on one display only the last becomes full screen"))
             }
             if model.show.seats.count > 1 {
                 // Which seat is shown (its name only). Switching the seat is done in the Seat Map (Akira 2026-12-07).
@@ -204,12 +227,11 @@ struct ScreensPanel: View {
                     .help(model.screenNames.joined(separator: "\n"))
                 }
                 propRow("Fullscreen") {
-                    Button { model.setOutputFullscreen(sel.id, !sel.fullscreen) } label: {
-                        Image(systemName: sel.fullscreen ? "rectangle.inset.filled" : "rectangle").font(.system(size: 14))
-                            .foregroundColor(sel.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                    FullscreenButton(state: sel.fullscreen ? .on : .off, onRow: false,
+                                     help: sel.fullscreen ? L("全画面で表示中。押すとやめる（F）", "Full screen now. Press to leave (F)")
+                                                          : L("押すと、この Display いっぱいに出す（F）。操作の窓とカーソルはその Display から消える", "Press to fill this display (F). The control window and pointer leave that display")) {
+                        model.setOutputFullscreen(sel.id, !sel.fullscreen)
                     }
-                    .buttonStyle(.plain)
-                    .help(L("このディスプレイいっぱいに出す（F）。操作の窓とカーソルはそのディスプレイから消える", "Fill this display (F). The control window and pointer leave that display"))
                     Spacer()
                 }
             }

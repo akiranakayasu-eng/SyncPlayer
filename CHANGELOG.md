@@ -32,6 +32,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 - **Switching Screens selects no Layer (Mac):** picking a Screen in the Screens list or menu no longer picks its front Layer; coming back to a Screen keeps it deselected. Screen を切り替えても Layer を選ばない（戻っても選ばない）。
 - **Screens: the full-screen button and device tags stay visible on the selected row (Mac):** they now use the row's text colour instead of vanishing on the same green. Screens の選択中の行でも全画面ボタンと機器の札が見える。
+- **Clearer full-screen button (Mac):** outward arrows in an outlined box = not full screen; inward arrows in a filled box = full screen now; the Screens title's all-screens one is half-filled when only some are. Tooltips say what pressing does. 全画面ボタンを矢印の形と塗りで分かりやすく（外向き＝まだ／内向き＝全画面中）。
 
 ### v0.5.3 (2026-12-07)
 
