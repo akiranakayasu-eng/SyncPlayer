@@ -1395,7 +1395,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                 let color = match v.tone { 1 => t.good, 2 => t.warn, _ => t.weak };
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
                 ui.painter().circle_filled(rect.center(), 5.0, color);
-                ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate()).on_hover_text(&v.headline);
+                ui.add(egui::Label::new(RichText::new(&v.headline).strong()).truncate().show_tooltip_when_elided(false)).on_hover_text(&v.headline);
             });
         });
     });
@@ -1843,7 +1843,7 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
                 } else {
                     ui.label(RichText::new(l(p, "読み込み中…", "Reading…")).small().color(weak(ui)));
                 }
-                ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate()).on_hover_text(&c.path);
+                ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate().show_tooltip_when_elided(false)).on_hover_text(&c.path);
             }
             _ => {
                 let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
@@ -2354,7 +2354,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                                     typed = name_field(ui, e, &layer.clip);
                                 } else {
                                     let tip = if layer.named { format!("{} — {}", layer.name, layer.clip) } else { layer.name.clone() };
-                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false)).on_hover_text(tip);
+                                    ui.add(egui::Label::new(&layer.name).truncate().selectable(false).show_tooltip_when_elided(false)).on_hover_text(tip);
                                 }
                             });
                         });
@@ -2511,7 +2511,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, c.length, column, false, p.japanese);   // the loop mark is the Layers rows' only (Mac #161)
                             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.add(egui::Label::new(&c.name).truncate().selectable(false)).on_hover_text(&c.path);
+                                ui.add(egui::Label::new(&c.name).truncate().selectable(false).show_tooltip_when_elided(false)).on_hover_text(&c.path);
                             });
                         });
                     });
@@ -3151,7 +3151,7 @@ fn peer_table(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme) {
                 let mut short = |ui: &mut Ui, i: usize, text: RichText, most: f32, tip: &str| {
                     crate::cols::cell(ui, cw[i], &mut seen[i], |ui| {
                         if cw[i] <= 0.0 { ui.set_max_width(most); }
-                        ui.add(egui::Label::new(text.small()).truncate()).on_hover_text(tip);
+                        ui.add(egui::Label::new(text.small()).truncate().show_tooltip_when_elided(false)).on_hover_text(tip);
                     });
                 };
                 short(ui, 0, RichText::new(&r.name), 80.0, &r.name);
