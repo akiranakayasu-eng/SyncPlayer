@@ -41,6 +41,9 @@ struct ScreensPanel: View {
     }
 
     @ViewBuilder private func outputRow(_ o: OutputConfig) -> some View {
+        // On the selected (filled) row the accents flip to the row's text colour, or they vanish on the same fill.
+        let picked = model.selectedOutput == o.id
+        let accent = Color(nsColor: picked ? UIColors.selectText : UIColors.seatEdit)
         HStack {
             ScreenThumb(output: o, clips: model.show.clips, width: 40)
             // Rename in place: double-click the name (Return sets, esc cancels), like Adobe.
@@ -63,9 +66,9 @@ struct ScreensPanel: View {
                 && model.screenOf(machine: $0.name, seat: $0.seat ?? "")?.id == o.id }.map(\.name) : []
             if !boxes.isEmpty {
                 Text(boxes.joined(separator: ", ")).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                    .foregroundColor(Color(nsColor: UIColors.seatEditText))
+                    .foregroundColor(Color(nsColor: picked ? UIColors.select : UIColors.seatEditText))
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(Color(nsColor: UIColors.seatEdit)))
+                    .background(RoundedRectangle(cornerRadius: 4).fill(accent))
                     .help(L("この Screen だけを映している 1 画面用の機器", "One-screen device(s) playing only this screen"))
             }
             // Same Seat's one-screen devices playing another Screen: press to send that device to this Screen.
@@ -74,9 +77,9 @@ struct ScreensPanel: View {
             ForEach(others, id: \.self) { dev in
                 Button { model.assignScreen(machine: dev, screen: o) } label: {
                     Text(L("← \(dev)", "← \(dev)")).font(.system(size: 10, weight: .bold)).lineLimit(1)
-                        .foregroundColor(Color(nsColor: UIColors.seatEdit))
+                        .foregroundColor(accent)
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color(nsColor: UIColors.seatEdit), lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: 4).stroke(accent, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
@@ -88,7 +91,7 @@ struct ScreensPanel: View {
             Button { model.setOutputFullscreen(o.id, !o.fullscreen) } label: {
                 Image(systemName: o.fullscreen ? "rectangle.inset.filled" : "rectangle")
                     .font(.system(size: 13))
-                    .foregroundColor(o.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                    .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : (o.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary))
             }
             .buttonStyle(.plain)
             .disabled(model.isViewingOtherSeat)
