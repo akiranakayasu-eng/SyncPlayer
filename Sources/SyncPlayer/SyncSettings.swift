@@ -21,9 +21,10 @@ struct SyncSettingsView: View {
                 Text(model.syncEnabled
                      ? (n > 0 ? L("Sync（\(n) 台と通信中）", "Sync (\(n) device(s) in contact)")
                               : L("Sync（待ち受け中。ほかの機器は見えていません）", "Sync (listening. No other device is visible yet)"))
-                     : model.syncWanted ? L("No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)")
+                     : model.syncWanted ? (model.passphraseProblem.map { L("No-Sync（Sync を選んでいますが、合言葉が使えないので何も出していません）\n", "No-Sync (Sync is chosen, but the passphrase cannot be used, so nothing goes on the network)\n") + $0 }
+                                           ?? L("No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)"))
                                         : L("No-Sync（この Mac だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this Mac only; nothing goes on the network)"))
-                    .foregroundColor(model.syncEnabled ? (n > 0 ? .green : .orange) : .secondary)
+                    .foregroundColor(model.syncEnabled ? (n > 0 ? .green : .orange) : (model.syncWanted && model.passphraseProblem != nil ? .red : .secondary))
             }
             if model.syncEnabled {
                 Text(L("同じネットワークに、ブロードキャスト（UDP）と Bonjour（マルチキャスト DNS）で存在を知らせ、ほかの機器の素材取得用に TCP の口を開きます。通信は合言葉で暗号化・認証されますが、機器の存在はネットワーク上の人に分かります。共有ネットワークでは No-Sync にしてください。",

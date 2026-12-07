@@ -24,18 +24,42 @@ enum SyncPassphrase {
         return n.count == 10 && n.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
     }
 
-    static func load() -> String? {
+    enum Loaded { case found(String), notSet, unreadable(OSStatus) }
+
+    /// Why the Keychain gave no passphrase: nothing saved, or saved but not readable (the permission was denied or could not be asked).
+    static func read() -> Loaded {
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]
         var r: CFTypeRef?
-        guard SecItemCopyMatching(q as CFDictionary, &r) == errSecSuccess, let d = r as? Data else { return nil }
-        return String(data: d, encoding: .utf8)
+        let st = SecItemCopyMatching(q as CFDictionary, &r)
+        if st == errSecItemNotFound { return .notSet }
+        guard st == errSecSuccess else { return .unreadable(st) }
+        guard let d = r as? Data, let t = String(data: d, encoding: .utf8) else { return .unreadable(errSecDecode) }
+        return .found(t)
+    }
+
+    static func load() -> String? {
+        if case .found(let t) = read() { return t }
+        return nil
+    }
+
+    /// A short reason for a Keychain error, for the screen and the log.
+    static func reason(_ st: OSStatus) -> String {
+        let msg = (SecCopyErrorMessageString(st, nil) as String?) ?? "OSStatus \(st)"
+        return "\(msg) (\(st))"
     }
 
     @discardableResult static func save(_ pass: String) -> Bool {
         delete()
-        let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                 kSecValueData as String: Data(Sp2.normalize(pass).utf8)]
+        // An access with no trusted-application list: any build of this app on this Mac reads it without asking again.
+        // (The default ties the item to one build's code signature, so every new build asked again, and an unattended
+        // launch could not answer.) The passphrase is a room code, not an account secret.
+        #if os(macOS)
+        var access: SecAccess?
+        if SecAccessCreate("SyncPlayer passphrase" as CFString, nil, &access) == errSecSuccess, let access { q[kSecAttrAccess as String] = access }
+        #endif
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
