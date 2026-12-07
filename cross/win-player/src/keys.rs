@@ -5,11 +5,11 @@ use egui::{RichText, Ui};
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 
-pub struct Group { pub title: &'static str, pub keys: &'static [(&'static str, &'static str, &'static str)] }
+pub struct Group { pub title: &'static str, pub ja: &'static str, pub keys: &'static [(&'static str, &'static str, &'static str)] }
 
 /// (keys, Japanese, English)
 pub const GROUPS: &[Group] = &[
-    Group { title: "Playback", keys: &[
+    Group { title: "Playback", ja: "再生", keys: &[
         ("space", "再生／停止（マスター）", "Play / stop (master)"),
         ("R  ↑", "頭へ", "Go to start"),
         ("↓", "終わりの 3 秒前へ", "3 s before the end"),
@@ -17,7 +17,7 @@ pub const GROUPS: &[Group] = &[
         ("Shift + ← →", "1 秒戻る／進む", "1 s back / forward"),
         ("A", "音を出す／消す", "Sound on / off"),
     ] },
-    Group { title: "Windows and Display", keys: &[
+    Group { title: "Windows and Display", ja: "窓と表示", keys: &[
         ("S", "操作の窓を出す／隠す", "Show / hide the control window"),
         ("Ctrl + 0", "左の欄を隠す／出す", "Hide / show the left column"),
         ("Ctrl + Alt + 0", "右の欄を隠す／出す", "Hide / show the right column"),
@@ -36,21 +36,21 @@ pub const GROUPS: &[Group] = &[
         ("M", "マスター⇔フォロワー", "Master ⇔ follower"),
         ("Q  Ctrl + Q", "終了", "Quit"),
     ] },
-    Group { title: "Screens and Layers", keys: &[
+    Group { title: "Screens and Layers", ja: "Screen とレイヤー", keys: &[
         ("O", "次の Screen", "Next screen"),
         ("L", "次のレイヤー", "Next layer"),
         ("+  −", "大きさ", "Scale"),
         ("[  ]", "回転", "Rotate"),
         ("0", "戻す（編集中はその変形、ほかは位置・大きさ・回転）", "Reset (the warp being edited, else the transform)"),
     ] },
-    Group { title: "Editing Warps", keys: &[
+    Group { title: "Editing Warps", ja: "変形の編集", keys: &[
         ("E", "変形: 素材の中をドラッグで移動、角の外で回転、角の点で四隅、Shift か Alt + 角の点で縦横比を保って全体を拡大縮小（中心から）、Shift で縦横・15°", "Transform: drag inside to move, outside a corner to rotate, a corner point to pin, Shift or Alt + point to scale everything with the aspect kept (about the middle), Shift for axis / 15°"),
         ("W / B", "曲面メッシュ: 点をドラッグ。押した点にハンドルが出て、ハンドルで曲げる。0 で点とハンドルを戻す", "Mesh: drag points; the picked point shows handles to bend the curve; 0 resets points and handles"),
         ("Tab", "次の点", "Next point"),
         ("↑ ↓ ← →", "点を 1 px 動かす", "Move the point 1 px"),
         ("Shift + ↑ ↓ ← →", "点を 10 px 動かす", "Move the point 10 px"),
     ] },
-    Group { title: "Show File", keys: &[
+    Group { title: "Show File", ja: "ショーのファイル", keys: &[
         ("Ctrl + O", "展示のファイルを開く", "Open a show"),
         ("Ctrl + S", "別名で保存", "Save As"),
         ("Ctrl + Shift + E", "素材をまとめる", "Collect Files"),
@@ -59,7 +59,7 @@ pub const GROUPS: &[Group] = &[
         ("Ctrl + ,", "設定（この PC の見た目・言語・確かめの窓）", "Settings (this PC: look, language, questions)"),
         ("Ctrl + /", "このキー一覧", "This key list"),
     ] },
-    Group { title: "Footage and Layers Lists", keys: &[
+    Group { title: "Footage and Layers Lists", ja: "Footage と Layers の一覧", keys: &[
         ("Ctrl + A", "一覧の行を全部選ぶ（Slice の形を最後に押したときはその点を全部）", "Select every row of the list (the Slice outline's points when it was pressed last)"),
         ("Esc", "選択を外す", "Select none"),
         ("Shift / Ctrl + クリック", "範囲 / 1 行ずつ足す・外す", "Range / add or remove one row"),
@@ -71,7 +71,7 @@ pub const GROUPS: &[Group] = &[
         ("Ctrl + V（Footage）", "エクスプローラーでコピーした映像ファイルを読み込む（窓へドラッグしても同じ）", "Add movie files copied in Explorer (or drag them onto the window)"),
         ("Delete", "左の一覧で最後に押した行を消す・外す（確認つき、Ctrl + Z で戻る）", "Delete the row last pressed in the left lists (asked; Ctrl + Z undoes)"),
     ] },
-    Group { title: "While Typing", keys: &[
+    Group { title: "While Typing", ja: "文字を打っているとき", keys: &[
         ("Esc", "入力をやめる", "Leave the field"),
         ("Enter", "決める", "Set"),
     ] },
@@ -79,7 +79,7 @@ pub const GROUPS: &[Group] = &[
 
 /// One line a group, for the Screens.
 pub fn help_text(japanese: bool) -> String {
-    GROUPS.iter().map(|g| format!("[{}] {}", g.title, g.keys.iter().map(|k| format!("{} {}", k.0, if japanese { k.1 } else { k.2 })).collect::<Vec<_>>().join("   ")))
+    GROUPS.iter().map(|g| format!("[{}] {}", if japanese { g.ja } else { g.title }, g.keys.iter().map(|k| format!("{} {}", k.0, if japanese { k.1 } else { k.2 })).collect::<Vec<_>>().join("   ")))
         .collect::<Vec<_>>().join("\n")
 }
 
@@ -90,11 +90,14 @@ pub fn draw(root: &mut Ui, japanese: bool) {
         egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
             for g in GROUPS {
                 ui.add_space(6.0);
-                ui.label(RichText::new(g.title).strong());
+                // the group's name in the window's language (Akira 2026-12-07: titles stayed English in Japanese)
+                ui.label(RichText::new(if japanese { g.ja } else { g.title }).strong());
+                // the words wrap within the window, never cut at its right edge
+                let words = (ui.available_width() - 150.0).max(160.0);
                 egui::Grid::new(g.title).num_columns(2).spacing([16.0, 4.0]).striped(true).min_col_width(130.0).show(ui, |ui| {
                     for k in g.keys {
                         ui.label(RichText::new(k.0).monospace());
-                        ui.label(if japanese { k.1 } else { k.2 });
+                        ui.allocate_ui(egui::vec2(words, 0.0), |ui| { ui.add(egui::Label::new(if japanese { k.1 } else { k.2 }).wrap()); });
                         ui.end_row();
                     }
                 });

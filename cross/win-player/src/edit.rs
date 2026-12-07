@@ -83,7 +83,11 @@ pub fn merge_duplicate_clips_by(doc: &mut Value, key: &dyn Fn(&str) -> String) -
     let follow = |v: &mut Value, key: &str| {
         if let Some(n) = v.get(key).and_then(Value::as_str).and_then(|id| remap.get(id)).cloned() { v[key] = json!(n); }
     };
-    for seat in list_mut(doc, "seats") { follow(seat, "audioClip"); }
+    for seat in list_mut(doc, "seats") {
+        follow(seat, "audioClip");
+        if let Some(rows) = seat.get_mut("sounds").and_then(Value::as_array_mut) { for r in rows.iter_mut() { follow(r, "clip"); } }
+        if seat.get("sounds").is_some() { let list = sounds_of(seat); set_sounds(seat, &list); }   // one row per movie
+    }
     each_layer(doc, |l| follow(l, "clipID"));
     follow(doc, "loopClip");
     true
@@ -362,6 +366,9 @@ pub enum Change {
     /// This seat's sound volume (0...1) and output device (name; None = the system's default).
     AudioVolume { seat: String, volume: f64 },
     AudioDevice { seat: String, device: Option<String> },
+    /// One movie's sound on this seat (Show.swift SeatSound, Mac #402): on/off, volume, output (Some(None) = the
+    /// system's default). Only a movie on the seat's layers has a sound; a row is made when first set.
+    Sound { seat: String, clip: String, on: Option<bool>, volume: Option<f64>, device: Option<Option<String>> },
     /// New movies (paths as they go into the file), into Footage only: no layer is made (Mac #299, Akira 2026-12-06).
     AddClips { paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
@@ -458,7 +465,9 @@ pub fn emptied(doc: &Value, seat: &str, keep_footage: bool) -> Value {
 
 /// Applies one change. Err: it cannot be done (the show is left as it was).
 pub fn apply(doc: &mut Value, c: &Change) -> Result<(), String> {
+    let before: Vec<(String, Vec<String>, Vec<SeatSound>)> = doc["seats"].as_array().map(|a| a.iter().map(|s| (text(s, "id").to_string(), layer_clips(s), sounds_of(s))).collect()).unwrap_or_default();
     apply_change(doc, c)?;
+    sounds_follow_layers(doc, &before);
     // a mesh that follows its Cut's shape is made again when what it follows changed (AppModel.showDidChange)
     crate::meshfit::refresh(doc);
     Ok(())
@@ -842,6 +851,21 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             match device { Some(d) => s["audioDevice"] = json!(d), None => { s.as_object_mut().map(|o| o.remove("audioDevice")); } }
         }
         Change::AudioOn { seat, on } => seat_mut(doc, seat).ok_or_else(gone)?["audioOn"] = json!(on),
+        Change::Sound { seat, clip, on, volume, device } => {
+            let s = seat_mut(doc, seat).ok_or_else(gone)?;
+            if !layer_clips(s).contains(clip) { return Err(gone()); }
+            let mut list = sounds_of(s);
+            let i = match list.iter().position(|r| &r.clip == clip) {
+                Some(i) => i,
+                None => { list.push(SeatSound { clip: clip.clone(), volume: 1.0, device: None, muted: true }); list.len() - 1 }
+            };
+            if let Some(on) = on { list[i].muted = !on; }
+            if let Some(v) = volume { list[i].volume = v.clamp(0.0, 1.0); }
+            if let Some(d) = device { list[i].device = d.clone().filter(|d| !d.is_empty()); }
+            set_sounds(s, &list);
+            // a movie's sound is heard only while the seat's sound is on: switching one on switches it on (Mac #402)
+            if *on == Some(true) { s["audioOn"] = json!(true); }
+        }
         Change::AudioClip { seat, clip } => {
             if !has_clip(doc, clip) { return Err(gone()); }
             seat_mut(doc, seat).ok_or_else(gone)?["audioClip"] = json!(clip);
@@ -1653,8 +1677,149 @@ mod tests {
 }
 
 /// This seat's volume (0...1, default 1) and output device name, as the file has them.
+#[allow(dead_code)] // the single-sound fields; the player now plays seat_sounds
 pub fn seat_audio(doc: &Value, seat: &str) -> (f64, Option<String>) {
     let s = doc["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat));
     (s.and_then(|s| s["audioVolume"].as_f64()).map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
      s.and_then(|s| s["audioDevice"].as_str()).filter(|d| !d.is_empty()).map(String::from))
+}
+
+/// One movie's sound on a seat (Show.swift SeatSound): volume 0...1, output device by name (None = the system's
+/// default), and whether it is muted.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeatSound { pub clip: String, pub volume: f64, pub device: Option<String>, pub muted: bool }
+
+/// The movies on a seat's layers, in order, without repeats (Show.swift layerClipIDs).
+fn layer_clips(seat: &Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for o in seat["outputs"].as_array().into_iter().flatten() {
+        for l in o["layers"].as_array().into_iter().flatten() {
+            let id = text(l, "clipID");
+            if !id.is_empty() && !out.iter().any(|x| x == id) { out.push(id.to_string()); }
+        }
+    }
+    out
+}
+
+/// A seat's sound rows as the file has them (SeatSound.cleaned): one per movie, the first wins. Before a list
+/// was set, the one chosen sound (its movie while a layer shows it, else the first on the layers).
+fn sounds_of(seat: &Value) -> Vec<SeatSound> {
+    match seat["sounds"].as_array() {
+        Some(rows) => {
+            let mut out: Vec<SeatSound> = vec![];
+            for r in rows {
+                let clip = text(r, "clip");
+                if clip.is_empty() || out.iter().any(|x| x.clip == clip) { continue; }
+                out.push(SeatSound { clip: clip.to_string(), volume: r["volume"].as_f64().map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
+                    device: r["device"].as_str().filter(|d| !d.is_empty()).map(String::from), muted: r["muted"].as_bool().unwrap_or(false) });
+            }
+            out
+        }
+        None => {
+            let on = layer_clips(seat);
+            let chosen = seat["audioClip"].as_str().filter(|c| on.iter().any(|x| x == c)).map(String::from).or_else(|| on.first().cloned());
+            chosen.map(|clip| vec![SeatSound { clip, volume: seat["audioVolume"].as_f64().map(|v| v.clamp(0.0, 1.0)).unwrap_or(1.0),
+                device: seat["audioDevice"].as_str().filter(|d| !d.is_empty()).map(String::from), muted: false }]).unwrap_or_default()
+        }
+    }
+}
+
+/// Writes a seat's sound rows; the first is also written to the single-sound fields so older versions play it.
+fn set_sounds(seat: &mut Value, list: &[SeatSound]) {
+    let rows: Vec<Value> = list.iter().map(|r| {
+        let mut v = json!({ "clip": r.clip });
+        if r.volume < 1.0 { v["volume"] = json!(r.volume); }
+        if let Some(d) = &r.device { v["device"] = json!(d); }
+        if r.muted { v["muted"] = json!(true); }
+        v
+    }).collect();
+    seat["sounds"] = json!(rows);
+    let Some(o) = seat.as_object_mut() else { return };
+    match list.first() {
+        Some(r) => {
+            o.insert("audioClip".into(), json!(r.clip));
+            if r.volume < 1.0 { o.insert("audioVolume".into(), json!(r.volume)); } else { o.remove("audioVolume"); }
+            match &r.device { Some(d) => { o.insert("audioDevice".into(), json!(d)); } None => { o.remove("audioDevice"); } }
+        }
+        None => { o.remove("audioClip"); o.remove("audioVolume"); o.remove("audioDevice"); }
+    }
+}
+
+/// Sound only comes from Layers (Akira 2026-12-07): a movie put on a seat's layers gets a sound row, OFF until
+/// switched on, and a movie no layer of the seat shows any more loses its row (Show.swift syncSoundsToLayers).
+/// `before`: each seat's id, layer movies and sounds before the change (an older show's one sound is worked out
+/// from the layers as they were, so taking its movie away does not give another movie's sound instead).
+/// A seat whose layer movies did not change is left alone.
+fn sounds_follow_layers(doc: &mut Value, before: &[(String, Vec<String>, Vec<SeatSound>)]) {
+    for s in list_mut(doc, "seats") {
+        let Some((_, was, old)) = before.iter().find(|(id, _, _)| id == text(s, "id")) else { continue };
+        let now = layer_clips(s);
+        let added: Vec<&String> = now.iter().filter(|c| !was.contains(c)).collect();
+        let gone = was.iter().any(|c| !now.contains(c));
+        if added.is_empty() && !gone { continue; }
+        let mut list = old.clone();
+        list.retain(|r| now.contains(&r.clip));
+        for c in added { if !list.iter().any(|r| &r.clip == c) { list.push(SeatSound { clip: c.clone(), volume: 1.0, device: None, muted: true }); } }
+        set_sounds(s, &list);
+    }
+}
+
+/// The sound rows of a seat, one for each movie on its layers in layer order: a movie without a row is
+/// shown OFF (Show.swift sounds(of:), limited to movies on the seat's layers).
+pub fn seat_sounds(doc: &Value, seat: &str) -> Vec<SeatSound> {
+    let Some(s) = doc["seats"].as_array().and_then(|a| a.iter().find(|s| text(s, "name") == seat)) else { return vec![] };
+    let have = sounds_of(s);
+    layer_clips(s).into_iter().map(|clip| have.iter().find(|r| r.clip == clip).cloned()
+        .unwrap_or(SeatSound { clip, volume: 1.0, device: None, muted: true })).collect()
+}
+
+#[cfg(test)]
+mod sound_tests {
+    use super::*;
+
+    fn show() -> Value {
+        json!({ "clips": [ { "id": "c1", "path": "a.mov" }, { "id": "c2", "path": "b.mov" }, { "id": "c3", "path": "c.mov" } ],
+                "seats": [ { "id": "s1", "name": "A", "audioClip": "c1", "audioVolume": 0.5,
+                             "outputs": [ { "id": "o1", "name": "Screen 1", "layers": [ { "id": "l1", "clipID": "c1" } ] } ] },
+                           { "id": "s2", "name": "B", "outputs": [ { "id": "o2", "name": "Screen 1", "layers": [ { "id": "l9", "clipID": "c3" } ] } ] } ] })
+    }
+
+    #[test]
+    fn sounds_follow_the_layers_and_a_new_one_starts_off() {
+        let mut d = show();
+        // an older show: its one chosen sound is the one row, ON
+        assert_eq!(seat_sounds(&d, "A"), vec![SeatSound { clip: "c1".into(), volume: 0.5, device: None, muted: false }]);
+        // a layer of another movie: its sound appears, OFF; the old sound keeps its volume
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c2".into(), id: "l2".into() }).unwrap();
+        let rows = seat_sounds(&d, "A");
+        assert_eq!(rows.iter().map(|r| (r.clip.as_str(), r.muted)).collect::<Vec<_>>(), vec![("c1", false), ("c2", true)]);
+        assert_eq!(rows[0].volume, 0.5);
+        assert_eq!(d["seats"][1].get("sounds"), None, "another seat is not touched");
+        // a second layer of the same movie shares the one sound
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c2".into(), id: "l3".into() }).unwrap();
+        assert_eq!(seat_sounds(&d, "A").len(), 2);
+        // the last layer of a movie removed: its sound goes
+        apply(&mut d, &Change::RemoveLayer { layer: "l1".into() }).unwrap();
+        assert_eq!(seat_sounds(&d, "A").iter().map(|r| r.clip.as_str()).collect::<Vec<_>>(), vec!["c2"]);
+        // older versions still read the first row
+        assert_eq!(d["seats"][0]["audioClip"], "c2");
+    }
+
+    #[test]
+    fn a_sound_is_switched_set_and_turns_the_seat_on() {
+        let mut d = show();
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c2".into(), id: "l2".into() }).unwrap();
+        let set = |d: &mut Value, on, volume, device| apply(d, &Change::Sound { seat: "A".into(), clip: "c2".into(), on, volume, device });
+        set(&mut d, Some(true), None, None).unwrap();
+        assert_eq!(d["seats"][0]["audioOn"], true, "a movie's sound on switches the seat's sound on");
+        set(&mut d, None, Some(0.25), Some(Some("HDMI".into()))).unwrap();
+        let r = &seat_sounds(&d, "A")[1];
+        assert_eq!((r.muted, r.volume, r.device.as_deref()), (false, 0.25, Some("HDMI")));
+        set(&mut d, None, None, Some(None)).unwrap();
+        assert_eq!(seat_sounds(&d, "A")[1].device, None);
+        set(&mut d, Some(false), None, None).unwrap();
+        assert!(seat_sounds(&d, "A")[1].muted);
+        // a movie on no layer of the seat has no sound
+        assert!(apply(&mut d, &Change::Sound { seat: "A".into(), clip: "c3".into(), on: Some(true), volume: None, device: None }).is_err());
+    }
 }
