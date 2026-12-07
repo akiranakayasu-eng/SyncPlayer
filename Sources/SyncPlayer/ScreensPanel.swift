@@ -3,26 +3,24 @@ import AppKit
 
 /// The Screens list (the outputs of this Seat), its Display and Full Screen: one of the tabs under
 /// Preview with Seat Map and Debug (Akira 2026-12-04; it was in the left column).
-/// The full-screen switch: arrows pointing out = it is not full screen (press to go), pointing in = it is (press to leave).
-/// A filled chip when on, an outline when off, half when only some of the screens are on (the header's all-screens one).
+/// The full-screen switch, one colour always (a colour change read as "follower" in orange; Akira 2026-12-07): the picture's
+/// size and direction tell the state. Off = large arrows pointing out (press to enlarge), on = small arrows pointing in
+/// (press to shrink back), some (the header's all-screens one) = in between.
 struct FullscreenButton: View {
     enum State { case off, some, on }
     let state: State
-    /// On the selected (filled) row the colours flip to the row's text colour.
+    /// On the selected (filled) row the colour is the row's text colour.
     let onRow: Bool
     let help: String
     let action: () -> Void
     var body: some View {
-        let fill = Color(nsColor: onRow ? UIColors.selectText : UIColors.seatEdit)
-        let glyph = Color(nsColor: onRow ? UIColors.select : UIColors.seatEditText)
-        let line = onRow ? Color(nsColor: UIColors.selectText) : Color.secondary
+        let c = onRow ? Color(nsColor: UIColors.selectText) : Color.primary.opacity(0.75)
         Button(action: action) {
             Image(systemName: state == .on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(state == .off ? line : glyph)
-                .frame(width: 26, height: 20)
-                .background(RoundedRectangle(cornerRadius: 5).fill(state == .on ? fill : (state == .some ? fill.opacity(0.55) : Color.clear)))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(state == .off ? line : fill, lineWidth: 1))
+                .font(.system(size: state == .off ? 12 : (state == .some ? 10 : 8), weight: .bold))
+                .foregroundColor(c)
+                .frame(width: 24, height: 20)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(c.opacity(0.7), lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -131,9 +129,10 @@ struct ScreensPanel: View {
                     Text("Display \(o.screen + 1)").font(.caption).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
                 }
-                .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : .secondary)
+                .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : Color.primary.opacity(0.75))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            // .button + .plain keeps the label's own colour (a borderless Menu tinted it green: unreadable on the green row).
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .disabled(model.isViewingOtherSeat)
             .help((o.screen < model.screenNames.count ? model.screenNames[o.screen] + "\n" : "") + L("押すと、この Screen を出す Display を選ぶ", "Press to choose the display this screen plays on"))
             // Full Screen per Screen, in its own row (F key = the selected Screen).
