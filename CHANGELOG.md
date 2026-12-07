@@ -6,14 +6,21 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
+### v0.5.3 (2026-12-07)
+
+- **Passphrase unreadable no longer drops to No-Sync silently (Mac, #367):** when the Keychain will not give the passphrase back, Sync Settings and the log say why, and the passphrase is saved again in a way that does not raise the permission prompt on each new version. **Each Mac must re-enter the passphrase once** (Sync Settings ▸ "Enter a passphrase…"); after that no more Keychain prompts across versions. 合言葉をキーチェーンから読めないとき、黙って No-Sync に落とさず理由を画面とログに出す。各 Mac で 1 回だけ「合言葉を入れる…」で入れ直す（以降、版が変わっても許可の確認は出ない）。
+- **Drag Footage onto the preview to add a Layer (Mac, #361):** a Footage movie dropped on the preview's picture becomes a new Layer. Footage をプレビューへドラッグしてレイヤー追加。
+- **Delete removes the Layer chosen in the preview (Mac, #366):** with a confirmation. プレビューで選んだレイヤーを Delete で消す（確認つき）。
+- **Duration column right-aligned (#363)** and **play-row icons centred, measured (#359).** Duration 列を右そろえ、再生ボタンの図を中心に。
+- **Windows: drop a movie on the preview (as Mac #361):** a Footage movie dragged onto the preview's picture becomes a new layer of the shown Screen, starting where it was let go; picked movies all come. Windows 版も Footage の映像をプレビューに落とすと、落とした位置に新しいレイヤー。
+- **Windows: dark menu bar:** in the dark look the menu bar and the menus it opens are dark too (the bar drawn by SyncPlayer, the menus by Windows' dark app mode), and follow a change of look at once. Windows 版のメニューバーと開いたメニューもダークで暗く。
+- **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
+
 ### v0.5.2 (2026-12-07)
 
 - **Seat Map in No-Sync (Mac):** this Mac's row no longer shows a crown or "Master" in No-Sync; the Role cell reads No-Sync. No-Sync のとき、Seat Map に王冠と「Master」を出さず、役は「No-Sync」と出す。
 - **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master green, follower its seat's colour, orange by default) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
-- **Windows: drop a movie on the preview (as Mac #361):** a Footage movie dragged onto the preview's picture becomes a new layer of the shown Screen, starting where it was let go; picked movies all come. Windows 版も Footage の映像をプレビューに落とすと、落とした位置に新しいレイヤー。
-- **Windows: dark menu bar:** in the dark look the menu bar and the menus it opens are dark too (the bar drawn by SyncPlayer, the menus by Windows' dark app mode), and follow a change of look at once. Windows 版のメニューバーと開いたメニューもダークで暗く。
-- **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
 - **Windows: Sync state counts the devices seen:** Sync Settings no longer says "connected" when no other device is seen; it gives the count and one line on what Sync sends on the network. Windows 版の Sync の状態を、見えている台数とネットワークに出すものの説明に。
 - **Windows: Master / Follower is a pull-down:** in Sync the top bar's role is a pull-down in the role's colour (green master, the seat's colour on a follower) with black words, as the Mac's. Windows 版の役の切り替えを、役の色のプルダウンに。
 - **Windows: the version is in the header:** the control window's top bar (right end) and title show the version and commit, e.g. 0.4.1 (9beba6c). Windows 版も上のバーの右端とタイトルに版とコミット番号を出す。
@@ -157,6 +164,10 @@ For exhibitions with many Macs.
 ## 未公開
 
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## v0.5.3（2026-12-07）
+
+- **合言葉が読めないとき**（Mac）: 理由を画面とログに出し、許可を出し直さない保存にする。**各 Mac で 1 回だけ**「Sync 設定 ▸ 合言葉を入れる…」で入れ直す。**Footage をプレビューへドラッグでレイヤー追加**、**Delete で選んだレイヤーを消す（確認つき）**、Duration 右そろえ、再生ボタンの図の中心合わせ。Windows 0.4.2: 同じドロップ・Delete・右そろえ・ダークメニュー・図の中心合わせ。詳しい項目は上の English の v0.5.3 を参照。
 
 ## v0.5.2（2026-12-07）
 
