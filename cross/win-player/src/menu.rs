@@ -78,12 +78,14 @@ pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
     ];
     let edit = vec![
         cmd(l(p, "元に戻す(&U)", "&Undo"), "Ctrl+Z", true, Cmd::Act(Action::Undo(false))),
-        cmd(l(p, "やり直し(&R)", "&Redo"), "Ctrl+Shift+Z", true, Cmd::Act(Action::Undo(true))),
+        cmd(l(p, "やり直し(&R)", "&Redo"), "Ctrl+Y", true, Cmd::Act(Action::Undo(true))),
         Item::Sep,
-        cmd(l(p, "コピー(&C)（Layers で選んだレイヤー）", "&Copy (layers picked in Layers)"), "Ctrl+C", true, Cmd::Act(Action::CopyLayers(false))),
-        cmd(l(p, "貼り付け(&P)（複製）", "&Paste (duplicate)"), "Ctrl+V", true, Cmd::Act(Action::CopyLayers(true))),
+        cmd(l(p, "コピー(&C)", "&Copy"), "Ctrl+C", true, Cmd::Act(Action::CopyLayers(false))),
+        cmd(l(p, "貼り付け(&P)", "&Paste"), "Ctrl+V", true, Cmd::Act(Action::CopyLayers(true))),
+        cmd(l(p, "複製(&D)", "&Duplicate"), "Ctrl+D", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Duplicate))),
         Item::Sep,
-        cmd(l(p, "すべて選択(&A)（Slice の形の点）", "Select &All (Slice outline points)"), "Ctrl+A", true, Cmd::Act(Action::SelectAll)),
+        cmd(l(p, "すべて選択(&A)", "Select &All"), "Ctrl+A", true, Cmd::Act(Action::SelectAll)),
+        cmd(l(p, "選択を解除(&N)", "Select &None"), "Esc", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Clear))),
     ];
     let view = vec![
         check(l(p, "左の欄(&L)", "&Left Column"), !p.hide_left, Cmd::ToggleLeft),

@@ -17,6 +17,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
 - **Windows: Delete in the preview:** a layer chosen in the preview is deleted with Delete, asked first by default ("Don't ask again" and the Confirmations setting as for the Layers list; Ctrl+Z brings it back). Windows 版も Preview で選んだレイヤーを Delete で消せる（既定で確認）。
 - **Windows: Duration right-aligned (as Mac #363):** the Duration heading and values end at the row's margin. Windows 版の Duration 列を右そろえに。
+- **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 
 ### v0.5.2 (2026-12-07)
 

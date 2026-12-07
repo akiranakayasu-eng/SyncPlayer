@@ -37,6 +37,7 @@ mod passphrase;
 mod menu;
 mod winmenu;
 mod clip;
+mod clipfiles;
 mod collect;
 mod cols;
 mod control;
@@ -363,6 +364,8 @@ struct App {
     want_keys: bool,
     /// File ▸ Quit: asked like the window's close button (needs the event loop).
     want_quit: bool,
+    /// Files dragged from Explorer onto the control window, added to Footage together.
+    dropped_files: Vec<std::path::PathBuf>,
     /// The seat's Screens, the chosen one, their windows, and the connected displays.
     screens: Vec<screens::Screen>,
     selected: String,
@@ -694,7 +697,7 @@ impl App {
         });
         let mut app = App {
             audio, audio_saved, sound,
-            path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, want_quit: false, checks: None, awake: false,
+            path, seats, outputs, clip_views, control: None, seat_map: None, map_edit: Default::default(), want_seat_map: false, collect_window: None, want_collect: false, collecting: Default::default(), settings_window: None, want_settings: false, opens_at_login: settings::opens_at_login(), autoplay_at: None, exhibit_taken_over: false, quit: false, prefs: { let mut p = control::load_prefs(); if args.dark { p.theme = 2; } p }, picking: None, store: store::Store::new(doc.clone()), doc, notice: None, shown: None, ctrl: false, alt: false, show_ident: false, show_labels: false, show_help: false, ident_seen: false, keys_window: None, want_keys: false, want_quit: false, dropped_files: Vec::new(), checks: None, awake: false,
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
@@ -1307,6 +1310,7 @@ impl ApplicationHandler for App {
         if self.want_settings { self.show_settings(el); }
         if self.want_keys { self.show_keys(el); }
         if self.want_quit { self.want_quit = false; self.request_quit(el); }
+        if !self.dropped_files.is_empty() { let files = clipfiles::only_files(std::mem::take(&mut self.dropped_files)); if !files.is_empty() { self.take_movies(files, None); } }
         if let Some(c) = &mut self.keys_window { c.due(Instant::now()); }
         if let Some(c) = &mut self.settings_window { c.due(Instant::now()); }
         if self.quit { el.exit(); }
@@ -1327,6 +1331,13 @@ impl App {
         (self.shift, self.ctrl, self.alt) = (m.shift_key(), m.control_key(), m.alt_key());
     }
 
+    /// Ctrl+V and Edit ▸ Paste: movie files copied in Explorer go into Footage (Footage pressed last, or no list;
+    /// Mac #371); else the copied layers (or Footage's copied movies) go into Layers.
+    pub(crate) fn paste(&mut self) {
+        let files = if self.control.as_ref().is_some_and(|c| c.pastes_files()) { clipfiles::only_files(clipfiles::copied_files()) } else { vec![] };
+        if !files.is_empty() { self.take_movies(files, None) } else if let Some(c) = &mut self.control { c.copy_layers(true); }
+    }
+
     /// Something over the Screens or the preview was switched.
     fn redraw_all(&mut self) { self.dirty = true; self.overlay_dirty = true; self.next_status = 0.0; }
 
@@ -1343,7 +1354,11 @@ impl App {
                 "a" if !repeat => if let Some(c) = &mut self.control { c.select_all(); },
                 // not while a name is typed: the key handler is not reached then (`typing`)
                 "c" if !repeat => if let Some(c) = &mut self.control { c.copy_layers(false); },
-                "v" if !repeat => if let Some(c) = &mut self.control { c.copy_layers(true); },
+                // Ctrl+V: movie files copied in Explorer go into Footage (Footage pressed last, or no list; Mac #371);
+                // else the copied layers (or Footage's copied movies) go into Layers
+                "v" if !repeat => self.paste(),
+                "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
+                "y" => self.undo(true),
                 "m" if !repeat && self.shift => self.want_seat_map = true,
                 "e" if !repeat && self.shift => self.want_collect = true,
                 "," if !repeat => self.want_settings = true,
@@ -1454,15 +1469,28 @@ impl App {
                 for a in actions { self.apply(a); }
             }
             WindowEvent::ModifiersChanged(m) => self.take_modifiers(m.state()),
+            // Movie files dragged from Explorer onto the window go into Footage (all of one drag together).
+            WindowEvent::DroppedFile(path) => self.dropped_files.push(path),
             WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed && !typing => {
                 // Delete and Backspace take the row pressed last, only typed in this window.
                 if matches!(event.logical_key, Key::Named(NamedKey::Delete) | Key::Named(NamedKey::Backspace)) && !self.ctrl {
                     if !event.repeat { if let Some(c) = &mut self.control { c.delete_row(); } }
                     return;
                 }
-                // After a layer or footage row was pressed, ↑ ↓ move through that list.
+                // After a layer or footage row was pressed, ↑ ↓ move through that list (Shift: the picked range grows).
                 let by = match &event.logical_key { Key::Named(NamedKey::ArrowUp) => -1, Key::Named(NamedKey::ArrowDown) => 1, _ => 0 };
+                if by != 0 && !self.ctrl && self.shift && self.control.as_mut().map(|c| c.list_key(panels::ListCmd::Extend(by))).unwrap_or(false) { return; }
                 if by != 0 && !self.ctrl && self.control.as_mut().map(|c| c.list_arrow(by)).unwrap_or(false) { return; }
+                // The list's other keys (Akira 2026-12-07, Mac #371): Esc chooses nothing (corner or mesh editing ends
+                // first, as before), Home / End, F2 / Enter names the chosen layer.
+                let cmd = match &event.logical_key {
+                    Key::Named(NamedKey::Escape) if self.edit_mode == handles::Mode::None => Some(panels::ListCmd::Clear),
+                    Key::Named(NamedKey::Home) => Some(panels::ListCmd::Edge { last: false, shift: self.shift }),
+                    Key::Named(NamedKey::End) => Some(panels::ListCmd::Edge { last: true, shift: self.shift }),
+                    Key::Named(NamedKey::F2) | Key::Named(NamedKey::Enter) if !event.repeat => Some(panels::ListCmd::Rename),
+                    _ => None,
+                };
+                if let Some(cmd) = cmd.filter(|_| !self.ctrl) { if self.control.as_mut().map(|c| c.list_key(cmd)).unwrap_or(false) { return; } }
                 self.key(el, &event.logical_key, event.repeat)
             }
             _ => {}

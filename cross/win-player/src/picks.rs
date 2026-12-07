@@ -39,6 +39,38 @@ impl Picked {
     }
 }
 
+impl Picked {
+    /// The far end of the picked rows from `focus` (Shift+↑ ↓ moves it): `focus` itself when one row is chosen.
+    fn far_end<'a>(&self, focus: &'a str, order: &'a [String]) -> &'a str {
+        let at = |id: &str| order.iter().position(|o| o == id);
+        let (Some(f), true) = (at(focus), !self.picks.is_empty()) else { return focus };
+        let lit: Vec<usize> = order.iter().enumerate().filter(|(_, o)| self.picks.contains(*o)).map(|(i, _)| i).collect();
+        let (lo, hi) = (*lit.first().unwrap_or(&f), *lit.last().unwrap_or(&f));
+        if hi > f { &order[hi] } else if lo < f { &order[lo] } else { focus }
+    }
+
+    /// Shift+↑ ↓ (Mac `extendRows`): the picked range grows or shrinks by `by` rows from the chosen one.
+    pub fn extend(&self, focus: Option<&str>, order: &[String], by: i32) -> Option<Picked> {
+        let focus = focus.filter(|f| order.iter().any(|o| o == f))?;
+        let end = self.far_end(focus, order);
+        let i = order.iter().position(|o| o == end)? as i32;
+        let j = (i + by).clamp(0, order.len() as i32 - 1) as usize;
+        Some(self.click(&order[j], Some(focus), order, false, true))
+    }
+
+    /// Home / End (Shift: the range from the chosen row to the first / last).
+    pub fn edge(&self, focus: Option<&str>, order: &[String], last: bool, shift: bool) -> Option<Picked> {
+        let to = if last { order.last() } else { order.first() }?;
+        Some(self.click(to, focus.filter(|f| order.iter().any(|o| o == f)), order, false, shift))
+    }
+
+    /// Ctrl+A (Mac `selectAllRows`): every row, the chosen one kept (else the first).
+    pub fn all(focus: Option<&str>, order: &[String]) -> Picked {
+        let f = focus.filter(|f| order.iter().any(|o| o == f)).map(String::from).or_else(|| order.first().cloned());
+        Picked { focus: f, picks: if order.len() > 1 { order.iter().cloned().collect() } else { HashSet::new() } }
+    }
+}
+
 /// The row `by` rows below (or above) `from`, stopping at the ends; None: nothing to move to.
 pub fn step(order: &[String], from: Option<&str>, by: i32) -> Option<String> {
     let i = order.iter().position(|o| Some(o.as_str()) == from)?;
@@ -71,6 +103,30 @@ mod tests {
         assert_eq!((p.focus.as_deref(), p.picks.clone()), (Some("a"), set(&["a", "c"])));
         assert!(p.lit("c", Some("a")) && !p.lit("b", Some("a")));
         assert_eq!((p.target("c", &o), p.target("b", &o)), (vec!["a".to_string(), "c".into()], vec!["b".to_string()]));
+    }
+
+    #[test]
+    fn shift_arrows_home_end_and_select_all_pick_as_in_a_list() {
+        let o = rows();
+        // Shift+↓ twice from b: b..d; Shift+↑ once: b..c; three more ↑: a..b (b stays chosen)
+        let p = Picked::default().extend(Some("b"), &o, 1).unwrap();
+        let p = p.extend(Some("b"), &o, 1).unwrap();
+        assert_eq!((p.focus.as_deref(), p.picks.clone()), (Some("b"), set(&["b", "c", "d"])));
+        let p = p.extend(Some("b"), &o, -1).unwrap();
+        assert_eq!(p.picks, set(&["b", "c"]));
+        let p = p.extend(Some("b"), &o, -1).unwrap().extend(Some("b"), &o, -1).unwrap();
+        assert_eq!((p.focus.as_deref(), p.picks.clone()), (Some("b"), set(&["a", "b"])));
+        // nothing chosen: nothing to extend
+        assert!(Picked::default().extend(None, &o, 1).is_none());
+        // Home / End move the choice; with Shift they pick to the end
+        assert_eq!(Picked::default().edge(Some("b"), &o, true, false).unwrap().focus.as_deref(), Some("d"));
+        let p = Picked::default().edge(Some("c"), &o, false, true).unwrap();
+        assert_eq!((p.focus.as_deref(), p.picks.clone()), (Some("c"), set(&["a", "b", "c"])));
+        // Ctrl+A: all rows, the chosen one kept
+        let p = Picked::all(Some("c"), &o);
+        assert_eq!((p.focus.as_deref(), p.picks.len()), (Some("c"), 4));
+        assert_eq!(Picked::all(None, &o).focus.as_deref(), Some("a"));
+        assert_eq!(Picked::all(None, &o[..1]).picks.len(), 0);
     }
 
     #[test]
