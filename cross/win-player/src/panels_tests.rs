@@ -2663,13 +2663,48 @@ fn the_top_bar_cuts_no_words() {
     assert!(!u.find_all("Sync Settings").is_empty());
 }
 
-/// Mac #399: the "Current / Loop" caption is centred over the two time fields (the "/" between them).
+/// Mac (Akira 2026-12-07): no "Current / Loop" caption over the two times; they are drawn larger (17 pt).
 #[test]
-fn the_time_caption_is_centred_over_the_fields() {
+fn the_two_times_have_no_caption_and_are_large() {
     let u = Ui2::new();
-    let cap = u.find("Current / Loop");
-    let slash = u.find_all("/").into_iter().filter(|p| p.y > cap.y && p.y < cap.y + 30.0).min_by(|a, b| (a.x - cap.x).abs().total_cmp(&(b.x - cap.x).abs())).expect("the / between the fields");
-    assert!((cap.x - slash.x).abs() < 8.0, "caption {cap:?}, fields' middle {slash:?}");
+    assert!(u.find_all("Current / Loop").is_empty() && u.find_all("位置 / ループ").is_empty(), "no caption");
+    fn walk(s: &Shape, out: &mut Vec<f32>) {
+        match s {
+            Shape::Text(t) if t.galley.text().contains(':') => out.extend(t.galley.job.sections.iter().map(|x| x.format.font_id.size)),
+            Shape::Vec(v) => for s in v { walk(s, out) },
+            _ => {}
+        }
+    }
+    let mut sizes = vec![];
+    for c in &u.shapes { walk(&c.shape, &mut sizes); }
+    assert!(sizes.iter().any(|s| (*s - 17.0).abs() < 0.01), "{sizes:?}");
+}
+
+/// Mac (Akira 2026-12-07): the preview grid's spacing is a pulldown of set steps, not typed.
+#[test]
+fn the_grid_spacing_is_chosen_from_a_pulldown() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    u.prefs.preview_grid = true;
+    u.time_passes();
+    let menu = u.find(&format!("10%  {I_CARET_DOWN}"));
+    u.click(menu);
+    u.frame(vec![]);
+    for s in ["2%", "5%", "12.5%", "20%", "25%", "50%"] { assert_eq!(u.find_all(s).len(), 1, "{s}"); }
+    let pick = u.find("25%");
+    u.click(pick);
+    assert_eq!(u.prefs.grid_percent, 25.0);
+}
+
+/// Mac (Akira 2026-12-07): the Audio tab opens with a band for the whole seat's sound over the movies' rows.
+#[test]
+fn the_audio_tab_has_a_band_for_the_whole_sound() {
+    let mut u = Ui2::new();
+    u.prefs.bottom_tab = 3;
+    u.time_passes();
+    let band = u.find("Whole (all of this seat's Screens)");
+    assert!(u.find_all("bravo.mp4").iter().any(|p| p.y > band.y + 10.0), "the rows under the band");
+    assert!(u.find_all("Audio").len() >= 2, "the tab's name and the band's title");
 }
 
 /// Mac #379: the transform frame's points: a corner scales about the opposite one, an edge stretches, Ctrl pins,
