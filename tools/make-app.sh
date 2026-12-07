@@ -28,6 +28,12 @@ if [ -d "$ICONSET" ] && command -v iconutil >/dev/null; then
   mkdir -p "$APP/Contents/Resources"
   iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 fi
+# Practice show movies (Runway, 4 s): Practice.makeShow copies runway01-04 from here.
+SAMPLES="$(dirname "$0")/../samples"
+if ls "$SAMPLES"/runway*.mp4 >/dev/null 2>&1; then
+  mkdir -p "$APP/Contents/Resources/practice"
+  cp "$SAMPLES"/runway*.mp4 "$APP/Contents/Resources/practice/"
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
