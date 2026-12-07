@@ -643,7 +643,6 @@ const I_CHECK: &str = "\u{e182}";
 const I_CARET_RIGHT: &str = "\u{e13a}";
 const I_FILM: &str = "\u{e792}";
 const I_MONITOR: &str = "\u{e32e}";
-const I_GRID: &str = "\u{e464}";
 const I_SIDEBAR: &str = "\u{ec24}";
 const I_RIGHT_HALF: &str = "\u{e462}";
 const I_BOTTOM: &str = "\u{eb16}";
@@ -1695,7 +1694,7 @@ fn run_menu(ui: &mut Ui, c: crate::menu::Cmd, first: bool, v: &View, p: &mut Pre
         Cmd::ToggleLeft => if first { p.hide_left = !p.hide_left },
         Cmd::ToggleRight => if first { p.hide_right = !p.hide_right },
         Cmd::ToggleStatus => if first { p.hide_status = !p.hide_status },
-        Cmd::SelectScreen(id) => if v.shown().map(|o| &o.id) != Some(&id) { e.layer = None; out.push(Action::SelectScreen(id)); },
+        Cmd::SelectScreen(id) => if v.shown().map(|o| &o.id) != Some(&id) { e.deselect(); out.push(Action::SelectScreen(id)); },
         Cmd::Gather(d, words) => {
             for o in v.outputs.iter().filter(|o| o.display as u64 != d) { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: d })); }
             out.push(Action::Notify(words));
@@ -2376,17 +2375,26 @@ fn seat_back(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mu
 fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let chosen = v.shown().map(|o| o.id.clone());
     let other = v.view_seat.is_some();
+    // a display's name, also for the one set while it is not connected
+    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
         let mut typed = None;
         let mut full_at = egui::Rect::NOTHING;
+        let mut disp_at = egui::Rect::NOTHING;
         let r = row(ui, t, here, |ui| {
             ui.label(icon(I_MONITOR, 14.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // its own full-screen button at the row's end (Mac #381; F still switches the chosen one)
                 if !other { full_at = full_mark(ui, t, if o.full { 2 } else { 0 }).rect.expand(3.0); }
-                ui.add(egui::Label::new(RichText::new(format!("Display {}", o.display + 1)).small()).selectable(false));
+                // and the display it is on, a pulldown left of it (Mac #412); another seat's rows only show it
+                let words = if other { format!("Display {}", o.display + 1) } else { format!("{}  {I_CARET_DOWN}", name(o.display)) };
+                // its place only: the pulldown itself is put over it after the row, so the row does not take its presses
+                let ink = if other { None } else { Some(Color32::TRANSPARENT) };
+                let mut text = RichText::new(words).small();
+                if let Some(c) = ink { text = text.color(c); }
+                disp_at = ui.add(egui::Label::new(text).truncate().selectable(false)).rect;
                 ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if renaming { typed = name_field(ui, e, &o.name); }
                     else { ui.add(egui::Label::new(format!("{}  {}", k + 1, o.name)).truncate().selectable(false)); }
@@ -2396,12 +2404,34 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if let Some(name) = typed {
             if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
         }
-        let on_full = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| full_at.contains(at));
+        let at = r.interact_pointer_pos().or_else(|| r.hover_pos());
+        let on_full = at.is_some_and(|at| full_at.contains(at));
+        if !other {
+            // the pulldown over the row's label: put after the row, so the press is its own (Mac #412)
+            // a child that takes no room in the list: the row has kept the place
+            let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(disp_at.expand2(egui::vec2(6.0, 2.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            let ink = here.then_some(t.select_text);
+            { let ui = &mut menu;
+                ui.spacing_mut().button_padding = egui::vec2(0.0, 0.0);
+                ui.visuals_mut().button_frame = false;
+                ui.visuals_mut().override_text_color = ink;
+                ui.menu_button(RichText::new(format!("{}  {I_CARET_DOWN}", name(o.display))).small(), |ui| {
+                    // the connected ones, and the one set even when it is not there
+                    for i in 0..v.displays.len().max(o.display + 1) {
+                        if ui.selectable_label(i == o.display, name(i)).clicked() {
+                            if i != o.display { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
+                            ui.close();
+                        }
+                    }
+                }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
+            }
+        }
         if r.clicked() && on_full { out.push(Action::ScreenFull(o.id.clone(), !o.full)); continue; }
-        let r = if on_full { r.on_hover_text(if o.full { l(p, "全画面を戻す（F）", "Leave Full Screen (F)") } else { l(p, "この Screen を全画面にする（F）", "Make this screen full screen (F)") }) } else { r };
+        let r = if on_full { r.on_hover_text(if o.full { l(p, "この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)") } else { l(p, "押すと、この Screen を選んだ Display いっぱいに全画面表示する（F）", "Press to show this screen full screen on its display (F)") }) } else { r };
         if r.clicked() || r.secondary_clicked() { e.last_list = None; }
         if (r.clicked() || r.secondary_clicked()) && !here {
-            e.layer = None;
+            // another Screen: no Layer is chosen there, also on coming back (Mac #412)
+            e.deselect();
             out.push(Action::SelectScreen(o.id.clone()));
         }
         if other { continue; }
@@ -2439,9 +2469,10 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
         });
     }
-    // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173). Seats are switched
-    // only in the Seat Map (its pencils); here the seat shown is named, with the way to the Seat Map (Mac #381).
-    if other { ui.horizontal_wrapped(|ui| { seat_title(ui, v, p, t, out); seat_back(ui, v, p, t, e, out); }); return; }
+    // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173).
+    // The heading holds only the all-screens switch (Mac #412): no seat name or Seat Map button here; another seat
+    // is reached by the Seat Map's pencils, and left by the way back.
+    if other { ui.horizontal_wrapped(|ui| seat_back(ui, v, p, t, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
@@ -2460,69 +2491,45 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             ui.add_space(4.0);
             let n = v.outputs.iter().filter(|o| o.full).count();
             let state = if n == v.outputs.len() { 2 } else if n > 0 { 1 } else { 0 };
-            if full_mark(ui, t, state).on_hover_text(l(p, "すべての Screen を全画面に / 戻す（一部だけ全画面のときは半分塗り）。同じディスプレイの Screen は最後の 1 つだけが全画面になる",
-                "All screens full screen / back (half filled when only some are). Of screens on one display only the last becomes full screen")).clicked() {
+            let tip = if state == 2 { l(p, "すべての Screen が全画面。押すと全部やめる", "All screens are full screen. Press to leave full screen on all") }
+                else { l(p, "押すと、すべての Screen を全画面にする（一部だけ全画面のときも全部にする）。同じ Display の Screen は最後の 1 つだけが全画面になる", "Press to make all screens full screen (also when only some are). Of screens on one display only the last becomes full screen") };
+            if full_mark(ui, t, state).on_hover_text(tip).clicked() {
                 out.push(Action::SetAllFull(state != 2));
             }
         }
-        ui.add_space(8.0);
-        seat_title(ui, v, p, t, out);
-    });
-    let Some(o) = v.shown() else { return };
-    // the chosen Screen's settings, one titled row each (Mac #381)
-    let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
-    egui::Frame::new().fill(t.header).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
-        egui::Grid::new("screen props").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
-            let title = |ui: &mut Ui, words: &str| { ui.add_sized([66.0, 18.0], egui::Label::new(RichText::new(words).small().strong().color(weak(ui))).selectable(false)); };
-            title(ui, "Name");
-            let r = ui.add(egui::Label::new(&o.name).truncate().sense(egui::Sense::click()).selectable(false)).on_hover_text(l(p, "ダブルクリックで名前を変える", "Double-click to rename"));
-            if r.double_clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); }
-            ui.end_row();
-            title(ui, "Display");
-            ui.menu_button(format!("{}  {I_CARET_DOWN}", name(o.display)), |ui| {
-                // the connected ones, and the one set even when it is not there
-                for i in 0..v.displays.len().max(o.display + 1) {
-                    if ui.selectable_label(i == o.display, name(i)).clicked() && i != o.display {
-                        out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 }));
-                        ui.close();
-                    }
-                }
-            }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
-            ui.end_row();
-            title(ui, "Fullscreen");
-            if full_mark(ui, t, if o.full { 2 } else { 0 }).on_hover_text(l(p, "このディスプレイいっぱいに出す（F）。1 つのディスプレイに全画面は 1 つ", "Fill this display (F); one full screen to a display")).clicked() {
-                out.push(Action::SetFull(!o.full));
-            }
-            ui.end_row();
-        });
     });
 }
 
-/// A small screen-shaped mark that is pressed: empty (0), half filled (1, only some), filled (2) in the seat colour.
+/// The full-screen switch (Mac #412 FullscreenButton): arrows pointing out in an outlined box = not full screen (press
+/// to go), arrows pointing in on a filled box = full screen now (press to leave), a half-strong fill = only some of
+/// the screens are (the title's all-screens one). On a chosen (filled) row the colours turn to the row's text
+/// colour, or they would melt into the same green.
 fn full_mark(ui: &mut Ui, t: &Theme, state: u8) -> egui::Response {
-    let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 16.0), egui::Sense::click());
-    let ink = if state > 0 { t.seat_edit } else if r.hovered() { t.text } else { weak(ui) };
-    let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 11.0));
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(26.0, 20.0), egui::Sense::click());
+    let on_row = ui.visuals().override_text_color;
+    let fill = on_row.unwrap_or(t.seat_edit);
+    let glyph = if on_row.is_some() { t.select } else { t.seat_edit_text };
+    let line = on_row.unwrap_or_else(|| if r.hovered() { t.text } else { weak(ui) });
     let painter = ui.painter();
-    if r.hovered() { painter.rect_filled(rect.expand(1.0), 3.0, t.header); }
     match state {
-        2 => { painter.rect_filled(frame, 2.0, ink); }
-        1 => { painter.rect_filled(egui::Rect::from_min_max(frame.min, egui::pos2(frame.center().x, frame.max.y)), 2.0, ink); }
+        2 => { painter.rect_filled(rect, 5.0, fill); }
+        1 => { painter.rect_filled(rect, 5.0, fill.gamma_multiply(0.55)); }
         _ => {}
     }
-    painter.rect_stroke(frame, 2.0, egui::Stroke::new(1.4, ink), egui::StrokeKind::Inside);
-    r
-}
-
-/// The seat whose Screens are shown, by name only, and a button to the Seat Map, where seats are switched (Mac #381).
-fn seat_title(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
-    if v.seat_rows.len() < 2 { return; }
-    let own = v.seats.get(v.seat_index).cloned().unwrap_or_default();
-    let now = v.view_seat.as_ref().map(|s| s.1.clone()).unwrap_or(own);
-    ui.add(egui::Label::new(RichText::new(format!("Seat {now}")).size(t.body + 1.5).strong().color(t.seat_edit)).selectable(false));
-    if ui.add(egui::Button::new(icon(I_GRID, 13.0)).min_size(egui::vec2(24.0, 20.0))).on_hover_text(l(p, "Seat Map を開く（Seat の切り替えはここで）", "Open the Seat Map (switch seats there)")).clicked() {
-        out.push(Action::SeatMap);
+    painter.rect_stroke(rect, 5.0, egui::Stroke::new(1.0, if state == 0 { line } else { fill }), egui::StrokeKind::Inside);
+    // two diagonal arrows, out to the corners or in to the middle
+    let ink = egui::Stroke::new(1.6, if state == 0 { line } else { glyph });
+    let c = rect.center();
+    for s in [-1.0f32, 1.0] {
+        let (far, near) = (c + egui::vec2(4.5, 4.5) * s, c + egui::vec2(1.2, 1.2) * s);
+        let (from, tip) = if state == 2 { (far, near) } else { (near, far) };
+        painter.line_segment([from, tip], ink);
+        // the head: two short strokes back from the tip along the axes
+        let back = if state == 2 { s } else { -s };
+        painter.line_segment([tip, tip + egui::vec2(3.0 * back, 0.0)], ink);
+        painter.line_segment([tip, tip + egui::vec2(0.0, 3.0 * back)], ink);
     }
+    r
 }
 
 /// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).

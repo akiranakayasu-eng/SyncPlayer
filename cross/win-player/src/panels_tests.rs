@@ -296,17 +296,18 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert!(edits(&u.take()).is_empty(), "it asks first");
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
-    // the chosen Screen's Fullscreen row (Mac #381): its mark is the last one down
-    let full = *full_marks(&u).last().expect("the Fullscreen row");
-    assert!((full.y - below(&u, "Fullscreen").y).abs() < 6.0);
+    // no details pane under the list any more (Mac #412): the row's own mark and Display pulldown
+    assert!(u.find_all("Fullscreen").is_empty(), "no Name/Display/Fullscreen pane (\"Name\" is also a list column)");
+    let full = full_marks(&u)[0];
     u.click(full);
-    assert_eq!(u.take(), vec![Action::SetFull(true)]);
-    u.view.screen = 1;
+    assert_eq!(u.take(), vec![Action::ScreenFull("o1".into(), true)]);
     u.time_passes();
-    let chooser = below(&u, &format!("Display 2 (1280×720)  {I_CARET_DOWN}"));
+    // the rows' pulldowns sit at their right end, past where below() looks
+    let chooser = u.find_all(&format!("Display 2 (1280×720)  {I_CARET_DOWN}")).into_iter().find(|p| p.y > 450.0).expect("Wall's Display pulldown");
     u.click(chooser);
+    assert!(u.take().is_empty(), "the pulldown opens; the row is not chosen by it");
     u.frame(vec![]);
-    let first = u.find("Display 1 (1920×1080)");
+    let first = u.find_all("Display 1 (1920×1080)").into_iter().find(|p| p.y > chooser.y + 4.0).expect("the menu under the pulldown");
     u.click(first);
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
 }
@@ -2531,11 +2532,11 @@ fn footage_rows_take_the_keys_and_paste_into_layers_as_new_layers() {
     assert!(matches!(done.as_slice(), [Change::AddLayers { layers, .. }] if layers.len() == 2), "{done:?}");
 }
 
-/// The screen-shaped full-screen marks under the preview, top first (rows, the title's switch, the Fullscreen row).
+/// The screen-shaped full-screen marks under the preview, top first (the rows', then the heading's switch).
 fn full_marks(u: &Ui2) -> Vec<Pos2> {
     fn walk(s: &Shape, out: &mut Vec<Pos2>) {
         match s {
-            Shape::Rect(r) if (r.rect.width() - 16.0).abs() < 0.1 && (r.rect.height() - 11.0).abs() < 0.1 && r.stroke.width > 1.0 => out.push(r.rect.center()),
+            Shape::Rect(r) if (r.rect.width() - 26.0).abs() < 0.1 && (r.rect.height() - 20.0).abs() < 0.1 && r.corner_radius.nw == 5 && r.stroke.width >= 1.0 => out.push(r.rect.center()),
             Shape::Vec(v) => for s in v { walk(s, out) },
             _ => {}
         }
@@ -2557,14 +2558,14 @@ fn one_switch_makes_every_screen_full_screen() {
     (u.height, u.prefs.status_height) = (900.0, 420);
     u.ctx.memory_mut(|m| *m = Default::default());   // the panel takes the new height
     u.time_passes();
-    assert_eq!(full_marks(&u).len(), 2, "one Screen: its row and its Fullscreen row, no switch");
+    assert_eq!(full_marks(&u).len(), 1, "one Screen: its row's mark, no switch");
     assert!(u.find_all("Full Screen (F)").is_empty() && u.find_all("All Screens Full Screen").is_empty(), "no checkboxes");
     let mut two = u.view.outputs[0].clone();
     (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, false);
     u.view.outputs.push(two);
     u.time_passes();
     let marks = full_marks(&u);
-    assert_eq!(marks.len(), 4, "{marks:?}");
+    assert_eq!(marks.len(), 3, "{marks:?}");
     // a row's own mark: that Screen only, the row is not chosen
     u.click(marks[1]);
     assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
@@ -2582,16 +2583,31 @@ fn one_switch_makes_every_screen_full_screen() {
     assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
 }
 
-/// Mac #381: the Screens title names the seat shown, with no menu: seats are switched in the Seat Map's pencils.
+/// Mac #412: the Screens heading holds only the all-screens switch: no seat name, no Seat Map button (seats are
+/// reached by the Seat Map's pencils).
 #[test]
-fn seats_are_switched_in_the_seat_map_only() {
+fn the_screens_heading_has_no_seat_name_or_seat_map_button() {
     let mut u = Ui2::new();
     u.time_passes();
-    below(&u, "Seat B");
-    assert!(u.find_all(&format!("Seat B  {I_CARET_DOWN}")).is_empty(), "no seat menu in Screens");
-    let map = u.find_all("\u{e464}").into_iter().find(|p| p.x > 250.0 && p.x < 900.0 && p.y > 450.0).expect("the Seat Map button");
-    u.click(map);
-    assert_eq!(u.take(), vec![Action::SeatMap]);
+    assert!(u.find_all("Seat B").into_iter().all(|p| p.y < 450.0), "no seat name in Screens");
+    assert!(u.find_all("\u{e464}").into_iter().all(|p| !(p.x > 250.0 && p.x < 900.0 && p.y > 450.0)), "no Seat Map button in Screens");
+}
+
+/// Mac #412: choosing another Screen leaves no Layer chosen, also on coming back.
+#[test]
+fn another_screen_leaves_no_layer_chosen() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display) = ("o2".into(), "Wall".into(), 1);
+    u.view.outputs.push(two);
+    u.time_passes();
+    u.edit.layer = Some("1".into());
+    let wall = below(&u, "2  Wall");
+    u.click(wall);
+    assert!(u.take().contains(&Action::SelectScreen("o2".into())));
+    assert!(u.edit.layer.as_deref().is_none_or(str::is_empty), "no Layer chosen on the other Screen");
 }
 
 /// Mac #166: a drag down the eye column gives every row it passes the first row's new state; the rows do not move.
@@ -2794,4 +2810,30 @@ fn the_audio_rows_name_the_screens_using_them() {
     u.time_passes();
     assert_eq!(u.find_all("Screen 1・2").len(), 1, "the movie on both Screens");
     assert!(u.find_all("Screen 1").iter().filter(|p| p.y > 450.0).count() >= 2, "the movies on Screen 1 only");
+}
+
+/// Mac #412: on the chosen (green) Screens row a full-screen mark that is on keeps the row's text colour, so it does
+/// not vanish into the row's fill; the row's Display label stays too.
+#[test]
+fn a_full_mark_shows_on_the_chosen_row() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    u.view.outputs[0].full = true;
+    u.time_passes();
+    fn walk(s: &Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+        match s {
+            Shape::Rect(r) => out.push((r.rect, r.fill)),
+            Shape::Vec(v) => for s in v { walk(s, out) },
+            _ => {}
+        }
+    }
+    let mut rects = vec![];
+    for c in &u.shapes { walk(&c.shape, &mut rects); }
+    let mark = full_marks(&u)[0];
+    let filled = rects.iter().find(|(r, f)| (r.width() - 26.0).abs() < 0.1 && (r.height() - 20.0).abs() < 0.1 && r.center().distance(mark) < 1.0 && *f != egui::Color32::TRANSPARENT)
+        .expect("the mark is filled");
+    let row = rects.iter().filter(|(r, f)| r.contains(mark) && r.width() > 100.0 && *f != egui::Color32::TRANSPARENT).min_by(|a, b| a.0.area().total_cmp(&b.0.area())).expect("the chosen row's fill");
+    assert_ne!(filled.1, row.1, "the filled mark differs from the row it sits on");
+    assert!(!u.find_all(&format!("Display 1 (1920×1080)  {I_CARET_DOWN}")).is_empty(), "the row's Display pulldown");
 }
