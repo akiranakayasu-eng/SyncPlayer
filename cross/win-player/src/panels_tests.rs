@@ -1558,8 +1558,20 @@ fn the_list_and_table_columns_are_dragged() {
     u.height = 1600.0;
     u.frame(vec![]);
     u.frame(vec![]);
-    let gap = u.ctx.global_style().spacing.item_spacing.x;
-    let grip = |u: &Ui2| egui::pos2(u.left_of("Duration") - gap - 4.0, u.find("Duration").y);
+    // the column's line: the short upright line nearest left of the (right-aligned) "Duration" heading
+    let grip = |u: &Ui2| {
+        let head = u.find("Duration");
+        fn walk(s: &Shape, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::LineSegment { points: [a, b], .. } if (a.x - b.x).abs() < 0.1 && (a.y - b.y).abs() > 6.0 => out.push(pos2(a.x, (a.y + b.y) / 2.0)),
+                Shape::Vec(v) => for s in v { walk(s, out) },
+                _ => {}
+            }
+        }
+        let mut lines = vec![];
+        for c in &u.shapes { walk(&c.shape, &mut lines); }
+        lines.into_iter().filter(|p| (p.y - head.y).abs() < 8.0 && p.x < head.x).max_by(|a, b| a.x.total_cmp(&b.x)).expect("the Duration column's line")
+    };
     let from = grip(&u);
     u.drag(from, from - egui::vec2(30.0, 0.0));
     let wide = u.prefs.duration_col;
