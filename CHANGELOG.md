@@ -6,16 +6,11 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### v0.5.2 (2026-12-07)
 
 - **Seat Map in No-Sync (Mac):** this Mac's row no longer shows a crown or "Master" in No-Sync; the Role cell reads No-Sync. No-Sync のとき、Seat Map に王冠と「Master」を出さず、役は「No-Sync」と出す。
-
-### v0.5.1 (2026-12-07)
-
 - **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master green, follower its seat's colour, orange by default) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
-- **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
-- **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。
 - **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
 - **Windows: Sync state counts the devices seen:** Sync Settings no longer says "connected" when no other device is seen; it gives the count and one line on what Sync sends on the network. Windows 版の Sync の状態を、見えている台数とネットワークに出すものの説明に。
 - **Windows: Master / Follower is a pull-down:** in Sync the top bar's role is a pull-down in the role's colour (green master, the seat's colour on a follower) with black words, as the Mac's. Windows 版の役の切り替えを、役の色のプルダウンに。
@@ -25,6 +20,11 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: tabs look as the Mac's:** the chosen tab is a rounded green (master) or seat-coloured (follower) box, the others plain words; the bottom Screens / Seat Map / Debug tabs are as wide as their words. Windows 版のタブを Mac と同じ見た目に。
 - **Windows: theme colour by role (as Mac #334):** a follower's chosen rows, tabs and switches are its seat's colour (After Effects labels, default Orange); the master is green (Akira 2026-12-07). Pick a seat's colour in Seat Map (the dot before its name, or right-click ▸ Seat Colour) on the master. Windows 版はマスターが緑、フォロワーは Seat の色（標準は橙）。
 - **Windows: No-Sync instead of a master switch that cannot be turned off:** in No-Sync the top bar says No-Sync (its tip says why; a click opens Sync Settings). No-Sync のときは上のバーに「No-Sync」と出す。
+
+### v0.5.1 (2026-12-07)
+
+- **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
+- **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。
 
 ### v0.5.0 (2026-12-06)
 
@@ -155,6 +155,10 @@ For exhibitions with many Macs.
 ## 未公開
 
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## v0.5.2（2026-12-07）
+
+- **色の反転（マスター緑・フォロワーは Seat の色、既定は橙）**、**マスター／フォロワーのプルダウン**、**ヘッダーに版とコミットを常時表示**、Seat Map の選択帯と機器の点を役に合わせる、No-Sync のとき Seat Map に王冠と Master を出さない（Mac）。Windows 0.4.1 も同じ見た目。詳しい項目は上の English の v0.5.2 を参照。
 
 ## v0.5.1（2026-12-07）
 
