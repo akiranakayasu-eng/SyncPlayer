@@ -8,6 +8,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
+
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
 ### Unreleased (footage preview)
@@ -180,6 +182,10 @@ For exhibitions with many Macs.
 
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（再生位置の見出し）
+
+- **再生位置:** 時間の欄の上の「位置 / ループ」の見出しを、欄（時刻 / ループの長さ）の真上の中心にそろえた（左にずれていた）。
 
 ## 未リリース（素材のプレビュー）
 

@@ -637,16 +637,16 @@ struct TopBar: View {
                 .opacity(status.isMaster ? 1 : 0.35)
                 .help(status.isMaster ? "" : L("再生と位置はマスターの Mac で操作する", "Playback is controlled on the master Mac"))
 
-                VStack(alignment: .leading, spacing: 0) {
-                // Small captions over the two times, like Premiere's current time / duration.
                 HStack(spacing: 0) {
-                    Text(L("位置", "Current")).frame(width: 56, alignment: .trailing)
+                // Small captions over the two times, like Premiere's current time / duration. The caption is
+                // centred over the three items "time / loop" (Akira 2026-12-07: it sat to one side).
+                CaptionedGroup(caption: HStack(spacing: 0) {
+                    Text(L("位置", "Current"))
                     Text(" / ")
                     Text(L("ループ", "Loop") + (model.show.loopClip.map { " = " + model.clipName($0) } ?? ""))
                         .lineLimit(1).truncationMode(.middle)
-                        .frame(maxWidth: 140, alignment: .leading)   // a long name doesn't squeeze the bar (check 67 L5)
-                }
-                .font(.system(size: 9)).foregroundColor(.secondary)
+                        .frame(maxWidth: 140)   // a long name doesn't squeeze the bar (check 67 L5)
+                }.font(.system(size: 9)).foregroundColor(.secondary)) {
                 HStack(spacing: 0) {
                     if editingTime {
                         TextField("", text: $timeText)
@@ -716,6 +716,8 @@ struct TopBar: View {
                                             }))
                             .help(status.isMaster ? L("ループの長さ。押すと打てる（200 で 2 秒、1:30 で 1 分 30 秒。0 でいちばん長い映像の長さ）。全部の Mac がこの長さで頭へ戻る", "Loop length. Click to type (200 = 2 s, 1:30 = 1 min 30 s, 0 = longest clip). All Macs go back to the start at this length") : L("ループの長さ（マスターの Mac で変える）", "Loop length (changed on the master)"))
                     }
+                }
+                }
                     // What the loop length follows, switched in one place (Akira 2026-11-26: "ループ時間を
                     // 特定のレイヤーかフッテージに合わせられるように。UI は単純で切り替えられるように").
                     if status.isMaster {
@@ -740,7 +742,6 @@ struct TopBar: View {
                             .padding(.leading, 2)
                             .help(L("ループの長さを合わせる映像を選ぶ（数字を打つかドラッグすると、その長さに戻る）", "Choose the clip the loop length follows (typing or dragging the time sets a length instead)"))
                     }
-                }
                 }
                 .frame(minWidth: 120)
                 Slider(value: Binding(get: { dragging ? value : min(status.position, max(0.1, status.duration)) },
@@ -2322,6 +2323,19 @@ func cursorAfterDrag() {
 }
 
 /// A faint line between sections and property groups, like After Effects' Effect Controls (Akira 2026-11-26).
+/// A row of items with a small caption centred over it. The caption adds no width of its own (it may be wider
+/// than the items and overhangs both sides evenly), so the centres stay equal (checked by a test).
+struct CaptionedGroup<Caption: View, Content: View>: View {
+    let caption: Caption
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        VStack(alignment: .center, spacing: 0) {
+            caption.fixedSize().frame(width: 0)
+            content()
+        }
+    }
+}
+
 struct ThinLine: View {
     var body: some View {
         Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1).opacity(0.7)
