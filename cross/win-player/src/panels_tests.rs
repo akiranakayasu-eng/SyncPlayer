@@ -269,6 +269,7 @@ fn loop_together_and_the_loop_menu() {
 #[test]
 fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
     let mut two = u.view.outputs[0].clone();
     (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, true);
     two.layers.truncate(1);
@@ -2497,6 +2498,8 @@ fn full_marks(u: &Ui2) -> Vec<Pos2> {
 #[test]
 fn one_switch_makes_every_screen_full_screen() {
     let mut u = Ui2::new();
+    // room for the rows, the title and the chosen Screen's settings
+    (u.height, u.prefs.status_height) = (900.0, 420);
     u.time_passes();
     assert_eq!(full_marks(&u).len(), 2, "one Screen: its row and its Fullscreen row, no switch");
     assert!(u.find_all("Full Screen (F)").is_empty() && u.find_all("All Screens Full Screen").is_empty(), "no checkboxes");
@@ -2597,7 +2600,10 @@ fn the_top_bar_cuts_no_words() {
     assert!(u.uncut(&crate::version_label()), "the version is whole");
     assert!(!u.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text().contains(long) && t.galley.text() != long)));
     // No-Sync is a button that opens Sync Settings
+    u.width = 1360.0;
+    u.time_passes();
     let no_sync = u.find("No-Sync");
     u.click(no_sync);
+    u.time_passes();
     assert!(!u.find_all("Sync Settings").is_empty());
 }

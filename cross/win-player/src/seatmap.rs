@@ -413,7 +413,8 @@ fn card(ui: &mut Ui, v: &MapView, t: &Theme, p: &Prefs, e: &mut Edit, out: &mut 
             ui.horizontal(|ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     ui.menu_button(glyph(I_MORE, 13.0), |ui| seat_menu(ui, v, p, e, out, seat));
-                    show_button(ui, v, out, seat);
+                    // a narrow card keeps its name: the pencil is then in the ⋯ and right-click menus
+                    if width >= 220.0 { show_button(ui, v, out, seat); }
                     if ui.add_enabled(v.is_master && v.seats.len() > 1, egui::Button::new(glyph(I_TRASH, 13.0)).frame(false)).clicked() {
                         crate::seats::ask_delete(p, e, out, &seat.name, &seat.id);
                     }
