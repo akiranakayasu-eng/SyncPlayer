@@ -1298,7 +1298,7 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
             ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
                 "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
             ui.add_space(4.0);
-            if pick == p.sync {
+            if pick == v.sync_live {
                 ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
             } else if !armed {
                 if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
@@ -1323,9 +1323,10 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     }
 }
 
-/// Opens the Sync Settings window.
-fn open_sync_window(ui: &Ui, p: &Prefs) {
-    ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
+/// Opens the Sync Settings window. The switch starts where Sync is now (a launch with --sync on is Sync even when the kept choice is No-Sync;
+/// NAKA-MOUSE 2026-12-07 showed "Sync" above a switch on No-Sync).
+fn open_sync_window(ui: &Ui, v: &View) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, v.sync_live, false)));
 }
 
 /// Carries out an item chosen in the menu bar (menu.rs), with the same confirmations as the buttons.
@@ -1336,7 +1337,7 @@ fn run_menu(ui: &mut Ui, c: crate::menu::Cmd, first: bool, v: &View, p: &mut Pre
         Cmd::NewShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::new_show(p)) },
         Cmd::ClearShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::clear_show(p)) },
         // these change the window itself: once
-        Cmd::SyncWindow => if first { open_sync_window(ui, p) },
+        Cmd::SyncWindow => if first { open_sync_window(ui, v) },
         Cmd::ToggleLeft => if first { p.hide_left = !p.hide_left },
         Cmd::ToggleRight => if first { p.hide_right = !p.hide_right },
         Cmd::ToggleStatus => if first { p.hide_status = !p.hide_status },
@@ -1372,8 +1373,6 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             panel_toggle(ui, &mut p.hide_status, icon(I_BOTTOM, 16.0), &words[1]);
             panel_toggle(ui, &mut p.hide_left, icon(I_SIDEBAR, 16.0), &words[2]);
             ui.separator();
-            audio_controls(ui, v, p, t, out);
-            ui.separator();
             // RoleSwitch (ControlView.swift:206): one fixed word, amber when on. In No-Sync this PC plays alone, always
             // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
             // OFF にできない" when NAKA-MOUSE had no passphrase yet). The switch shows only in Sync (as Mac #344).
@@ -1387,7 +1386,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                     l(p, "No-Sync: この PC だけで再生しています（マスター・フォロワーはありません）。Sync ▸ Sync 設定… で変えられます",
                         "No-Sync: this PC plays alone (no master or follower). Change it in Sync ▸ Sync Settings…")
                 };
-                if ui.add(egui::Label::new(RichText::new("No-Sync").strong()).sense(egui::Sense::click())).on_hover_text(tip).clicked() { open_sync_window(ui, p); }
+                if ui.add(egui::Label::new(RichText::new("No-Sync").strong()).sense(egui::Sense::click())).on_hover_text(tip).clicked() { open_sync_window(ui, v); }
             }
             // StatusBadge (ControlView.swift:276), filling what is left.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -1428,40 +1427,55 @@ fn recent_items(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     }
 }
 
-/// The speaker button and the sound's source (ControlView.swift :364). Laid out right to left.
-fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
-    // Output device (the list is read when the menu opens), then volume. Right to left.
-    ui.add_enabled_ui(v.audio_on, |ui| {
-        let cur = v.audio_device.clone().unwrap_or_else(|| l(p, "システムの出力", "System output").to_string());
-        egui::ComboBox::from_id_salt("audio device").width(110.0).truncate().selected_text(cur).show_ui(ui, |ui| {
-            if ui.selectable_label(v.audio_device.is_none(), l(p, "システムの出力", "System output")).clicked() && v.audio_device.is_some() { out.push(Action::SetAudioDevice(None)); }
-            for n in crate::audio::output_names() {
-                if ui.selectable_label(v.audio_device.as_deref() == Some(n.as_str()), &n).clicked() && v.audio_device.as_deref() != Some(n.as_str()) { out.push(Action::SetAudioDevice(Some(n))); }
-            }
-        }).response.on_hover_text(l(p, "音の出力先（スピーカー・HDMI・Bluetooth など）", "Sound output (speakers, HDMI, Bluetooth...)"));
-        let mut vol = v.audio_volume as f32;
-        if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "音量（この Seat）", "Volume (this seat)")).changed() { out.push(Action::SetAudioVolume(vol as f64)); }
-    });
-    let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
-    ui.add_enabled_ui(v.audio_on, |ui| {
-        // the same caret as the other menus
-        let caret = |ui: &Ui, rect: egui::Rect, w: &egui::style::WidgetVisuals, _open: bool| {
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, I_CARET_DOWN, egui::FontId::new(12.0, egui::FontFamily::Name(ICONS.into())), w.fg_stroke.color);
-        };
+/// The Audio tab under the preview (Akira 2026-12-07, as the Mac's Audio tab): sound on this PC, the clip it comes
+/// from, the volume and the output, each on its own row across the tab's width, so the names are seen whole.
+fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let wide = (ui.available_width() - 110.0).max(200.0);
+    egui::Grid::new("audio tab").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+        ui.label(RichText::new(l(p, "音", "Sound")).color(weak(ui)));
+        ui.horizontal(|ui| {
+            let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
+            let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
+                else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
+            if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
+            ui.label(if v.audio_on { l(p, "この PC で音を出す", "Sound on for this PC") } else { l(p, "この PC では音を出さない", "No sound on this PC") });
+        });
+        ui.end_row();
         // only the movies on this seat's layers (Mac #206)
+        ui.label(RichText::new(l(p, "映像", "Clip")).color(weak(ui)));
+        let now = v.clips.iter().find(|c| c.id == v.audio_clip).map(|c| c.name.as_str()).unwrap_or("-");
         let mut on_layers: Vec<&str> = vec![];
         for l in v.outputs.iter().flat_map(|o| o.layers.iter()) { if !on_layers.contains(&l.clip_id.as_str()) { on_layers.push(&l.clip_id); } }
-        egui::ComboBox::from_id_salt("audio source").width(110.0).truncate().icon(caret).selected_text(now).show_ui(ui, |ui| {
-            for c in v.clips.iter().filter(|c| on_layers.contains(&c.id.as_str())) {
-                if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
-            }
-        }).response.on_hover_text(l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)"));
+        ui.add_enabled_ui(v.audio_on, |ui| {
+            egui::ComboBox::from_id_salt("audio source").width(wide).selected_text(now).show_ui(ui, |ui| {
+                // whole names in the list, never cut short (Akira 2026-12-07 "runway04_m…", Mac #395)
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                for c in v.clips.iter().filter(|c| on_layers.contains(&c.id.as_str())) {
+                    if ui.selectable_label(c.id == v.audio_clip, &c.name).clicked() && c.id != v.audio_clip { out.push(Action::SetAudioClip(c.id.clone())); }
+                }
+            }).response.on_hover_text(format!("{now}\n{}", l(p, "音声のもと: どの映像の音をこの PC から出すか（音を出しているときだけ選べる）", "Audio source: which clip's sound this PC plays (when sound is on)")));
+        });
+        ui.end_row();
+        ui.label(RichText::new(l(p, "音量", "Volume")).color(weak(ui)));
+        ui.add_enabled_ui(v.audio_on, |ui| {
+            let mut vol = v.audio_volume as f32;
+            ui.spacing_mut().slider_width = wide;
+            if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "音量（この Seat）", "Volume (this seat)")).changed() { out.push(Action::SetAudioVolume(vol as f64)); }
+        });
+        ui.end_row();
+        ui.label(RichText::new(l(p, "出力先", "Output")).color(weak(ui)));
+        ui.add_enabled_ui(v.audio_on, |ui| {
+            let cur = v.audio_device.clone().unwrap_or_else(|| l(p, "システムの出力", "System output").to_string());
+            egui::ComboBox::from_id_salt("audio device").width(wide).selected_text(cur).show_ui(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                if ui.selectable_label(v.audio_device.is_none(), l(p, "システムの出力", "System output")).clicked() && v.audio_device.is_some() { out.push(Action::SetAudioDevice(None)); }
+                for n in crate::audio::output_names() {
+                    if ui.selectable_label(v.audio_device.as_deref() == Some(n.as_str()), &n).clicked() && v.audio_device.as_deref() != Some(n.as_str()) { out.push(Action::SetAudioDevice(Some(n))); }
+                }
+            }).response.on_hover_text(l(p, "音の出力先（スピーカー・HDMI・Bluetooth など）", "Sound output (speakers, HDMI, Bluetooth...)"));
+        });
+        ui.end_row();
     });
-    ui.label(RichText::new(l(p, "音声", "Audio")).small().strong().color(weak(ui)));
-    let glyph = if v.audio_on { icon(I_SPEAKER, 16.0).color(t.text) } else { icon(I_MUTE, 16.0).color(weak(ui)) };
-    let tip = if v.audio_on { l(p, "この PC で音を出している（A キーで消す）", "Sound on for this PC (A to mute)") }
-        else { l(p, "この PC では音を出さない（A キーで出す）", "Sound off for this PC (A to turn on)") };
-    if ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(20.0, 20.0))).on_hover_text(tip).clicked() { out.push(Action::SetAudio(!v.audio_on)); }
 }
 
 /// An on/off switch like macOS's.
@@ -1652,7 +1666,14 @@ fn tab_order(saved: &str, key: &str, n: usize) -> Vec<usize> {
     if let Some(s) = saved.split(';').find_map(|s| s.strip_prefix(head.as_str())) {
         for k in s.split(',').filter_map(|x| x.parse::<usize>().ok()) { if k < n && !o.contains(&k) { o.push(k); } }
     }
+    let had_audio = o.contains(&3);
     for k in 0..n { if !o.contains(&k) { o.push(k); } }
+    // the bottom tabs' Audio (index 3, added 2026-12-07) goes in just before Debug (2) when the kept order lacks it
+    if key == "bottom" && n == 4 && !had_audio {
+        o.retain(|&k| k != 3);
+        let at = o.iter().position(|&k| k == 2).unwrap_or(o.len());
+        o.insert(at, 3);
+    }
     o
 }
 
@@ -2827,8 +2848,12 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 /// Under the preview: Screens, the Seat Map and Debug (the status per clip) as tabs of one place,
 /// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
 fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug"], &[], false);
+    // Audio is the fourth name (index 3) so a kept order still reads; it is shown before Debug (Mac: Screens / Seat Map / Audio / Debug)
+    // narrow: the four names share the width (cut with …) rather than pushing the panel wider than it is
+    let narrow = ui.available_width() < 330.0;
+    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug", "Audio"], &[], narrow);
     match p.bottom_tab {
+        3 => { egui::ScrollArea::vertical().id_salt("bottom audio").auto_shrink(false).show(ui, |ui| audio_tab(ui, v, p, t, out)); }
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
         1 => if let Some(map) = &v.map {
             let mut list = p.seat_list;
@@ -3202,7 +3227,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect at once.
         ui.horizontal(|ui| {
             ui.label(format!("{}: {}", l(p, "同期", "Sync"), sync_state(v, p, crate::passphrase::exists())));
-            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
+            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, v); }
         });
         note(ui, l(p, "変えるのは、メニューバーの Sync ▸ Sync 設定…（ここのボタンも同じ窓を開く）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
             "To change it: menu bar ▸ Sync ▸ Sync Settings… (this button opens the same window). In No-Sync this PC sends and hears nothing on the network and plays alone (default)."));

@@ -1759,6 +1759,12 @@ extension View {
     }
 }
 
+/// The full warning behind the short line in Settings ▸ Control (shown as a tooltip).
+private var controlFullNote: String {
+    L("入れると、ここで選んだ範囲の機器から、鍵を使って再生・停止・位置・役・音・レイヤーの表示と不透明度・N/I/G の表示・同じフォルダのショーを開く、ができるようになります。「ほかの Mac からも」は、インターネットにつながない展示用のネットワーク（有線ルーターか Wi‑Fi ルーター）でだけ入れてください。通信は暗号化されないので、同じネットワークの人には鍵が見えることがあります。大学や会場の共有 Wi‑Fi では入れないでください。消す・終了・設定を変える命令はありません。",
+      "When on, devices in the range you choose can, with the key, play, stop, move, switch the role and sound, show or hide layers and set their opacity, toggle N/I/G, and open a show from the same folder. Use \"Also other Macs\" only on a closed exhibition network (a wired or Wi‑Fi router not connected to the internet). Traffic is not encrypted, so others on the same network may see the key. Do not turn it on over a shared campus or venue Wi‑Fi. There are no commands to delete, quit or change settings.")
+}
+
 /// Settings ▸ the command port (Akira 2026-11-26: off by default, turned on here, with the risk written out).
 extension SettingsView {
     @ViewBuilder var controlSection: some View {
@@ -1770,10 +1776,11 @@ extension SettingsView {
                 set: { UserDefaults.standard.set($0, forKey: AppModel.controlModeKey); model.applyControlPort() }))
             .disabled(model.opts.control != nil)
             .help(model.opts.control != nil ? L("起動のときの --control で決めているので、ここでは変えられない", "Set by --control at launch") : "")
-            Text(L("入れると、ここで選んだ範囲の機器から、鍵を使って再生・停止・位置・役・音・レイヤーの表示と不透明度・N/I/G の表示・同じフォルダのショーを開く、ができるようになります。「ほかの Mac からも」は、インターネットにつながない展示用のネットワーク（有線ルーターか Wi‑Fi ルーター）でだけ入れてください。通信は暗号化されないので、同じネットワークの人には鍵が見えることがあります。大学や会場の共有 Wi‑Fi では入れないでください。消す・終了・設定を変える命令はありません。",
-                   "When on, devices in the range you choose can, with the key, play, stop, move, switch the role and sound, show or hide layers and set their opacity, toggle N/I/G, and open a show from the same folder. Use \"Also other Macs\" only on a closed exhibition network (a wired or Wi‑Fi router not connected to the internet). Traffic is not encrypted, so others on the same network may see the key. Do not turn it on over a shared campus or venue Wi‑Fi. There are no commands to delete, quit or change settings."))
+            Text(L("再生・停止・位置・役・音・レイヤー表示などを、鍵つきでほかのソフトから操作できる。「ほかの Mac からも」は、ネットにつながない展示用ネットワークだけで。通信は暗号化されません。",
+                   "Other software can play, stop, move, switch role and sound, and show layers, with the key. Use \"Also other Macs\" only on a closed exhibition network. Traffic is not encrypted."))
                 .font(.caption).foregroundColor(model.controlMode == .lan ? .orange : .secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .help(controlFullNote)
             if model.controlMode != .off {
                 HStack {
                     Text(L("鍵", "Key"))
@@ -2788,36 +2795,86 @@ extension Text {
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @State private var portText = ""
-    var body: some View {
-        Form {
-            Section("Appearance") {
-                Text(L("操作の窓の色", "Appearance"))
-                BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
-                            selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }))
-                Text("Language / 言語")
-                BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
-                            selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }))
+    @State private var pane: Pane = .appearance
+    /// The window is fixed at 700 × 440 (landscape, a sidebar on the left like macOS Settings); a long pane scrolls inside it.
+    static let size = CGSize(width: 700, height: 440)
+
+    enum Pane: String, CaseIterable, Identifiable {
+        case appearance = "Appearance", playing = "Playing", confirmations = "Confirmations", control = "Control", sync = "Sync"
+        var id: String { rawValue }
+        var icon: String {
+            switch self {
+            case .appearance: return "paintbrush"
+            case .playing: return "play.rectangle"
+            case .confirmations: return "checkmark.shield"
+            case .control: return "antenna.radiowaves.left.and.right"
+            case .sync: return "arrow.triangle.2.circlepath"
             }
-            Section("While Playing") {
-                Picker(L("操作の窓を休ませる", "Rest the control window"), selection: Binding(get: { model.restAfter }, set: { model.restAfter = $0 })) {
-                    Text(L("10 秒さわらないと", "After 10 s unused")).tag(10.0)
-                    Text(L("1 分さわらないと", "After 1 min unused")).tag(60.0)
-                    Text(L("休ませない", "Never")).tag(0.0)
-                }
-                Text(L("再生中に操作の窓を使っていないと、プレビューを止め、文字の更新を 1 秒に 1 回にする（Screen の映像は止まらない）。マウスかキーで戻る。操作の窓を隠す（S）と、すぐ休む。本番は S で隠しておくのがいちばん軽い。",
-                       "While playing and unused, the preview stops and the words update once a second (the screens keep playing). The mouse or a key wakes it. Hiding the control window (S) rests it at once; for a show, hiding it is the lightest."))
-                    .font(.caption).foregroundColor(.secondary)
-            }
-            Section("Ask before (deletions can be undone with ⌘Z either way)") {
-                ForEach(AppModel.ConfirmKind.allCases) { k in
-                    Toggle(k.label, isOn: model.asksBinding(k))
-                }
-            }
-            controlSection
         }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Pane.allCases) { p in
+                    Button { pane = p } label: {
+                        Label(p.rawValue, systemImage: p.icon)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 6).padding(.horizontal, 8)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(pane == p ? Color.accentColor.opacity(0.3) : Color.clear))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            .padding(10).frame(width: 170)
+            Divider()
+            Group {
+                switch pane {
+                case .appearance: Form { appearanceSection }.formStyle(.grouped)
+                case .playing: Form { playingSection }.formStyle(.grouped)
+                case .confirmations: Form { confirmSection }.formStyle(.grouped)
+                case .control: Form { controlSection }.formStyle(.grouped)
+                case .sync: ScrollView { SyncSettingsView(model: model).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .frame(width: Self.size.width, height: Self.size.height)
+    }
+
+    @ViewBuilder private var appearanceSection: some View {
+        Section("Appearance") {
+            Text(L("操作の窓の色", "Appearance"))
+            BlenderTabs(items: AppModel.UITheme.allCases.map { ($0, $0.label) },
+                        selection: Binding(get: { model.uiTheme }, set: { model.uiTheme = $0 }))
+            Text("Language / 言語")
+            BlenderTabs(items: UILang.allCases.map { ($0, $0.label) },
+                        selection: Binding(get: { model.uiLang }, set: { model.uiLang = $0 }))
+        }
+    }
+
+    @ViewBuilder private var playingSection: some View {
+        Section("While Playing") {
+            Picker(L("操作の窓を休ませる", "Rest the control window"), selection: Binding(get: { model.restAfter }, set: { model.restAfter = $0 })) {
+                Text(L("10 秒さわらないと", "After 10 s unused")).tag(10.0)
+                Text(L("1 分さわらないと", "After 1 min unused")).tag(60.0)
+                Text(L("休ませない", "Never")).tag(0.0)
+            }
+            Text(L("使っていないと、プレビューを止めて文字の更新を減らす（Screen の映像は止まらない）。", "When unused, the preview stops and text updates slow down (the screens keep playing)."))
+                .font(.caption).foregroundColor(.secondary)
+                .help(L("再生中に操作の窓を使っていないと、プレビューを止め、文字の更新を 1 秒に 1 回にする（Screen の映像は止まらない）。マウスかキーで戻る。操作の窓を隠す（S）と、すぐ休む。本番は S で隠しておくのがいちばん軽い。",
+                        "While playing and unused, the preview stops and the words update once a second (the screens keep playing). The mouse or a key wakes it. Hiding the control window (S) rests it at once; for a show, hiding it is the lightest."))
+        }
+    }
+
+    @ViewBuilder private var confirmSection: some View {
+        Section("Ask before (deletions can be undone with ⌘Z either way)") {
+            ForEach(AppModel.ConfirmKind.allCases) { k in
+                Toggle(k.label, isOn: model.asksBinding(k))
+            }
+        }
     }
 }
 
