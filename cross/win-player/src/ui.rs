@@ -175,6 +175,10 @@ impl Control {
         self.next_paint = self.last_use;
     }
 
+    /// A Screen behind it was clicked (Mac #373): it no longer stays over the full screens, so the Screen comes in
+    /// front; S brings it back over them.
+    pub fn let_screens_in_front(&mut self) { self.window.set_window_level(WindowLevel::Normal); }
+
     /// `on_top`: keep it over a full-screen output, as S does on the Mac.
     pub fn set_visible(&mut self, v: bool, on_top: bool) {
         self.visible = v;

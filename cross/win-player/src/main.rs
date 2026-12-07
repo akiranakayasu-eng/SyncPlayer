@@ -1261,6 +1261,8 @@ impl ApplicationHandler for App {
         let chosen = self.chosen_screen().map(|s| s.id == screen).unwrap_or(false);
         match ev {
             WindowEvent::CloseRequested => self.request_quit(el),
+            // A click on a Screen behind the control window brings the Screen in front (Mac #373).
+            WindowEvent::Focused(true) => if let Some(c) = &mut self.control { c.let_screens_in_front(); },
             WindowEvent::RedrawRequested => self.redraw(&screen),
             WindowEvent::Resized(s) => {
                 if let Some(g) = &mut self.gpu { g.resize(&screen, s.width, s.height); }
