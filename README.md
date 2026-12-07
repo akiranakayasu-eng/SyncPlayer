@@ -116,6 +116,8 @@ swift build -c release
 | F / D | 全画面／次のディスプレイへ |
 | A | この Mac で音を出す／消す（ショーに保存され、次の起動でも同じ。決めていなければ `--master` を付けて起動した台だけ音を出す。`--audio` / `--mute` はその起動だけ上書き） |
 | G | 確認用の格子 |
+| ' | プレビューだけの格子を出す／消す（Screen には出ない） |
+| ; | 格子・ほかのレイヤー・Screen への吸着の入／切（ドラッグ中 ⌃ で逆） |
 | E | 選んだレイヤーの変形（素材の中をドラッグで移動、角の外で回転、角の点で四隅。⇧ か ⌥ を押しながら角の点をドラッグで、縦横比を保って全体を拡大縮小。Tab で次の点、矢印で 1 px、shift で 10 px、esc で終える。編集中にほかのレイヤーを押すと、同じ編集のまま切り替わる） |
 | W / B | 曲面メッシュ＋Bezier の編集（W と B は同じ。押した点のハンドルが出る。0 でハンドルを自動に戻す） |
 | + − / [ ] | 選んだレイヤーの大きさ／回転（shift で大きく） |
@@ -268,6 +270,8 @@ Options: `--show FILE`, `--name NAME`, `--seat NAME`, `--fullscreen`, `--screen 
 | F / D | Fullscreen / move to next display |
 | A | Sound on/off for this Mac (saved in the show; if undecided, only a Mac started with `--master` plays sound) |
 | G | Test grid |
+| ' | Preview-only grid on/off (never on a Screen) |
+| ; | Snapping (grid, other layers, Screen) on/off; hold ⌃ while dragging for the opposite |
 | E | Transform the selected layer (drag inside to move, outside a corner to rotate, a corner point for the four-corner warp; hold Shift or Option while dragging a corner point to scale the whole layer with its aspect kept. Tab: next point, arrows: 1 px, shift: 10 px, esc: finish) |
 | W / B | Curved mesh + Bezier editing (W and B are the same; the picked point shows its handles; 0 resets the handles) |
 | + - / [ ] | Scale / rotate the selected layer (shift: larger steps) |
