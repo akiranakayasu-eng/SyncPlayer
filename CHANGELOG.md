@@ -12,6 +12,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.5.1 (2026-12-07)
 
+- **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master green, follower its seat's colour, orange by default) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
 - **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
 - **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。
@@ -31,7 +32,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.4.3 (2026-12-06)
 
-- **Theme colour by role (Mac):** the master is orange; a follower is coloured by its Seat's label colour (After Effects labels, default Green). Pick it in Seat Map: the dot beside a seat's name, or right-click ▸ Seat Colour (a follower asks the master). The Seat Map's follower controls (⇄, selected seat) are green on the master.
+- **Theme colour by role (Mac):** the master is green; a follower is coloured by its Seat's label colour (After Effects labels, default Orange). Pick it in Seat Map: the dot beside a seat's name, or right-click ▸ Seat Colour (a follower asks the master). The Seat Map's selected seat and each machine's dot follow the role too. マスターは緑、フォロワーは Seat の色（標準は橙）。
 - **iOS: Sync / No-Sync:** the app starts in No-Sync (no network port, no Bonjour, nothing sent or heard; plays alone as a master with no network). A button on the info panel shows the state and opens Sync Settings (choose, "Change…", confirm; effective when the app is reopened). iOS の Sync / No-Sync: 標準は No-Sync（ポートも Bonjour も開かず、何も送らず・聞かず、単独で再生）。情報パネルのボタンで今の状態を見て、Sync 設定の画面で（選ぶ → 変更する… → 確認）変える。開き直すと効く。
 - **Pi box: Sync / No-Sync (`sync`, `--sync` / `--no-sync`):** `"sync": false` (No-Sync) opens no sync port, sends and hears nothing, asks no Bonjour question, shares and fetches nothing, and plays the movie alone from 0; default `true` (Sync) as before. The status page shows `"role": "standalone"`, `"sync": false`. 箱の Sync / No-Sync: `sync` を false にすると、同期のポートを開かず、何も送らず・聞かず、Bonjour も素材の配信・取得もせず、映像を単独で再生する。標準は true（Sync）のまま。
 - **Sync / No-Sync (Mac and Windows):** Sync is now either Sync or No-Sync, and the default is No-Sync: nothing is opened, sent or heard on the network and the machine plays alone. It is changed only in a settings window with a confirmation (Mac: menu bar ▸ Sync ▸ Sync Settings…; Windows: Setup ▸ Sync Settings…, effective after reopening); the other screens only show the state. `--sync on|off` sets it for one launch; `--master` / `--follower` count as Sync. Existing exhibitions: switch each machine to Sync once. 同期は Sync / No-Sync の 2 状態になり、標準は No-Sync（ネットワークに何も出さず、何も聞かず、その機器だけで再生）。変えるのは確認つきの設定窓だけ（Mac はメニューバーの Sync ▸ Sync 設定…、Windows は Setup の Sync 設定…で、開き直すと効く）。ほかの画面は状態の表示だけ。既存の展示は、各機で 1 回 Sync にする。合言葉は次の版。Design: docs/design/sync-onoff-passphrase.md.
