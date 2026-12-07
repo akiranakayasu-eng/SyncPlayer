@@ -2329,10 +2329,18 @@ func cursorAfterDrag() {
 }
 
 /// A faint line between sections and property groups, like After Effects' Effect Controls (Akira 2026-11-26).
+/// The gap between two folded section headers in the inspector (Akira 2026-12-07: "too wide when
+/// closed"): the column's spacing on each side of the 1 pt line. (A negative padding on the line did not
+/// work: a view's layout height is not allowed below zero, so the spacing was left at 8 + 8.)
+enum FoldLayout {
+    static let spacing: CGFloat = 4
+    /// Closed header to closed header: spacing + 1 pt line + spacing = 9 pt (it was 8 + 5 + 8 = 21 pt).
+    static var closedGap: CGFloat { spacing + 1 + spacing }
+}
+
 struct ThinLine: View {
     var body: some View {
         Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1).opacity(0.7)
-            .padding(.vertical, 2)
     }
 }
 
@@ -2389,7 +2397,7 @@ struct Inspector: View {
                 .onAppear { if model.showFile == nil { tab = 3 } }
             ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: FoldLayout.spacing) {
                     switch tab {
                     case 3: stepsSection
                     case 1: exhibitSection
