@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2963,4 +2963,67 @@ fn footage_shows_as_icons() {
     let list = u.find("\u{e2f2}");
     u.click(list);
     assert!(!u.prefs.footage_icons);
+}
+
+/// Mac #429: each Layers row shows its movie's first frame (a 16:9 box 24 high) before the name; the picture
+/// button under the list hides them and shows them again.
+#[test]
+fn layers_rows_show_a_small_picture_with_a_switch() {
+    fn boxes(u: &Ui2) -> Vec<Pos2> {
+        fn walk(s: &Shape, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Rect(r) if (r.rect.width() - crate::panels::LAYER_THUMB.0).abs() < 0.1 && (r.rect.height() - crate::panels::LAYER_THUMB.1).abs() < 0.1 && r.fill == Color32::BLACK => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &u.shapes { walk(&c.shape, &mut out); }
+        out.retain(|p| p.x < 250.0);
+        out
+    }
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(boxes(&u).is_empty(), "off: no pictures");
+    u.prefs.layer_thumbs = true;
+    u.time_passes();
+    let shown = boxes(&u);
+    assert_eq!(shown.len(), 3, "one picture a row");
+    let name = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).expect("the row's name");
+    assert!(shown.iter().any(|b| (b.y - name.y).abs() < 8.0 && b.x < name.x), "the picture is before the name");
+    let switch = u.find_all("\u{e2ca}").into_iter().find(|p| p.x < 250.0).expect("the pictures switch");
+    u.click(switch);
+    u.time_passes();
+    assert!(!u.prefs.layer_thumbs, "the switch turns them off");
+    assert!(boxes(&u).is_empty());
+}
+
+/// Mac #434: a box dragged from the empty part under the Screens rows picks the rows it touches; a click there picks
+/// none; Ctrl+A with the Screens list pressed last picks every Screen.
+#[test]
+fn screens_are_picked_with_a_box_and_ctrl_a() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    for (id, name) in [("o2", "Wall"), ("o3", "Floor")] {
+        let mut s = u.view.outputs[0].clone();
+        (s.id, s.name) = (id.into(), name.into());
+        u.view.outputs.push(s);
+    }
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    let floor = below(&u, "3  Floor");
+    let plus = u.find_all(I_PLUS).into_iter().filter(|p| p.x > 250.0 && p.x < 900.0 && p.y > floor.y).min_by(|a, b| a.y.total_cmp(&b.y)).expect("the Screens' + under the rows");
+    let empty = pos2(wall.x, plus.y + 30.0);
+    u.drag(empty, pos2(wall.x + 10.0, wall.y));
+    let mut picked: Vec<String> = u.edit.screen_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["o2", "o3"], "the box picks the rows it touches");
+    assert!(!u.take().iter().any(|a| matches!(a, Action::SelectScreen(_))), "the chosen Screen stays");
+    u.click(empty);
+    assert!(u.edit.screen_picks.picks.is_empty(), "a click there picks none");
+    u.edit.select_all_wanted = true;
+    u.time_passes();
+    let mut picked: Vec<String> = u.edit.screen_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["o1", "o2", "o3"], "Ctrl+A picks every Screen");
 }
