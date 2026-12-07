@@ -345,6 +345,11 @@ pub enum Change {
     /// Points per side minus one (2 to 8); the mesh starts flat.
     MeshSize { layer: String, points: u64 },
     ResetTransform { layer: String },
+    /// Position and size at once (a frame corner's drag, Mac #379), one undo step for the drag.
+    Place { layer: String, x: f64, y: f64, scale: f64 },
+    /// 「Screen に対して均等配置」(Mac #379): each layer gets these corners (BL, BR, TR, TL) with its place, size,
+    /// turn and mesh set back; one undo step.
+    Spread { layers: Vec<(String, [f64; 8])> },
     Grid { layer: String, on: bool },
     /// The mesh follows the Cut's outline, or not (its points' moves start again).
     MeshFit { layer: String, on: bool },
@@ -602,6 +607,21 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::ResetTransform { layer } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
+        }
+        Change::Place { layer, x, y, scale } => {
+            if !x.is_finite() || !y.is_finite() || !scale.is_finite() { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            (look["posX"], look["posY"], look["scale"]) = (json!(x.clamp(-4.0, 4.0)), json!(y.clamp(-4.0, 4.0)), json!(scale.clamp(0.01, 20.0)));
+        }
+        Change::Spread { layers } => {
+            if layers.iter().any(|(_, c)| c.iter().any(|v| !v.is_finite())) { return Err("not a number".into()); }
+            for (layer, corners) in layers {
+                let look = look_mut(doc, layer).ok_or_else(gone)?;
+                (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
+                look["corners"] = json!(corners);
+                look["mesh"] = json!(Vec::<f64>::new());
+                look.as_object_mut().map(|o| o.remove("meshTan"));
+            }
         }
         Change::Mask { layer, path } => {
             let l = layer_mut(doc, layer).ok_or_else(gone)?;
@@ -1037,6 +1057,7 @@ pub fn step_name(c: &Change) -> String {
         Change::Mesh { layer, mesh } if !mesh.is_empty() => format!("mesh {layer}"),
         Change::MeshTan { layer, tan } if !tan.is_empty() => format!("meshtan {layer}"),
         Change::Position { layer, .. } => format!("position {layer}"),
+        Change::Place { layer, .. } => format!("place {layer}"),
         // a drag of a Cut's points or sliders is one step
         Change::SetCut { cut, .. } => format!("cut {}", cut.id),
         Change::Blend { screen, edge, .. } => format!("{edge:?} {screen}"),

@@ -94,6 +94,11 @@ pub struct View {
     pub replace_still: Option<(String, egui::TextureId)>,
     /// The points being edited, drawn over the preview.
     pub editing: Option<Drawing>,
+    /// The shown Screen's visible layers with their four placed corners (BL, BR, TR, TL), front first: the
+    /// rectangle selection and the picked layers' boxes (Mac #379).
+    pub boxes: Vec<(String, [(f32, f32); 4])>,
+    /// The magenta smart guides of the drag going on (x lines, y lines; fractions of the Screen).
+    pub guides: (Vec<f32>, Vec<f32>),
     /// The chosen layer's Cut paths while their mode is on (Mac #167), and whether it is on.
     pub cut_overlay: Option<CutOverlay>,
     pub cut_path_on: bool,
@@ -238,7 +243,13 @@ pub enum Action {
     /// third number is 40 pixels as a fraction of the picture's height; true = scale (⇧ or ⌥ on a point).
     PressLayer(f64, f64, f64, bool),
     /// The pointer is at (x, y) while that drag goes on; shift held.
-    DragLayer(f64, f64, bool),
+    /// The pointer while a layer drag goes on: where, Shift (one axis), Ctrl (the snapping the other way; Mac #379).
+    DragLayer(f64, f64, bool, bool),
+    /// A press on the transform frame's point (0–3 corners, 4–7 edge middles), how it is taken, where, and
+    /// the snapping's reach (Mac #379).
+    PressFrame(usize, crate::editing::FrameGrab, f64, f64, (f64, f64)),
+    /// 「Screen に対して均等配置（縦横比を保つ）」 of these layers (Mac #379).
+    Spread(Vec<String>, crate::editing::Spread),
     ReleaseLayer,
     /// The preview's Cut paths (Mac #167): the mode on or off; a press on a point, handle or line
     /// (Shift: picks several); the held one dragged to (x, y) (fractions, y up); let go; Delete.
@@ -288,6 +299,12 @@ pub struct Prefs {
     pub clip_tab: u8,
     /// The footage preview's picture height, 60 to 600 px (the Mac's ui.clipPreviewH; 100 at first), set by the line under it (Mac #380).
     pub clip_height: f32,
+    /// The preview's grid ('), its spacing in % of the Screen's width (1 to 50, 10 at first), and snapping (;) to the
+    /// grid and to the other layers and the Screen (Mac #379). Preview only; kept per PC.
+    pub preview_grid: bool,
+    pub grid_percent: f32,
+    pub snap_grid: bool,
+    pub snap_objects: bool,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
     pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
@@ -328,6 +345,43 @@ pub struct Prefs {
 pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize), PastePoint(usize), ResetHandles, ResetMesh, Size(u64) }
 
 /// Fields being typed or dragged, and folded sections.
+/// A rectangle dragged in the preview (Mac #379): where it began on the screen, whether it adds to the
+/// picked layers (Shift / Ctrl), what was picked before, and what it picks now.
+#[derive(Debug, Clone)]
+struct Marquee { from: egui::Pos2, add: bool, base: Vec<String>, hits: Vec<String> }
+
+/// The front visible layer whose placed shape holds `q` (a fraction of the Screen, y up).
+fn box_at(v: &View, q: (f64, f64)) -> Option<String> {
+    let (x, y) = (q.0 as f32, q.1 as f32);
+    v.boxes.iter().find(|(_, c)| {
+        let side = |a: (f32, f32), b: (f32, f32)| (b.0 - a.0) * (y - a.1) - (b.1 - a.1) * (x - a.0);
+        let s: Vec<f32> = (0..4).map(|k| side(c[k], c[(k + 1) % 4])).collect();
+        s.iter().all(|v| *v >= 0.0) || s.iter().all(|v| *v <= 0.0)
+    }).map(|(id, _)| id.clone())
+}
+
+/// A quad's box: [left, bottom, right, top].
+fn quad_box(c: &[(f32, f32); 4]) -> [f32; 4] {
+    let (xs, ys) = (c.map(|p| p.0), c.map(|p| p.1));
+    [xs.iter().cloned().fold(f32::INFINITY, f32::min), ys.iter().cloned().fold(f32::INFINITY, f32::min), xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max), ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max)]
+}
+
+/// The picked layers of the preview: none, one (a plain choice) or several, the front one first.
+fn apply_picks(e: &mut Edit, ids: Vec<String>, out: &mut Vec<Action>) {
+    match ids.len() {
+        0 => e.deselect(),
+        1 => e.choose(ids[0].clone()),
+        _ => (e.layer, e.layer_picks, e.chosen_folder) = (Some(ids[0].clone()), Picked { focus: Some(ids[0].clone()), picks: ids.into_iter().collect() }, None),
+    }
+    e.last_list = Some(List::Layers);
+    out.push(Action::Chosen);
+}
+
+/// The layers picked now (the chosen one when only one).
+fn picked_now(e: &Edit) -> Vec<String> {
+    if e.layer_picks.picks.is_empty() { e.chosen_id().filter(|s| !s.is_empty()).map(String::from).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() }
+}
+
 /// The Footage preview's height: the range of the line under it, and its first height (Mac #380).
 pub const CLIP_H: (f32, f32) = (60.0, 600.0);
 pub const CLIP_H_AUTO: f32 = 100.0;
@@ -378,6 +432,12 @@ impl ClipPlay {
 pub struct Edit {
     /// The Footage preview's player (Mac #380).
     pub clip_play: ClipPlay,
+    /// A rectangle being dragged from empty space in the preview (Mac #379).
+    marquee: Option<Marquee>,
+    /// The picked layer right-clicked in the preview while several are picked: its menu is the group's.
+    menu_layer: Option<String>,
+    /// The grid spacing being typed (click-to-edit).
+    grid_typing: Option<String>,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -764,6 +824,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             // how wide the picture is in pixels, so a zoomed one is drawn sharp
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
             crate::marks::labels(&painter, at, &v.labels);
+            if p.preview_grid { preview_grid(&painter, at, rect, p.grid_percent); }
             let held = e.point.is_some();
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
@@ -771,15 +832,22 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if let Some(d) = v.editing.as_ref().filter(|_| !cut_took) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
             else if !v.hand {
-                // Mac #152: a right click chooses the layer under the pointer and opens its menu
+                // Mac #152: a right click chooses the layer under the pointer and opens its menu; on one of
+                // several picked layers the menu is the group's (Mac #379)
                 if r.secondary_clicked() {
                     if let Some(pressed) = r.interact_pointer_pos() {
                         let q = crate::zoom::fraction(at, pressed);
-                        out.push(Action::PickLayer(q.0, q.1));
-                        if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
+                        let hit = box_at(v, q);
+                        if e.many_layers() && hit.as_ref().is_some_and(|h| e.layer_picks.picks.contains(h)) { e.menu_layer = hit; }
+                        else {
+                            e.menu_layer = None;
+                            out.push(Action::PickLayer(q.0, q.1));
+                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
+                        }
                     }
                 }
-                r.context_menu(|ui| preview_layer_menu(ui, v, p, e, out));
+                let group = e.menu_layer.clone().and_then(|id| v.shown().and_then(|o| o.layers.iter().find(|l| l.id == id).cloned()));
+                r.context_menu(|ui| match &group { Some(l) => layer_menu(ui, v, p, e, out, l, None), None => preview_layer_menu(ui, v, p, e, out) });
             }
             if let (Some(d), false) = (&v.editing, v.hand) { if e.gesturing { ui.ctx().set_cursor_icon(gesture_cursor(d, at, &r)); } else { cursor_over(ui, d, at, &r); } }
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
@@ -791,30 +859,54 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
                     if r.drag_delta() != egui::Vec2::ZERO { e.zoom.pan_by(r.drag_delta(), &f); }
                 } else if !v.hand {
-                    if r.drag_started_by(egui::PointerButton::Primary) && !e.gesturing {
+                    // Shift or Ctrl at the press: a click adds the layer to the picked ones or takes it out, a drag
+                    // from empty space adds a rectangle's layers (Mac #379)
+                    let add = ui.input(|i| i.modifiers.shift || i.modifiers.ctrl);
+                    if r.drag_started_by(egui::PointerButton::Primary) && !e.gesturing && e.marquee.is_none() {
                         if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
                             let q = crate::zoom::fraction(at, o);
-                            out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
-                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
-                            e.gesturing = true;
+                            let hit = box_at(v, q);
+                            let on = |c: &(f32, f32)| egui::pos2(at.left() + c.0 * at.width(), at.bottom() - c.1 * at.height());
+                            let turn_zone = v.editing.as_ref().is_some_and(|d| d.points.iter().take(4).any(|c| on(c).distance(o) < 40.0));
+                            if add || (hit.is_none() && !turn_zone) {
+                                // a rectangle from empty space (with Shift / Ctrl on a layer the click toggles it, nothing to drag)
+                                if hit.is_none() { e.marquee = Some(Marquee { from: o, add, base: if add { picked_now(e) } else { vec![] }, hits: vec![] }); }
+                            } else {
+                                out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
+                                if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
+                                e.gesturing = true;
+                            }
                         }
                     }
                     if e.gesturing && primary {
                         if let Some(pos) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pos);
-                            out.push(Action::DragLayer(q.0, q.1, ui.input(|i| i.modifiers.shift)));
+                            out.push(Action::DragLayer(q.0, q.1, ui.input(|i| i.modifiers.shift), ui.input(|i| i.modifiers.ctrl)));
                         }
                     }
                     if r.clicked() && !e.gesturing {
                         if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
-                            out.push(Action::PickLayer(q.0, q.1));
-                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
+                            match box_at(v, q).filter(|_| add) {
+                                Some(id) => {
+                                    let mut ids = picked_now(e);
+                                    if let Some(k) = ids.iter().position(|x| *x == id) { ids.remove(k); } else { ids.push(id); }
+                                    let order: Vec<String> = v.boxes.iter().map(|b| b.0.clone()).filter(|b| ids.contains(b)).collect();
+                                    apply_picks(e, order, out);
+                                }
+                                None => {
+                                    out.push(Action::PickLayer(q.0, q.1));
+                                    if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
+                                }
+                            }
                         }
                     }
                 }
             }
             if e.gesturing && !ui.input(|i| i.pointer.primary_down()) { e.gesturing = false; out.push(Action::ReleaseLayer); }
+            marquee(ui, v, at, rect, e, out);
+            picked_boxes(&painter, v, at, e, ui.visuals().selection.bg_fill);
+            guides(&painter, v, at);
         }
         _ => { ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, l(p, "プレビューを準備しています", "Preparing the preview"), egui::FontId::proportional(12.0), t.text); }
     }
@@ -871,6 +963,12 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e626}", false, layer, l(p, "選んだレイヤーに合わせる（Shift+Z）", "Fit the selected layer (Shift+Z)")) { e.fit_layer = true; }
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; p.prop_tab = 0; }
+        // the preview's own grid ('), its spacing, and snapping (;) (Mac #379)
+        if drawn_icon(ui, t, p.preview_grid, l(p, "プレビューの格子（'）。Screen には出ない", "Preview grid ('). Not shown on the Screens"), grid_glyph) { p.preview_grid = !p.preview_grid; }
+        if p.preview_grid { grid_percent_field(ui, p, e); }
+        if drawn_icon(ui, t, p.snap_grid, l(p, "格子に吸着（;）。ドラッグ中に Ctrl を押すと逆", "Snap to the grid (;). Hold Ctrl while dragging for the opposite"), magnet_glyph) { p.snap_grid = !p.snap_grid; }
+        if drawn_icon(ui, t, p.snap_objects, l(p, "ほかのレイヤーと Screen の端・中心に吸着（スマートガイド）。Ctrl で逆", "Snap to other layers and the Screen's edges and middles (smart guides). Ctrl for the opposite"), guide_glyph) { p.snap_objects = !p.snap_objects; }
+        ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
         background_button(ui, t, p);
         // the hand: a press picks it, a double press shows all (the first press is taken back; Mac, Akira 2026-12-04)
@@ -933,6 +1031,70 @@ fn background_button(ui: &mut Ui, t: &Theme, p: &mut Prefs) {
     let tip = format!("{}{}{}", l(p, "背景色（今は ", "Background colour (now "), now, l(p, "）。押すと 黒 → 白 → 透明グリッド の順に変わる。プレビューだけで Screen には出ない", "). Click: black, white, transparency grid. Preview only, not on the Screens"));
     let tip = tip.as_str();
     if r.on_hover_text(tip).clicked() { p.preview_bg = (p.preview_bg + 1) % 3; }
+}
+
+/// A bar switch drawn with lines (the icon font has no grid, magnet or guide marks that fit).
+fn drawn_icon(ui: &mut Ui, t: &Theme, on: bool, tip: &str, glyph: fn(&egui::Painter, egui::Rect, egui::Stroke)) -> bool {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(21.0, 20.0), egui::Sense::click());
+    let painter = ui.painter();
+    if on { painter.rect_filled(rect, 3.0, ui.visuals().widgets.inactive.weak_bg_fill); }
+    else if r.hovered() { painter.rect_filled(rect, 3.0, ui.visuals().widgets.hovered.weak_bg_fill); }
+    let ink = if on { t.select } else { ui.visuals().text_color() };
+    glyph(painter, egui::Rect::from_center_size(rect.center(), egui::vec2(12.0, 12.0)), egui::Stroke::new(1.3, ink));
+    r.on_hover_text(tip).clicked()
+}
+
+fn grid_glyph(p: &egui::Painter, r: egui::Rect, s: egui::Stroke) {
+    p.rect_stroke(r, 1.0, s, egui::StrokeKind::Inside);
+    for k in [1.0, 2.0] {
+        let x = r.left() + r.width() * k / 3.0;
+        let y = r.top() + r.height() * k / 3.0;
+        p.line_segment([egui::pos2(x, r.top()), egui::pos2(x, r.bottom())], s);
+        p.line_segment([egui::pos2(r.left(), y), egui::pos2(r.right(), y)], s);
+    }
+}
+
+fn magnet_glyph(p: &egui::Painter, r: egui::Rect, s: egui::Stroke) {
+    // a horseshoe magnet: two legs and the bend at the bottom
+    let (c, rad) = (egui::pos2(r.center().x, r.bottom() - 4.5), 4.5);
+    let mut line = vec![egui::pos2(c.x - rad, r.top())];
+    for k in 0..=8 { let a = std::f32::consts::PI * (k as f32 / 8.0); line.push(egui::pos2(c.x - rad * a.cos(), c.y + rad * a.sin())); }
+    line.push(egui::pos2(c.x + rad, r.top()));
+    p.add(egui::Shape::line(line, s));
+    for x in [c.x - rad, c.x + rad] { p.line_segment([egui::pos2(x - 1.5, r.top() + 3.0), egui::pos2(x + 1.5, r.top() + 3.0)], s); }
+}
+
+fn guide_glyph(p: &egui::Painter, r: egui::Rect, s: egui::Stroke) {
+    // two boxes lined up on a middle line
+    let x = r.center().x;
+    p.line_segment([egui::pos2(x, r.top()), egui::pos2(x, r.bottom())], egui::Stroke::new(s.width, Color32::from_rgb(255, 26, 191)));
+    p.rect_stroke(egui::Rect::from_center_size(egui::pos2(x, r.top() + 2.5), egui::vec2(10.0, 4.0)), 0.0, s, egui::StrokeKind::Inside);
+    p.rect_stroke(egui::Rect::from_center_size(egui::pos2(x, r.bottom() - 3.0), egui::vec2(6.0, 5.0)), 0.0, s, egui::StrokeKind::Inside);
+}
+
+/// The grid's spacing in % of the Screen's width: a number that is typed in place (Return sets, Esc cancels).
+fn grid_percent_field(ui: &mut Ui, p: &mut Prefs, e: &mut Edit) {
+    match e.grid_typing.as_mut() {
+        Some(text) => {
+            let field = readable(egui::TextEdit::singleline(text).desired_width(36.0).horizontal_align(egui::Align::Max).font(egui::FontId::monospace(11.0)), ui);
+            let r = ui.add(field);
+            if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
+            if r.lost_focus() {
+                if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    let t: String = text.chars().map(|c| match c { '０'..='９' => char::from_u32(c as u32 - '０' as u32 + '0' as u32).unwrap_or(c), '．' => '.', c => c }).filter(|c| *c != '%' && *c != '％').collect();
+                    if let Ok(v) = t.trim().parse::<f32>() { if v.is_finite() { p.grid_percent = v.clamp(1.0, 50.0); } }
+                }
+                e.grid_typing = None;
+            }
+        }
+        None => {
+            let words = format!("{}%", p.grid_percent);
+            let r = ui.add(egui::Label::new(RichText::new(words).monospace().size(11.0)).sense(egui::Sense::click()).selectable(false))
+                .on_hover_text(l(p, "格子の間隔（Screen の幅の %）。押すと数字を打てる（Enter で決める、Esc でやめる）", "Grid spacing (% of the Screen's width). Click to type (Enter to set, Esc to cancel)"));
+            if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Text); }
+            if r.clicked() { e.grid_typing = Some(format!("{}", p.grid_percent)); }
+        }
+    }
 }
 
 fn bar_icon(ui: &mut Ui, t: &Theme, glyph: &str, on: bool, enabled: bool, tip: &str) -> bool {
@@ -1071,6 +1233,8 @@ fn preview_layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut 
 /// The points being edited, over the preview's picture `at`: yellow lines and points, the chosen
 /// one red (EditOverlay.swift). A press takes the nearest point, a drag moves it.
 fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::Response, e: &mut Edit, out: &mut Vec<Action>) {
+    // no edit mode: the transform frame (Mac #379)
+    if d.always && d.points.len() == 8 { return frame_points(ui, d, at, room, r, e, out); }
     let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
     // points may lie outside the picture: the whole preview area takes the presses
     let painter = ui.painter().with_clip_rect(room);
@@ -1109,6 +1273,104 @@ fn points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::
     }
 }
 
+/// The rectangle dragged from empty space (Mac #379): every visible layer whose box it touches is picked (with
+/// those picked before when it began with Shift / Ctrl), front first; drawn dashed with a light fill.
+fn marquee(ui: &Ui, v: &View, at: egui::Rect, room: egui::Rect, e: &mut Edit, out: &mut Vec<Action>) {
+    let Some(m) = e.marquee.clone() else { return };
+    let (down, pos) = ui.input(|i| (i.pointer.primary_down(), i.pointer.latest_pos()));
+    if !down { e.marquee = None; return; }
+    let Some(pos) = pos else { return };
+    let r = egui::Rect::from_two_pos(m.from, pos);
+    let (a, b) = (crate::zoom::fraction(at, r.left_bottom()), crate::zoom::fraction(at, r.right_top()));
+    let (x0, y0, x1, y1) = (a.0 as f32, a.1 as f32, b.0 as f32, b.1 as f32);
+    let ids: Vec<String> = v.boxes.iter().filter(|(id, c)| {
+        let q = quad_box(c);
+        m.base.contains(id) || (q[0] <= x1 && q[2] >= x0 && q[1] <= y1 && q[3] >= y0)
+    }).map(|(id, _)| id.clone()).collect();
+    if ids != m.hits {
+        e.marquee = Some(Marquee { hits: ids.clone(), ..m });
+        apply_picks(e, ids, out);
+    }
+    let sel = ui.visuals().selection.bg_fill;
+    let painter = ui.painter().with_clip_rect(room);
+    painter.rect_filled(r, 0.0, sel.gamma_multiply(0.12));
+    dashed_rect(&painter, r, sel);
+}
+
+/// A dashed frame in the selection colour, over a faint dark edge so it reads on any picture.
+fn dashed_rect(painter: &egui::Painter, r: egui::Rect, ink: Color32) {
+    let ring = vec![r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+    painter.add(egui::Shape::line(ring.clone(), egui::Stroke::new(3.0, Color32::from_black_alpha(90))));
+    painter.extend(egui::Shape::dashed_line(&ring, egui::Stroke::new(1.0, ink), 4.0, 3.0));
+}
+
+/// The picked layers' boxes while several are picked (one layer has its frame instead).
+fn picked_boxes(painter: &egui::Painter, v: &View, at: egui::Rect, e: &Edit, ink: Color32) {
+    if !e.many_layers() { return; }
+    for (id, c) in &v.boxes {
+        if !e.layer_picks.picks.contains(id) { continue; }
+        let b = quad_box(c);
+        let r = egui::Rect::from_min_max(egui::pos2(at.left() + b[0] * at.width(), at.bottom() - b[3] * at.height()), egui::pos2(at.left() + b[2] * at.width(), at.bottom() - b[1] * at.height()));
+        dashed_rect(painter, r, ink);
+    }
+}
+
+/// The preview's own grid (Mac #379): a line every `percent` of the Screen's width, across and up from the
+/// bottom-left corner, the middle lines a little stronger. Never on a Screen.
+fn preview_grid(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, percent: f32) {
+    let step = (percent / 100.0).max(0.002) * at.width();
+    if step < 4.0 { return; }
+    let painter = painter.with_clip_rect(at.intersect(room));
+    let thin = egui::Stroke::new(1.0, Color32::from_white_alpha(71));
+    let mut x = at.left();
+    while x <= at.right() + 0.5 { painter.line_segment([egui::pos2(x, at.top()), egui::pos2(x, at.bottom())], thin); x += step; }
+    let mut y = at.bottom();
+    while y >= at.top() - 0.5 { painter.line_segment([egui::pos2(at.left(), y), egui::pos2(at.right(), y)], thin); y -= step; }
+    let mid = egui::Stroke::new(1.0, Color32::from_white_alpha(128));
+    painter.line_segment([egui::pos2(at.center().x, at.top()), egui::pos2(at.center().x, at.bottom())], mid);
+    painter.line_segment([egui::pos2(at.left(), at.center().y), egui::pos2(at.right(), at.center().y)], mid);
+}
+
+/// The smart guides: a thin magenta line where a drag has snapped to another layer or the Screen.
+fn guides(painter: &egui::Painter, v: &View, at: egui::Rect) {
+    let ink = egui::Stroke::new(1.0, Color32::from_rgb(255, 26, 191));
+    for g in &v.guides.0 { let x = at.left() + g * at.width(); painter.line_segment([egui::pos2(x, at.top()), egui::pos2(x, at.bottom())], ink); }
+    for g in &v.guides.1 { let y = at.bottom() - g * at.height(); painter.line_segment([egui::pos2(at.left(), y), egui::pos2(at.right(), y)], ink); }
+}
+
+/// The transform frame (Mac #379, Illustrator's selection look): a thin line in the selection colour over a
+/// faint dark edge, white squares at the corners and the edge middles, a small cross at the middle. A corner
+/// scales about the opposite corner with the proportions kept (Alt: about the middle; Ctrl: that corner
+/// alone); an edge handle stretches its side (Shift: proportions kept; Ctrl: the edge's two corners).
+fn frame_points(ui: &mut Ui, d: &Drawing, at: egui::Rect, room: egui::Rect, r: &egui::Response, e: &mut Edit, out: &mut Vec<Action>) {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let c: Vec<egui::Pos2> = d.points.iter().take(4).map(|q| on(*q)).collect();
+    if c.len() < 4 { return; }
+    let painter = ui.painter().with_clip_rect(room);
+    let sel = ui.visuals().selection.bg_fill;
+    painter.add(egui::Shape::closed_line(c.clone(), egui::Stroke::new(3.0, Color32::from_black_alpha(90))));
+    painter.add(egui::Shape::closed_line(c.clone(), egui::Stroke::new(1.0, sel)));
+    for q in &d.points {
+        let sq = egui::Rect::from_center_size(on(*q), egui::vec2(7.0, 7.0));
+        painter.rect_filled(sq, 0.0, Color32::WHITE);
+        painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Inside);
+    }
+    let m = egui::pos2((c[0].x + c[2].x) / 2.0, (c[0].y + c[2].y) / 2.0);
+    for (w, ink) in [(3.0, Color32::from_black_alpha(90)), (1.0, Color32::WHITE)] {
+        painter.line_segment([m - egui::vec2(5.0, 0.0), m + egui::vec2(5.0, 0.0)], egui::Stroke::new(w, ink));
+        painter.line_segment([m - egui::vec2(0.0, 5.0), m + egui::vec2(0.0, 5.0)], egui::Stroke::new(w, ink));
+    }
+    if !(ui.input(|i| i.pointer.primary_pressed()) && r.hovered() && !e.gesturing) { return; }
+    let Some(pos) = ui.input(|i| i.pointer.interact_pos()) else { return };
+    let Some(k) = d.points.iter().enumerate().map(|(k, q)| (k, on(*q).distance(pos))).filter(|x| x.1 < 9.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0) else { return };
+    use crate::editing::FrameGrab;
+    let m = ui.input(|i| i.modifiers);
+    let grab = if m.ctrl { FrameGrab::Pin } else if m.alt { FrameGrab::Centre } else if k >= 4 && !m.shift { FrameGrab::Edge } else { FrameGrab::Fit };
+    let q = crate::zoom::fraction(at, pos);
+    out.push(Action::PressFrame(k, grab, q.0, q.1, ((6.0 / at.width().max(1.0)) as f64, (6.0 / at.height().max(1.0)) as f64)));
+    e.gesturing = true;
+}
+
 /// The cursor over the preview while a layer can be dragged, like Illustrator's: a diagonal
 /// resize arrow over a corner point, the move cross inside the layer, a turn mark just outside a
 /// corner (egui has no curved arrow, so a crosshair stands for it).
@@ -1117,6 +1379,16 @@ fn cursor_over(ui: &Ui, d: &Drawing, at: egui::Rect, r: &egui::Response) {
     let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
     let corners: Vec<egui::Pos2> = d.points.iter().take(4).map(|q| on(*q)).collect();
     if corners.len() < 4 { return; }
+    // the frame: Ctrl pins (a cross); an edge handle stretches across its edge
+    if d.always && d.points.len() == 8 {
+        let near = |p: &egui::Pos2| p.distance(pos) < 9.0;
+        if ui.input(|i| i.modifiers.ctrl) && d.points.iter().any(|q| near(&on(*q))) { ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair); return; }
+        if let Some(k) = (4..8).find(|k| near(&on(d.points[*k]))) {
+            let (a, b) = (corners[k - 4], corners[(k - 3) % 4]);
+            ui.ctx().set_cursor_icon(if (b.x - a.x).abs() >= (b.y - a.y).abs() { egui::CursorIcon::ResizeVertical } else { egui::CursorIcon::ResizeHorizontal });
+            return;
+        }
+    }
     let mid = corners.iter().fold(egui::Vec2::ZERO, |s, c| s + c.to_vec2()) / 4.0;
     if let Some(c) = corners.iter().find(|c| c.distance(pos) < 12.0) {
         let v = *c - mid.to_pos2();
@@ -2969,10 +3241,39 @@ fn layer_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Acti
         if ui.add_enabled(layer.number < last, egui::Button::new(l(p, "奥へ", "Send Backward"))).clicked() { out.push(Action::Edit(Change::MoveLayer { layer: layer.id.clone(), by: -1 })); ui.close(); }
         ui.separator();
     }
+    if many {
+        // several picked (here or in the preview): spread them over the Screen, or copy them (Mac #379)
+        let ids = picked_layers(v, e);
+        spread_menu(ui, p, out, &ids);
+        if ui.button(l(p, "複製", "Duplicate")).clicked() { duplicate_layers(e, out, ids); ui.close(); }
+        ui.separator();
+    }
     let _ = chosen;
     let words = if many { if p.japanese { format!("レイヤー {} つを消す…", e.layer_picks.picks.len()) } else { format!("Delete {} Layers…", e.layer_picks.picks.len()) } }
         else { l(p, "レイヤーを消す…", "Delete Layer…").to_string() };
     if ui.button(words).clicked() { remove_layer(p, v, e, out, &layer.id); ui.close(); }
+}
+
+/// 「Screen に対して均等配置（縦横比を保つ）」: in a row, in a column, or in a grid (columns × rows; Mac #379).
+fn spread_menu(ui: &mut Ui, p: &Prefs, out: &mut Vec<Action>, ids: &[String]) {
+    use crate::editing::Spread;
+    let n = ids.len();
+    if n < 2 { return; }
+    ui.menu_button(l(p, "Screen に対して均等配置（縦横比を保つ）", "Distribute Evenly on Screen (keep aspect)"), |ui| {
+        if ui.button(l(p, "水平に均等", "Horizontally")).clicked() { out.push(Action::Spread(ids.to_vec(), Spread::Horizontal)); ui.close(); }
+        if ui.button(l(p, "垂直に均等", "Vertically")).clicked() { out.push(Action::Spread(ids.to_vec(), Spread::Vertical)); ui.close(); }
+        ui.menu_button(l(p, "格子に均等（列 × 行）", "Grid (columns × rows)"), |ui| {
+            let auto = (n as f64).sqrt().ceil() as usize;
+            let mut cols: Vec<usize> = (2..=(n - 1).clamp(2, 5)).chain([auto]).filter(|c| *c <= n).collect();
+            cols.sort();
+            cols.dedup();
+            for c in cols {
+                let rows = n.div_ceil(c);
+                let words = if c == auto { if p.japanese { format!("{c} × {rows}（自動）") } else { format!("{c} × {rows} (auto)") } } else { format!("{c} × {rows}") };
+                if ui.button(words).clicked() { out.push(Action::Spread(ids.to_vec(), Spread::Grid(c))); ui.close(); }
+            }
+        });
+    });
 }
 
 /// A new layer for each of `clips`, in that order in front of the shown Screen; the last one is

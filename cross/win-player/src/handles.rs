@@ -65,6 +65,29 @@ impl Geometry<'_> {
         ((bu.0 + tu.0, bu.1 + tu.1), (bv.0 + tv.0, bv.1 + tv.1))
     }
 
+    /// The corners to store so that the layer's four corners land at `on` (BL, BR, TR, TL on the Screen;
+    /// Warp.swift `cornersLanding`).
+    pub fn landing(&self, on: &[(f64, f64)]) -> [f64; 8] {
+        let flat = Place::new(self.look, &[0.0; 8], self.view);
+        let mid = on.iter().take(4).fold((0.0, 0.0), |a, p| (a.0 + p.0 / 4.0, a.1 + p.1 / 4.0));
+        let c = (mid.0 - self.look.pos_x, mid.1 - self.look.pos_y);
+        let mut out = [0.0; 8];
+        for (i, q) in on.iter().take(4).enumerate() {
+            let u = flat.unturn((q.0 - mid.0, q.1 - mid.1));
+            (out[i * 2], out[i * 2 + 1]) = (c.0 + u.0, c.1 + u.1);
+        }
+        out
+    }
+
+    /// The transform frame's points (Mac #379): the four corners, then the middles of the edges
+    /// (k between corners k and k + 1).
+    pub fn frame(&self) -> Vec<(f64, f64)> {
+        let c = self.handles(Mode::Corners);
+        let mut out = c.clone();
+        for k in 0..4 { let (a, b) = (c[k], c[(k + 1) % 4]); out.push(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)); }
+        out
+    }
+
     /// Point `k` moved by `d` on the Screen.
     pub fn moved(&self, mode: Mode, k: usize, d: (f64, f64)) -> Option<Moved> {
         match mode {
@@ -75,15 +98,7 @@ impl Geometry<'_> {
                 let mut on = self.handles(Mode::Corners);
                 let p = on.get_mut(k)?;
                 *p = (p.0 + d.0, p.1 + d.1);
-                let flat = Place::new(self.look, &[0.0; 8], self.view);
-                let mid = on.iter().fold((0.0, 0.0), |a, p| (a.0 + p.0 / 4.0, a.1 + p.1 / 4.0));
-                let c = (mid.0 - self.look.pos_x, mid.1 - self.look.pos_y);
-                let mut out = [0.0; 8];
-                for (i, q) in on.iter().enumerate() {
-                    let u = flat.unturn((q.0 - mid.0, q.1 - mid.1));
-                    (out[i * 2], out[i * 2 + 1]) = (c.0 + u.0, c.1 + u.1);
-                }
-                Some(Moved::Corners(out))
+                Some(Moved::Corners(self.landing(&on)))
             }
             Mode::Bezier if k >= (self.look.mesh_cols + 1) * (self.look.mesh_rows + 1) => {
                 // A handle end: put its end where it was dragged to (the other end mirrors it).
