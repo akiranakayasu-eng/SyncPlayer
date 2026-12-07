@@ -2125,8 +2125,8 @@ fn full_mark(ui: &mut Ui, t: &Theme, state: u8) -> egui::Response {
     let painter = ui.painter();
     if r.hovered() { painter.rect_filled(rect.expand(1.0), 3.0, t.header); }
     match state {
-        2 => painter.rect_filled(frame, 2.0, ink),
-        1 => painter.rect_filled(egui::Rect::from_min_max(frame.min, egui::pos2(frame.center().x, frame.max.y)), 2.0, ink),
+        2 => { painter.rect_filled(frame, 2.0, ink); }
+        1 => { painter.rect_filled(egui::Rect::from_min_max(frame.min, egui::pos2(frame.center().x, frame.max.y)), 2.0, ink); }
         _ => {}
     }
     painter.rect_stroke(frame, 2.0, egui::Stroke::new(1.4, ink), egui::StrokeKind::Inside);
