@@ -245,7 +245,8 @@ impl Control {
         if !self.visible || self.window.is_minimized() == Some(true) { return actions; }
         // The still of the movie whose details are open.
         // the Footage icons' first frames: only while they are shown, and nothing new is read while playing (Mac #424)
-        if prefs.left_tab == 1 && prefs.footage_icons {
+        // also the Layers rows' small pictures (Mac #429), from the same first frames
+        if (prefs.left_tab == 1 && prefs.footage_icons) || (prefs.left_tab == 0 && prefs.layer_thumbs) {
             let read_new = !view.playing;
             let got: Vec<(String, (egui::TextureId, [f32; 2]))> = view.clips.iter().filter(|c| !c.broken)
                 .filter_map(|c| self.icons.get_or_wait(&self.ctx, &c.path, read_new).map(|t| (c.id.clone(), t))).collect();

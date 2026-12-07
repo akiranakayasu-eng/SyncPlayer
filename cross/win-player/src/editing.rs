@@ -64,6 +64,35 @@ pub enum Gesture {
     EdgePin { k: usize, last: (f64, f64) },
 }
 
+/// A press on the frame around several picked layers (Mac #435): inside moves them all; a corner scales them
+/// about the opposite corner (`anchor`); just outside a corner turns them about the frame's middle.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GroupGrab { Move, Scale((f64, f64)), Turn((f64, f64)) }
+
+/// That drag going on: the grab, where it began, each layer's id, position, size, turn and middle when it began,
+/// and for a turn the pointer's last angle and the turn so far.
+#[derive(Debug, Clone)]
+pub struct Group { grab: GroupGrab, start: (f64, f64), dist0: f64, last: f64, total: f64, drag: u64, layers: Vec<(String, Look, (f64, f64))> }
+
+/// Where a layer goes when the group is moved by `d`, scaled by `f` about `o`, or turned by `deg` about `c`
+/// (the turn made in pixels: x times the Screen's aspect first). Returns position, size and turn.
+pub fn group_moved(look: &Look, middle: (f64, f64), grab: GroupGrab, d: (f64, f64), f: f64, deg: f64, aspect: f64) -> (f64, f64, f64, f64) {
+    match grab {
+        GroupGrab::Move => (look.pos_x + d.0, look.pos_y + d.1, look.scale, look.rotation),
+        GroupGrab::Scale(o) => {
+            let m2 = (o.0 + (middle.0 - o.0) * f, o.1 + (middle.1 - o.1) * f);
+            (look.pos_x + m2.0 - middle.0, look.pos_y + m2.1 - middle.1, (look.scale * f).max(0.01), look.rotation)
+        }
+        GroupGrab::Turn(c) => {
+            let a = if aspect > 0.0 { aspect } else { 16.0 / 9.0 };
+            let th = deg.to_radians();
+            let (vx, vy) = ((middle.0 - c.0) * a, middle.1 - c.1);
+            let m2 = (c.0 + (vx * th.cos() - vy * th.sin()) / a, c.1 + vx * th.sin() + vy * th.cos());
+            (look.pos_x + m2.0 - middle.0, look.pos_y + m2.1 - middle.1, look.scale, look.rotation + deg)
+        }
+    }
+}
+
 /// How a press on a frame point takes it (Mac #379; the Mac's ⌘ is Ctrl here).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum FrameGrab {
@@ -544,12 +573,57 @@ impl App {
     }
 
     /// The angle of `at` about `middle` in degrees, in the Screen's own proportions.
+    /// A press on the frame around the picked layers `ids` (Mac #435): what each is now is kept, and every step of
+    /// the drag is worked out from it, so nothing drifts.
+    pub fn press_group(&mut self, ids: Vec<String>, grab: GroupGrab, at: (f64, f64)) {
+        self.gesture = None;
+        self.group = None;
+        let aspect = self.view_aspect();
+        let Some(screen) = self.chosen_screen() else { return };
+        let layers: Vec<(String, Look, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0)).map(|(id, clip, look, cut)| {
+            let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).filter(|v| *v > 0.0).unwrap_or(16.0 / 9.0);
+            let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
+            let n = c.len().max(1) as f64;
+            (id.clone(), look.clone(), c.iter().fold((0.0, 0.0), |s, p| (s.0 + p.0 / n, s.1 + p.1 / n)))
+        }).collect();
+        if layers.len() < 2 { return; }
+        let dist = |p: (f64, f64), q: (f64, f64)| ((p.0 - q.0) * aspect).hypot(p.1 - q.1);
+        let (dist0, last) = match grab {
+            GroupGrab::Scale(o) => (dist(at, o).max(1e-3), 0.0),
+            GroupGrab::Turn(c) => (1.0, Self::angle(c, at, aspect)),
+            GroupGrab::Move => (1.0, 0.0),
+        };
+        self.group_drags += 1;
+        self.group = Some(Group { grab, start: at, dist0, last, total: 0.0, drag: self.group_drags, layers });
+    }
+
+    /// The pointer moved while the group's frame is held. Shift: a move keeps to one axis, a turn to 15°.
+    fn drag_group(&mut self, at: (f64, f64), shift: bool) {
+        let aspect = self.view_aspect();
+        let Some(g) = self.group.as_mut() else { return };
+        let mut d = (at.0 - g.start.0, at.1 - g.start.1);
+        if shift && g.grab == GroupGrab::Move { if (d.0 * aspect).abs() >= d.1.abs() { d.1 = 0.0 } else { d.0 = 0.0 } }
+        let f = match g.grab { GroupGrab::Scale(o) => (((at.0 - o.0) * aspect).hypot(at.1 - o.1) / g.dist0).max(0.02), _ => 1.0 };
+        let mut deg = 0.0;
+        if let GroupGrab::Turn(c) = g.grab {
+            let now = Self::angle(c, at, aspect);
+            let mut step = now - g.last;
+            if step > 180.0 { step -= 360.0 } else if step < -180.0 { step += 360.0 }
+            (g.last, g.total) = (now, g.total + step);
+            deg = if shift { (g.total / 15.0).round() * 15.0 } else { g.total };
+        }
+        let layers = g.layers.iter().map(|(id, look, m)| { let (x, y, s, r) = group_moved(look, *m, g.grab, d, f, deg, aspect); (id.clone(), x, y, s, r) }).collect();
+        let drag = g.drag;
+        self.change(Change::Group { drag, layers });
+    }
+
     fn angle(middle: (f64, f64), at: (f64, f64), aspect: f64) -> f64 {
         ((at.1 - middle.1).atan2((at.0 - middle.0) * aspect)).to_degrees()
     }
 
     /// The pointer moved while a gesture is held. ⇧: a move keeps to one axis, a turn to 15°.
     pub fn drag_layer(&mut self, at: (f64, f64), shift: bool, ctrl: bool) {
+        if self.group.is_some() { return self.drag_group(at, shift); }
         let Some(g) = self.gesture else { return };
         let Some((layer, look, video)) = self.chosen_layer() else { return };
         let aspect = self.view_aspect();
@@ -917,6 +991,28 @@ mod tests {
     const VIEW: f64 = 16.0 / 9.0;
     fn placed(look: &Look) -> Vec<(f64, f64)> { Geometry { look, view: VIEW, video: VIEW, anchor: 0 }.handles(Mode::Corners) }
     fn near(a: f64, b: f64) -> bool { (a - b).abs() < 1e-6 }
+
+    /// Mac #435 GroupTransformTests: a move adds to the position; a scale about a point moves the middle toward it and
+    /// multiplies the size; a turn of 90° about a point carries the middle round it (in pixels) and adds to the turn.
+    #[test]
+    fn a_group_moves_scales_and_turns_each_layer() {
+        let look = Look { pos_x: 0.1, pos_y: 0.0, scale: 0.5, ..Look::default() };
+        let mid = |l: &Look| { let c = placed(l); (c.iter().map(|p| p.0).sum::<f64>() / 4.0, c.iter().map(|p| p.1).sum::<f64>() / 4.0) };
+        let m = mid(&look);
+        let (x, y, s, r) = group_moved(&look, m, GroupGrab::Move, (0.2, -0.1), 1.0, 0.0, VIEW);
+        assert!(near(x, 0.3) && near(y, -0.1) && near(s, 0.5) && near(r, 0.0));
+        let o = (0.0, 0.0);
+        let (x, y, s, _) = group_moved(&look, m, GroupGrab::Scale(o), (0.0, 0.0), 2.0, 0.0, VIEW);
+        let moved = mid(&Look { pos_x: x, pos_y: y, scale: s, ..look.clone() });
+        assert!(near(s, 1.0));
+        assert!(near(moved.0, m.0 * 2.0) && near(moved.1, m.1 * 2.0), "{moved:?} {m:?}");
+        let c = (0.5, 0.5);
+        let (x, y, _, r) = group_moved(&look, m, GroupGrab::Turn(c), (0.0, 0.0), 1.0, 90.0, VIEW);
+        let turned = mid(&Look { pos_x: x, pos_y: y, ..look.clone() });
+        let (vx, vy) = ((m.0 - c.0) * VIEW, m.1 - c.1);
+        assert!(near((turned.0 - c.0) * VIEW, -vy) && near(turned.1 - c.1, vx), "{turned:?}");
+        assert!(near(r, 90.0));
+    }
 
     /// Mac FrameDragTests: the frame has its corners and edge middles.
     #[test]
