@@ -2329,10 +2329,19 @@ func cursorAfterDrag() {
 }
 
 /// A faint line between sections and property groups, like After Effects' Effect Controls (Akira 2026-11-26).
+/// The gap between two folded section headers in the inspector (Akira 2026-12-07: "too wide when
+/// closed"): the column's 8 pt spacing on each side of a 1 pt line, pulled in by `lineInset`.
+enum FoldLayout {
+    static let spacing: CGFloat = 8
+    static let lineInset: CGFloat = -4
+    /// Closed header to closed header: spacing + inset + 1 pt line + inset + spacing = 9 pt.
+    static var closedGap: CGFloat { spacing + lineInset + 1 + lineInset + spacing }
+}
+
 struct ThinLine: View {
     var body: some View {
         Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1).opacity(0.7)
-            .padding(.vertical, 2)
+            .padding(.vertical, FoldLayout.lineInset)
     }
 }
 

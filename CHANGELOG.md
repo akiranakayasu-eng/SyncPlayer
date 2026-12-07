@@ -8,6 +8,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
+
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
 ### v0.5.3 (2026-12-07)
