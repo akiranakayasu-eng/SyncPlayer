@@ -25,7 +25,7 @@ json.dump(show, open(f"{t}/smoke.syncshow", "w"), indent=1, sort_keys=True)
 PY
 cp "$T/smoke.syncshow" "$T/before.json"
 export HOME="$T/home"; mkdir -p "$HOME"          # own settings, never the real ones
-"$EXE" --show "$T/smoke.syncshow" --master --passphrase AAAA-BBBB-CC --name smoke --seat A --control local --control-port $PORT --control-key $KEY --log --quit-after 60 >"$T/app.log" 2>&1 &
+"$EXE" --show "$T/smoke.syncshow" --master --sync on --passphrase AAAA-BBBB-CC --name smoke --seat A --control local --control-port $PORT --control-key $KEY --log --quit-after 60 >"$T/app.log" 2>&1 &
 PID=$!
 fails=0
 ok()  { echo "ok    $1"; }

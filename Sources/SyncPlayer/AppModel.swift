@@ -466,7 +466,7 @@ final class AppModel: ObservableObject {
         audioOn = opts.audio ?? show0.audioOn ?? startMaster
 
         // Sync (docs/design/sync-onoff-passphrase.md): off unless this launch or the setting says on.
-        syncWanted = opts.sync ?? (opts.roleGiven ? true : UserDefaults.standard.bool(forKey: "syncEnabled"))
+        syncWanted = opts.sync ?? UserDefaults.standard.bool(forKey: "syncEnabled")   // a role flag alone does not turn Sync on (Akira 12/7: the default is No-Sync)
         // Protocol 2: Sync needs the room's passphrase (Keychain, or --passphrase for one launch). Without it this Mac stays No-Sync.
         var pass = opts.passphrase.flatMap { SyncPassphrase.isValid($0) ? Sp2.normalize($0) : nil }
         if pass == nil {
@@ -3039,7 +3039,7 @@ final class AppModel: ObservableObject {
     // MARK: sync on/off (docs/design/sync-onoff-passphrase.md)
 
     /// Off (the start value): this Mac opens no port, advertises and browses nothing, sends nothing and plays
-    /// on its own clock. The setting is kept per Mac; --sync on|off (or --master / --follower) overrides it for one launch.
+    /// on its own clock. The setting is kept per Mac; --sync on|off overrides it for one launch (--master / --follower alone do not turn Sync on).
     @Published private(set) var syncEnabled = false
     /// What the user chose (Sync), even when it cannot run yet because there is no passphrase.
     @Published private(set) var syncWanted = false
