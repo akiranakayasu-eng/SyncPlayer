@@ -153,6 +153,14 @@ final class AppModel: ObservableObject {
     /// Layer name and file name, large, on every visible layer of the preview and the outputs
     /// (T, or the tag under the preview; this Mac only. Akira 2026-11-26).
     @Published var showLabels = false { didSet { redrawOverlays() } }
+    /// The preview's grid and snapping (Akira 2026-12-07): preview only, never on a Screen. Kept per Mac.
+    @Published var previewGrid = UserDefaults.standard.bool(forKey: "previewGrid") { didSet { UserDefaults.standard.set(previewGrid, forKey: "previewGrid"); redrawOverlays() } }
+    /// Spacing as a percent of the Screen's width.
+    @Published var gridPercent = (UserDefaults.standard.object(forKey: "previewGridPercent") as? Double) ?? 10 {
+        didSet { gridPercent = min(50, max(1, gridPercent)); UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays() }
+    }
+    @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
+    @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
     /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
     /// left drag edits the selected layer (E), like Illustrator's selection tool (Akira 2026-12-02;
     /// B, the outline switch, is folded into E). Only on the preview.
@@ -315,6 +323,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
             KeyItem(key: "T", what: L("レイヤー名とファイル名", "Layer and file names")),
             KeyItem(key: "V", what: L("選択ツール（既定）: 左ドラッグで素材を動かす・回す（プレビューだけ）", "Selection tool (default): left drag moves or turns a layer (preview only)")),
+            KeyItem(key: "'  ;", what: L("プレビューの格子を出す／消す（'）、吸着の入／切（;）。ドラッグ中 ⌃ で逆（プレビューだけ）", "Preview grid on/off ('), snapping on/off (;). Hold ⌃ while dragging for the opposite (preview only)")),
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "⌘C  ⌘V", what: L("Layers で選んだレイヤーを複製（元の手前に重ねる）", "In Layers: copy the picked layers (stacked in front of the originals)")),
@@ -1685,6 +1694,17 @@ final class AppModel: ObservableObject {
             // The selected layer always has its frame and points here, so it can be dragged at once
             // (Akira 2026-12-03; replaces the blue outline). Never on the projectors' windows.
             ov.alwaysTransform = true
+            ov.gridOn = { [weak self] in self?.previewGrid ?? false }
+            ov.gridStep = { [weak self] in (self?.gridPercent ?? 10) / 100 }
+            ov.snapGrid = { [weak self] in self?.snapToGrid ?? false }
+            ov.snapObjects = { [weak self] in self?.snapToObjects ?? false }
+            ov.otherBoxes = { [weak self] in
+                guard let self, let i = self.selectedLayerIndex else { return [] }
+                let va = viewAspect()
+                return self.editOutputs[i.o].layers.enumerated().compactMap { (n, l) -> CGRect? in
+                    n == i.l || !l.visible ? nil : self.layerBox(l, viewAspect: va)
+                }
+            }
         }
         ov.labels = { [weak self] in
             guard let self, let id = outputID(), let o = self.show.seats.flatMap(\.outputs).first(where: { $0.id == id }) else { return [] }

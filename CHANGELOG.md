@@ -10,6 +10,11 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
+### Unreleased
+
+- **Preview transform frame, Illustrator style:** the selected layer shows a thin frame with white square handles at the corners and edge middles and a centre mark. Dragging a corner scales with the opposite corner held and the proportions kept (⌥: about the centre); ⌘ (Windows: Ctrl) pins that corner alone. Edge handles stretch one side (⇧ keeps the proportions, ⌘ moves the edge's two corners).
+- **Preview grid and snapping:** `'` shows a preview-only grid (spacing in % of the Screen's width, click to type). `;` turns snapping on/off: dragging a layer, a corner/mesh point or a corner scale snaps to the grid and to other layers' and the Screen's edges and middles, with magenta smart guides. Hold ⌃ while dragging for the opposite.
+
 ### v0.5.3 (2026-12-07)
 
 - **Click a Screen behind the control window:** when the control window is raised above a full-screen Screen and you click that Screen, the Screen comes to the front and the control window goes behind it (S or the Dock brings the control window back).
@@ -174,6 +179,11 @@ For exhibitions with many Macs.
 ## 未公開
 
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（変形枠・格子）
+
+- **Preview の変形枠を Illustrator 風に:** 選んだレイヤーに細い枠、四隅と辺の中点に白い四角、中心の印。四隅のドラッグは反対の隅を止めて縦横比のまま拡縮（⌥ で中心から）、⌘（Windows は Ctrl）を押しながらだとその隅だけ動く。辺の点はその辺だけ伸び縮み（⇧ で縦横比そのまま、⌘ で辺の両端が動く）。
+- **Preview の格子と吸着:** `'` でプレビューだけの格子（間隔は Screen の幅の %、押して打てる）。`;` で吸着の入／切。レイヤーの移動・四隅やメッシュの点・四隅の拡縮が、格子とほかのレイヤー・Screen の端と中心に吸着し、桃色のガイドが出る。ドラッグ中 ⌃ で逆。
 
 ## v0.5.3（2026-12-07）
 

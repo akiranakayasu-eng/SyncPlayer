@@ -43,9 +43,57 @@ final class EditOverlay: NSView {
         case move
         case rotate(look: Double, last: Double, total: Double)
         case scale(look: Double, dist0: Double)
+        /// Frame, no modifier: uniform scale with the opposite point (view px) held still.
+        case fit(anchor: NSPoint, handle: NSPoint, look: Double, dist0: Double)
+        /// Frame edge handle: stretch across that edge only (⇧: keep the proportions via `fit`).
+        case edge(Int)
+        /// ⌘ on an edge handle: both ends of the edge move together.
+        case edgePin(Int)
         case pan
     }
     private var gesture: Gesture?
+
+    // Preview grid and snapping (Akira 2026-12-07). The grid and the guides are drawn on the preview only.
+    /// The grid is shown (preview only), its spacing as a fraction of the Screen's width, and whether a
+    /// drag snaps to it / to the other layers and the Screen (their edges and middles).
+    var gridOn: () -> Bool = { false }
+    var gridStep: () -> Double = { 0.1 }
+    var snapGrid: () -> Bool = { false }
+    var snapObjects: () -> Bool = { false }
+    /// The other visible layers' boxes (normalized), for snapping.
+    var otherBoxes: () -> [CGRect] = { [] }
+    private var guideX: [Double] = [], guideY: [Double] = []
+    private var moveOrigin: SIMD2<Double>?
+    private var pointOrigin: SIMD2<Double>?
+    private var reverseSnap = false   // ⌃ held: the opposite of the switches, for this drag
+
+    private static let snapPx = 6.0
+    /// The shift (normalized) that puts one of `vals` on a target within a few pixels, and the guide
+    /// to draw (an object target; grid lines are already on screen). Nil when nothing is near.
+    func snapShift(_ vals: [Double], horizontal: Bool) -> (shift: Double, guide: Double?)? {
+        let ext = Double(horizontal ? bounds.width : bounds.height)
+        guard ext > 0, !vals.isEmpty else { return nil }
+        let tol = Self.snapPx / ext
+        var best: (d: Double, shift: Double, guide: Double?)?
+        func offer(_ t: Double, guide: Bool) {
+            for v in vals {
+                let d = t - v
+                if abs(d) <= tol, best == nil || abs(d) < abs(best!.d) { best = (d, d, guide ? t : nil) }
+            }
+        }
+        if gridOn() && (snapGrid() != reverseSnap) {
+            let st = max(0.002, gridStep()) * (horizontal ? 1 : Double(bounds.width / max(1, bounds.height)))
+            for v in vals { offer((v / st).rounded() * st, guide: false) }
+        }
+        if snapObjects() != reverseSnap {
+            for t in [0.0, 0.5, 1.0] { offer(t, guide: true) }
+            for r in otherBoxes() {
+                let lo = Double(horizontal ? r.minX : r.minY), hi = Double(horizontal ? r.maxX : r.maxY)
+                for t in [lo, (lo + hi) / 2, hi] { offer(t, guide: true) }
+            }
+        }
+        return best.map { ($0.shift, $0.guide) }
+    }
     private var downPoint = NSPoint.zero
     private var dragged = false
 
@@ -68,11 +116,13 @@ final class EditOverlay: NSView {
     override func mouseMoved(with e: NSEvent) {
         let p = convert(e.locationInWindow, from: nil)
         lastMouse = p
-        if gesture == nil { cursor(at: p, option: e.modifierFlags.contains(.option)).set() }
+        if gesture == nil { cursor(at: p, option: e.modifierFlags.contains(.option), pin: pinKey(e)).set() }
     }
+    /// ⌘ pins a corner alone (Windows: Ctrl). ⌃ here is the "reverse snapping" key instead.
+    private func pinKey(_ e: NSEvent) -> Bool { e.modifierFlags.contains(.command) }
     override func mouseExited(with e: NSEvent) { lastMouse = nil; NSCursor.arrow.set() }
     override func flagsChanged(with e: NSEvent) {
-        if gesture == nil, let p = lastMouse { cursor(at: p, option: e.modifierFlags.contains(.option)).set() }
+        if gesture == nil, let p = lastMouse { cursor(at: p, option: e.modifierFlags.contains(.option), pin: pinKey(e)).set() }
         super.flagsChanged(with: e)
     }
 
@@ -107,7 +157,10 @@ final class EditOverlay: NSView {
     private static var diagNWSE: NSCursor { symbolCursor("arrow.up.left.and.arrow.down.right", fallback: .crosshair) }
     private static var diagNESW: NSCursor { symbolCursor("arrow.up.right.and.arrow.down.left", fallback: .crosshair) }
 
-    private func cursor(at p: NSPoint, option: Bool) -> NSCursor {
+    private static var horiz: NSCursor { symbolCursor("arrow.left.and.right", fallback: .resizeLeftRight) }
+    private static var vert: NSCursor { symbolCursor("arrow.up.and.down", fallback: .resizeUpDown) }
+
+    private func cursor(at p: NSPoint, option: Bool, pin: Bool = false) -> NSCursor {
         if handTool() && panBy != nil { return .openHand }
         guard mode != .none, bounds.width > 0, bounds.height > 0 else { return .arrow }
         var best = -1, bestD = 18.0
@@ -117,6 +170,15 @@ final class EditOverlay: NSView {
             if d < bestD { bestD = d; best = k }
         }
         if best >= 0 {
+            if isFrame {
+                // ⌘: a pin (crosshair); otherwise the resize arrow along the edge or the diagonal.
+                if pin { return .crosshair }
+                if best >= 4 {
+                    let a = toView(hs[(best - 4)]), b = toView(hs[(best - 3) % 4])
+                    // The edge runs mostly sideways: its handle stretches up/down, and the other way round.
+                    return abs(b.x - a.x) >= abs(b.y - a.y) ? Self.vert : Self.horiz
+                }
+            }
             if mode == .corners || option, let c = layerCenter() {
                 let m = toView(c), v = toView(hs[best])
                 return (v.x - m.x) * (v.y - m.y) >= 0 ? Self.diagNESW : Self.diagNWSE
@@ -146,6 +208,13 @@ final class EditOverlay: NSView {
     }
     var selected: Int { selectedOf() }
 
+    /// The Illustrator-style transform frame: no edit mode is on, so the selected layer shows a thin
+    /// frame with white square handles at the corners and the middle of the edges. A plain drag on a
+    /// corner scales with the opposite corner held still and the proportions kept (⌥: about the middle);
+    /// ⌘ (Windows: Ctrl) on a corner pins that corner alone. An edge handle stretches across that edge
+    /// (⇧: keeps the proportions; ⌘: moves the edge's two corners).
+    var isFrame: Bool { modeOf() == .none && alwaysTransform && settings() != nil }
+
     override var isFlipped: Bool { false }
     override func hitTest(_ point: NSPoint) -> NSView? {
         mode == .none && pick == nil && !handTool() ? nil : super.hitTest(point)
@@ -164,7 +233,9 @@ final class EditOverlay: NSView {
         let P = Warp.Place(s, corners: q, viewAspect: a.view)
         switch mode {
         case .none: return []
-        case .corners: return (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
+        case .corners:
+            let c = (0..<4).map { P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1])) }
+            return isFrame ? c + (0..<4).map { (c[$0] + c[($0 + 1) % 4]) / 2 } : c
         case .bezier:
             let H = Warp.Homography(q), m = s.meshOffsets
             var out: [SIMD2<Double>] = []
@@ -243,6 +314,50 @@ final class EditOverlay: NSView {
         needsDisplay = true
     }
 
+    /// Uniform scale so the pointer keeps its ratio of distance to the anchor (view px), with the
+    /// anchor's point on the picture held still (position follows).
+    func fit(anchor o: NSPoint, look: Double, dist0: Double, to p: NSPoint) {
+        guard var s = settings(), bounds.width > 0, bounds.height > 0 else { return }
+        let a = aspects()
+        let on = SIMD2(Double(o.x / bounds.width), Double(o.y / bounds.height))
+        // Which point of the picture is under the anchor now (in the layer's own, unplaced terms).
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let back = Warp.Place(s, corners: q, viewAspect: a.view).unmap(on)
+        s.scale = max(0.01, look * Double(hypot(p.x - o.x, p.y - o.y)) / dist0)
+        let P2 = Warp.Place(s, corners: q, viewAspect: a.view)
+        s.posX += on.x - P2.map(back).x
+        s.posY += on.y - P2.map(back).y
+        onChange?(s)
+        needsDisplay = true
+    }
+
+    /// An edge handle: the edge (corners k and k+1) goes with the pointer across the edge, the
+    /// opposite edge stays (a stretch of one side, as in Illustrator).
+    func stretchEdge(_ k: Int, by dpx: SIMD2<Double>) {
+        guard let s = settings(), bounds.width > 0, bounds.height > 0 else { return }
+        let a = aspects()
+        let Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
+        let i = k, j = (k + 1) % 4
+        let W = Double(bounds.width), Hh = Double(bounds.height)
+        let e = SIMD2((Q[j].x - Q[i].x) * W, (Q[j].y - Q[i].y) * Hh)
+        let len = hypot(e.x, e.y)
+        guard len > 1e-6 else { return }
+        let n = SIMD2(-e.y / len, e.x / len)
+        let t = dpx.x * n.x + dpx.y * n.y
+        pinEdge(k, by: SIMD2(n.x * t / W, n.y * t / Hh))
+    }
+
+    /// Both ends of edge k move by d (normalized); the other two corners stay.
+    func pinEdge(_ k: Int, by d: SIMD2<Double>) {
+        guard var s = settings() else { return }
+        let a = aspects()
+        var Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
+        Q[k] += d; Q[(k + 1) % 4] += d
+        s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
+        onChange?(s)
+        needsDisplay = true
+    }
+
     /// Nudge the selected handle by pixels.
     func nudge(dx: Double, dy: Double) {
         guard mode != .none, bounds.width > 0, bounds.height > 0 else { return }
@@ -314,6 +429,7 @@ final class EditOverlay: NSView {
         downPoint = p
         dragged = false
         gesture = nil
+        moveOrigin = nil; pointOrigin = nil
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
         if mode == .none {
@@ -332,6 +448,28 @@ final class EditOverlay: NSView {
         }
         if best >= 0 {
             select(best)
+            if isFrame, let s = settings() {
+                let H = handles(), v = toView(H[best])
+                let pin = pinKey(e), opt = e.modifierFlags.contains(.option), shift = e.modifierFlags.contains(.shift)
+                if best < 4 {
+                    if pin { gesture = .point(best) }
+                    else if opt, let c = layerCenter() {
+                        let cv = toView(c)
+                        gesture = .scale(look: s.scale, dist0: max(1, Double(hypot(v.x - cv.x, v.y - cv.y))))
+                    } else {
+                        let o = toView(H[(best + 2) % 4])
+                        gesture = .fit(anchor: o, handle: v, look: s.scale, dist0: max(1, Double(hypot(v.x - o.x, v.y - o.y))))
+                    }
+                } else if pin { gesture = .edgePin(best - 4) }
+                else if opt, let c = layerCenter() {
+                    let cv = toView(c)
+                    gesture = .scale(look: s.scale, dist0: max(1, Double(hypot(v.x - cv.x, v.y - cv.y))))
+                } else if shift {
+                    let o = toView(H[(best - 4 + 2) % 4 + 4])
+                    gesture = .fit(anchor: o, handle: v, look: s.scale, dist0: max(1, Double(hypot(v.x - o.x, v.y - o.y))))
+                } else { gesture = .edge(best - 4) }
+                return
+            }
             // ⇧ or ⌥ on a point scales the whole layer (corners and mesh) with its aspect kept, about its
             // middle (a corner pin point otherwise).
             if e.modifierFlags.contains(.option) || e.modifierFlags.contains(.shift), let s = settings(), let c = layerCenter() {
@@ -384,16 +522,64 @@ final class EditOverlay: NSView {
         case .pan:
             NSCursor.closedHand.set()
             panBy?(e.deltaX, -e.deltaY)
+        case .fit(let o, let h, let look, let dist0):
+            reverseSnap = e.modifierFlags.contains(.control)
+            guideX = []; guideY = []
+            var q = p
+            let r = Double(hypot(p.x - o.x, p.y - o.y)) / dist0
+            let W = Double(bounds.width), Hh = Double(bounds.height)
+            if r > 0.001 {
+                // The handle moves along the line from the anchor; snap its place on either axis.
+                let on = SIMD2(Double(o.x) / W, Double(o.y) / Hh), hn = SIMD2(Double(h.x) / W, Double(h.y) / Hh)
+                var cand: (dpx: Double, r: Double, gx: Double?, gy: Double?)?
+                if abs(hn.x - on.x) > 1e-4, let sh = snapShift([on.x + (hn.x - on.x) * r], horizontal: true) {
+                    cand = (abs(sh.shift) * W, r + sh.shift / (hn.x - on.x), sh.guide, nil)
+                }
+                if abs(hn.y - on.y) > 1e-4, let sh = snapShift([on.y + (hn.y - on.y) * r], horizontal: false),
+                   cand == nil || abs(sh.shift) * Hh < cand!.dpx {
+                    cand = (abs(sh.shift) * Hh, r + sh.shift / (hn.y - on.y), nil, sh.guide)
+                }
+                if let c = cand, c.r > 0.001 {
+                    q = NSPoint(x: o.x + (p.x - o.x) * CGFloat(c.r / r), y: o.y + (p.y - o.y) * CGFloat(c.r / r))
+                    if let g = c.gx { guideX = [g] }
+                    if let g = c.gy { guideY = [g] }
+                }
+            }
+            fit(anchor: o, look: look, dist0: dist0, to: q)
+        case .edge(let k):
+            stretchEdge(k, by: SIMD2(Double(e.deltaX), Double(-e.deltaY)))
+        case .edgePin(let k):
+            pinEdge(k, by: SIMD2(Double(e.deltaX) / Double(bounds.width), Double(-e.deltaY) / Double(bounds.height)))
         case .point(let k):
-            move(k, by: SIMD2(Double(e.deltaX) / bounds.width, Double(-e.deltaY) / bounds.height))
+            let hs = handles()
+            guard k >= 0, k < hs.count else { return }
+            reverseSnap = e.modifierFlags.contains(.control)
+            guideX = []; guideY = []
+            if pointOrigin == nil { pointOrigin = hs[k] }
+            var want = pointOrigin! + SIMD2(Double(p.x - downPoint.x) / Double(bounds.width), Double(p.y - downPoint.y) / Double(bounds.height))
+            if let sh = snapShift([want.x], horizontal: true) { want.x += sh.shift; if let g = sh.guide { guideX = [g] } }
+            if let sh = snapShift([want.y], horizontal: false) { want.y += sh.shift; if let g = sh.guide { guideY = [g] } }
+            move(k, by: want - hs[k])
         case .move:
             guard var s = settings() else { return }
-            var dx = Double(e.deltaX) / bounds.width, dy = Double(-e.deltaY) / bounds.height
+            if moveOrigin == nil { moveOrigin = SIMD2(s.posX, s.posY) }
+            var dx = Double(p.x - downPoint.x) / Double(bounds.width), dy = Double(p.y - downPoint.y) / Double(bounds.height)
             // ⇧ keeps to the horizontal or vertical line from where the drag began.
             if e.modifierFlags.contains(.shift) {
                 if abs(p.x - downPoint.x) >= abs(p.y - downPoint.y) { dy = 0 } else { dx = 0 }
             }
-            s.posX += dx; s.posY += dy
+            // Snap the layer's box (edges and middle) to the grid, the other layers and the Screen.
+            reverseSnap = e.modifierFlags.contains(.control)
+            guideX = []; guideY = []
+            let a = aspects()
+            let Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
+            let xs = Q.map(\.x), ys = Q.map(\.y)
+            let off = SIMD2(moveOrigin!.x + dx - s.posX, moveOrigin!.y + dy - s.posY)
+            let bx = [xs.min()! + off.x, (xs.min()! + xs.max()!) / 2 + off.x, xs.max()! + off.x]
+            let by = [ys.min()! + off.y, (ys.min()! + ys.max()!) / 2 + off.y, ys.max()! + off.y]
+            if e.modifierFlags.contains(.shift) == false || dx != 0, let sh = snapShift(bx, horizontal: true) { dx += sh.shift; if let g = sh.guide { guideX = [g] } }
+            if e.modifierFlags.contains(.shift) == false || dy != 0, let sh = snapShift(by, horizontal: false) { dy += sh.shift; if let g = sh.guide { guideY = [g] } }
+            s.posX = moveOrigin!.x + dx; s.posY = moveOrigin!.y + dy
             onChange?(s)
             needsDisplay = true
         case .rotate(let look, let last, let total):
@@ -440,18 +626,23 @@ final class EditOverlay: NSView {
         // like a click anywhere else on empty space (it was a dead zone before; Akira 2026-12-03).
         if case .rotate? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
         gesture = nil
+        moveOrigin = nil; pointOrigin = nil
+        if !guideX.isEmpty || !guideY.isEmpty { guideX = []; guideY = []; needsDisplay = true }
         let p = convert(e.locationInWindow, from: nil)
         lastMouse = p
-        cursor(at: p, option: e.modifierFlags.contains(.option)).set()
+        cursor(at: p, option: e.modifierFlags.contains(.option), pin: pinKey(e)).set()
     }
 
     override func draw(_ dirtyRect: NSRect) {
+        if gridOn() { drawGrid() }
         if showLabels() { drawLabels() }
+        defer { drawGuides() }
         guard mode != .none, let s = settings() else { return }
         let a = aspects()
         let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
         let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: a.view)
 
+        if isFrame { drawFrame(P: P, q: q, s: s); return }
         // Outline of the warped canvas and the mesh lines.
         NSColor.systemYellow.withAlphaComponent(0.8).setStroke()
         let path = NSBezierPath()
@@ -517,6 +708,64 @@ final class EditOverlay: NSView {
                 ring.stroke()
             }
         }
+    }
+
+    /// The preview's grid: thin lines every `gridStep` of the Screen's width (the same distance down),
+    /// the middle lines a little stronger. Preview only; never on a Screen.
+    private func drawGrid() {
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let sx = max(0.002, gridStep()) * Double(bounds.width), sy = sx
+        guard sx >= 4 else { return }
+        let path = NSBezierPath()
+        var x = 0.0
+        while x <= Double(bounds.width) + 0.5 { path.move(to: NSPoint(x: x, y: 0)); path.line(to: NSPoint(x: x, y: bounds.height)); x += sx }
+        var y = 0.0
+        while y <= Double(bounds.height) + 0.5 { path.move(to: NSPoint(x: 0, y: y)); path.line(to: NSPoint(x: bounds.width, y: y)); y += sy }
+        path.lineWidth = 1
+        NSColor.white.withAlphaComponent(0.28).setStroke()
+        path.stroke()
+        let mid = NSBezierPath()
+        mid.move(to: NSPoint(x: bounds.midX, y: 0)); mid.line(to: NSPoint(x: bounds.midX, y: bounds.height))
+        mid.move(to: NSPoint(x: 0, y: bounds.midY)); mid.line(to: NSPoint(x: bounds.width, y: bounds.midY))
+        NSColor.white.withAlphaComponent(0.5).setStroke()
+        mid.stroke()
+    }
+
+    /// Smart guides: a thin magenta line where a drag has snapped to another layer or the Screen.
+    private func drawGuides() {
+        guard !guideX.isEmpty || !guideY.isEmpty else { return }
+        let path = NSBezierPath()
+        for g in guideX { path.move(to: NSPoint(x: g * Double(bounds.width), y: 0)); path.line(to: NSPoint(x: g * Double(bounds.width), y: bounds.height)) }
+        for g in guideY { path.move(to: NSPoint(x: 0, y: g * Double(bounds.height))); path.line(to: NSPoint(x: bounds.width, y: g * Double(bounds.height))) }
+        path.lineWidth = 1
+        NSColor(calibratedRed: 1, green: 0.1, blue: 0.75, alpha: 1).setStroke()
+        path.stroke()
+    }
+
+    /// Illustrator's selection look: a thin bounding line (with a faint dark edge so it reads on any
+    /// picture), small white squares with a dark edge at the corners and edge middles, and a small
+    /// cross at the centre.
+    private func drawFrame(P: Warp.Place, q: [Double], s: DisplaySettings) {
+        let c = (0..<4).map { toView(P.map(SIMD2(q[$0 * 2], q[$0 * 2 + 1]))) }
+        let line = NSBezierPath()
+        line.move(to: c[0]); for k in 1..<4 { line.line(to: c[k]) }; line.close()
+        NSColor.black.withAlphaComponent(0.35).setStroke()
+        line.lineWidth = 3; line.stroke()
+        NSColor(calibratedRed: 0.0, green: 0.55, blue: 1.0, alpha: 1).setStroke()
+        line.lineWidth = 1; line.stroke()
+        let pts = c + (0..<4).map { NSPoint(x: (c[$0].x + c[($0 + 1) % 4].x) / 2, y: (c[$0].y + c[($0 + 1) % 4].y) / 2) }
+        let r: CGFloat = 3.5
+        for pt in pts {
+            let sq = NSBezierPath(rect: NSRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+            NSColor.white.setFill(); sq.fill()
+            NSColor.black.setStroke(); sq.lineWidth = 1; sq.stroke()
+        }
+        let m = NSPoint(x: (c[0].x + c[2].x) / 2, y: (c[0].y + c[2].y) / 2)
+        let cross = NSBezierPath()
+        cross.move(to: NSPoint(x: m.x - 5, y: m.y)); cross.line(to: NSPoint(x: m.x + 5, y: m.y))
+        cross.move(to: NSPoint(x: m.x, y: m.y - 5)); cross.line(to: NSPoint(x: m.x, y: m.y + 5))
+        NSColor.black.withAlphaComponent(0.35).setStroke(); cross.lineWidth = 3; cross.stroke()
+        NSColor.white.setStroke(); cross.lineWidth = 1; cross.stroke()
     }
 
     /// Name (large, bold) and file (smaller) in a dark box at the middle of each layer, sized to the
