@@ -396,6 +396,9 @@ struct App {
     hand: bool,
     /// What a left drag on the preview's picture is doing while editing (move, turn, scale).
     gesture: Option<editing::Gesture>,
+    /// The frame around several picked layers held in the preview (Mac #435), and how many such drags there were.
+    group: Option<editing::Group>,
+    group_drags: u64,
     /// The preview's snapping (Mac #379): its reach (6 px of the preview, as fractions of the Screen), Ctrl
     /// held (the opposite of the switches), and the magenta guides of the drag going on (x lines, y lines).
     snap_tol: (f64, f64),
@@ -714,7 +717,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, snap_tol: (0.0, 0.0), snap_rev: false, guides: (vec![], vec![]), cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, group: None, group_drags: 0, snap_tol: (0.0, 0.0), snap_rev: false, guides: (vec![], vec![]), cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
         };
         app.note_seat_chosen();
         app.follow_loop_clip();

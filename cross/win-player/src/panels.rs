@@ -256,6 +256,8 @@ pub enum Action {
     PressFrame(usize, crate::editing::FrameGrab, f64, f64, (f64, f64)),
     /// 「Screen に対して均等配置（縦横比を保つ）」 of these layers (Mac #379).
     Spread(Vec<String>, crate::editing::Spread),
+    /// A press on the frame around several picked layers (Mac #435): which ones, how it is taken, where.
+    PressGroup(Vec<String>, crate::editing::GroupGrab, f64, f64),
     ReleaseLayer,
     /// The preview's Cut paths (Mac #167): the mode on or off; a press on a point, handle or line
     /// (Shift: picks several); the held one dragged to (x, y) (fractions, y up); let go; Delete.
@@ -851,7 +853,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
-            if let Some(d) = v.editing.as_ref().filter(|_| !cut_took) { points(ui, d, at, rect, &r, e, out); }
+            // several picked: their group's frame instead of the one layer's (Mac #435)
+            if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
             else if !v.hand {
                 // Mac #152: a right click chooses the layer under the pointer and opens its menu; on one of
@@ -890,7 +893,12 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                             let hit = box_at(v, q);
                             let on = |c: &(f32, f32)| egui::pos2(at.left() + c.0 * at.width(), at.bottom() - c.1 * at.height());
                             let turn_zone = v.editing.as_ref().is_some_and(|d| d.points.iter().take(4).any(|c| on(c).distance(o) < 40.0));
-                            if add || (hit.is_none() && !turn_zone) {
+                            // several picked: their frame moves, scales or turns them all (Mac #435)
+                            let group = if add { None } else { group_box(v, e).and_then(|u| group_grab(u, at, o)) };
+                            if let Some(grab) = group {
+                                out.push(Action::PressGroup(picked_now(e), grab, q.0, q.1));
+                                e.gesturing = true;
+                            } else if add || (hit.is_none() && !turn_zone) {
                                 // a rectangle from empty space (with Shift / Ctrl on a layer the click toggles it, nothing to drag)
                                 if hit.is_none() { e.marquee = Some(Marquee { from: o, add, base: if add { picked_now(e) } else { vec![] }, hits: vec![] }); }
                             } else {
@@ -1319,8 +1327,40 @@ fn dashed_rect(painter: &egui::Painter, r: egui::Rect, ink: Color32) {
 }
 
 /// The picked layers' boxes while several are picked (one layer has its frame instead).
+/// The frame around the picked layers when several are (Mac #435): [left, bottom, right, top] as fractions, y up.
+fn group_box(v: &View, e: &Edit) -> Option<[f32; 4]> {
+    if !e.many_layers() { return None; }
+    let b: Vec<[f32; 4]> = v.boxes.iter().filter(|(id, _)| e.layer_picks.picks.contains(id)).map(|(_, c)| quad_box(c)).collect();
+    if b.len() < 2 { return None; }
+    Some(b.iter().skip(1).fold(b[0], |u, q| [u[0].min(q[0]), u[1].min(q[1]), u[2].max(q[2]), u[3].max(q[3])]))
+}
+
+/// What a press at `o` on the group's frame `u` does (Mac #435): within 10 px of a corner it scales (the opposite
+/// corner stays), just outside a corner (to 36 px) it turns about the middle, inside it moves; elsewhere nothing.
+fn group_grab(u: [f32; 4], at: egui::Rect, o: egui::Pos2) -> Option<crate::editing::GroupGrab> {
+    use crate::editing::GroupGrab;
+    let corners = [(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])];
+    let on = |c: (f32, f32)| egui::pos2(at.left() + c.0 * at.width(), at.bottom() - c.1 * at.height());
+    let (k, d) = corners.iter().enumerate().map(|(k, c)| (k, on(*c).distance(o))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let frame = egui::Rect::from_two_pos(on(corners[0]), on(corners[2]));
+    let f = |c: (f32, f32)| (c.0 as f64, c.1 as f64);
+    if d < 10.0 { return Some(GroupGrab::Scale(f(corners[(k + 2) % 4]))); }
+    if !frame.contains(o) && d < 36.0 { return Some(GroupGrab::Turn(f(((u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0)))); }
+    frame.contains(o).then_some(GroupGrab::Move)
+}
+
 fn picked_boxes(painter: &egui::Painter, v: &View, at: egui::Rect, e: &Edit, ink: Color32) {
     if !e.many_layers() { return; }
+    // their frame, with a white square at each corner (Mac #435)
+    if let Some(u) = group_box(v, e) {
+        let r = egui::Rect::from_min_max(egui::pos2(at.left() + u[0] * at.width(), at.bottom() - u[3] * at.height()), egui::pos2(at.left() + u[2] * at.width(), at.bottom() - u[1] * at.height()));
+        painter.rect_stroke(r, 0.0, egui::Stroke::new(3.0, Color32::from_black_alpha(90)), egui::StrokeKind::Middle);
+        painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Middle);
+        for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+            let sq = egui::Rect::from_center_size(c, egui::vec2(7.0, 7.0));
+            painter.rect(sq, 0.0, Color32::WHITE, egui::Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
+        }
+    }
     for (id, c) in &v.boxes {
         if !e.layer_picks.picks.contains(id) { continue; }
         let b = quad_box(c);

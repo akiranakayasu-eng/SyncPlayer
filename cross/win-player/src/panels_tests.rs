@@ -3027,3 +3027,41 @@ fn screens_are_picked_with_a_box_and_ctrl_a() {
     picked.sort();
     assert_eq!(picked, ["o1", "o2", "o3"], "Ctrl+A picks every Screen");
 }
+
+/// Mac #435: with several layers picked, their frame takes the press: inside moves them all, a corner scales them
+/// about the opposite corner, just outside a corner turns them about the middle.
+#[test]
+fn several_picked_layers_move_scale_and_turn_together() {
+    use crate::editing::GroupGrab;
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    u.view.boxes = vec![("l1".into(), quad(0.1, 0.6, 0.3, 0.9)), ("l2".into(), quad(0.4, 0.5, 0.6, 0.8))];
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.edit.preview_picture.expect("a picture");
+    let on = |q: (f32, f32)| pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    u.drag(on((0.05, 0.95)), on((0.65, 0.45)));
+    assert_eq!(u.edit.layer_picks.picks.len(), 2);
+    let grabs = |u: &mut Ui2| -> Vec<(Vec<String>, GroupGrab)> { u.take().into_iter().filter_map(|a| match a { Action::PressGroup(mut ids, g, ..) => { ids.sort(); Some((ids, g)) } _ => None }).collect() };
+    u.take();
+    // inside the frame, between the two layers: a move of both
+    u.time_passes();
+    u.drag(on((0.35, 0.7)), on((0.4, 0.6)));
+    assert_eq!(grabs(&mut u), [(vec!["l1".to_string(), "l2".to_string()], GroupGrab::Move)]);
+    // the top-right corner (0.6, 0.9): a scale about the bottom-left one (0.1, 0.5)
+    u.time_passes();
+    u.drag(on((0.6, 0.9)), on((0.7, 0.95)));
+    match grabs(&mut u).as_slice() {
+        [(_, GroupGrab::Scale(o))] => assert!((o.0 - 0.1).abs() < 1e-4 && (o.1 - 0.5).abs() < 1e-4, "{o:?}"),
+        g => panic!("{g:?}"),
+    }
+    // just outside the bottom-right corner: a turn about the middle (0.35, 0.7)
+    u.time_passes();
+    let corner = on((0.6, 0.5));
+    u.drag(corner + egui::vec2(18.0, 14.0), corner + egui::vec2(30.0, 40.0));
+    match grabs(&mut u).as_slice() {
+        [(_, GroupGrab::Turn(c))] => assert!((c.0 - 0.35).abs() < 1e-4 && (c.1 - 0.7).abs() < 1e-4, "{c:?}"),
+        g => panic!("{g:?}"),
+    }
+}

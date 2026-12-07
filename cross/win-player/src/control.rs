@@ -444,7 +444,8 @@ impl App {
             Action::DragLayer(x, y, shift, ctrl) => self.drag_layer((x, y), shift, ctrl),
             Action::PressFrame(k, grab, x, y, tol) => self.press_frame(k, grab, (x, y), tol),
             Action::Spread(ids, kind) => self.spread(ids, kind),
-            Action::ReleaseLayer => { self.gesture = None; self.guides = (vec![], vec![]); }
+            Action::ReleaseLayer => { self.gesture = None; self.group = None; self.guides = (vec![], vec![]); }
+            Action::PressGroup(ids, grab, x, y) => self.press_group(ids, grab, (x, y)),
             Action::CutPathMode => self.toggle_cut_paths(),
             Action::CutGrab(target, shift) => self.cut_grab(target, shift),
             Action::CutDragTo(x, y) => self.cut_drag_to((x, y)),

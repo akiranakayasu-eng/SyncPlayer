@@ -12,6 +12,7 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません。
 - **Layers の行に小さな絵**: 各行の名前の前に映像の最初のコマを出します。一覧の下の絵のボタンで出す・隠すを切り替えます。
 - **Screens の行**: 各行に Display ▾ と全画面ボタン。全画面ボタンは色を変えず、矢印の向きで表します（外向き＝全画面でない、内向き＝全画面）。行の左の目で Screen の窓を隠す・出す（見出しの目で全部）。
 - **Screens をまとめて**: Ctrl / Shift クリック、行の下の空いた所からの枠囲み、Ctrl+A で複数選び、右クリックで窓を隠す・全画面・Display 移動・複製（別の Seat へも）・Seat へ移す・削除（確認 1 回、Ctrl+Z 1 回で戻る）をまとめて行えます。緑の行でも Display の文字が読めます。
+- **複数のレイヤーをまとめて**: Preview で 2 つ以上選ぶと 1 つの枠が出て、中をドラッグで全部移動、角で拡大縮小、角の少し外で回転（Shift で 15° ずつ）。1 回のドラッグが Ctrl+Z 1 回で戻ります。
 - **Preview**: 選んだレイヤーに変形枠（角で拡大縮小、辺で伸ばす）。`'` で格子（間隔はプルダウン 2〜50 %）、`;` で吸着の入切。何もない所からの枠で複数のレイヤーを選び、「均等に並べる」。Footage の映像をプレビューに落とすとレイヤーに。Fit の周りに 16pt の余白。
 - **音**: 新しいレイヤーの音は最初は切。音は Layer の映像からだけで、Audio タブの各行に使っている Screen が出ます。レイヤーを消すとその音も止まります。
 - **素材のプレビュー**: 再生・シーク・音・フォルダを 1 行に。下の線で高さを変えられます。
@@ -35,6 +36,7 @@ It does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or earlier.
 - **Small pictures in Layers:** each row shows its movie's first frame before the name; the picture button under the list shows or hides them.
 - **Screens rows:** each row has a Display ▾ and a full-screen button. The button keeps one colour; its arrows tell the state (outward = not full screen, inward = full screen). The eye at a row's left hides or shows that Screen's window (the heading's eye does all).
 - **Several Screens at once:** pick with Ctrl / Shift click, a box dragged from the empty part under the rows, or Ctrl+A; the right-click menu then hides, makes full screen, moves to a display, duplicates (also to another seat), moves to a seat or deletes them all (one question, one Ctrl+Z). The Display words stay readable on a green row.
+- **Several layers together:** with two or more picked in the preview, one frame goes round them: drag inside to move them all, a corner to scale, just outside a corner to turn (Shift: 15° steps). One drag is one Ctrl+Z.
 - **Preview:** the chosen layer has a transform frame (corners scale, edges stretch). `'` shows a grid (spacing pulldown 2–50 %), `;` turns snapping on or off. A box from empty space picks several layers; "Distribute Evenly". Drop a Footage movie on the preview to make a layer. A 16 pt margin around the fitted picture.
 - **Sound:** a new layer's sound starts off. Sound comes only from Layers' movies, and each Audio row names the Screens using it. Deleting a layer stops its sound.
 - **Footage preview:** play, seek, sound and folder in one row; the line under it sets its height.
