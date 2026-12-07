@@ -739,7 +739,8 @@ struct TopBar: View {
                                 if on { Label(L("いちばん長い映像", "Longest Clip"), systemImage: "checkmark") } else { Text(L("いちばん長い映像", "Longest Clip")) }
                             }
                             Divider()
-                            ForEach(model.show.clips) { c in
+                            // Only movies that sit on a Layer of this Seat (Akira 2026-12-07), not all of Footage.
+                            ForEach(model.viewAudioChoices) { c in
                                 let len = model.clipLength(c.id)
                                 Button { model.loopToClip(c.id) } label: {
                                     let t = "\(c.name)  " + (len > 0 ? timeString(len) : L("（長さが読めない）", "(length unknown)"))
