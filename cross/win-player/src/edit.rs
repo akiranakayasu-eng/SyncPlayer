@@ -1826,6 +1826,25 @@ mod sound_tests {
         assert_eq!(d["seats"][0]["audioClip"], "c2");
     }
 
+    /// Mac #410 (Akira 2026-12-07): deleting layers (the preview's Delete and the list's, one or several) takes the
+    /// movie's sound away once no layer of it is left; while another layer of it stays, the sound stays.
+    #[test]
+    fn deleting_the_last_layers_of_a_movie_takes_its_sound_away() {
+        let mut d = show();
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c2".into(), id: "l2".into() }).unwrap();
+        apply(&mut d, &Change::AddLayer { screen: "o1".into(), clip: "c2".into(), id: "l3".into() }).unwrap();
+        apply(&mut d, &Change::Sound { seat: "A".into(), clip: "c2".into(), on: Some(true), volume: None, device: None }).unwrap();
+        let on = |d: &Value| seat_sounds(d, "A").into_iter().filter(|r| !r.muted).map(|r| r.clip).collect::<Vec<_>>();
+        assert_eq!(on(&d), ["c1", "c2"]);
+        // one of the two layers of c2 goes: its sound stays
+        apply(&mut d, &Change::RemoveLayers { layers: vec!["l2".into()] }).unwrap();
+        assert_eq!(on(&d), ["c1", "c2"]);
+        // the last ones go, several at once: no row, so no voice plays it (main.rs follow_sound drops it)
+        apply(&mut d, &Change::RemoveLayers { layers: vec!["l1".into(), "l3".into()] }).unwrap();
+        assert!(seat_sounds(&d, "A").is_empty());
+        assert!(on(&d).is_empty());
+    }
+
     #[test]
     fn a_sound_is_switched_set_and_turns_the_seat_on() {
         let mut d = show();
