@@ -297,7 +297,7 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     assert_eq!(answer(&mut u, "Delete"), vec![Change::RemoveScreen { screen: "o1".into() }]);
     u.time_passes();
     // no details pane under the list any more (Mac #412): the row's own mark and Display pulldown
-    assert!(u.find_all("Fullscreen").is_empty() && u.find_all("Name").is_empty(), "no Name/Display/Fullscreen pane");
+    assert!(u.find_all("Fullscreen").is_empty(), "no Name/Display/Fullscreen pane (\"Name\" is also a list column)");
     let full = full_marks(&u)[0];
     u.click(full);
     assert_eq!(u.take(), vec![Action::ScreenFull("o1".into(), true)]);
