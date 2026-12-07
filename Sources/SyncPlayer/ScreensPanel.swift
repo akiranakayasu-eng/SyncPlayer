@@ -141,6 +141,17 @@ struct ScreensPanel: View {
         VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 6) {
             Text("Screens").font(.system(size: 14, weight: .semibold)).foregroundColor(.secondary)
+            if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+                // Parent switch of the row buttons: all on / all off; half-filled while only some are on.
+                let n = model.editOutputs.filter(\.fullscreen).count
+                Button { model.setAllFullscreen(!model.allFullscreen) } label: {
+                    Image(systemName: model.allFullscreen ? "rectangle.inset.filled" : (n > 0 ? "rectangle.lefthalf.filled" : "rectangle"))
+                        .font(.system(size: 13))
+                        .foregroundColor(n > 0 ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                }
+                .buttonStyle(.plain)
+                .help(L("すべての Screen を全画面に / 戻す（一部だけ全画面のときは半分塗り）。同じディスプレイの Screen は最後の 1 つだけが全画面になる", "All screens full screen / back (half-filled when only some are). Of screens on one display only the last becomes full screen"))
+            }
             if model.show.seats.count > 1 {
                 // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
                 Menu {
@@ -203,17 +214,7 @@ struct ScreensPanel: View {
                     }
                     .buttonStyle(.plain)
                     .help(L("このディスプレイいっぱいに出す（F）。操作の窓とカーソルはそのディスプレイから消える", "Fill this display (F). The control window and pointer leave that display"))
-                    if model.editOutputs.count > 1 {
-                        Spacer()
-                        Text("All").font(.caption).foregroundColor(.secondary)
-                        Button { model.setAllFullscreen(!model.allFullscreen) } label: {
-                            Image(systemName: model.allFullscreen ? "rectangle.inset.filled.on.rectangle" : "rectangle.on.rectangle").font(.system(size: 14))
-                                .foregroundColor(model.allFullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(L("この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen"))
-                    }
-                    if model.editOutputs.count <= 1 { Spacer() }
+                    Spacer()
                 }
             }
             .padding(8)
