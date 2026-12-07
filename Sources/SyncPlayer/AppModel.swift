@@ -701,6 +701,11 @@ final class AppModel: ObservableObject {
             show = dedup
             return
         }
+        // Sound follows the Layers: adding a Layer adds its sound, removing the last Layer of a movie removes it.
+        if !undoing {
+            var withSounds = show
+            if withSounds.syncSoundsToLayers(from: old) { show = withSounds; return }
+        }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
         // A show opened or another seat brings this Mac's sound setting with it.

@@ -337,6 +337,34 @@ struct Show: Codable, Equatable {
         let ids = Set(layerClipIDs(of: seat))
         return list.filter { ids.contains($0.clip) }
     }
+    /// Sound only comes from Layers (Akira 2026-12-07): adding a Layer adds its movie's sound (on), and a movie
+    /// that no Layer of the seat shows any more loses its sound row. `old` is the show before the change. Seats
+    /// are matched by id; a seat whose Layers did not change is left alone (a show opened or undone is applied
+    /// with the flag set by the caller and never reaches here). Returns true when a seat's sounds changed.
+    mutating func syncSoundsToLayers(from old: Show) -> Bool {
+        guard seats.map(\.id) == old.seats.map(\.id) else { return false }
+        var changed = false
+        for i in seats.indices {
+            let now = Show.layerClipIDs(of: seats[i])
+            let before = Set(Show.layerClipIDs(of: old.seats[i]))
+            let added = now.filter { !before.contains($0) }
+            let gone = before.filter { !now.contains($0) }
+            if added.isEmpty && gone.isEmpty { continue }
+            var list = Show.sounds(of: old.seats[i])      // the old seat's own list (an older show's single sound too)
+            list.removeAll { gone.contains($0.clip) || !now.contains($0.clip) }
+            for c in added where !list.contains(where: { $0.clip == c }) { list.append(SeatSound(clip: c)) }
+            list = SeatSound.cleaned(list)
+            if seats[i].sounds != list {
+                seats[i].sounds = list
+                seats[i].audioClip = list.first?.clip
+                seats[i].audioVolume = list.first?.volume
+                seats[i].audioDevice = list.first?.device
+                changed = true
+            }
+        }
+        return changed
+    }
+
     /// Clips on a seat's layers, in order, without repeats.
     static func layerClipIDs(of seat: Seat) -> [String] {
         var out: [String] = []
