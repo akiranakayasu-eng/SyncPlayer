@@ -93,6 +93,10 @@ use winit::keyboard::{Key, NamedKey};
 use winit::window::{Window, WindowId};
 
 const VERSION: &str = concat!(env!("CARGO_PKG_VERSION"), "-win");
+/// The short commit this build is from (build.rs), shown with the version in the header and the title.
+const COMMIT: &str = env!("SYNCPLAYER_COMMIT");
+/// "0.4.1 (9beba6c)": what the header and the control window's title show (as the Mac, Akira 2026-12-07).
+fn version_label() -> String { format!("{} ({COMMIT})", env!("CARGO_PKG_VERSION")) }
 
 struct Args { show: String, seat: Option<String>, w: u32, h: u32, name: String, local: bool, beacon_port: u16,
     master: bool, to: Vec<String>, no_broadcast: bool, broadcast: Option<std::net::Ipv4Addr>, fullscreen: bool, exhibit: bool, no_control: bool, dark: bool, no_save: bool, control_size: Option<(u32, u32)>, audio: Option<bool>, follower: bool, no_ask: bool, multi: bool,

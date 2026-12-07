@@ -10,7 +10,10 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません（0.4.0 と�
 - **Sync と合言葉は開き直さずにすぐ効く**: 「Sync ▸ Sync 設定…」で Sync / No-Sync を変えたり、合言葉を保存したりすると、その場で効きます。再生は止まりません。
 - **No-Sync ではマスター・フォロワーがない**: No-Sync のときは上のバーにスイッチの代わりに「No-Sync」と出ます（押すと Sync 設定）。役を切り替えられるのは Sync のときだけです（Mac と同じ）。
 - **Windows 本来のメニューバー**: ファイル・編集・表示・Screens・Sync・ヘルプが、ほかの Windows のアプリと同じメニューバーになりました（Alt・F10・矢印キー、ファイル(F) などの印）。
-- **フォロワーの色**: フォロワーの選択（行・タブ・スイッチ）は、その Seat の色（標準は緑）、マスターは橙。Seat の色は、マスターの Seat Map で Seat 名の前の丸、または右クリック ▸ Seat の色 で選びます（Mac と同じ 16 色）。
+- **フォロワーの色**: フォロワーの選択（行・タブ・スイッチ）は、その Seat の色（標準は橙）、マスターは緑。Seat の色は、マスターの Seat Map で Seat 名の前の丸、または右クリック ▸ Seat の色 で選びます（Mac と同じ 16 色）。
+- **Sync の状態は見えている台数で**: Sync 設定の「今の状態」は、ほかの機器が見えていないと「まだ見えていない」、見えていると「ほかの機器 N 台とつながっている」と出します。Sync の間ネットワークに何を出すか（ブロードキャストとマルチキャスト、ポート）も 1 文で書きました。
+- **役はプルダウンで**: Sync のとき、上のバーの「マスター ▾ / フォロワー ▾」で役を選びます（マスターは緑、フォロワーは Seat の色、文字は黒）。
+- **版がすぐわかる**: 操作の窓の上のバーの右端とタイトルに、版とコミット番号（例: 0.4.1 (9beba6c)）を出します。
 - **タブの見た目を Mac に合わせた**: 選んだタブは角丸の色の箱、ほかは文字だけ。下の Screens / Seat Map / Debug は言葉の幅で並びます。
 
 **合言葉の入れ方**
@@ -32,7 +35,10 @@ As 0.4.0, it does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or ea
 - **Sync and the passphrase take effect at once:** changing Sync / No-Sync or saving a passphrase in "Sync ▸ Sync Settings…" works immediately, without reopening; playback carries on.
 - **No-Sync has no master or follower:** in No-Sync the top bar says "No-Sync" instead of the switch (a click opens Sync Settings). The role changes only in Sync, as on the Mac.
 - **A standard Windows menu bar:** File, Edit, View, Screens, Sync and Help are now a normal Windows menu bar (Alt, F10, arrow keys, access keys such as File(F)).
-- **Follower colour:** a follower's chosen rows, tabs and switches are its seat's colour (Green by default); the master is orange. Pick a seat's colour on the master in Seat Map (the dot before its name, or right-click ▸ Seat Colour), the same 16 colours as the Mac.
+- **Follower colour:** a follower's chosen rows, tabs and switches are its seat's colour (Orange by default); the master is green. Pick a seat's colour on the master in Seat Map (the dot before its name, or right-click ▸ Seat Colour), the same 16 colours as the Mac.
+- **Sync state counts the devices seen:** Sync Settings says "no other device seen yet" or "connected to N other devices", with one line on what Sync sends on the network (broadcast and multicast, ports).
+- **Role as a pull-down:** in Sync, choose Master or Follower from the top bar's pull-down (green for the master, the seat's colour for a follower, black words).
+- **The version at a glance:** the control window's top bar (right end) and title show the version and commit, e.g. 0.4.1 (9beba6c).
 - **Tabs look as the Mac's:** the chosen tab is a rounded coloured box, the others plain words; the bottom Screens / Seat Map / Debug tabs are as wide as their words.
 
 **Setting the passphrase**

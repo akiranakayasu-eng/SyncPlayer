@@ -344,7 +344,7 @@ pub enum Change {
     DuplicateSeat { seat: String, id: String },
     RenameSeat { seat: String, name: String },
     RemoveSeat { seat: String },
-    /// The seat's theme colour (an index into theme::LABELS; Green = none written), as the Mac's Seat.color (#334).
+    /// The seat's theme colour (an index into theme::LABELS; Orange = none written), as the Mac's Seat.color (#334).
     SeatColor { seat: String, color: u8 },
     /// A Screen's layers in a grid, the front one first (Show.swift arrangeGrid).
     Tile { screen: String },
@@ -1386,7 +1386,7 @@ mod tests {
         assert!(apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: "A".into() }).is_err());
         apply(&mut d, &Change::RenameSeat { seat: b.clone(), name: " Wall ".into() }).unwrap();
         assert_eq!(d["seats"][1]["name"], "Wall");
-        // the seat's colour (Mac #334): written as an index, Green writes nothing
+        // the seat's colour (Mac #334): written as an index, Orange writes nothing
         apply(&mut d, &Change::SeatColor { seat: b.clone(), color: 7 }).unwrap();
         assert_eq!(d["seats"][1]["color"], 7);
         apply(&mut d, &Change::SeatColor { seat: b.clone(), color: crate::theme::DEFAULT_LABEL }).unwrap();

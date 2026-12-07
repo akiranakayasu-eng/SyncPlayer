@@ -57,7 +57,7 @@ pub fn title_bar_theme(theme: u8) -> Option<winit::window::Theme> {
 
 impl Control {
     pub fn new(el: &ActiveEventLoop, gpu: &Gpu, on_top: bool, size: Option<(u32, u32)>) -> Result<Control, String> {
-        let mut c = Self::new_window(el, gpu, "SyncPlayer — Control", (1100.0, 680.0), (900.0, 600.0))?;
+        let mut c = Self::new_window(el, gpu, &format!("SyncPlayer {} — Control", crate::version_label()), (1100.0, 680.0), (900.0, 600.0))?;
         // --control-size: an exact size in pixels (for screenshots).
         if let Some((w, h)) = size { let _ = c.window.request_inner_size(winit::dpi::PhysicalSize::new(w, h)); }
         // Windows' own menu bar (menu.rs, winmenu.rs), as the Mac's menu bar
@@ -239,7 +239,7 @@ impl Control {
         let view = &*view;
         let mut edit = std::mem::take(&mut self.edit);
         let theme = prefs.theme;
-        // the chosen rows: orange on the master, the seat's colour on a follower (Mac #334)
+        // the chosen rows: green on the master, the seat's colour on a follower (Mac #334)
         crate::theme::set_role(&self.ctx, (!view.is_master).then(|| view.seat_color.unwrap_or(crate::theme::DEFAULT_LABEL)));
         self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
         self.edit = edit;
