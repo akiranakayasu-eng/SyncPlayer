@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Footage icon view (Mac):** two icons above the Footage list switch between the list and thumbnails (first frame of each movie, in a grid). A slider sets the thumbnail size (56–200 pt, double-click resets) and a menu sorts by name or length. Selecting (click, ⌘ / ⇧ click, a box from the empty part), dragging to Layers or the Preview, the right-click menu and Delete work as in the list. Nothing new is read while the show plays. Kept per Mac. ← → between thumbnails are not done yet (Akira 2026-12-07).
 - **Loop menu lists Layer movies only (Mac):** the arrow beside the time fields ("Longest Clip" and the movies the loop can follow) now offers only the movies that sit on a Layer of the Seat, not all of Footage (Akira 2026-12-07).
 - **Full screen button leaves the Preview bar (Mac):** full screen is a setting of each Screen, so it stays in the Screens rows only (Akira 2026-12-07: it sat next to the Slice scissors and did not work well there). The F key still switches the selected Screen.
 - **Preview bar (Mac):** the grid spacing is now a pulldown (2 / 5 / 10 / 12.5 / 20 / 25 / 50 %) in the same size and look as the zoom beside it; the zoom's label no longer disappears in green while its list is open.
