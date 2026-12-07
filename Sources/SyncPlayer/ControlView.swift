@@ -1411,15 +1411,20 @@ struct Sidebar: View {
 
 /// A borderless transport symbol (play is larger).
 /// Moves a symbol so that its visual centre (not its box) is at the button's centre (Akira 2026-12-07).
-/// A play triangle's box is centred but its weight is on the left (its centroid is a third of the way in),
-/// so it is moved right by a sixth of its width, less a little so it does not look pushed.
+/// The amounts are fractions of the symbol's font size, from Tests/SyncPlayerTests/IconCentreTests.swift (it draws
+/// every button's symbol offscreen and measures the ink). Measured on macOS 15: the play triangle needs no move (its
+/// box is a little right of centre and its weight a little left, they cancel; an earlier push to the right made it
+/// 1 pt off); the ±N-second arrows carry an arrowhead on top, so their circle sat 0.6 pt low; the folder with a badge
+/// is 0.9 pt right because of the badge.
 enum SymbolCentre {
-    static func dx(_ icon: String, size: CGFloat) -> CGFloat {
-        switch icon {
-        case "play.fill": return (size * 0.8 / 6).rounded(.toNearestOrAwayFromZero)   // 15 → 2, 20 → 3
-        default: return 0
-        }
-    }
+    /// (dx, dy) as fractions of the font size; x to the right, y down.
+    static let table: [String: (dx: CGFloat, dy: CGFloat)] = [
+        "gobackward.5": (0, -0.0333),
+        "goforward.5": (0, -0.0333),
+        "folder.badge.plus": (-0.0677, 0),
+    ]
+    static func dx(_ icon: String, size: CGFloat) -> CGFloat { ((table[icon]?.dx ?? 0) * size * 2).rounded() / 2 }
+    static func dy(_ icon: String, size: CGFloat) -> CGFloat { ((table[icon]?.dy ?? 0) * size * 2).rounded() / 2 }
 }
 
 struct TransportButton: View {
@@ -1431,12 +1436,17 @@ struct TransportButton: View {
     init(_ icon: String, _ help: String, big: Bool = false, action: @escaping () -> Void) {
         self.icon = icon; self.help = help; self.big = big; self.action = action
     }
+    /// The symbol in its button's label frame (the test measures this).
+    static func glyph(_ icon: String, big: Bool = false, nudge: Bool = true) -> some View {
+        let size: CGFloat = big ? 20 : 15
+        return Image(systemName: icon)
+            .font(.system(size: size, weight: .medium))
+            .offset(x: nudge ? SymbolCentre.dx(icon, size: size) : 0, y: nudge ? SymbolCentre.dy(icon, size: size) : 0)
+            .frame(width: big ? 34 : 26, height: 26)
+    }
     var body: some View {
         Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: big ? 20 : 15, weight: .medium))
-                .offset(x: SymbolCentre.dx(icon, size: big ? 20 : 15))
-                .frame(width: big ? 34 : 26, height: 26)
+            Self.glyph(icon, big: big)
                 .contentShape(Rectangle())
         }
         .buttonStyle(BlenderButtonStyle())
@@ -1680,8 +1690,14 @@ struct IconButton: View {
     let help: String
     let action: () -> Void
     init(_ icon: String, _ help: String, action: @escaping () -> Void) { self.icon = icon; self.help = help; self.action = action }
+    /// The symbol in its button's label frame (the test measures this).
+    static func glyph(_ icon: String, nudge: Bool = true) -> some View {
+        Image(systemName: icon)
+            .offset(x: nudge ? SymbolCentre.dx(icon, size: 13) : 0, y: nudge ? SymbolCentre.dy(icon, size: 13) : 0)
+            .frame(width: 18, height: 14)
+    }
     var body: some View {
-        Button(action: action) { Image(systemName: icon).offset(x: SymbolCentre.dx(icon, size: 13)).frame(width: 18, height: 14) }
+        Button(action: action) { Self.glyph(icon) }
             .buttonStyle(BlenderButtonStyle())
             .help(help)
     }
