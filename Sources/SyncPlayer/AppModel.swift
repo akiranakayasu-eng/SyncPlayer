@@ -1129,7 +1129,7 @@ final class AppModel: ObservableObject {
     /// SyncPlayer ▸ Settings… (⌘,): this Mac's own preferences (look, language, confirm windows).
     func showSettingsWindow() {
         if settingsWindow == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 300),
+            let w = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size),
                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.isReleasedWhenClosed = false
             w.contentView = NSHostingView(rootView: SettingsView(model: self).toggleStyle(CheckLabelToggleStyle()))
