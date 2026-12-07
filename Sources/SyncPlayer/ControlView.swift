@@ -293,6 +293,31 @@ func isMaster_help(_ on: Bool) -> String {
     + L("入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")
 }
 
+/// A clearly pressable chip (Akira 2026-12-07): fill, a light border, a brighter fill on hover, a darker one while pressed.
+struct ChipLook: ViewModifier {
+    let fill: Color
+    let text: Color
+    var pressed = false
+    @State private var hover = false
+    func body(content: Content) -> some View {
+        content
+            .foregroundColor(text)
+            .padding(.horizontal, 10).frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6).fill(fill).brightness(pressed ? -0.15 : (hover ? 0.12 : 0)))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(hover ? 0.7 : 0.4), lineWidth: 1))
+            .shadow(color: .black.opacity(pressed ? 0 : 0.35), radius: pressed ? 0 : 1.5, y: pressed ? 0 : 1)
+            .offset(y: pressed ? 1 : 0)
+            .onHover { hover = $0 }
+    }
+}
+struct ChipButtonStyle: ButtonStyle {
+    let fill: Color
+    let text: Color
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ChipLook(fill: fill, text: text, pressed: configuration.isPressed))
+    }
+}
+
 /// Which seat the control window is editing (Akira 2026-12-05): a badge in the top row, "Seat B" tags on the
 /// panels' titles, an orange band with a way back, and an orange frame on the Preview. Nothing shows while the
 /// show has one seat; on this Mac's own seat only the grey badge "This Mac: Seat A".
@@ -315,11 +340,9 @@ struct EditSeatBadge: View {
                 }
                 .font(.system(size: 12, weight: .bold)).lineLimit(1).fixedSize()
                 // Seat-linked UI is green (Akira 2026-12-05), whether this Mac's own seat or another one.
-                .foregroundColor(Color(nsColor: UIColors.seatEditText))
-                .padding(.horizontal, 8).padding(.vertical, 3)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.seatEdit)))
+                .modifier(ChipLook(fill: Color(nsColor: UIColors.seatEdit), text: Color(nsColor: UIColors.seatEditText)))
             }
-            .menuStyle(.borderlessButton).fixedSize()
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help(other ? L("いま編集している Seat の Screens。押すと別の Seat に切り替え（再生とプロジェクターはこの Mac の Seat のまま）", "Screens of the seat being edited. Click to switch seat (playback and projectors stay on this Mac's seat)")
                         : L("いま表示している Seat の Screens（この Mac が再生している Seat）。押すと別の Seat の Screens を見て直せる", "Screens of the seat shown (the one this Mac plays). Click to look at and edit another seat"))
         }
@@ -397,8 +420,13 @@ struct RoleSwitch: View {
     /// off = follower (grey).
     var body: some View {
         if !sync {
-            Button(action: openSyncSettings) { Text("No-Sync").font(.system(size: 12, weight: .bold)) }
-                .buttonStyle(.plain)
+            Button(action: openSyncSettings) {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .bold))
+                    Text("No-Sync").font(.system(size: 12, weight: .bold))
+                }
+            }
+                .buttonStyle(ChipButtonStyle(fill: Color(white: 0.38), text: .white))
                 .help(L("No-Sync: この Mac だけで再生しています（マスター・フォロワーはありません）。クリックで Sync 設定を開く", "No-Sync: this Mac plays alone (no master or follower). Click to open Sync Settings"))
         } else {
         // A pulldown (Akira 2026-12-07): the word and the fill follow the role, like the theme: the master in orange,
@@ -412,11 +440,10 @@ struct RoleSwitch: View {
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
             }
             .lineLimit(1).fixedSize()
-            .foregroundColor(Color(nsColor: UIColors.selectText))
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.select)))
+            .modifier(ChipLook(fill: Color(nsColor: UIColors.select), text: Color(nsColor: UIColors.selectText)))
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help(L("Sync 中: 押すとマスター／フォロワーを切り替える", "Sync is on: click to switch Master / Follower"))
         }
     }
 }
