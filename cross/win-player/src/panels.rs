@@ -448,7 +448,6 @@ impl Edit {
 #[derive(Clone, Copy)]
 struct Scrub { from: f64, points: f64, value: f64 }
 
-const MASTER_AMBER: Color32 = Color32::from_rgb(245, 178, 0);
 /// Kept among the folded sections when the Cut section was opened.
 const CUT_OPEN: &str = "cut:open";
 /// A section bar folds with a press.
@@ -1307,13 +1306,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             // as its own master, so the word says No-Sync and the switch stays off-limits (Akira 2026-12-06: "マスターを
             // OFF にできない" when NAKA-MOUSE had no passphrase yet). The switch shows only in Sync (as Mac #344).
             if v.sync_live {
-                let word = RichText::new(l(p, "マスター", "Master"));
-                let word = if v.is_master { word.strong().color(t.master_text) } else { word.color(weak(ui)) };
-                ui.label(word);
-                if switch(ui, t, v.is_master, v.can_switch_role).on_hover_text(l(p,
-                    "入れるとマスター、切るとフォロワー（M キーでも切り替わる）。マスターは全台で 1 台だけ", "On = master, off = follower (M also switches). Only one master.")).clicked() {
-                    out.push(Action::SetMaster(!v.is_master));
-                }
+                role_menu(ui, v, p, t, out);
             } else {
                 let tip = if p.sync {
                     l(p, "No-Sync: 合言葉がないので、この PC だけで再生しています。Sync ▸ Sync 設定… で合言葉を入れると、すぐ Sync になり、マスター・フォロワーを選べます",
@@ -1400,14 +1393,27 @@ fn audio_controls(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Act
 }
 
 /// An on/off switch like macOS's.
-fn switch(ui: &mut Ui, t: &Theme, on: bool, enabled: bool) -> egui::Response {
-    let sense = if enabled { egui::Sense::click() } else { egui::Sense::hover() };
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(32.0, 18.0), sense);
-    let track = if on { MASTER_AMBER } else { t.active };
-    ui.painter().rect_filled(rect, 9.0, track);
-    let x = if on { rect.right() - 9.0 } else { rect.left() + 9.0 };
-    ui.painter().circle_filled(egui::pos2(x, rect.center().y), 7.0, Color32::WHITE);
-    resp
+/// Master / Follower as a pull-down in the role's colour (orange on the master, the seat's colour, green by default,
+/// on a follower) with black words, as the Mac's (Akira 2026-12-07: "master/follower 切り替えのプルダウンにして").
+/// Shown only in Sync; M switches too.
+fn role_menu(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let (master, follower) = (l(p, "マスター", "Master"), l(p, "フォロワー", "Follower"));
+    let now = if v.is_master { master } else { follower };
+    ui.scope(|ui| {
+        let w = &mut ui.visuals_mut().widgets;
+        for s in [&mut w.inactive, &mut w.hovered, &mut w.active, &mut w.open] { s.weak_bg_fill = t.select; s.bg_fill = t.select; s.bg_stroke = egui::Stroke::NONE; }
+        ui.add_enabled_ui(v.can_switch_role, |ui| {
+            ui.menu_button(RichText::new(format!("{now}  {I_CARET_DOWN}")).strong().color(t.select_text), |ui| {
+                ui.reset_style();
+                for (on, word) in [(true, master), (false, follower)] {
+                    if ui.add(egui::Button::selectable(v.is_master == on, word)).clicked() {
+                        if v.is_master != on { out.push(Action::SetMaster(on)); }
+                        ui.close();
+                    }
+                }
+            }).response.on_hover_text(l(p, "この PC の役。マスターは全台で 1 台だけ（M キーでも切り替わる）", "This PC's role. Only one master (M also switches)."));
+        });
+    });
 }
 
 /// The four transport buttons, joined into one rounded group.

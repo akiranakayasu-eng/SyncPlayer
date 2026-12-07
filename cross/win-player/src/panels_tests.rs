@@ -2230,5 +2230,10 @@ fn no_sync_shows_the_word_instead_of_the_role_switch() {
     }
     u.view.sync_live = true;
     u.frame(vec![]);
-    u.find("Master");
+    // Sync: the role as a pull-down (Akira 2026-12-07)
+    let at = u.find(&format!("Master  {I_CARET_DOWN}"));
+    u.click(at);
+    let f = u.find("Follower");
+    u.click(f);
+    assert_eq!(u.take(), vec![Action::SetMaster(false)]);
 }
