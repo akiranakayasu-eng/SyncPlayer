@@ -49,7 +49,9 @@ final class AppModel: ObservableObject {
     let status = StatusModel()
 
     @Published var show = Show() { didSet { showDidChange(oldValue) } }
-    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { layerPicks = []; layerDeselected = false; fixSelection(); redrawOverlays() } } }
+    /// Several Screens picked with ⌘ / ⇧ click in the Screens list (empty = just selectedOutput), like layerPicks.
+    @Published var outputPicks: Set<String> = []
+    @Published var selectedOutput: String? = nil { didSet { if selectedOutput != oldValue { outputPicks = []; layerPicks = []; layerDeselected = false; fixSelection(); redrawOverlays() } } }
     @Published var selectedLayer: String? = nil {
         didSet {
             if selectedLayer != oldValue { selectedHandle = 0; redrawOverlays() }
@@ -1845,6 +1847,36 @@ final class AppModel: ObservableObject {
         show.seats[si].outputs.removeAll { $0.id == oid }
         notify(L("Screen を消しました（フォロワーの頼み）", "Deleted a screen (asked by a follower)"))
     }
+    /// Several Screens at once. A follower asks the master one by one (it takes one request at a time).
+    private func eachAsked(_ ids: [String], _ f: @escaping (String) -> Void) {
+        if isMaster { ids.forEach(f); return }
+        for (i, id) in ids.enumerated() { DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 1.5) { f(id) } }
+    }
+    func setOutputsHidden(_ ids: [String], _ on: Bool) {
+        guard !isViewingOtherSeat else { return }
+        for i in editOutputs.indices where ids.contains(editOutputs[i].id) && editOutputs[i].hidden != on { editOutputs[i].hidden = on }
+    }
+    func setOutputsFullscreen(_ ids: [String], _ on: Bool) {
+        guard !isViewingOtherSeat else { return }
+        for i in editOutputs.indices where ids.contains(editOutputs[i].id) && editOutputs[i].fullscreen != on { editOutputs[i].fullscreen = on }
+        if on { for id in ids { outputs[id]?.window.orderFrontRegardless() } }
+    }
+    func moveOutputs(_ ids: [String], toSeat seatID: String) { eachAsked(ids) { [weak self] in self?.moveOutput($0, toSeat: seatID) } }
+    func duplicateOutputs(_ ids: [String], toSeat seatID: String? = nil) { eachAsked(ids) { [weak self] in self?.duplicateOutput($0, toSeat: seatID) } }
+    func removeOutputs(_ ids: [String]) {
+        guard ids.count > 1 else { if let id = ids.first { selectedOutput = id; removeOutput() }; return }
+        guard !isViewingOtherSeat else { return }
+        guard show.outputs.count - ids.count >= 1 else { notify(L("Screen は 1 つ以上要ります", "At least one screen is needed")); return }
+        guard confirm(L("Screen \(ids.count) つを消しますか？", "Delete \(ids.count) screens?"),
+                      L("これらの Screen のレイヤーと、その調整（四隅・メッシュなど）も消えます（⌘Z で戻せます）。", "Their layers and adjustments (corners, mesh…) are deleted too (⌘Z brings them back)."),
+                      ok: L("消す", "Delete"), skip: .output) else { return }
+        if isMaster {
+            show.outputs.removeAll { ids.contains($0.id) }
+            notify(L("Screen を \(ids.count) つ消しました", "Deleted \(ids.count) screens"))
+        } else {
+            eachAsked(ids) { [weak self] in self?.askMasterSeat("odel", seat: $0, what: L("Screen を消す", "delete a screen")) }
+        }
+    }
     /// Rename a screen; a follower asks the master.
     func renameOutput(_ oid: String, _ name: String) {
         let t = name.trimmingCharacters(in: .whitespaces)
@@ -2099,6 +2131,21 @@ final class AppModel: ObservableObject {
         selectedLayerFolder = id
         deleteTarget = { [weak self] in self?.deleteLayerFolder(id); self?.selectedLayerFolder = nil }   // layers stay
         arrowTarget = nil
+    }
+    /// The Screens the Screens list acts on: the picked ones (two or more), else the selected one.
+    var pickedOutputs: [String] {
+        let ids = viewSeatOutputs.map(\.id)
+        let p = outputPicks.filter { ids.contains($0) }
+        if p.count > 1 { return ids.filter { p.contains($0) } }
+        return selectedOutput.map { [$0] } ?? []
+    }
+    /// A click on a Screen row: ⌘ adds / removes it, ⇧ picks the range, a plain click picks it alone (and leaves no Layer selected).
+    func clickScreenRow(_ id: String) {
+        let order = viewSeatOutputs.map(\.id)
+        guard let r = Self.click(id, focus: selectedOutput, picks: outputPicks, order: order, last: &lastRowClick) else { return }
+        let changed = r.focus != selectedOutput
+        if changed { selectedOutput = r.focus; deselectLayers() }
+        outputPicks = r.picks
     }
     func clickClipRow(_ id: String) {
         guard let r = Self.click(id, focus: selectedClip, picks: clipPicks, order: clipsInListOrder.map(\.id), last: &lastRowClick) else { return }

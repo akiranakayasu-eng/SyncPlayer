@@ -3,26 +3,24 @@ import AppKit
 
 /// The Screens list (the outputs of this Seat), its Display and Full Screen: one of the tabs under
 /// Preview with Seat Map and Debug (Akira 2026-12-04; it was in the left column).
-/// The full-screen switch: arrows pointing out = it is not full screen (press to go), pointing in = it is (press to leave).
-/// A filled chip when on, an outline when off, half when only some of the screens are on (the header's all-screens one).
+/// The full-screen switch, one colour always (a colour change read as "follower" in orange; Akira 2026-12-07): the picture's
+/// size and direction tell the state. Off = large arrows pointing out (press to enlarge), on = small arrows pointing in
+/// (press to shrink back), some (the header's all-screens one) = in between.
 struct FullscreenButton: View {
     enum State { case off, some, on }
     let state: State
-    /// On the selected (filled) row the colours flip to the row's text colour.
+    /// On the selected (filled) row the colour is the row's text colour.
     let onRow: Bool
     let help: String
     let action: () -> Void
     var body: some View {
-        let fill = Color(nsColor: onRow ? UIColors.selectText : UIColors.seatEdit)
-        let glyph = Color(nsColor: onRow ? UIColors.select : UIColors.seatEditText)
-        let line = onRow ? Color(nsColor: UIColors.selectText) : Color.secondary
+        let c = onRow ? Color(nsColor: UIColors.selectText) : Color.primary.opacity(0.75)
         Button(action: action) {
             Image(systemName: state == .on ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                .font(.system(size: 11, weight: .bold))
-                .foregroundColor(state == .off ? line : glyph)
-                .frame(width: 26, height: 20)
-                .background(RoundedRectangle(cornerRadius: 5).fill(state == .on ? fill : (state == .some ? fill.opacity(0.55) : Color.clear)))
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(state == .off ? line : fill, lineWidth: 1))
+                .font(.system(size: state == .off ? 12 : (state == .some ? 10 : 8), weight: .bold))
+                .foregroundColor(c)
+                .frame(width: 24, height: 20)
+                .overlay(RoundedRectangle(cornerRadius: 5).stroke(c.opacity(0.7), lineWidth: 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -49,11 +47,11 @@ struct ScreensPanel: View {
 
 
     /// Right-click: send this Screen to a display, or gather every Screen of the seat on one display.
-    @ViewBuilder private func displayMenus(_ o: OutputConfig) -> some View {
+    @ViewBuilder private func displayMenus(_ o: OutputConfig, ids: [String]) -> some View {
         let n = max(model.screenShort.count, 1)
         Menu(L("このディスプレイへ移動", "Send to Display")) {
             ForEach(0..<n, id: \.self) { i in
-                Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)")) { model.sendOutputs([o.id], toDisplay: i) }
+                Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)")) { model.sendOutputs(ids, toDisplay: i) }
             }
         }
         Menu(L("すべての Screen をディスプレイに集める", "Gather All Screens on Display")) {
@@ -65,7 +63,7 @@ struct ScreensPanel: View {
 
     @ViewBuilder private func outputRow(_ o: OutputConfig) -> some View {
         // On the selected (filled) row the accents flip to the row's text colour, or they vanish on the same fill.
-        let picked = model.selectedOutput == o.id
+        let picked = model.pickedOutputs.contains(o.id)
         let accent = Color(nsColor: picked ? UIColors.selectText : UIColors.seatEdit)
         HStack {
             // The eye column (Adobe): the Screen's window shown / hidden. Hidden keeps the Screen, its Layers and playback.
@@ -92,7 +90,7 @@ struct ScreensPanel: View {
             } else {
                 Text(o.name).lineLimit(1).truncationMode(.tail)
                     .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                    .simultaneousGesture(TapGesture().onEnded { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil })
+                    .simultaneousGesture(TapGesture().onEnded { model.clickScreenRow(o.id); model.deleteTarget = nil; model.arrowTarget = nil })
                     .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
             }
             // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
@@ -131,9 +129,10 @@ struct ScreensPanel: View {
                     Text("Display \(o.screen + 1)").font(.caption).lineLimit(1)
                     Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold))
                 }
-                .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : .secondary)
+                .foregroundColor(picked ? Color(nsColor: UIColors.selectText) : Color.primary.opacity(0.75))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+            // .button + .plain keeps the label's own colour (a borderless Menu tinted it green: unreadable on the green row).
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .disabled(model.isViewingOtherSeat)
             .help((o.screen < model.screenNames.count ? model.screenNames[o.screen] + "\n" : "") + L("押すと、この Screen を出す Display を選ぶ", "Press to choose the display this screen plays on"))
             // Full Screen per Screen, in its own row (F key = the selected Screen).
@@ -148,30 +147,44 @@ struct ScreensPanel: View {
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
         .tag(Optional(o.id))
         // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-        .selectedRow(model.selectedOutput == o.id) { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil }
+        .selectedRow(picked) { model.clickScreenRow(o.id); model.deleteTarget = nil; model.arrowTarget = nil }
         .contextMenu {
             if !model.isViewingOtherSeat {
-            Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
-            if model.show.seats.count > 1 {
-                if model.show.outputs.count > 1 {
-                    Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                // Right-click on one of several picked Screens acts on all of them; on another row, on that row only (like Finder).
+                let picks = model.pickedOutputs
+                let ids = picks.count > 1 && picks.contains(o.id) ? picks : [o.id]
+                let many = ids.count > 1
+                let cfg = model.editOutputs.filter { ids.contains($0.id) }
+                if many {
+                    Text(L("\(ids.count) つの Screen", "\(ids.count) screens"))
+                } else {
+                    Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
+                }
+                let allHidden = cfg.allSatisfy(\.hidden)
+                Button(allHidden ? L("窓を出す", "Show Windows") : L("窓を隠す", "Hide Windows")) { model.setOutputsHidden(ids, !allHidden) }
+                let allFull = cfg.allSatisfy(\.fullscreen)
+                Button(allFull ? L("全画面をやめる", "Leave Full Screen") : L("全画面にする", "Full Screen")) { model.setOutputsFullscreen(ids, !allFull) }
+                Divider()
+                Button(many ? L("Screen を複製（\(ids.count) つ）", "Duplicate \(ids.count) Screens") : L("Screen を複製", "Duplicate Screen")) { model.duplicateOutputs(ids) }
+                if model.show.seats.count > 1 {
+                    if model.show.outputs.count > ids.count {
+                        Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                            ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                                Button(model.seatMenuTitle(st)) { model.moveOutputs(ids, toSeat: st.id) }
+                            }
+                        }
+                    }
+                    Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
                         ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                            Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
+                            Button(model.seatMenuTitle(st)) { model.duplicateOutputs(ids, toSeat: st.id) }
                         }
                     }
                 }
-                Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
-                    ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                        Button(model.seatMenuTitle(st)) { model.duplicateOutput(o.id, toSeat: st.id) }
-                    }
-                }
-            }
-            Divider()
-            displayMenus(o)
-            Divider()
-            Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
-                .disabled(model.show.outputs.count < 2)
+                Divider()
+                displayMenus(o, ids: ids)
+                Divider()
+                Button(many ? L("Screen \(ids.count) つを消す…", "Delete \(ids.count) Screens…") : L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.removeOutputs(ids) }
+                    .disabled(model.show.outputs.count <= ids.count)
             }
         }
     }

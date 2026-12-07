@@ -46,6 +46,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Screens title is only "Screens" and the all-screens full-screen button (Mac):** the Seat name, the Seat Map button and the device names are gone from it; Seat things are done in the Seat Map (the orange band still has "Back to Seat" while another seat is edited). Screens 見出しは「Screens」と全 Screen 用の全画面ボタンだけ。Seat 名・Seat Map ボタン・機器名は外した。
 - **Drag a Screen between Seats in the Seat Map (Mac):** drag a Screen tab (S1, S2…) onto another Seat's card to move it there (hold Option to copy); the target card is highlighted while you drag. A follower asks the master. Seat Map で Screen の札（S1 など）をほかの Seat のカードへドラッグして移す（Option で複製）。
 - **Show / hide a Screen's window (Mac):** an eye at the left of each Screens row hides that Screen's window (it stays see-through and playing, in sync; the Screen and its Layers are kept); the eye by the "Screens" title does all. Saved with the show. Screen の窓を隠す／出す目のアイコン（各行と見出しの全 Screen 用）。再生と同期は続き、ショーに保存される。
+- **Pick several Screens (Mac):** ⌘-click adds / removes a Screen, ⇧-click picks a range in the Screens list; right-clicking a picked Screen shows what works on all of them: show / hide windows, full screen, duplicate, move / copy to a Seat, send to a Display, delete. Screens を ⌘／⇧ クリックで複数選び、右クリックで窓の表示・非表示、全画面、複製、Seat への移動・複製、Display への移動、削除をまとめて行える。
+- **Screens rows: readable Display, one-colour full-screen button (Mac):** "Display N" is readable on the selected green row; the full-screen button no longer changes colour (orange looked like a follower) — large outward arrows = not full screen, small inward arrows = full screen. 選択行で Display の文字が読める。全画面ボタンは色を変えず、大きい外向き矢印＝まだ、小さい内向き矢印＝全画面中。
 
 ### v0.5.3 (2026-12-07)
 

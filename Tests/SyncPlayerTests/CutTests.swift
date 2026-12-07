@@ -977,4 +977,22 @@ final class PracticeShowTests: XCTestCase {
         let old = #"{"id":"x","name":"Screen 1","screen":0,"fullscreen":false,"layers":[]}"#.data(using: .utf8)!
         XCTAssertFalse(try JSONDecoder().decode(OutputConfig.self, from: old).hidden)
     }
+
+    /// Several Screens picked in the Screens list: batch hide / full screen act on exactly those (Akira 2026-12-07).
+    func testPickedScreensAreActedOnTogether() {
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        s.seats[0].outputs = ["oa", "ob", "oc"].map { id in var o = OutputConfig(name: id); o.id = id; return o }
+        m.show = s
+        m.selectedOutput = "oa"
+        XCTAssertEqual(m.pickedOutputs, ["oa"], "no picks: just the selected Screen")
+        m.outputPicks = ["oa", "oc"]
+        XCTAssertEqual(m.pickedOutputs, ["oa", "oc"], "picked Screens, in list order")
+        m.setOutputsHidden(m.pickedOutputs, true)
+        XCTAssertEqual(m.show.outputs.map(\.hidden), [true, false, true])
+        m.setOutputsFullscreen(["ob"], true)
+        XCTAssertEqual(m.show.outputs.map(\.fullscreen), [false, true, false])
+        m.selectedOutput = "ob"
+        XCTAssertTrue(m.outputPicks.isEmpty, "choosing another Screen drops the picks")
+    }
 }
