@@ -6,8 +6,9 @@
 
 Release history, newest first. Each version's app can be downloaded from [Releases](https://github.com/akiranakayasu-eng/SyncPlayer/releases). All Macs that sync must run the same version. The detailed Japanese entries below are the source of truth; older versions (v0.3.7 and earlier) are available in Japanese only so far.
 
-### Unreleased
+### Next
 
+- **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 - **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
 
 ### v0.5.3 (2026-12-07)
@@ -173,6 +174,7 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
 ## 未リリース
