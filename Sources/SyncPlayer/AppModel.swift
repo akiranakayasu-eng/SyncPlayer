@@ -3181,6 +3181,13 @@ final class AppModel: ObservableObject {
         pv.cutOverlay.stamp = { [weak self] in self?.cutEditorClickAt = Date() }
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        // A press on the preview: Delete (or fn+Delete) then removes the selected layer, asking first by default
+        // (the same question as in the Layers list, with its "Don't ask again" and the Settings switch) (Akira 2026-12-07).
+        pv.overlay.pressed = { [weak self] in
+            guard let self else { return }
+            self.arrowTarget = nil
+            self.deleteTarget = self.editMode == .none && (self.selectedLayer != nil || !self.layerPicks.isEmpty) ? { [weak self] in self?.removeLayer() } : nil
+        }
         // Which layer is on top where the pointer is (true = the selected one): the top one is picked
         // and moved, not the selected one lying under it (Akira 2026-12-03).
         pv.overlay.topIsSelected = { [weak self] p in
