@@ -2861,7 +2861,7 @@ final class AppModel: ObservableObject {
     /// File ▸ New Show: an empty show (no footage). The open one is kept as a copy in backups/.
     func newShow() {
         guard confirm(L("新規ショーを作りますか？", "Make a new show?"),
-                      L("Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
+                      L("Footage も Layer もない、空のショーになり、Sync は No-Sync に戻ります（保存した合言葉は残ります）。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers, and Sync goes back to No-Sync (the saved passphrase stays). The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
                       ok: L("新規ショー", "New Show"), cancelIsDefault: true) else { return }
         saveNow()
         backUpShow(tag: "before-new")
@@ -2869,7 +2869,10 @@ final class AppModel: ObservableObject {
         detachShowFile(forget: true)
         applyShow(Show.make(paths: []))
         saveNow()
-        notify(L("新規ショーを作りました", "Made a new show"))
+        // A new show starts as No-Sync (Akira 12/8). The saved passphrase is kept, so Sync can be turned on again in Sync Settings.
+        let wasSync = syncEnabled || syncWanted
+        if wasSync { setSyncEnabled(false) }
+        notify(wasSync ? L("新規ショーを作りました（Sync は No-Sync に戻しました）", "Made a new show (Sync is back to No-Sync)") : L("新規ショーを作りました", "Made a new show"))
     }
 
     func applyShow(_ s: Show) {
