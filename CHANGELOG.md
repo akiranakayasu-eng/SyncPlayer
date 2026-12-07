@@ -9,10 +9,17 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Next
 
 - **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
+- **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
+- **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
 
 - **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 - **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
+
+### Unreleased
+
+- **Preview transform frame, Illustrator style:** the selected layer shows a thin frame (in the selection colour) with white square handles at the corners and edge middles and a centre mark. Dragging a corner scales with the opposite corner held and the proportions kept (⌥: about the centre); ⌘ (Windows: Ctrl) pins that corner alone. Edge handles stretch one side (⇧ keeps the proportions, ⌘ moves the edge's two corners).
+- **Preview grid and snapping:** `'` shows a preview-only grid (spacing in % of the Screen's width, click to type). `;` turns snapping on/off: dragging a layer, a corner/mesh point or a corner scale snaps to the grid and to other layers' and the Screen's edges and middles, with magenta smart guides. Hold ⌃ while dragging for the opposite.
 
 ### Unreleased (footage preview)
 
@@ -34,6 +41,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
 - **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
+- **Windows: sound follows the Layers (as Mac #402, Akira 2026-12-07):** each movie on the seat's layers has its own sound with ON/OFF, volume and output in the Audio tab, and a speaker next to each layer's eye (the same switch; layers of one movie share it). A new layer's sound starts OFF; removing the last layer of a movie removes its sound; nothing is added or chosen in the Audio tab. Several sounds play at once, each to its own output. Windows 版の音を Layer に連動: Audio タブは映像ごとの ON/OFF・音量・出力先だけ、Layers の各行にスピーカー、Layer を足した直後の音は OFF。
 
 ### v0.5.2 (2026-12-07)
 
@@ -188,6 +196,14 @@ For exhibitions with many Macs.
 ## 未リリース（再生位置の見出し）
 
 - **再生位置:** 時間の欄の上の「位置 / ループ」の見出しを、欄（時刻 / ループの長さ）の真上の中心にそろえた（左にずれていた）。
+## 未リリース（Preview の複数選択）
+
+- **Preview で複数のレイヤーを選ぶ・均等配置:** 何もない所からドラッグした四角に触れるレイヤーをまとめて選べる（⇧・⌘ で足す。⇧・⌘ クリックで 1 枚ずつ足し引き）。選んだレイヤーは点線の枠で示す。その上で右クリック →「Screen に対して均等配置（縦横比を保つ）」で、水平・垂直・格子（列 × 行）に並べる。各レイヤーは割り当てられた枠に自分の縦横比のまま最大の大きさで入り、真ん中に置く（最後の行が短いときも真ん中）。⌘Z で 1 回で戻せる。Layers の右クリックにも同じ項目。
+
+## 未リリース（変形枠・格子）
+
+- **Preview の変形枠を Illustrator 風に:** 選んだレイヤーに細い枠、四隅と辺の中点に白い四角、中心の印。四隅のドラッグは反対の隅を止めて縦横比のまま拡縮（⌥ で中心から）、⌘（Windows は Ctrl）を押しながらだとその隅だけ動く。辺の点はその辺だけ伸び縮み（⇧ で縦横比そのまま、⌘ で辺の両端が動く）。
+- **Preview の格子と吸着:** `'` でプレビューだけの格子（間隔は Screen の幅の %、押して打てる）。`;` で吸着の入／切。レイヤーの移動・四隅やメッシュの点・四隅の拡縮が、格子とほかのレイヤー・Screen の端と中心に吸着し、桃色のガイドが出る。ドラッグ中 ⌃ で逆。
 
 ## 未リリース（素材のプレビュー）
 

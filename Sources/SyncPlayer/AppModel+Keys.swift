@@ -237,6 +237,8 @@ extension AppModel {
         case "n": toggleIdent()
         case "t": showLabels.toggle()
         case "p": handTool.toggle()
+        case "'": previewGrid.toggle()   // Illustrator's Show Grid
+        case ";": snapToGrid.toggle(); snapToObjects = snapToGrid   // snapping on / off
         case "v": handTool = false   // the selection (arrow) tool, the default
         case "z": if shift { fitPreviewToLayer() } else { return false }
         case "q": NSApp.terminate(nil)
