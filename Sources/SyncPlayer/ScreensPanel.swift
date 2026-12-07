@@ -159,10 +159,14 @@ struct ScreensPanel: View {
                         Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
                     }
                 } label: {
-                    Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
-                        .padding(.vertical, 3)
+                    HStack(spacing: 4) {
+                        Text("Seat " + model.viewSeatName).font(.system(size: 13, weight: .bold))
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                    }
+                    .lineLimit(1).fixedSize()
+                    .modifier(ChipLook(fill: Color(nsColor: UIColors.seatEdit), text: Color(nsColor: UIColors.seatEditText)))
                 }
-                    .menuStyle(.borderlessButton).fixedSize().tint(Color(nsColor: UIColors.seatEdit))
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                     .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
                 // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
                 let names = model.deviceNames(inSeat: model.viewSeatName)
