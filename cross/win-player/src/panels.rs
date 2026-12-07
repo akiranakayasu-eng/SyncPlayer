@@ -436,8 +436,6 @@ pub struct Edit {
     marquee: Option<Marquee>,
     /// The picked layer right-clicked in the preview while several are picked: its menu is the group's.
     menu_layer: Option<String>,
-    /// The Screens row whose Display pulldown is open (Mac #412: Display ▾ on each row).
-    display_menu: Option<String>,
     /// The grid spacing being typed (click-to-edit).
     grid_typing: Option<String>,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
@@ -2375,7 +2373,6 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     let other = v.view_seat.is_some();
     // a display's name, also for the one set while it is not connected
     let name = |i: usize| v.displays.get(i).cloned().unwrap_or_else(|| format!("Display {}{}", i + 1, l(p, "（つながっていない）", " (not connected)")));
-    if e.display_menu.as_ref().is_some_and(|id| other || !v.outputs.iter().any(|o| &o.id == id)) { e.display_menu = None; }
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
@@ -2401,14 +2398,21 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         }
         let at = r.interact_pointer_pos().or_else(|| r.hover_pos());
         let on_full = at.is_some_and(|at| full_at.contains(at));
-        let on_disp = !other && at.is_some_and(|at| disp_at.contains(at));
-        if r.clicked() && on_full { out.push(Action::ScreenFull(o.id.clone(), !o.full)); continue; }
-        if r.clicked() && on_disp {
-            e.display_menu = if e.display_menu.as_ref() == Some(&o.id) { None } else { Some(o.id.clone()) };
+        if !other {
+            // the pulldown over the row's label: registered after the row, so the press is its own (Mac #412)
+            let pick = ui.interact(disp_at, ui.id().with(("display pick", &o.id)), egui::Sense::click())
+                .on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
+            egui::Popup::menu(&pick).show(|ui| {
+                // the connected ones, and the one set even when it is not there
+                for i in 0..v.displays.len().max(o.display + 1) {
+                    if ui.selectable_label(i == o.display, name(i)).clicked() {
+                        if i != o.display { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
+                        ui.close();
+                    }
+                }
+            });
         }
-        if e.display_menu.as_ref() == Some(&o.id) && display_menu(ui, v, o, disp_at, &name, out) { e.display_menu = None; }
-        if r.clicked() && on_disp { continue; }   // the pulldown, not a choice of the row
-        let r = if on_disp { r.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)")) } else { r };
+        if r.clicked() && on_full { out.push(Action::ScreenFull(o.id.clone(), !o.full)); continue; }
         let r = if on_full { r.on_hover_text(if o.full { l(p, "この Screen は全画面で表示中。押すと全画面をやめる（F）", "This screen is full screen. Press to leave full screen (F)") } else { l(p, "押すと、この Screen を選んだ Display いっぱいに全画面表示する（F）", "Press to show this screen full screen on its display (F)") }) } else { r };
         if r.clicked() || r.secondary_clicked() { e.last_list = None; }
         if (r.clicked() || r.secondary_clicked()) && !here {
@@ -2480,26 +2484,6 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             }
         }
     });
-}
-
-/// A Screens row's Display pulldown (Mac #412): the connected displays, and the one set even when it is not there.
-/// Drawn over the list under the row's label; true = done (a display was chosen, or a press landed outside).
-fn display_menu(ui: &mut Ui, v: &View, o: &OutputView, at: egui::Rect, name: &dyn Fn(usize) -> String, out: &mut Vec<Action>) -> bool {
-    let mut done = false;
-    let shown = egui::Area::new(egui::Id::new(("display menu", &o.id))).order(egui::Order::Foreground).fixed_pos(at.left_bottom() + egui::vec2(0.0, 2.0))
-        .show(ui.ctx(), |ui| {
-            egui::Frame::popup(ui.style()).show(ui, |ui| {
-                ui.set_min_width(at.width().max(140.0));
-                for i in 0..v.displays.len().max(o.display + 1) {
-                    if ui.selectable_label(i == o.display, name(i)).clicked() {
-                        if i != o.display { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: i as u64 })); }
-                        done = true;
-                    }
-                }
-            });
-        }).response.rect;
-    let pressed_out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|q| !shown.contains(q) && !at.contains(q)));
-    done || pressed_out || ui.input(|i| i.key_pressed(egui::Key::Escape))
 }
 
 /// The full-screen switch (Mac #412 FullscreenButton): arrows pointing out in an outlined box = not full screen (press
