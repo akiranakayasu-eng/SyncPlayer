@@ -2444,6 +2444,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             let mut menu = ui.new_child(egui::UiBuilder::new().max_rect(disp_at.expand2(egui::vec2(6.0, 2.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
             // the row's own ink on a lit (green) row, so the words read there too (Mac #423)
             let ink = if lit { t.select_text } else { ui.visuals().text_color() };
+            let plain = ui.visuals().clone();
             { let ui = &mut menu;
                 ui.spacing_mut().button_padding = egui::vec2(0.0, 0.0);
                 ui.visuals_mut().button_frame = false;
@@ -2452,7 +2453,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
                 for w in [&mut wv.inactive, &mut wv.hovered, &mut wv.active, &mut wv.open] { w.fg_stroke.color = ink; }
                 ui.menu_button(RichText::new(format!("{}  {I_CARET_DOWN}", name(o.display))).small().color(ink), |ui| {
                     // the list itself in the window's own colours, not the row's
-                    *ui.visuals_mut() = ui.ctx().style().visuals.clone();
+                    *ui.visuals_mut() = plain.clone();
                     // the connected ones, and the one set even when it is not there
                     for i in 0..v.displays.len().max(o.display + 1) {
                         if ui.selectable_label(i == o.display, name(i)).clicked() {
