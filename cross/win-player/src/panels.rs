@@ -2011,15 +2011,17 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             }
         }
     }).response.on_hover_text(l(p, "この Screen を出すディスプレイ（D キーで次へ）", "The display this screen is on (D: next)"));
-    let mut full = o.full;
-    if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
-        .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
-    // All of them at once (Mac #370): this seat's own Screens only, when there are two or more
-    if v.view_seat.is_none() && v.outputs.len() > 1 {
-        let mut all = v.outputs.iter().all(|o| o.full);
-        if ui.checkbox(&mut all, l(p, "すべての Screen を全画面にする", "All Screens Full Screen"))
-            .on_hover_text(l(p, "この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen")).changed() { out.push(Action::SetAllFull(all)); }
-    }
+    // Full screen, and all of them at once on the same row (Mac #370): this seat's own Screens, two or more
+    ui.horizontal_wrapped(|ui| {
+        let mut full = o.full;
+        if ui.checkbox(&mut full, l(p, "全画面にする（F）", "Full Screen (F)"))
+            .on_hover_text(l(p, "このディスプレイいっぱいに出す。1 つのディスプレイに全画面は 1 つ", "Fill this display; one full screen to a display")).changed() { out.push(Action::SetFull(full)); }
+        if v.view_seat.is_none() && v.outputs.len() > 1 {
+            let mut all = v.outputs.iter().all(|o| o.full);
+            if ui.checkbox(&mut all, l(p, "すべての Screen を全画面にする", "All Screens Full Screen"))
+                .on_hover_text(l(p, "この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen")).changed() { out.push(Action::SetAllFull(all)); }
+        }
+    });
 }
 
 /// Delete: the row last pressed in the left lists, asked first (AppModel.swift `key`, delete).
