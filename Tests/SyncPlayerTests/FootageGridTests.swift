@@ -50,3 +50,17 @@ final class LayerThumbsTests: XCTestCase {
         XCTAssertEqual(d.bool(forKey: "ui.layers.thumb"), false)
     }
 }
+
+/// The grid pulldown closed the app: a @Published property that assigns itself in didSet never stopped.
+final class GridPercentCrashTests: XCTestCase {
+    func testEveryPulldownValueAndOutOfRangeValueIsHeld() {
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "previewGridPercent")
+        defer { if let old { d.set(old, forKey: "previewGridPercent") } else { d.removeObject(forKey: "previewGridPercent") } }
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        for v in GridPercentField.choices { m.gridPercent = v; XCTAssertEqual(m.gridPercent, v) }
+        m.gridPercent = 999; XCTAssertEqual(m.gridPercent, 50)
+        m.gridPercent = -3; XCTAssertEqual(m.gridPercent, 1)
+        m.gridPercent = 12.5; XCTAssertEqual(d.double(forKey: "previewGridPercent"), 12.5)
+    }
+}
