@@ -1603,12 +1603,14 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.set_max_width(t.time * 14.0 + 40.0);
-                ui.add(egui::Label::new(RichText::new(format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui))).truncate());
-            });
+            // the caption is centred over "time / loop" (Mac #399); it takes no width of its own, so a long movie name
+            // overhangs both sides evenly instead of pushing the fields
+            let caption = format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"));
+            let (cap, _) = ui.allocate_exact_size(egui::vec2(0.0, 11.0), egui::Sense::hover());
+            let mut span = (0.0f32, 0.0f32);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
+                span.0 = ui.cursor().left();
                 let color = if v.is_master { t.editable } else { plain };
                 let end = (v.duration - 0.001).max(0.0);
                 match time_field(ui, t, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
@@ -1630,6 +1632,7 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     TimeOut::Dragged(s) => out.push(Action::SetLoop(s)),
                     TimeOut::None => {}
                 }
+                span.1 = ui.min_rect().right();
                 // What the loop length follows, switched in one place.
                 if v.is_master {
                     ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
@@ -1645,6 +1648,8 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     }).response.on_hover_text(l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows"));
                 }
             });
+            // centred over the two time fields, not the menu at their right
+            ui.painter().text(egui::pos2((span.0 + span.1) / 2.0, cap.center().y), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(9.0), weak(ui));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut together = v.loop_together;

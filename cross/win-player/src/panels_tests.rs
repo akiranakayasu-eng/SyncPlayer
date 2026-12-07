@@ -2609,3 +2609,12 @@ fn the_top_bar_cuts_no_words() {
     u.time_passes();
     assert!(!u.find_all("Sync Settings").is_empty());
 }
+
+/// Mac #399: the "Current / Loop" caption is centred over the two time fields (the "/" between them).
+#[test]
+fn the_time_caption_is_centred_over_the_fields() {
+    let u = Ui2::new();
+    let cap = u.find("Current / Loop");
+    let slash = u.find_all("/").into_iter().filter(|p| p.y > cap.y && p.y < cap.y + 30.0).min_by(|a, b| (a.x - cap.x).abs().total_cmp(&(b.x - cap.x).abs())).expect("the / between the fields");
+    assert!((cap.x - slash.x).abs() < 8.0, "caption {cap:?}, fields' middle {slash:?}");
+}
