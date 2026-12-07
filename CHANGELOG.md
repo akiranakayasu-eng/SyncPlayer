@@ -8,7 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
-- **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The "Seat A ▾" button on the Screens title stays. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
+- **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The Screens title now only shows the Seat name, with a button that opens the Seat Map; seats are switched only in the Seat Map. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
 - **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
 - **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。

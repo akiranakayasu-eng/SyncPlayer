@@ -153,21 +153,10 @@ struct ScreensPanel: View {
                 .help(L("すべての Screen を全画面に / 戻す（一部だけ全画面のときは半分塗り）。同じディスプレイの Screen は最後の 1 つだけが全画面になる", "All screens full screen / back (half-filled when only some are). Of screens on one display only the last becomes full screen"))
             }
             if model.show.seats.count > 1 {
-                // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
-                Menu {
-                    ForEach(model.show.seats) { st in
-                        Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text("Seat " + model.viewSeatName).font(.system(size: 13, weight: .bold))
-                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
-                    }
+                // Which seat is shown (its name only). Switching the seat is done in the Seat Map (Akira 2026-12-07).
+                Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
                     .lineLimit(1).fixedSize()
-                    .modifier(ChipLook(fill: Color(nsColor: UIColors.seatEdit), text: Color(nsColor: UIColors.seatEditText)))
-                }
-                    .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
+                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の切り替えはここで）", "Open the Seat Map (switch seats there)")) { model.showSeatMapWindow() }
                 // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
                 let names = model.deviceNames(inSeat: model.viewSeatName)
                 Text(names.isEmpty ? L("機器なし", "no device") : names.joined(separator: ", "))
