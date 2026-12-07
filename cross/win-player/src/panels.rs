@@ -1627,7 +1627,8 @@ fn tabs_as(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, n
 pub(crate) fn tab_button_sized(ui: &mut Ui, on: bool, text: impl Into<egui::WidgetText>, width: Option<f32>, sense: egui::Sense) -> egui::Response {
     let t = theme::theme(ui.visuals().dark_mode);
     let text: egui::WidgetText = text.into();
-    let text = if on { text.strong() } else { text };
+    // dark words on the colour, as the Mac's (Akira 2026-12-07); `strong` would turn them to egui's strong (white) text colour
+    let text = if on { text.color(t.select_text) } else { text };
     let room = width.map(|w| (w - 8.0).max(8.0)).unwrap_or(f32::INFINITY);
     let galley = text.into_galley(ui, Some(egui::TextWrapMode::Truncate), room, egui::TextStyle::Button);
     let w = width.unwrap_or(galley.size().x + 20.0);
