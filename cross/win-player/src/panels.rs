@@ -1830,6 +1830,9 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
             ui.allocate_ui(egui::vec2(name_w, 20.0), |ui| {
                 ui.set_max_width(name_w);
                 ui.add(egui::Label::new(RichText::new(&s.name).color(if s.on { t.text } else { weak(ui) })).wrap());
+                // the Screens using it, small: the tab is the whole seat's, Layers only the chosen Screen's (Mac AppModel.screensUsing)
+                let using: Vec<&str> = v.outputs.iter().filter(|o| o.layers.iter().any(|l| l.clip_id == s.clip)).map(|o| o.name.as_str()).collect();
+                if !using.is_empty() { ui.add(egui::Label::new(RichText::new(join_screen_names(&using)).small().color(weak(ui))).selectable(false)); }
             });
             ui.add_enabled_ui(v.audio_on && s.on, |ui| {
                 let mut vol = s.volume as f32;
@@ -1857,6 +1860,12 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
             ui.end_row();
         }
     });
+}
+
+/// Screen names in one short line (Mac joinScreenNames): "Screen 1・2" when all are "Screen N", else "Wall・Floor".
+pub(crate) fn join_screen_names(names: &[&str]) -> String {
+    let nums: Option<Vec<&str>> = names.iter().map(|n| n.strip_prefix("Screen ").filter(|d| !d.is_empty() && d.chars().all(|c| c.is_ascii_digit()))).collect();
+    match nums { Some(n) => format!("Screen {}", n.join("・")), None => names.join("・") }
 }
 
 /// An on/off switch like macOS's.
