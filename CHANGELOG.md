@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (on); removing the last Layer of a movie removes it.
 - **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
 - **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 - **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
@@ -199,6 +200,9 @@ For exhibitions with many Macs.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
+## 未リリース（Layer の音）
+
+- **Layers:** 目の隣のスピーカーのボタンで、そのレイヤーの音を入切できる。Audio の欄のその映像の行と同じ状態（片方で消音するともう片方にも出る。レイヤーの音を入れると Seat の音も入る）。同じ映像のレイヤーは 1 つの音を共有する。音はレイヤーに従う: レイヤーを足すとその映像の音が入り（ON）、その映像の最後のレイヤーを消すと音も消える。
 ## 未リリース（再生位置の見出し）
 
 - **再生位置:** 時間の欄の上の「位置 / ループ」の見出しを、欄（時刻 / ループの長さ）の真上の中心にそろえた（左にずれていた）。
