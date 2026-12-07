@@ -49,11 +49,11 @@ struct ScreensPanel: View {
 
 
     /// Right-click: send this Screen to a display, or gather every Screen of the seat on one display.
-    @ViewBuilder private func displayMenus(_ o: OutputConfig) -> some View {
+    @ViewBuilder private func displayMenus(_ o: OutputConfig, ids: [String]) -> some View {
         let n = max(model.screenShort.count, 1)
         Menu(L("このディスプレイへ移動", "Send to Display")) {
             ForEach(0..<n, id: \.self) { i in
-                Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)")) { model.sendOutputs([o.id], toDisplay: i) }
+                Button((o.screen == i ? "● " : "") + (i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)")) { model.sendOutputs(ids, toDisplay: i) }
             }
         }
         Menu(L("すべての Screen をディスプレイに集める", "Gather All Screens on Display")) {
@@ -65,7 +65,7 @@ struct ScreensPanel: View {
 
     @ViewBuilder private func outputRow(_ o: OutputConfig) -> some View {
         // On the selected (filled) row the accents flip to the row's text colour, or they vanish on the same fill.
-        let picked = model.selectedOutput == o.id
+        let picked = model.pickedOutputs.contains(o.id)
         let accent = Color(nsColor: picked ? UIColors.selectText : UIColors.seatEdit)
         HStack {
             // The eye column (Adobe): the Screen's window shown / hidden. Hidden keeps the Screen, its Layers and playback.
@@ -92,7 +92,7 @@ struct ScreensPanel: View {
             } else {
                 Text(o.name).lineLimit(1).truncationMode(.tail)
                     .onTapGesture(count: 2) { renameText = o.name; renamingOutput = o.id }
-                    .simultaneousGesture(TapGesture().onEnded { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil })
+                    .simultaneousGesture(TapGesture().onEnded { model.clickScreenRow(o.id); model.deleteTarget = nil; model.arrowTarget = nil })
                     .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
             }
             // One-screen devices (Pi box, iOS) that play this screen: their names, so it shows which screen goes where.
@@ -148,31 +148,47 @@ struct ScreensPanel: View {
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
         .tag(Optional(o.id))
         // An output row is not a layer row: delete and ↑ ↓ stop acting on the layers (check 46 L5).
-        .selectedRow(model.selectedOutput == o.id) { model.chooseScreen(o.id); model.deleteTarget = nil; model.arrowTarget = nil }
+        .selectedRow(picked) { model.clickScreenRow(o.id); model.deleteTarget = nil; model.arrowTarget = nil }
         .contextMenu {
             if !model.isViewingOtherSeat {
-            Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
-                Button(L("Screen を複製", "Duplicate Screen")) { model.duplicateOutput(o.id) }
-            if model.show.seats.count > 1 {
-                if model.show.outputs.count > 1 {
-                    Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                // Right-click on one of several picked Screens acts on all of them; on another row, on that row only (like Finder).
+                let picks = model.pickedOutputs
+                let ids = picks.count > 1 && picks.contains(o.id) ? picks : [o.id]
+                let many = ids.count > 1
+                let cfg = model.editOutputs.filter { ids.contains($0.id) }
+                if many {
+                    Text(L("\(ids.count) つの Screen", "\(ids.count) screens"))
+                } else {
+                    Button(L("名前を変える", "Rename")) { renameText = o.name; renamingOutput = o.id }
+                }
+                let allHidden = cfg.allSatisfy(\.hidden)
+                Button(allHidden ? L("窓を出す", "Show Windows") : L("窓を隠す", "Hide Windows")) { model.setOutputsHidden(ids, !allHidden) }
+                let allFull = cfg.allSatisfy(\.fullscreen)
+                Button(allFull ? L("全画面をやめる", "Leave Full Screen") : L("全画面にする", "Full Screen")) { model.setOutputsFullscreen(ids, !allFull) }
+                Divider()
+                Button(many ? L("Screen を複製（\(ids.count) つ）", "Duplicate \(ids.count) Screens") : L("Screen を複製", "Duplicate Screen")) { model.duplicateOutputs(ids) }
+                if model.show.seats.count > 1 {
+                    if model.show.outputs.count > ids.count {
+                        Menu(L("別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves this seat)")) {
+                            ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
+                                Button(model.seatMenuTitle(st)) { model.moveOutputs(ids, toSeat: st.id) }
+                            }
+                        }
+                    }
+                    Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
                         ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                            Button(model.seatMenuTitle(st)) { model.moveOutput(o.id, toSeat: st.id) }
+                            Button(model.seatMenuTitle(st)) { model.duplicateOutputs(ids, toSeat: st.id) }
                         }
                     }
                 }
-                Menu(L("別の Seat へ複製（元にも残る）", "Copy to Seat (stays here too)")) {
-                    ForEach(model.show.seats.filter { $0.id != model.show.seatID }) { st in
-                        Button(model.seatMenuTitle(st)) { model.duplicateOutput(o.id, toSeat: st.id) }
-                    }
-                }
+                Divider()
+                displayMenus(o, ids: ids)
+                Divider()
+                Button(many ? L("Screen \(ids.count) つを消す…", "Delete \(ids.count) Screens…") : L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.removeOutputs(ids) }
+                    .disabled(model.show.outputs.count <= ids.count)
             }
-            Divider()
-            displayMenus(o)
-            Divider()
-            Button(L("Screen を消す…", "Delete Screen…"), role: .destructive) { model.selectedOutput = o.id; model.removeOutput() }
-                .disabled(model.show.outputs.count < 2)
-            }
+        }
+    }
         }
     }
 

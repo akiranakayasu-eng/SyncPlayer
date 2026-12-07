@@ -100,6 +100,7 @@
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
 | L-8 | Screens で Screen を切り替えると Layer は選ばれない（解除して戻っても選ばれない） | `testChooseScreenLeavesNoLayerSelected` |
 | L-9 | Screen の窓を目のアイコンで隠せる。隠れた Screen も Layer も残り、保存して開き直しても隠れたまま。古いショーは出た状態で開く | `testScreenHiddenFlagIsSavedAndOldFilesAreShown` |
+| L-10 | Screens を ⌘ / ⇧ クリックで複数選べる。右クリックで、選んだ Screen をまとめて 窓の表示・非表示、全画面、複製、別の Seat へ移す／複製、Display へ移動、削除 できる | `testPickedScreensAreActedOnTogether` |
 
 ### A: 音声（自動）
 
