@@ -135,6 +135,8 @@ extension AppModel {
             case "a" where cutSelectAll != nil && cutEditorClickAt >= lastClickAt && NSApp.keyWindow === control
                            && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 cutSelectAll?(); return true      // ⌘A in the Cut outline editor: all points (Illustrator)
+            case "a" where screenListActive && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
+                selectAllScreens(); return true      // ⌘A in the Screens list: every Screen
             case "a" where arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 selectAllRows(layers: layerListActive); return true      // ⌘A in the Layers / Footage list: every row
             case "d" where layerListActive && arrowTarget != nil && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):

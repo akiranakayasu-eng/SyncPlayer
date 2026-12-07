@@ -2075,6 +2075,8 @@ final class AppModel: ObservableObject {
     var copiedLayers: Set<String> = []
     /// The Layers list was the last list clicked (so ⌘C / ⌘V mean layers there, and text elsewhere).
     var layerListActive = false
+    /// The last list clicked was the Screens list (⌘A there picks every Screen).
+    var screenListActive = false
     /// ⌘C in Footage copies the picked movies; ⌘V in Layers then adds each as a new layer (Adobe: copy from the project, paste into the timeline).
     var copiedClips: Set<String> = []
     var copiedClipsLast = false
@@ -2119,6 +2121,7 @@ final class AppModel: ObservableObject {
     /// row, ⇧ picks the rows between the last clicked and this one. `order` is the list's order.
     /// One click reaches here from the row and from its name; the second call is ignored.
     func clickLayerRow(_ id: String, order: [String]) {
+        screenListActive = false
         guard let r = Self.click(id, focus: selectedLayer, picks: layerPicks, order: order, last: &lastRowClick) else { return }
         rowClicking = true; defer { rowClicking = false }
         selectedLayerFolder = nil
@@ -2141,13 +2144,32 @@ final class AppModel: ObservableObject {
     }
     /// A click on a Screen row: ⌘ adds / removes it, ⇧ picks the range, a plain click picks it alone (and leaves no Layer selected).
     func clickScreenRow(_ id: String) {
+        screenListActive = true
         let order = viewSeatOutputs.map(\.id)
         guard let r = Self.click(id, focus: selectedOutput, picks: outputPicks, order: order, last: &lastRowClick) else { return }
         let changed = r.focus != selectedOutput
         if changed { selectedOutput = r.focus; deselectLayers() }
         outputPicks = r.picks
     }
+    /// ⌘A in the Screens list: every Screen of the shown seat is picked.
+    func selectAllScreens() {
+        let ids = viewSeatOutputs.map(\.id)
+        guard !ids.isEmpty else { return }
+        screenListActive = true
+        let f = selectedOutput.flatMap { ids.contains($0) ? $0 : nil } ?? ids[0]
+        if selectedOutput != f { selectedOutput = f }
+        outputPicks = ids.count > 1 ? Set(ids) : []
+    }
+    /// Drag a box over the Screens list: the rows it touches are picked (⇧ / ⌘ keep the ones already picked).
+    func pickScreens(_ hit: [String]) {
+        screenListActive = true
+        let ordered = viewSeatOutputs.map(\.id).filter { hit.contains($0) }
+        guard let f = ordered.first else { return }
+        if selectedOutput != f { selectedOutput = f; deselectLayers() }
+        outputPicks = ordered.count > 1 ? Set(ordered) : []
+    }
     func clickClipRow(_ id: String) {
+        screenListActive = false
         guard let r = Self.click(id, focus: selectedClip, picks: clipPicks, order: clipsInListOrder.map(\.id), last: &lastRowClick) else { return }
         selectedClip = r.focus; clipPicks = r.picks
     }
