@@ -2982,15 +2982,6 @@ struct AudioSoundsList: View {
             ForEach(model.viewAudioChoices) { c in
                 row(model.viewSounds.first { $0.clip == c.id }, clip: c)
             }
-            ForEach(model.viewSounds.filter { s in !model.viewAudioChoices.contains { $0.id == s.clip } }) { s in
-                HStack(spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle").foregroundColor(.orange)
-                    Text(model.show.clips.first { $0.id == s.clip }?.name ?? s.clip).lineLimit(1).foregroundColor(.secondary)
-                    Text(L("（Layer に無い）", "(not on a layer)")).font(.caption).foregroundColor(.secondary)
-                    Button { model.removeSound(s.clip) } label: { Image(systemName: "minus.circle") }
-                        .buttonStyle(.plain).help(L("この音の行を消す", "Remove this sound"))
-                }
-            }
             Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
                 .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
         }
