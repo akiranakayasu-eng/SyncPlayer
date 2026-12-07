@@ -51,6 +51,11 @@ final class EditOverlay: NSView {
         case edgePin(Int)
         /// A press on empty space: a selection rectangle (⇧ / ⌘ adds to the picked layers).
         case marquee(additive: Bool)
+        /// Several layers picked (Akira 2026-12-07): the group's frame moves, scales (the opposite corner held; its
+        /// view point and the handle's distance from it) or turns (about the frame's middle) all of them.
+        case groupMove
+        case groupScale(anchor: NSPoint, dist0: Double)
+        case groupTurn(last: Double, total: Double)
         case pan
     }
     private var gesture: Gesture?
@@ -72,6 +77,19 @@ final class EditOverlay: NSView {
     var toggleAt: ((SIMD2<Double>) -> Void)?
     var multiMenu: ((SIMD2<Double>) -> NSMenu?)?
     var pickedBoxes: () -> [CGRect] = { [] }
+    /// The group transform of the picked layers: begin (remember their settings), move by a fraction of the view,
+    /// scale by a factor about a point, turn by degrees about a point, end.
+    var groupBegin: (() -> Void)?
+    var groupMoveBy: ((Double, Double) -> Void)?
+    var groupScaleBy: ((Double, SIMD2<Double>) -> Void)?
+    var groupTurnBy: ((Double, SIMD2<Double>) -> Void)?
+    var groupEnd: (() -> Void)?
+    /// The frame around the picked layers (normalized), nil unless several are picked.
+    var groupBox: CGRect? {
+        let b = pickedBoxes()
+        guard b.count > 1 else { return nil }
+        return b.dropFirst().reduce(b[0]) { $0.union($1) }
+    }
     private var marqueeRect: NSRect?
     private var guideX: [Double] = [], guideY: [Double] = []
     private var moveOrigin: SIMD2<Double>?
@@ -453,6 +471,25 @@ final class EditOverlay: NSView {
         moveOrigin = nil; pointOrigin = nil
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
+        // Several layers picked: their frame. A corner scales (the opposite one stays), just outside a corner turns,
+        // inside moves the group; ⇧ / ⌘ keep adding to the picked ones.
+        if !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), groupBegin != nil, let U = groupBox, let n = norm(p) {
+            let cs = [SIMD2(Double(U.minX), Double(U.minY)), SIMD2(Double(U.maxX), Double(U.minY)),
+                      SIMD2(Double(U.maxX), Double(U.maxY)), SIMD2(Double(U.minX), Double(U.maxY))]
+            let dists = cs.map { c -> Double in let v = toView(c); return Double(hypot(v.x - p.x, v.y - p.y)) }
+            if let k = dists.indices.min(by: { dists[$0] < dists[$1] }) {
+                if dists[k] < 10 {
+                    let o = toView(cs[(k + 2) % 4]), v = toView(cs[k])
+                    gesture = .groupScale(anchor: o, dist0: max(1, Double(hypot(v.x - o.x, v.y - o.y))))
+                } else if !U.contains(CGPoint(x: n.x, y: n.y)), dists[k] < 36 {
+                    let mid = SIMD2(Double(U.midX), Double(U.midY))
+                    gesture = .groupTurn(last: angle(from: mid, to: p), total: 0)
+                } else if U.contains(CGPoint(x: n.x, y: n.y)) {
+                    gesture = .groupMove
+                }
+            }
+            if gesture != nil { groupBegin?(); return }
+        }
         if mode == .none {
             // A press picks the layer (the frame appears) and, over it, starts moving it at once.
             if let n = norm(p) {
@@ -554,6 +591,24 @@ final class EditOverlay: NSView {
         case .pan:
             NSCursor.closedHand.set()
             panBy?(e.deltaX, -e.deltaY)
+        case .groupMove:
+            NSCursor.closedHand.set()
+            groupMoveBy?(Double(p.x - downPoint.x) / Double(bounds.width), Double(p.y - downPoint.y) / Double(bounds.height))
+            needsDisplay = true
+        case .groupScale(let o, let dist0):
+            let on = SIMD2(Double(o.x) / Double(bounds.width), Double(o.y) / Double(bounds.height))
+            groupScaleBy?(max(0.02, Double(hypot(p.x - o.x, p.y - o.y)) / dist0), on)
+            needsDisplay = true
+        case .groupTurn(let last, let total):
+            guard let U = groupBox else { return }
+            let mid = SIMD2(Double(U.midX), Double(U.midY))
+            let now = angle(from: mid, to: p)
+            var d = now - last
+            if d > 180 { d -= 360 } else if d < -180 { d += 360 }
+            let sum = total + d
+            gesture = .groupTurn(last: now, total: sum)
+            groupTurnBy?(e.modifierFlags.contains(.shift) ? (sum / 15).rounded() * 15 : sum, mid)
+            needsDisplay = true
         case .marquee(let add):
             let r = NSRect(x: min(p.x, downPoint.x), y: min(p.y, downPoint.y), width: abs(p.x - downPoint.x), height: abs(p.y - downPoint.y))
             marqueeRect = r
@@ -663,6 +718,13 @@ final class EditOverlay: NSView {
         // like a click anywhere else on empty space (it was a dead zone before; Akira 2026-12-03).
         if case .rotate? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
         if case .marquee? = gesture { marqueeRect = nil; marqueeEnd?(); needsDisplay = true }
+        switch gesture {
+        case .groupMove?, .groupScale?, .groupTurn?:
+            groupEnd?()
+            // A click (no drag) inside the group picks the layer under it alone, like clicking one of a group.
+            if case .groupMove? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
+        default: break
+        }
         gesture = nil
         moveOrigin = nil; pointOrigin = nil
         if !guideX.isEmpty || !guideY.isEmpty { guideX = []; guideY = []; needsDisplay = true }
@@ -777,6 +839,17 @@ final class EditOverlay: NSView {
             let path = NSBezierPath(rect: r)
             NSColor.black.withAlphaComponent(0.35).setStroke(); path.lineWidth = 3; path.stroke()
             UIColors.select.setStroke(); path.lineWidth = 1; path.setLineDash(dash, count: 2, phase: 0); path.stroke()
+        }
+        if let U = groupBox {
+            let r = NSRect(x: U.minX * bounds.width, y: U.minY * bounds.height, width: U.width * bounds.width, height: U.height * bounds.height)
+            let line = NSBezierPath(rect: r)
+            NSColor.black.withAlphaComponent(0.35).setStroke(); line.lineWidth = 3; line.stroke()
+            UIColors.select.setStroke(); line.lineWidth = 1; line.stroke()
+            for pt in [NSPoint(x: r.minX, y: r.minY), NSPoint(x: r.maxX, y: r.minY), NSPoint(x: r.maxX, y: r.maxY), NSPoint(x: r.minX, y: r.maxY)] {
+                let sq = NSBezierPath(rect: NSRect(x: pt.x - 3.5, y: pt.y - 3.5, width: 7, height: 7))
+                NSColor.white.setFill(); sq.fill()
+                NSColor.black.setStroke(); sq.lineWidth = 1; sq.stroke()
+            }
         }
         if let r = marqueeRect {
             let path = NSBezierPath(rect: r)

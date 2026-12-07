@@ -3474,6 +3474,11 @@ final class AppModel: ObservableObject {
         pv.overlay.marqueeEnd = { [weak self] in self?.marqueeBase = nil; self?.marqueeHits = nil }
         pv.overlay.multiMenu = { [weak self] p in self?.makeMultiLayerMenu(at: p) }
         pv.overlay.pickedBoxes = { [weak self] in self?.pickedLayerBoxes() ?? [] }
+        pv.overlay.groupBegin = { [weak self] in self?.groupBegin() }
+        pv.overlay.groupMoveBy = { [weak self] dx, dy in self?.groupMove(dx, dy) }
+        pv.overlay.groupScaleBy = { [weak self] f, o in self?.groupScale(f, about: o) }
+        pv.overlay.groupTurnBy = { [weak self] d, c in self?.groupTurn(d, about: c) }
+        pv.overlay.groupEnd = { [weak self] in self?.groupEnd() }
         // A press on the preview: Delete (or fn+Delete) then removes the selected layer, asking first by default
         // (the same question as in the Layers list, with its "Don't ask again" and the Settings switch) (Akira 2026-12-07).
         pv.overlay.pressed = { [weak self] in
@@ -3583,6 +3588,70 @@ final class AppModel: ObservableObject {
         if marqueeHits == ids { return }   // not on every mouse move
         marqueeHits = ids
         applyPicks(ids)
+    }
+
+    // MARK: group transform of several picked layers (Akira 2026-12-07)
+
+    /// The picked layers' settings when the drag began; every step is computed from these, so the result does not drift.
+    private var groupStart: [String: DisplaySettings]?
+
+    func groupBegin() {
+        guard layerPicks.count > 1, let o = selectedOutputConfig else { return }
+        AppModel.undoHold = true; AppModel.undoHoldUsed = false   // the whole drag is one undo step
+        groupStart = Dictionary(uniqueKeysWithValues: o.layers.filter { layerPicks.contains($0.id) }.map { ($0.id, $0.look) })
+    }
+    func groupEnd() { groupStart = nil; AppModel.undoHold = false }
+
+    /// Where a layer's middle is on the Screen (normalized): its own middle plus its position.
+    static func layerMiddle(_ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> SIMD2<Double> {
+        let P = Warp.place(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        return P.c + P.pos
+    }
+    /// The settings that move a layer by (dx, dy) of the Screen.
+    static func groupMoved(_ s: DisplaySettings, dx: Double, dy: Double) -> DisplaySettings {
+        var t = s; t.posX += dx; t.posY += dy; return t
+    }
+    /// The settings that scale the layer by `f` about the point `o` (its middle goes to o + f (middle - o)).
+    static func groupScaled(_ s: DisplaySettings, f: Double, about o: SIMD2<Double>, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
+        let m = layerMiddle(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let m2 = o + (m - o) * f
+        var t = s
+        t.posX += m2.x - m.x; t.posY += m2.y - m.y
+        t.scale = max(0.01, s.scale * f)
+        return t
+    }
+    /// The settings that turn the layer by `deg` (counter-clockwise) about the point `c`; the turn is made in pixels,
+    /// so x is multiplied by the Screen's aspect first.
+    static func groupTurned(_ s: DisplaySettings, deg: Double, about c: SIMD2<Double>, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
+        let m = layerMiddle(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let a = viewAspect > 0 ? viewAspect : 16.0 / 9.0
+        let th = deg * .pi / 180
+        let vx = (m.x - c.x) * a, vy = m.y - c.y
+        let m2 = SIMD2(c.x + (vx * cos(th) - vy * sin(th)) / a, c.y + vx * sin(th) + vy * cos(th))
+        var t = s
+        t.posX += m2.x - m.x; t.posY += m2.y - m.y
+        t.rotation = s.rotation + deg
+        return t
+    }
+
+    private func groupApply(_ f: (DisplaySettings, Double, Double) -> DisplaySettings) {
+        guard let start = groupStart, let oi = selectedOutputConfig.flatMap({ o in editOutputs.firstIndex { $0.id == o.id } }) else { return }
+        let va = selectedOutputAspect
+        var outs = editOutputs
+        for k in outs[oi].layers.indices {
+            let l = outs[oi].layers[k]
+            guard let s0 = start[l.id] else { continue }
+            outs[oi].layers[k].look = f(s0, va, layerAspect(l))
+        }
+        editOutputs = outs
+        redrawOverlays()
+    }
+    func groupMove(_ dx: Double, _ dy: Double) { groupApply { s, _, _ in AppModel.groupMoved(s, dx: dx, dy: dy) } }
+    func groupScale(_ f: Double, about o: SIMD2<Double>) {
+        groupApply { s, va, v in AppModel.groupScaled(s, f: f, about: o, viewAspect: va, videoAspect: v) }
+    }
+    func groupTurn(_ deg: Double, about c: SIMD2<Double>) {
+        groupApply { s, va, v in AppModel.groupTurned(s, deg: deg, about: c, viewAspect: va, videoAspect: v) }
     }
 
     /// The boxes of the picked layers (only while several are picked: one layer has its frame).

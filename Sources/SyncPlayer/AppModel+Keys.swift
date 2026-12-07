@@ -139,6 +139,8 @@ extension AppModel {
                 selectAllScreens(); return true      // ⌘A in the Screens list: every Screen
             case "a" where arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 selectAllRows(layers: layerListActive); return true      // ⌘A in the Layers / Footage list: every row
+            case "a" where NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView) && !layersInListOrder.isEmpty:
+                selectAllRows(layers: true); return true      // ⌘A after a click in the Preview: every Layer of the shown Screen (Akira 2026-12-07)
             case "d" where layerListActive && arrowTarget != nil && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
                 duplicateLayers(layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks); return true   // ⌘D: duplicate (Adobe)
             case "c" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
