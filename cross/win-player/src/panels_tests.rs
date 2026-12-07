@@ -2328,3 +2328,18 @@ fn a_movie_dropped_on_the_preview_is_a_layer_where_it_lands() {
         other => panic!("{other:?}"),
     }
 }
+
+/// Akira 2026-12-07: a layer chosen in the preview is deleted with Delete, asked first by default (the same
+/// question as the Layers list, with "Don't ask again"; Ctrl+Z brings it back).
+#[test]
+fn delete_takes_the_layer_chosen_in_the_preview() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.time_passes();
+    u.click(pos2(640.0, 300.0));
+    assert!(u.take().iter().any(|a| matches!(a, Action::PickLayer(..))));
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    let q = u.edit.question.as_ref().expect("asked before the layer goes");
+    assert!(q.title.starts_with("Delete layer"), "{}", q.title);
+}
