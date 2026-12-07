@@ -2866,7 +2866,7 @@ fn several_screens_are_picked_and_changed_together() {
     }
     u.time_passes();
     let wall = below(&u, "2  Wall");
-    u.modifiers = Modifiers::CTRL;
+    u.modifiers = Modifiers::COMMAND;
     u.click(wall);
     u.modifiers = Modifiers::NONE;
     assert!(!u.take().iter().any(|a| matches!(a, Action::SelectScreen(_))), "Ctrl picks; the chosen Screen stays");
