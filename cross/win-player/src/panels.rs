@@ -670,7 +670,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                     if let Some(pressed) = r.interact_pointer_pos() {
                         let q = crate::zoom::fraction(at, pressed);
                         out.push(Action::PickLayer(q.0, q.1));
-                        e.last_list = Some(List::Layers); // Delete now takes the layer chosen here (Akira 2026-12-07)
+                        if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                     }
                 }
                 r.context_menu(|ui| preview_layer_menu(ui, v, p, e, out));
@@ -689,7 +689,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         if let Some(o) = ui.input(|i| i.pointer.press_origin()) {
                             let q = crate::zoom::fraction(at, o);
                             out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
-                            e.last_list = Some(List::Layers); // Delete now takes the layer chosen here (Akira 2026-12-07)
+                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                             e.gesturing = true;
                         }
                     }
@@ -703,7 +703,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                         if let Some(pressed) = r.interact_pointer_pos() {
                             let q = crate::zoom::fraction(at, pressed);
                             out.push(Action::PickLayer(q.0, q.1));
-                            e.last_list = Some(List::Layers); // Delete now takes the layer chosen here (Akira 2026-12-07)
+                            if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                         }
                     }
                 }
