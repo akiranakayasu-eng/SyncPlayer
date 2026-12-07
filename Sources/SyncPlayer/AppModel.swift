@@ -468,11 +468,24 @@ final class AppModel: ObservableObject {
         // Sync (docs/design/sync-onoff-passphrase.md): off unless this launch or the setting says on.
         syncWanted = opts.sync ?? (opts.roleGiven ? true : UserDefaults.standard.bool(forKey: "syncEnabled"))
         // Protocol 2: Sync needs the room's passphrase (Keychain, or --passphrase for one launch). Without it this Mac stays No-Sync.
-        let pass = opts.passphrase.flatMap { SyncPassphrase.isValid($0) ? Sp2.normalize($0) : nil } ?? SyncPassphrase.load()
+        var pass = opts.passphrase.flatMap { SyncPassphrase.isValid($0) ? Sp2.normalize($0) : nil }
+        if pass == nil {
+            switch SyncPassphrase.read() {
+            case .found(let t): pass = t
+            case .notSet: if syncWanted { passphraseProblem = L("合言葉が未設定です（Sync 設定で入れてください）", "No passphrase is set (enter one in Sync Settings)") }
+            case .unreadable(let st): if syncWanted {
+                passphraseProblem = L("合言葉を読めませんでした（キーチェーンの許可が要ります）: ", "Could not read the passphrase (Keychain permission is needed): ") + SyncPassphrase.reason(st)
+            }
+            }
+        }
         hasPassphrase = pass != nil
+        if syncWanted, pass == nil, let why = passphraseProblem {
+            print("Sync was requested but stays off: \(why)")   // also for --master / --follower launches
+        }
         if syncWanted, let pass { Sp2Session.current = Sp2Session(passphrase: pass); syncEnabled = true } else { syncEnabled = false }
         buildControlWindow()
         tellMissingDataFolder()
+        if let why = passphraseProblem, syncWanted, !syncEnabled { notify(L("Sync にできません: ", "Cannot start Sync: ") + why) }
         watchUse()
         startPresence()
         applyTheme()
@@ -2926,6 +2939,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var syncEnabled = false
     /// What the user chose (Sync), even when it cannot run yet because there is no passphrase.
     @Published private(set) var syncWanted = false
+    /// Why Sync was asked for but is off (passphrase missing or unreadable). Shown on the control bar and in Sync Settings.
+    @Published var passphraseProblem: String?
     @Published private(set) var hasPassphrase = false
     private var carriedSchedule: Schedule?
     /// Save a passphrase for this Mac and use it at once: the sockets and tunnels read `Sp2Session.current` for every
@@ -2933,6 +2948,7 @@ final class AppModel: ObservableObject {
     func savePassphrase(_ p: String) -> Bool {
         guard SyncPassphrase.isValid(p), SyncPassphrase.save(p) else { return false }
         hasPassphrase = true
+        passphraseProblem = nil
         Sp2Session.current = Sp2Session(passphrase: Sp2.normalize(p))
         if syncWanted && !syncEnabled { setSyncEnabled(true) }
         return true
@@ -3181,6 +3197,13 @@ final class AppModel: ObservableObject {
         pv.cutOverlay.stamp = { [weak self] in self?.cutEditorClickAt = Date() }
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        // A press on the preview: Delete (or fn+Delete) then removes the selected layer, asking first by default
+        // (the same question as in the Layers list, with its "Don't ask again" and the Settings switch) (Akira 2026-12-07).
+        pv.overlay.pressed = { [weak self] in
+            guard let self else { return }
+            self.arrowTarget = nil
+            self.deleteTarget = self.editMode == .none && (self.selectedLayer != nil || !self.layerPicks.isEmpty) ? { [weak self] in self?.removeLayer() } : nil
+        }
         // Which layer is on top where the pointer is (true = the selected one): the top one is picked
         // and moved, not the selected one lying under it (Akira 2026-12-03).
         pv.overlay.topIsSelected = { [weak self] p in

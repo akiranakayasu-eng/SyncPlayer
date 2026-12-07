@@ -583,6 +583,13 @@ struct TopBar: View {
                 EditSeatBadge(model: model)
                 RoleSwitch(isMaster: model.isMaster, sync: model.syncEnabled, openSyncSettings: { model.showSyncSettingsWindow() }) { model.setRoleByHand(master: $0) }
                 .help(isMaster_help(model.isMaster))
+                if let why = model.passphraseProblem, model.syncWanted, !model.syncEnabled {
+                    Button { model.showSyncSettingsWindow() } label: {
+                        Label(L("合言葉を読めませんでした", "Passphrase unreadable"), systemImage: "exclamationmark.triangle.fill")
+                            .font(.callout.bold()).foregroundColor(.red)
+                    }
+                    .buttonStyle(.plain).help(why)
+                }
                 StatusBadge(status: status)
                 ControlChip(model: model)
                 // The version at a glance (Akira 2026-12-07): small, digits only; the commit follows when built from source.
