@@ -343,6 +343,7 @@ impl App {
             Action::SetAudio(on) => self.set_audio(on),
             Action::SelectScreen(id) => self.select_screen(id),
             Action::SetFull(on) => self.set_full(on),
+            Action::SetAllFull(on) => self.set_all_full(on),
             Action::SeatMap => self.want_seat_map = true,
             Action::Collect => self.want_collect = true,
             Action::ClearShow => self.clear_show(),

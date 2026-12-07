@@ -2445,3 +2445,24 @@ fn footage_rows_take_the_keys_and_paste_into_layers_as_new_layers() {
     let done = edits(&u.take());
     assert!(matches!(done.as_slice(), [Change::AddLayers { layers, .. }] if layers.len() == 2), "{done:?}");
 }
+
+/// Mac #370 (Akira 2026-12-07): under the Screens, one switch makes every Screen of the seat full screen, and
+/// back; only with two or more Screens, and not while another seat is shown.
+#[test]
+fn one_switch_makes_every_screen_full_screen() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(u.find_all("All Screens Full Screen").is_empty(), "one Screen: no switch");
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display, two.full) = ("o2".into(), "Wall".into(), 1, false);
+    u.view.outputs.push(two);
+    u.time_passes();
+    let all = below(&u, "All Screens Full Screen");
+    u.click(all);
+    assert_eq!(u.take(), vec![Action::SetAllFull(true)]);
+    for o in &mut u.view.outputs { o.full = true; }
+    u.time_passes();
+    let all = below(&u, "All Screens Full Screen");
+    u.click(all);
+    assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
+}

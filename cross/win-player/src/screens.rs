@@ -167,6 +167,19 @@ impl App {
         self.change(Change::ScreenFull { screen: id, on });
     }
 
+    /// Screens ▸ All Screens Full Screen (Mac #370): every Screen of this seat full screen, or all back. Of Screens
+    /// on one display only the last stays full (the show's rule).
+    pub fn set_all_full(&mut self, on: bool) {
+        if self.own_seat_only() { return; }
+        let ids: Vec<String> = self.screens.iter().filter(|s| s.full != on).map(|s| s.id.clone()).collect();
+        self.force_full = false;
+        self.windows_dirty = true;
+        for screen in ids { self.change(Change::ScreenFull { screen, on }); }
+        let t = if on { self.tr("すべての Screen を全画面にしました（同じディスプレイの Screen は最後の 1 つだけ）", "All screens are full screen (of screens on one display only the last stays)") }
+                else { self.tr("すべての Screen の全画面を戻しました", "All screens are back in windows") }.to_string();
+        self.notify(t);
+    }
+
     /// D: the selected Screen to the next display.
     pub fn to_next_display(&mut self) {
         if self.own_seat_only() { return; }
