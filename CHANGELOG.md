@@ -10,6 +10,10 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 
+### Unreleased (footage preview)
+
+- **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
+
 ### v0.5.3 (2026-12-07)
 
 - **Click a Screen behind the control window:** when the control window is raised above a full-screen Screen and you click that Screen, the Screen comes to the front and the control window goes behind it (S or the Dock brings the control window back).
@@ -174,6 +178,10 @@ For exhibitions with many Macs.
 ## 未公開
 
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（素材のプレビュー）
+
+- **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
 
 ## v0.5.3（2026-12-07）
 
