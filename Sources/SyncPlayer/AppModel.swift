@@ -1818,6 +1818,22 @@ final class AppModel: ObservableObject {
         notify(L("Screen: \(show.outputs[i].name)", "Screen: \(show.outputs[i].name)"))
     }
 
+    /// Every Screen of the seat shown here full screen at once, or all back to windows. Screens that share one display
+    /// keep only the last full-screen one (the existing rule), so say which displays have none.
+    var allFullscreen: Bool { !editOutputs.isEmpty && editOutputs.allSatisfy(\.fullscreen) }
+    func setAllFullscreen(_ on: Bool) {
+        guard !isViewingOtherSeat else { return }
+        for i in editOutputs.indices where editOutputs[i].fullscreen != on { editOutputs[i].fullscreen = on }
+        notify(on ? L("すべての Screen を全画面にしました（同じディスプレイの Screen は最後の 1 つだけ）", "All screens are full screen (of screens on one display only the last stays)")
+                  : L("すべての Screen の全画面を戻しました", "All screens are back in windows"))
+        for delay in [0.2, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self else { return }
+                for o in self.show.outputs where o.fullscreen { self.outputs[o.id]?.window.orderFrontRegardless() }
+            }
+        }
+    }
+
     func toggleFullscreen() {
         guard let o = selectedOutputIndex else { return }
         show.outputs[o].fullscreen.toggle()

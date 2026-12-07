@@ -173,6 +173,10 @@ struct ScreensPanel: View {
             Toggle(L("全画面にする（F）", "Full Screen (F)"), isOn: model.outputBinding(\.fullscreen, false))
                 .help(L("このディスプレイいっぱいに出す。操作の窓とカーソルはそのディスプレイから消える", "Fill this display. The control window and pointer leave that display"))
         }
+        if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+            Toggle(L("すべての Screen を全画面にする", "All Screens Full Screen"), isOn: Binding(get: { model.allFullscreen }, set: { model.setAllFullscreen($0) }))
+                .help(L("この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen"))
+        }
         }
     }
 }

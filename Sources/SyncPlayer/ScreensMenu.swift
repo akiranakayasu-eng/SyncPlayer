@@ -51,6 +51,8 @@ final class ScreensMenu: NSObject, NSMenuDelegate {
         gatherItem.submenu = gather
         gatherItem.isEnabled = canSend
         menu.addItem(gatherItem)
+        menu.addItem(.separator())
+        menu.addItem(item(m.allFullscreen ? L("すべての Screen の全画面を戻す", "Leave Full Screen on All Screens") : L("すべての Screen を全画面にする", "All Screens Full Screen"), enabled: canSend) { m.setAllFullscreen(!m.allFullscreen) })
         if !canSend {
             let note = NSMenuItem(title: L("別の Seat を見ているときは、その Seat の Mac で行う", "While viewing another seat, do this on that seat's Mac"), action: nil, keyEquivalent: "")
             note.isEnabled = false
