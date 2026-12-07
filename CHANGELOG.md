@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Next
 
 - **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (on); removing the last Layer of a movie removes it.
+- **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
 
 - **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
@@ -34,6 +35,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: the usual list keys in Footage and Layers (as Mac #371):** Ctrl+A selects every row, Esc selects none, Shift+↑ ↓ grows the range, Home / End (Shift: range), F2 / Enter renames the chosen layer, Ctrl+D duplicates, Ctrl+Y redoes; Ctrl+C in Footage then Ctrl+V in Layers adds those clips as new layers; movie files copied in Explorer are added with Ctrl+V in Footage, or by dragging them onto the window. Windows 版の Footage と Layers で、全選択・選択解除・範囲・先頭末尾・名前・複製・貼り付けなど、ふつうのキー操作を使えるように。
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
 - **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
+- **Windows: sound follows the Layers (as Mac #402, Akira 2026-12-07):** each movie on the seat's layers has its own sound with ON/OFF, volume and output in the Audio tab, and a speaker next to each layer's eye (the same switch; layers of one movie share it). A new layer's sound starts OFF; removing the last layer of a movie removes its sound; nothing is added or chosen in the Audio tab. Several sounds play at once, each to its own output. Windows 版の音を Layer に連動: Audio タブは映像ごとの ON/OFF・音量・出力先だけ、Layers の各行にスピーカー、Layer を足した直後の音は OFF。
 
 ### v0.5.2 (2026-12-07)
 

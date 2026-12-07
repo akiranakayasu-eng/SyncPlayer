@@ -145,6 +145,6 @@ mod tests {
         let ident = find("NAKA-MOUSE");
         let middle = ident.1.x + ident.2.center().x;
         assert!((middle - 640.0).abs() < 2.0, "{middle}");
-        assert!(find("[Playback]").1.y > 300.0);
+        assert!(find("[再生]").1.y > 300.0);
     }
 }
