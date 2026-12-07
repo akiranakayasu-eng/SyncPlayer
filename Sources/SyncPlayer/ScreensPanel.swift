@@ -182,20 +182,6 @@ struct ScreensPanel: View {
                     model.setAllFullscreen(!model.allFullscreen)
                 }
             }
-            if model.show.seats.count > 1 {
-                // Which seat is shown (its name only). Switching the seat is done in the Seat Map (Akira 2026-12-07).
-                Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
-                    .lineLimit(1).fixedSize()
-                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の切り替えはここで）", "Open the Seat Map (switch seats there)")) { model.showSeatMapWindow() }
-                // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
-                let names = model.deviceNames(inSeat: model.viewSeatName)
-                Text(names.isEmpty ? L("機器なし", "no device") : names.joined(separator: ", "))
-                    .font(.system(size: 12)).foregroundColor(.secondary).lineLimit(1).truncationMode(.tail)
-                    .help(names.isEmpty ? L("この Seat に割り当てられた機器はありません", "No machine is in this seat") : L("この Seat で動いている機器", "Machines in this seat"))
-            }
-        }
-        if model.isViewingOtherSeat {
-            SeatBackButton(model: model)
         }
         List {
             ForEach(model.viewSeatOutputs) { o in
