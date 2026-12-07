@@ -10,17 +10,23 @@ const WIDTH: u32 = 480;
 enum State { Reading, Ready(egui::TextureHandle), Failed }
 
 pub struct Thumbs {
+    /// The very first frame (Footage icons, Mac #424) rather than one a little way in.
+    first: bool,
     cache: HashMap<PathBuf, State>,
     send: Sender<(PathBuf, Option<egui::ColorImage>)>,
     got: Receiver<(PathBuf, Option<egui::ColorImage>)>,
 }
 
 /// One frame a little way in (so a fade from black is not all that shows).
-fn read(path: &std::path::Path) -> Option<egui::ColorImage> {
+fn read(path: &std::path::Path, first: bool) -> Option<egui::ColorImage> {
     let m = crate::decoder::Media::probe(path).ok()?;
-    let (w, h) = crate::decoder::decode_size(&m, WIDTH, WIDTH);
-    frame(path, (m.len * 0.1).min(1.0), w, h)
+    let side = if first { ICON_WIDTH } else { WIDTH };
+    let (w, h) = crate::decoder::decode_size(&m, side, side);
+    frame(path, if first { 0.0 } else { (m.len * 0.1).min(1.0) }, w, h)
 }
+
+/// Width the Footage icons are read at (they are shown at most 200 pt wide).
+const ICON_WIDTH: u32 = 320;
 
 /// The frame at `at` seconds, scaled to w × h.
 fn frame(path: &std::path::Path, at: f64, w: u32, h: u32) -> Option<egui::ColorImage> {
@@ -37,11 +43,34 @@ fn frame(path: &std::path::Path, at: f64, w: u32, h: u32) -> Option<egui::ColorI
 impl Default for Thumbs {
     fn default() -> Self {
         let (send, got) = channel();
-        Thumbs { cache: HashMap::new(), send, got }
+        Thumbs { first: false, cache: HashMap::new(), send, got }
     }
 }
 
 impl Thumbs {
+    /// First frames, for the Footage icons (Mac #424).
+    pub fn first_frames() -> Thumbs { Thumbs { first: true, ..Default::default() } }
+
+    /// The still of `path` if it is ready; else starts reading it, unless `read_new` is false (while playing
+    /// nothing new is read, Mac #424).
+    pub fn get_or_wait(&mut self, ctx: &egui::Context, path: &str, read_new: bool) -> Option<(egui::TextureId, [f32; 2])> {
+        if !read_new {
+            self.take_ready(ctx);
+            return match self.cache.get(&PathBuf::from(path)) { Some(State::Ready(t)) => Some((t.id(), [t.size()[0] as f32, t.size()[1] as f32])), _ => None };
+        }
+        self.get(ctx, path)
+    }
+
+    fn take_ready(&mut self, ctx: &egui::Context) {
+        while let Ok((p, img)) = self.got.try_recv() {
+            let state = match img {
+                Some(i) => State::Ready(ctx.load_texture("still", i, egui::TextureOptions::LINEAR)),
+                None => State::Failed,
+            };
+            self.cache.insert(p, state);
+        }
+    }
+
     /// The still of `path` if it is ready; else starts reading it.
     pub fn get(&mut self, ctx: &egui::Context, path: &str) -> Option<(egui::TextureId, [f32; 2])> {
         while let Ok((p, img)) = self.got.try_recv() {
@@ -57,8 +86,8 @@ impl Thumbs {
             Some(_) => None,
             None => {
                 self.cache.insert(key.clone(), State::Reading);
-                let send = self.send.clone();
-                std::thread::spawn(move || { let img = read(&key); let _ = send.send((key, img)); });
+                let (send, first) = (self.send.clone(), self.first);
+                std::thread::spawn(move || { let img = read(&key, first); let _ = send.send((key, img)); });
                 None
             }
         }

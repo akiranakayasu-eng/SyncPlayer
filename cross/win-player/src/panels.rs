@@ -13,7 +13,7 @@ use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
@@ -88,6 +88,8 @@ pub struct View {
     pub serial: u64,
     /// The still picture of the movie whose details are open: (clip id, texture, size).
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
+    /// The Footage icons' first frames by movie id, as far as read (Mac #424).
+    pub thumbs: HashMap<String, (egui::TextureId, [f32; 2])>,
     /// For the Cut editor: the chosen layer's movie at the playing position (clip id, texture).
     pub cut_still: Option<(String, egui::TextureId)>,
     /// The Footage preview's player picture while it plays or has been moved (clip id, texture; Mac #380).
@@ -303,6 +305,10 @@ pub struct Prefs {
     pub clip_tab: u8,
     /// The footage preview's picture height, 60 to 600 px (the Mac's ui.clipPreviewH; 100 at first), set by the line under it (Mac #380).
     pub clip_height: f32,
+    /// Footage as icons (first-frame thumbnails in a grid) instead of the list, and their width, 56 to 200 pt
+    /// (Mac #424; kept per PC).
+    pub footage_icons: bool,
+    pub icon_size: f32,
     /// The preview's grid ('), its spacing in % of the Screen's width (1 to 50, 10 at first), and snapping (;) to the
     /// grid and to the other layers and the Screen (Mac #379). Preview only; kept per PC.
     pub preview_grid: bool,
@@ -389,6 +395,9 @@ fn picked_now(e: &Edit) -> Vec<String> {
 /// The Footage preview's height: the range of the line under it, and its first height (Mac #380).
 pub const CLIP_H: (f32, f32) = (60.0, 600.0);
 pub const CLIP_H_AUTO: f32 = 100.0;
+/// The Footage icons' width (Mac #424): 56 to 200 pt, 96 at first and on a double click of the slider.
+pub const ICON_SIZE: (f32, f32) = (56.0, 200.0);
+pub const ICON_SIZE_AUTO: f32 = 96.0;
 
 /// The Footage preview's own player (Mac #380 ClipPlayback): apart from the show, whose time it does
 /// not move. Sound is off unless switched on.
@@ -3015,15 +3024,19 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
             section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
                     "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.")).small().color(weak(ui))).wrap());
+                footage_view_bar(ui, p, t, e);
+                let order = clip_order(v, e);
+                let mut clip_rects: Vec<(egui::Rect, String)> = vec![];
+                let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
+                if p.footage_icons {
+                    footage_icons(ui, v, p, t, e, out, &order, &mut clip_rects);
+                } else {
                 let (mut column, list) = (p.duration_col, ui.available_width());
                 column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.duration_col, list));
                 p.duration_col = column;
                 let column = duration_width(column, list);
-                let order = clip_order(v, e);
                 let shown_order = lists::order(&v.clips, e.clip_sort, |c| &c.name, |c| c.length);
                 let steps = crate::folders::plan(&shown_order, |i| v.clips[i].folder.clone(), &v.footage_folders);
-                let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
-                let mut clip_rects: Vec<(egui::Rect, String)> = vec![];
                 for step in steps {
                     let (k, inside) = match step {
                         crate::folders::Step::Folder(fi, count) => {
@@ -3046,20 +3059,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         });
                     });
                     clip_rects.push((r.rect, c.id.clone()));
-                    let r = r.interact(egui::Sense::click_and_drag());
-                    if r.drag_started() { e.clip_dragging = Some(c.id.clone()); e.clip = Some(c.id.clone()); }
-                    if r.clicked() {
-                        let m = ui.input(|i| i.modifiers);
-                        let next = e.clip_picks.click(&c.id, e.clip.as_deref(), &order, m.command, m.shift);
-                        e.clip = next.focus.clone();
-                        e.clip_picks = next;
-                        e.last_list = Some(List::Footage);
-                    } else if r.secondary_clicked() {
-                        if !e.clip_picks.picks.contains(&c.id) { (e.clip, e.clip_picks) = (Some(c.id.clone()), Picked::default()); }
-                        e.last_list = Some(List::Footage);
-                    }
-                    r.context_menu(|ui| footage_menu(ui, v, p, e, out, c));
-
+                    clip_pressed(ui, v, p, e, out, c, r, &order);
+                }
                 }
                 // A movie dragged and let go: over a folder's row it goes in; over a movie, into that
                 // movie's folder (or out of folders).
@@ -3100,6 +3101,87 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
 }
 
 /// The picked layers (else the chosen one), front first.
+/// A movie's row or icon pressed: picks as the list does (Ctrl / Shift), a drag carries it, right-click its menu.
+fn clip_pressed(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, c: &ClipView, r: egui::Response, order: &[String]) {
+    let r = r.interact(egui::Sense::click_and_drag());
+    if r.drag_started() { e.clip_dragging = Some(c.id.clone()); e.clip = Some(c.id.clone()); }
+    if r.clicked() {
+        let m = ui.input(|i| i.modifiers);
+        let next = e.clip_picks.click(&c.id, e.clip.as_deref(), order, m.command, m.shift);
+        e.clip = next.focus.clone();
+        e.clip_picks = next;
+        e.last_list = Some(List::Footage);
+    } else if r.secondary_clicked() {
+        if !e.clip_picks.picks.contains(&c.id) { (e.clip, e.clip_picks) = (Some(c.id.clone()), Picked::default()); }
+        e.last_list = Some(List::Footage);
+    }
+    r.context_menu(|ui| footage_menu(ui, v, p, e, out, c));
+}
+
+const I_LIST: &str = "\u{e2f2}";
+const I_ICONS: &str = "\u{e464}";
+
+/// Over the Footage: list or icons (Mac #424); with icons also their size and the order.
+fn footage_view_bar(ui: &mut Ui, p: &mut Prefs, t: &Theme, e: &mut Edit) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        if bar_icon(ui, t, I_LIST, !p.footage_icons, true, l(p, "リストで表示", "Show as a list")) { p.footage_icons = false; }
+        if bar_icon(ui, t, I_ICONS, p.footage_icons, true, l(p, "アイコンで表示（最初のコマ）", "Show as icons (first frames)")) { p.footage_icons = true; }
+        if !p.footage_icons { return; }
+        ui.add_space(6.0);
+        let mut size = p.icon_size;
+        ui.spacing_mut().slider_width = 80.0;
+        let r = ui.add(egui::Slider::new(&mut size, ICON_SIZE.0..=ICON_SIZE.1).show_value(false))
+            .on_hover_text(l(p, "アイコンの大きさ（ダブルクリックで元に戻す）", "Icon size (double-click to reset)"));
+        if r.double_clicked() { size = ICON_SIZE_AUTO; }
+        p.icon_size = size.clamp(ICON_SIZE.0, ICON_SIZE.1);
+        ui.add_space(6.0);
+        let words = match e.clip_sort { Some(s) if s.key == lists::Key::Length => l(p, "長さ順", "By Duration"), Some(_) => l(p, "名前順", "By Name"), None => l(p, "元の順", "Show Order") };
+        ui.menu_button(format!("{words}  {I_CARET_DOWN}"), |ui| {
+            for (key, name) in [(None, l(p, "元の順", "Show Order")), (Some(lists::Key::Name), l(p, "名前順", "By Name")), (Some(lists::Key::Length), l(p, "長さ順", "By Duration"))] {
+                let on = e.clip_sort.map(|s| s.key) == key;
+                if ui.selectable_label(on, name).clicked() { e.clip_sort = key.map(|key| lists::Sort { key, ascending: true }); ui.close(); }
+            }
+        }).response.on_hover_text(l(p, "アイコンの並べ方", "Icon order"));
+    });
+}
+
+/// The Footage as a grid of first-frame icons (Mac #424): picking, dragging, the menu and Delete as in the list.
+fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, order: &[String], rects: &mut Vec<(egui::Rect, String)>) {
+    let side = p.icon_size;
+    let (pic_h, label_h, gap) = (side * 9.0 / 16.0, 16.0, 6.0);
+    let cols = (((ui.available_width() + gap) / (side + gap)).floor() as usize).max(1);
+    for chunk in order.chunks(cols) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            for id in chunk {
+                let Some(c) = v.clips.iter().find(|c| &c.id == id) else { continue };
+                let (rect, r) = ui.allocate_exact_size(egui::vec2(side, pic_h + label_h + 4.0), egui::Sense::click());
+                let lit = e.clip_picks.lit(&c.id, e.clip.as_deref());
+                let painter = ui.painter();
+                if lit { painter.rect_filled(rect.expand(2.0), t.radius as f32, t.select); }
+                let room = egui::Rect::from_min_size(rect.min + egui::vec2(0.0, 2.0), egui::vec2(side, pic_h));
+                painter.rect_filled(room, 3.0, Color32::BLACK);
+                match v.thumbs.get(&c.id) {
+                    Some((tex, [w, h])) if *w > 0.0 && *h > 0.0 => {
+                        let k = (room.width() / w).min(room.height() / h);
+                        let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
+                        painter.image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                    }
+                    _ => { painter.text(room.center(), egui::Align2::CENTER_CENTER, if c.broken { "⚠" } else { I_FILM }, egui::FontId::proportional(18.0), Color32::from_gray(140)); }
+                }
+                let ink = if lit { t.select_text } else { ui.visuals().text_color() };
+                let name = egui::WidgetText::from(RichText::new(&c.name).small().color(ink)).into_galley(ui, Some(egui::TextWrapMode::Truncate), side, egui::TextStyle::Small);
+                ui.painter().galley(egui::pos2(rect.center().x - name.size().x / 2.0, room.bottom() + 2.0), name, ink);
+                rects.push((rect, c.id.clone()));
+                let r = r.on_hover_text(format!("{}\n{}", c.name, crate::timefmt::time_string(c.length)));
+                clip_pressed(ui, v, p, e, out, c, r, order);
+            }
+        });
+        ui.add_space(gap);
+    }
+}
+
 fn picked_layers(v: &View, e: &Edit) -> Vec<String> {
     let chosen = e.chosen_layer(v).map(|l| l.id.clone());
     v.shown().map(|o| o.layers.iter().filter(|l| if e.layer_picks.picks.is_empty() { chosen.as_ref() == Some(&l.id) } else { e.layer_picks.picks.contains(&l.id) })
@@ -3550,8 +3632,21 @@ fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（�
 /// Properties (ControlView.swift :2335, Mac #307): two tabs, what belongs to the selected Layer and what
 /// belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
 fn properties(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    choice(ui, &mut p.prop_tab, &["Layer", "Screen"]);
-    ui.separator();
+    // Layer / Screen as tabs stacked at the left of what they show (Mac, Akira 2026-12-08: vertical tabs)
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 2.0;
+            for (k, name) in ["Layer", "Screen"].iter().enumerate() {
+                if tab_button_sized(ui, p.prop_tab == k as u8, *name, Some(62.0), egui::Sense::click()).clicked() { p.prop_tab = k as u8; }
+            }
+        });
+        let (line, _) = ui.allocate_exact_size(egui::vec2(1.0, ui.available_height().max(60.0)), egui::Sense::hover());
+        ui.painter().vline(line.center().x, line.y_range(), egui::Stroke::new(1.0, t.line));
+        ui.vertical(|ui| properties_body(ui, v, p, t, e, out));
+    });
+}
+
+fn properties_body(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let p = &*p;
     if p.prop_tab == 1 {
         match v.shown() {
