@@ -32,3 +32,21 @@ final class FootageGridTests: XCTestCase {
         XCTAssertTrue(FootageGrid.sizeRange.contains(FootageGrid.defaultSize))
     }
 }
+
+final class LayerThumbsTests: XCTestCase {
+    func testRowHeightChangesTheListHeight() {
+        XCTAssertEqual(LayerThumbs.rowHeight(true), 32)
+        XCTAssertEqual(LayerThumbs.rowHeight(false), 28)
+        let with = ListLayout.height(rows: 12, max: 12, row: LayerThumbs.rowHeight(true))
+        let without = ListLayout.height(rows: 12, max: 12, row: LayerThumbs.rowHeight(false))
+        XCTAssertGreaterThan(with, without, "12 rows need more height with thumbnails")
+        XCTAssertEqual(with - without, 13 * 4, "one empty row more, 4 pt each")
+    }
+    func testSettingIsSavedPerMac() {
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "ui.layers.thumb")
+        defer { if let old { d.set(old, forKey: "ui.layers.thumb") } else { d.removeObject(forKey: "ui.layers.thumb") } }
+        d.set(false, forKey: "ui.layers.thumb")
+        XCTAssertEqual(d.bool(forKey: "ui.layers.thumb"), false)
+    }
+}

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
 - **Footage icon view (Mac):** two icons above the Footage list switch between the list and thumbnails (first frame of each movie, in a grid). A slider sets the thumbnail size (56–200 pt, double-click resets) and a menu sorts by name or length. Selecting (click, ⌘ / ⇧ click, a box from the empty part), dragging to Layers or the Preview, the right-click menu and Delete work as in the list. Nothing new is read while the show plays. Kept per Mac. ← → between thumbnails are not done yet (Akira 2026-12-07).
 - **Loop menu lists Layer movies only (Mac):** the arrow beside the time fields ("Longest Clip" and the movies the loop can follow) now offers only the movies that sit on a Layer of the Seat, not all of Footage (Akira 2026-12-07).
