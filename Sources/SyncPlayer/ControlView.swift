@@ -2975,15 +2975,21 @@ struct AudioSoundsList: View {
                 Text(model.isViewingOtherSeat ? "Audio · Seat \(model.viewSeatName)" : "Audio").font(.caption.bold())
                     .foregroundColor(model.isViewingOtherSeat ? Color(nsColor: UIColors.seatEdit) : .secondary)
             }
-            if model.viewSounds.isEmpty {
-                Text(L("音がありません。「音を足す」で映像を選ぶ", "No sound yet. Add one to pick a movie")).font(.caption).foregroundColor(.secondary)
+            // Sound exists only for movies on this seat's Layers (Akira 2026-12-07): one row per such movie, a switch each.
+            if model.viewAudioChoices.isEmpty {
+                Text(L("この Seat の Layer に映像がありません。音は Layer にある映像からだけ出せます", "No movie on this seat's layers. Sound can only come from movies on a layer")).font(.caption).foregroundColor(.secondary)
             }
-            ForEach(model.viewSounds) { s in row(s) }
-            HStack {
-                Button { model.addSound() } label: { Label(L("音を足す", "Add a sound"), systemImage: "plus") }
-                    .disabled(model.viewAudioChoices.allSatisfy { c in model.viewSounds.contains { $0.clip == c.id } })
-                    .help(L("このSeat の Layer にある映像のうち、まだ音の行が無いものを足す", "Adds a movie on this seat's layers that has no sound row yet"))
-                Spacer()
+            ForEach(model.viewAudioChoices) { c in
+                row(model.viewSounds.first { $0.clip == c.id }, clip: c)
+            }
+            ForEach(model.viewSounds.filter { s in !model.viewAudioChoices.contains { $0.id == s.clip } }) { s in
+                HStack(spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle").foregroundColor(.orange)
+                    Text(model.show.clips.first { $0.id == s.clip }?.name ?? s.clip).lineLimit(1).foregroundColor(.secondary)
+                    Text(L("（Layer に無い）", "(not on a layer)")).font(.caption).foregroundColor(.secondary)
+                    Button { model.removeSound(s.clip) } label: { Image(systemName: "minus.circle") }
+                        .buttonStyle(.plain).help(L("この音の行を消す", "Remove this sound"))
+                }
             }
             Text(L("音が出るのは、この Seat の Layer にある映像だけです。出力先の一覧は、この画面を開いたときのものです。", "Only movies on this seat's layers can play sound. The output list is from when this window opened."))
                 .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -2994,41 +3000,50 @@ struct AudioSoundsList: View {
         .onAppear { devices = AudioDevices.outputs() }
     }
 
-    private func row(_ s: SeatSound) -> some View {
-        HStack(spacing: 6) {
-            Button { model.updateSound(s.clip) { $0.muted = ($0.muted == true) ? nil : true } } label: {
-                Image(systemName: s.muted == true ? "speaker.slash" : "speaker.wave.2.fill").frame(width: 18)
+    /// Change this movie's sound row, making it first if it has none.
+    private func edit(_ clip: String, _ f: @escaping (inout SeatSound) -> Void) {
+        model.editSounds { l in
+            if let k = l.firstIndex(where: { $0.clip == clip }) { f(&l[k]) } else { var n = SeatSound(clip: clip); f(&n); l.append(n) }
+        }
+    }
+
+    private func row(_ cur: SeatSound?, clip c: Clip) -> some View {
+        let s = cur ?? SeatSound(clip: c.id)
+        let on = cur != nil && cur?.muted != true
+        return HStack(spacing: 6) {
+            Button { if cur == nil { edit(c.id) { _ in } } else { edit(c.id) { $0.muted = ($0.muted == true) ? nil : true } } } label: {
+                Image(systemName: on ? "speaker.wave.2.fill" : "speaker.slash").frame(width: 18)
+                    .foregroundColor(on ? .primary : .secondary)
             }
             .buttonStyle(BlenderButtonStyle())
-            .help(s.muted == true ? L("この音は消音中。押すと出す", "This sound is muted. Press to play it") : L("押すとこの音だけ消す", "Press to mute this sound only"))
-            Picker("", selection: Binding(get: { s.clip }, set: { model.setSoundClip(s.clip, to: $0) })) {
-                ForEach(model.viewAudioChoices) { c in Label(c.name, systemImage: "waveform").tag(c.id) }
-            }
-            .labelsHidden()
-            .frame(minWidth: 140, maxWidth: inTab ? 420 : 140)
-            Slider(value: Binding(get: { s.level }, set: { v in model.updateSound(s.clip) { $0.volume = v } }), in: 0...1)
-                .frame(width: 90)
-                .help(L("この音の音量", "Volume of this sound"))
-            Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
-            Menu {
-                Button { model.updateSound(s.clip) { $0.device = nil } } label: {
-                    Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
-                }
-                Divider()
-                ForEach(devices) { d in
-                    Button { model.updateSound(s.clip) { $0.device = d.id } } label: {
-                        Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
+            .help(on ? L("この映像の音を出している。押すと消す", "This movie's sound plays. Press to mute it") : L("この映像の音は出さない。押すと出す", "This movie's sound is off. Press to play it"))
+            Label(c.name, systemImage: "waveform").lineLimit(1).truncationMode(.middle)
+                .frame(minWidth: 140, maxWidth: inTab ? 420 : 140, alignment: .leading)
+                .foregroundColor(on ? .primary : .secondary)
+            Group {
+                Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
+                    .frame(width: 90)
+                    .help(L("この音の音量", "Volume of this sound"))
+                Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
+                Menu {
+                    Button { edit(c.id) { $0.device = nil } } label: {
+                        Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
                     }
+                    Divider()
+                    ForEach(devices) { d in
+                        Button { edit(c.id) { $0.device = d.id } } label: {
+                            Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
+                        }
+                    }
+                } label: {
+                    Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
                 }
-            } label: {
-                Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
+                .menuStyle(.borderlessButton)
+                .frame(width: 120)
+                .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
             }
-            .menuStyle(.borderlessButton)
-            .frame(width: 120)
-            .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
-            Button { model.removeSound(s.clip) } label: { Image(systemName: "minus.circle") }
-                .buttonStyle(.plain)
-                .help(L("この音の行を消す", "Remove this sound"))
+            .disabled(cur == nil)
+            .opacity(cur == nil ? 0.45 : 1)
         }
     }
 }

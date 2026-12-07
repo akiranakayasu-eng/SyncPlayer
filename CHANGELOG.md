@@ -8,7 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
-- **Audio moves into a tab (Mac):** the Audio button is gone from the top bar; the tabs are now Screens / Seat Map / Audio / Debug, and the Audio tab shows every sound (on/off, movie, volume, output) at the tab's full width. The speaker switch (A key) is at its top. 音声を上のバーから外し、Screens / Seat Map / Audio / Debug の Audio タブへ（広く表示）。
+- **Audio moves into a tab (Mac):** the Audio button is gone from the top bar; the tabs are now Screens / Seat Map / Audio / Debug, and the Audio tab shows every sound (on/off, movie, volume, output) at the tab's full width. Sound only comes from movies on the seat's Layers: the tab lists exactly those movies with an on/off switch each (no "Add a sound", no movie picker). The speaker switch (A key) is at its top. 音声を上のバーから外し、Screens / Seat Map / Audio / Debug の Audio タブへ（広く表示）。
 - **Top bar no longer cuts words to "…" (Mac):** the version is never shortened, and the status badge becomes a dot (words in the tooltip) when there is no room. 上のバーで文字が「…」に切れないように（版は常に全部、状態の札は幅がないとき丸だけ）。
 - **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The Screens title now only shows the Seat name, with a button that opens the Seat Map; seats are switched only in the Seat Map. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
 - **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
