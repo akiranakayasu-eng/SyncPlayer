@@ -98,6 +98,7 @@
 | L-5 | フォルダのドロップは塊ごと動き、ほかのフォルダの中には入らない | `testDropFolder` |
 | L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
+| L-8 | Screens で Screen を切り替えると Layer は選ばれない（解除して戻っても選ばれない） | `testChooseScreenLeavesNoLayerSelected` |
 
 ### A: 音声（自動）
 

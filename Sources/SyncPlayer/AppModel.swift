@@ -63,6 +63,14 @@ final class AppModel: ObservableObject {
     /// Nothing is selected on purpose (a click on empty space in the preview, or the selected layer
     /// was hidden; Akira 2026-12-03): fixSelection does not pick the front layer again.
     private var layerDeselected = false
+    /// Pick a Screen in the Screens list / menu: no Layer is selected afterwards, and coming back to a Screen keeps
+    /// it that way (Akira 2026-12-07; before, the front Layer was picked on every switch). Picking the same Screen again changes nothing.
+    func chooseScreen(_ id: String) {
+        guard selectedOutput != id else { return }
+        selectedOutput = id
+        deselectLayers()
+    }
+
     /// Select nothing, like Illustrator's click on empty artboard / Deselect All.
     func deselectLayers() {
         layerDeselected = true
@@ -699,21 +707,29 @@ final class AppModel: ObservableObject {
 
     // MARK: show changes
 
-    private func showDidChange(_ old: Show) {
-        recordUndo(old)
+    /// Set when showDidChange follows up its own change (duplicate Footage merged, sounds following Layers):
+    /// the follow-up call must compare against the show before the first change (else a removed Layer's movie
+    /// never leaves the transport and keeps sounding), and must not record a second undo step.
+    private var changeOrigin: Show?
+
+    private func showDidChange(_ changed: Show) {
+        let old = changeOrigin ?? changed
+        if changeOrigin == nil { recordUndo(old) }
+        changeOrigin = nil
         refreshTheme()
         // The same movie is in Footage once, whatever the way it got there (pick, replace, a show received...).
         var dedup = show
         if dedup.mergeDuplicateClips() {
             if let c = selectedClip, !dedup.clips.contains(where: { $0.id == c }) { selectedClip = nil }
             clipPicks = clipPicks.filter { id in dedup.clips.contains { $0.id == id } }
+            changeOrigin = old
             show = dedup
             return
         }
         // Sound follows the Layers: adding a Layer adds its sound, removing the last Layer of a movie removes it.
         if !undoing {
             var withSounds = show
-            if withSounds.syncSoundsToLayers(from: old) { show = withSounds; return }
+            if withSounds.syncSoundsToLayers(from: old) { changeOrigin = old; show = withSounds; return }
         }
         refreshMeshFits()
         if show.seatClips != old.seatClips || isViewingOtherSeat { syncTransportClips() }
@@ -3161,6 +3177,19 @@ final class AppModel: ObservableObject {
     var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
     /// The sounds of the shown seat (its own, or another seat's).
     var viewSounds: [SeatSound] { Show.sounds(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) }
+    /// Which Screens of the shown seat use a movie, as a short label ("Screen 1・2"): the Audio tab lists every
+    /// movie of the seat, while the Layers list shows one Screen only (Akira 2026-12-07).
+    func screensUsing(_ clipID: String) -> String {
+        let names = viewSeatOutputs.filter { $0.layers.contains { $0.clipID == clipID } }.map(\.name)
+        return AppModel.joinScreenNames(names)
+    }
+    static func joinScreenNames(_ names: [String]) -> String {
+        let prefix = "Screen "
+        if !names.isEmpty && names.allSatisfy({ $0.hasPrefix(prefix) }) {
+            return prefix + names.map { String($0.dropFirst(prefix.count)) }.joined(separator: "・")
+        }
+        return names.joined(separator: "・")
+    }
     var viewAudioClip: String { viewSounds.first?.clip ?? "" }
     /// The clips the sound menu offers: those on the shown seat's layers.
     var viewAudioChoices: [Clip] {
