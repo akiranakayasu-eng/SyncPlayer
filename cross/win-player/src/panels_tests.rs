@@ -2768,6 +2768,8 @@ fn the_audio_rows_name_the_screens_using_them() {
     u.time_passes();
     assert_eq!(u.find_all("Screen 1・2").len(), 1, "the movie on both Screens");
     assert!(u.find_all("Screen 1").iter().filter(|p| p.y > 450.0).count() >= 2, "the movies on Screen 1 only");
+}
+
 /// Mac #412: on the chosen (green) Screens row a full-screen mark that is on keeps the row's text colour, so it does
 /// not vanish into the row's fill; the row's Display label stays too.
 #[test]
