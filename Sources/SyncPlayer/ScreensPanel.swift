@@ -188,8 +188,6 @@ struct ScreensPanel: View {
             }
         }
     }
-        }
-    }
 
     var body: some View {
         ScrollView { content }
