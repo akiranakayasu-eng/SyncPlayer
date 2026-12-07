@@ -99,6 +99,7 @@
 | L-6 | 無いフォルダには入らない | `testSetFolderNeedsTheFolder` |
 | L-7 | どんな順に操作しても、レイヤーは増減せず、フォルダの塊は離れない（乱数 200 通り × 12 操作） | `testRandomMovesKeepTheStack` |
 | L-8 | Screens で Screen を切り替えると Layer は選ばれない（解除して戻っても選ばれない） | `testChooseScreenLeavesNoLayerSelected` |
+| L-9 | Screen の窓を目のアイコンで隠せる。隠れた Screen も Layer も残り、保存して開き直しても隠れたまま。古いショーは出た状態で開く | `testScreenHiddenFlagIsSavedAndOldFilesAreShown` |
 
 ### A: 音声（自動）
 

@@ -660,7 +660,7 @@ final class AppModel: ObservableObject {
 
     private var seatMapWindow: NSWindow?
     /// A full-screen output covers this frame (by frames, as for the control window).
-    private func seatMapCovered(_ f: NSRect) -> Bool { outputs.values.contains { $0.isFull && $0.window.frame.intersects(f) } }
+    private func seatMapCovered(_ f: NSRect) -> Bool { outputs.values.contains { $0.covers && $0.window.frame.intersects(f) } }
     /// View ▸ Seat Map (⇧⌘M): every seat and the machine in it (Akira 2026-11-28, its own window).
     func showSeatMapWindow() {
         if seatMapWindow == nil {
@@ -678,7 +678,7 @@ final class AppModel: ObservableObject {
         // to one without; with no such display it is not opened, because a window hidden behind the
         // outputs would still take the keys (regression 14, 98; check 2 N1).
         if let w = seatMapWindow, seatMapCovered(w.frame) {
-            let fulls = outputs.values.filter(\.isFull).map { $0.window.frame }
+            let fulls = outputs.values.filter(\.covers).map { $0.window.frame }
             guard let free = NSScreen.screens.first(where: { sc in !fulls.contains { $0.intersects(sc.frame) } }) else {
                 notify(L("Seat Map は全画面の Screen と同じディスプレイには出せない（ほかのディスプレイが無い）。全画面をやめると開ける",
                          "The Seat Map can't open over a full-screen display (no other display). Leave full screen to open it"), seconds: 5)
@@ -1544,9 +1544,9 @@ final class AppModel: ObservableObject {
             refreshLevels()
             NSApp.activate(ignoringOtherApps: true)
             if let c = control, c.isVisible,
-               !outputs.values.contains(where: { $0.isFull && $0.window.frame.intersects(c.frame) }) || controlRaised {
+               !outputs.values.contains(where: { $0.covers && $0.window.frame.intersects(c.frame) }) || controlRaised {
                 c.makeKeyAndOrderFront(nil)
-            } else if let w = show.outputs.compactMap({ outputs[$0.id] }).first(where: { $0.isFull }) {
+            } else if let w = show.outputs.compactMap({ outputs[$0.id] }).first(where: { $0.covers }) {
                 w.window.makeKeyAndOrderFront(nil)
             }
         }
@@ -1557,10 +1557,10 @@ final class AppModel: ObservableObject {
         // (S), an output takes the keys as before, so S, space and Q keep working.
         if created {
             if let c = control, c.isVisible,
-               !outputs.values.contains(where: { $0.isFull && $0.window.frame.intersects(c.frame) }) {
+               !outputs.values.contains(where: { $0.covers && $0.window.frame.intersects(c.frame) }) {
                 c.makeKeyAndOrderFront(nil)
                 c.makeFirstResponder(nil)      // not into a text field, so the keys are not typed there
-            } else if let w = show.outputs.compactMap({ outputs[$0.id] }).first(where: { $0.isFull })
+            } else if let w = show.outputs.compactMap({ outputs[$0.id] }).first(where: { $0.covers })
                         ?? show.outputs.first.flatMap({ outputs[$0.id] }) {
                 w.window.makeKeyAndOrderFront(nil)
             }
@@ -1883,6 +1883,18 @@ final class AppModel: ObservableObject {
         guard !isViewingOtherSeat, let i = editOutputs.firstIndex(where: { $0.id == id }) else { return }
         editOutputs[i].fullscreen = on
         if on { outputs[id]?.window.makeKeyAndOrderFront(nil) }
+    }
+
+    /// Hide or show one Screen's window (the eye in the Screens list); saved with the show.
+    func setOutputHidden(_ id: String, _ on: Bool) {
+        guard !isViewingOtherSeat, let i = editOutputs.firstIndex(where: { $0.id == id }) else { return }
+        editOutputs[i].hidden = on
+    }
+    var allHidden: Bool { !editOutputs.isEmpty && editOutputs.allSatisfy(\.hidden) }
+    func setAllHidden(_ on: Bool) {
+        guard !isViewingOtherSeat else { return }
+        for i in editOutputs.indices where editOutputs[i].hidden != on { editOutputs[i].hidden = on }
+        notify(on ? L("すべての Screen の窓を隠しました（再生は続いています）", "All screen windows are hidden (playback goes on)") : L("すべての Screen の窓を出しました", "All screen windows are shown"))
     }
 
     func toggleFullscreen() {
@@ -3624,7 +3636,7 @@ final class AppModel: ObservableObject {
     func toggleControl() {
         guard let c = control else { return }
         // By frames: a hidden window may not report its screen.
-        let coveredScreen = outputs.values.contains { $0.isFull && $0.window.frame.intersects(c.frame) }
+        let coveredScreen = outputs.values.contains { $0.covers && $0.window.frame.intersects(c.frame) }
         // Hide only when it is really in front (it may hold the keys while a full-screen output covers it).
         if c.isVisible && c.isKeyWindow && (!coveredScreen || controlRaised) {
             c.orderOut(nil); controlRaised = false; refreshLevels(); return
@@ -3643,19 +3655,19 @@ final class AppModel: ObservableObject {
     func refreshLevels() {
         let main = NSScreen.screens.first
         for w in outputs.values {
-            let up = w.isFull && !panelOpen && (!leftFront || w.window.screen != main)
+            let up = w.covers && !panelOpen && (!leftFront || w.window.screen != main)
             let level: NSWindow.Level = up ? OutputWindow.fullLevel : .normal
             if w.window.level != level { w.window.level = level }
         }
         if let c = control {
-            let raise = controlRaised && !leftFront && !panelOpen && outputs.values.contains { $0.isFull }
+            let raise = controlRaised && !leftFront && !panelOpen && outputs.values.contains { $0.covers }
             let level: NSWindow.Level = raise ? NSWindow.Level(rawValue: OutputWindow.fullLevel.rawValue + 1) : .normal
             if c.level != level { c.level = level }
         }
         // Settings, the key list and Collect Files: opened while an output is full screen, they come
         // above it (check 40 L2). Left open when an output becomes full screen, they are closed, so
         // the full screen shows only the picture (regression 28, check 41 M1).
-        let anyFull = outputs.values.contains { $0.isFull }
+        let anyFull = outputs.values.contains { $0.covers }
         let panels = [settingsWindow, keyWindow, collectWindow].compactMap { $0 }
         if anyFull && !wasFull {
             for w in panels where w.isVisible && !raisedPanels.contains(ObjectIdentifier(w)) { w.orderOut(nil) }
@@ -3678,7 +3690,7 @@ final class AppModel: ObservableObject {
     /// Before showing one of those windows: above the full screen if one is up now.
     func raisePanel(_ w: NSWindow?) {
         guard let w else { return }
-        if outputs.values.contains(where: { $0.isFull }) { raisedPanels.insert(ObjectIdentifier(w)) }
+        if outputs.values.contains(where: { $0.covers }) { raisedPanels.insert(ObjectIdentifier(w)) }
         refreshLevels()
     }
 

@@ -43,6 +43,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Display is chosen in each Screen row (Mac):** the "Display N ▾" in a row is a pulldown; the Name / Display / Fullscreen box under the list is gone (rename by double-click in the row). 各 Screen の行の「Display N ▾」で出す Display を選ぶ。リスト下の Name / Display / Fullscreen の欄は廃止。
 - **Screens title is only "Screens" and the all-screens full-screen button (Mac):** the Seat name, the Seat Map button and the device names are gone from it; Seat things are done in the Seat Map (the orange band still has "Back to Seat" while another seat is edited). Screens 見出しは「Screens」と全 Screen 用の全画面ボタンだけ。Seat 名・Seat Map ボタン・機器名は外した。
 - **Drag a Screen between Seats in the Seat Map (Mac):** drag a Screen tab (S1, S2…) onto another Seat's card to move it there (hold Option to copy); the target card is highlighted while you drag. A follower asks the master. Seat Map で Screen の札（S1 など）をほかの Seat のカードへドラッグして移す（Option で複製）。
+- **Show / hide a Screen's window (Mac):** an eye at the left of each Screens row hides that Screen's window (it stays see-through and playing, in sync; the Screen and its Layers are kept); the eye by the "Screens" title does all. Saved with the show. Screen の窓を隠す／出す目のアイコン（各行と見出しの全 Screen 用）。再生と同期は続き、ショーに保存される。
 
 ### v0.5.3 (2026-12-07)
 

@@ -966,4 +966,15 @@ final class PracticeShowTests: XCTestCase {
         m.chooseScreen(a.id)
         XCTAssertNil(m.selectedLayer, "coming back does not pick a layer either")
     }
+
+    /// A Screen's hidden flag is saved with the show, and an older file without it reads as shown (Akira 2026-12-07).
+    func testScreenHiddenFlagIsSavedAndOldFilesAreShown() throws {
+        var o = OutputConfig(name: "Screen 1")
+        XCTAssertFalse(o.hidden)
+        o.hidden = true
+        let data = try JSONEncoder().encode(o)
+        XCTAssertTrue(try JSONDecoder().decode(OutputConfig.self, from: data).hidden)
+        let old = #"{"id":"x","name":"Screen 1","screen":0,"fullscreen":false,"layers":[]}"#.data(using: .utf8)!
+        XCTAssertFalse(try JSONDecoder().decode(OutputConfig.self, from: old).hidden)
+    }
 }

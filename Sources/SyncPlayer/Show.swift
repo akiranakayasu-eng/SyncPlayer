@@ -120,6 +120,8 @@ struct OutputConfig: Codable, Equatable, Identifiable {
     var name: String
     var screen = 0
     var fullscreen = false
+    /// The Screen's window is hidden (the eye in the Screens list); the Screen, its Layers and playback stay (Akira 2026-12-07).
+    var hidden = false
     var layers: [Layer] = []
     /// The Layers folders of this Screen (a layer's `folder` is one of these ids). Separate from the
     /// Footage folders. The layers of a folder always sit together in the stack.
@@ -149,6 +151,7 @@ struct OutputConfig: Codable, Equatable, Identifiable {
         }
         screen = try c.decodeIfPresent(Int.self, forKey: .screen) ?? 0
         fullscreen = try c.decodeIfPresent(Bool.self, forKey: .fullscreen) ?? false
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden) ?? false
         layers = try c.decodeIfPresent([Layer].self, forKey: .layers) ?? []
         layerFolders = try c.decodeIfPresent([Folder].self, forKey: .layerFolders) ?? []
         let fids = Set(layerFolders.map(\.id))
