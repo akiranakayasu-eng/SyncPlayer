@@ -1133,16 +1133,21 @@ struct Sidebar: View {
         }
     }
 
+    /// Where the rows' Duration column ends (global x), measured from the rows, so the header's Duration lines up
+    /// with the values whatever insets the List puts around its rows (Akira 2026-12-07).
+    @State private var layersEdge: CGFloat?
+    @State private var clipsEdge: CGFloat?
+
     private var layersHeader: some View {
         ColumnHeader(numberWidth: nil, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
-                     help: "", sortable: false)
+                     help: "", sortable: false, rowEdge: layersEdge)
     }
 
     private var clipsHeader: some View {
                 ColumnHeader(numberWidth: nil, gapForEye: false, spacing: 4, sort: $model.clipViewSort, nameKey: .fileName,
                              help: L("押すと一覧の表示を並べ替え（昇順 → 降順 → 元の順に戻る）。ショーの中の順は変わらない",
                                      "Sorts what the list shows (ascending, descending, then the original order). The show's order doesn't change"),
-                             colKey: "clips")
+                             colKey: "clips", rowEdge: clipsEdge)
     }
 
     @ViewBuilder private var layersSection: some View {
@@ -1171,6 +1176,7 @@ struct Sidebar: View {
                     .onDrop(of: [.utf8PlainText], delegate: LayersEndDrop(model: model))
             }
             .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
+            .onPreferenceChange(DurationEdgeKey.self) { if layersEdge != $0 { layersEdge = $0 } }
             .overlay(BandBox(model: model, layers: true))
             .frame(height: listH(hLayers, model.layerRows.count, max: 12))
             .scrollContentBackground(.hidden)
@@ -1260,6 +1266,7 @@ struct Sidebar: View {
                 // Dropped on the empty part of the list: out of any folder.
                 .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
                 .onPreferenceChange(ClipRowFramesKey.self) { model.clipRowFrames = $0 }
+                .onPreferenceChange(DurationEdgeKey.self) { if clipsEdge != $0 { clipsEdge = $0 } }
                 .overlay(BandBox(model: model, layers: false))
                 .frame(height: listH(hClips, model.footageRows.count, max: 6))
                 .scrollContentBackground(.hidden)
@@ -2759,6 +2766,12 @@ struct SettingsView: View {
 
 /// A clip's length at the right of a list row (Akira 2026-11-26). The clip the loop follows is
 /// marked with a loop sign.
+/// The right edge (global x) of the rows' Duration column; the header reads it to line up.
+struct DurationEdgeKey: PreferenceKey {
+    static var defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { if let n = nextValue() { value = n } }
+}
+
 struct LengthText: View {
     let seconds: Double
     let loop: Bool
@@ -2775,6 +2788,7 @@ struct LengthText: View {
             Text(seconds > 0 ? timeString(seconds) : "–:––.–")
         }
         .frame(width: w > 0 ? CGFloat(w) : ColumnHeader.durationDefault, alignment: .leading)
+        .background(GeometryReader { g in Color.clear.preference(key: DurationEdgeKey.self, value: g.frame(in: .global).maxX) })
         .font(.system(size: 10, weight: loop ? .bold : .regular, design: .monospaced))
         .foregroundColor(loop ? Color(red: 0.42, green: 0.85, blue: 1.0) : selected ? Color(nsColor: UIColors.selectText) : .secondary)
         .help(loop ? L("長さ（ループの長さがこの映像に合わせてある。右クリックで外せる）", "Duration (the loop length follows this clip; right-click to turn off)") : L("長さ", "Duration"))
@@ -2802,6 +2816,9 @@ struct ColumnHeader: View {
     private func setDuration(_ w: CGFloat?) { layersW = Double(w ?? 0) }
     /// false: plain column names (Layers: the order is the stack, set by dragging rows).
     var sortable = true
+    /// Where the rows' Duration column ends (global x); nil until a row has been measured.
+    var rowEdge: CGFloat? = nil
+    @State private var headerMaxX: CGFloat = 0
     var body: some View {
         HStack(spacing: spacing) {
             if let w = numberWidth, !sortable {
@@ -2833,9 +2850,15 @@ struct ColumnHeader: View {
                 .frame(width: durationW)
         }
         .font(.system(size: 10, weight: .semibold))
-        // Lined up with the rows' text inside the list's inset.
-        .padding(.horizontal, 10)
+        // Lined up with the rows' text inside the list's inset: the right side follows where the rows' Duration
+        // column really ends.
+        .padding(.leading, 10)
+        .padding(.trailing, rowEdge.map { max(0, headerMaxX - $0) } ?? 10)
         .padding(.bottom, -2)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { headerMaxX = g.frame(in: .global).maxX }
+                .onChange(of: g.frame(in: .global).maxX) { headerMaxX = $0 }
+        })
     }
     private func head(_ title: String, _ key: AppModel.SortKey, alignment: Alignment) -> AnyView {
         if !sortable {
