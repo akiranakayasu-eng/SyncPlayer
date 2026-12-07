@@ -293,3 +293,32 @@ struct CheckLabelToggleStyle: ToggleStyle {
         .buttonStyle(.plain)
     }
 }
+
+
+/// Tabs stacked in a column at the left of what they switch (Akira 2026-12-07: "make Layer / Screen vertical
+/// tabs"). The same look as BlenderTabs: the chosen one in the select colour, the others plain.
+struct VerticalTabs<T: Hashable>: View {
+    let items: [(T, String)]
+    @Binding var selection: T
+    static var width: CGFloat { 64 }
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.offset) { _, it in
+                let on = selection == it.0
+                Button { selection = it.0 } label: {
+                    Text(it.1)
+                        .font(.system(size: 12, weight: on ? .semibold : .regular))
+                        .lineLimit(1)
+                        .foregroundColor(on ? Color(nsColor: UIColors.selectText) : Color.primary)
+                        .frame(width: VerticalTabs<T>.width, height: 26)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(on ? Color(nsColor: UIColors.select) : Color.clear))
+                        .contentShape(RoundedRectangle(cornerRadius: 5))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(2)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: UIColors.button)))
+        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: UIColors.line), lineWidth: 1))
+    }
+}

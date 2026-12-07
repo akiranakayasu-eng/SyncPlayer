@@ -2530,22 +2530,28 @@ struct Inspector: View {
                     default:
                         // Two tabs inside Properties (Akira 2026-12-06): what belongs to the selected Layer, and what
                         // belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
-                        BlenderTabs(items: [(0, "Layer"), (1, "Screen")], selection: $propTab)
-                        if propTab == 1 {
-                            if model.selectedOutputConfig != nil {
-                                screenSection
-                            } else {
-                                Text(L("左の Screens で 1 つ選ぶと、ここで Edge Blend を調整できる", "Select a Screen at the left to adjust its Edge Blend here"))
+                        // Vertical tabs at the left (Akira 2026-12-07): the two stacked, the chosen one in the select colour.
+                        HStack(alignment: .top, spacing: 8) {
+                            VerticalTabs(items: [(0, "Layer"), (1, "Screen")], selection: $propTab)
+                            VStack(alignment: .leading, spacing: FoldLayout.spacing) {
+                            if propTab == 1 {
+                                if model.selectedOutputConfig != nil {
+                                    screenSection
+                                } else {
+                                    Text(L("左の Screens で 1 つ選ぶと、ここで Edge Blend を調整できる", "Select a Screen at the left to adjust its Edge Blend here"))
+                                        .foregroundColor(.secondary)
+                                }
+                            } else if model.multipleLayersPicked {
+                                Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
                                     .foregroundColor(.secondary)
+                            } else if model.selectedLayerIndex == nil {
+                                Text(L("左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できる", "Select a layer at the left to adjust its transform, crop, mask and corner pin here"))
+                                    .foregroundColor(.secondary)
+                            } else {
+                                layerSection
                             }
-                        } else if model.multipleLayersPicked {
-                            Text(L("\(model.layerPicks.count) 本のレイヤーを選んでいます。1 つだけ選ぶと、ここで調整できる", "\(model.layerPicks.count) layers are picked. Pick just one to adjust it here"))
-                                .foregroundColor(.secondary)
-                        } else if model.selectedLayerIndex == nil {
-                            Text(L("左の Layers で 1 つ選ぶと、ここで位置・大きさ・切り取り・マスク・四隅を調整できる", "Select a layer at the left to adjust its transform, crop, mask and corner pin here"))
-                                .foregroundColor(.secondary)
-                        } else {
-                            layerSection
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }

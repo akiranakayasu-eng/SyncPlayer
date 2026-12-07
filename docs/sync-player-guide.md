@@ -173,7 +173,7 @@ Releases の `SyncPlayer-<版>-samples.zip`（アプリとは別のダウンロ�
 | レイヤー | Screen の上に置いた 1 枚の絵。四隅の点がその角 | Corner Pin & Mesh（四隅と曲面の形）、Transform（四隅・曲面ごとレイヤーを Screen の上で動かす。After Effects と同じ）、Opacity |
 | Screen | プロジェクター 1 台に出す 1 枚の絵 | Edge Blend |
 
-Properties のタブは、上に選んだレイヤーの設定、下に選んでいる Screen の設定（Edge Blend）を出す。
+Properties のタブは、左に縦に並んだ「Layer」「Screen」のタブがあり、Layer で選んだレイヤーの設定、Screen で選んでいる Screen の設定（Edge Blend）を出す。
 
 選んだレイヤーに対して働く。上で「映像」と「不透明度」を選び、下のたたんだ見出しを開く（見出しの文字を押しても開く）。数字は % と ° で出る。
 
