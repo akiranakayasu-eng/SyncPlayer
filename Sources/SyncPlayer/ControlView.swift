@@ -804,6 +804,8 @@ struct Sidebar: View {
     @AppStorage("ui.h.layers") private var hLayers: Double = 0
     @AppStorage("ui.h.clips") private var hClips: Double = 0
     /// Footage as a list or as icons (thumbnails), and the thumbnail size (pt); kept per Mac (Akira 2026-12-07).
+    /// A small thumbnail in each Layers row (Akira 2026-12-07); the rows are 32 pt with it, 28 pt without.
+    @AppStorage("ui.layers.thumb") private var layerThumbs = true
     @AppStorage("ui.footage.view") private var footageView = "list"
     @AppStorage("ui.footage.thumb") private var footageThumb = FootageGrid.defaultSize
 
@@ -1007,6 +1009,9 @@ struct Sidebar: View {
                                       : L("音は出ない（押すと出す。Seat の音も入る）", "Sound off (click to turn on; the seat's sound is switched on too)"))
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
+                        if layerThumbs {
+                            FootageThumbSmall(path: model.show.clip(l.clipID)?.path ?? "", playing: model.showPlaying)
+                        }
                         // The layer's own name: double-click to type it (empty = the movie's name).
                         if renamingLayer == l.id {
                             TextField(model.clipName(l.clipID), text: $renameText)
@@ -1196,7 +1201,7 @@ struct Sidebar: View {
     @State private var clipsEdge: CGFloat?
 
     private var layersHeader: some View {
-        ColumnHeader(numberWidth: nil, gapForEye: true, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+        ColumnHeader(numberWidth: nil, gapForEye: true, extraGap: layerThumbs ? LayerThumbs.width + 8 : 0, spacing: 8, sort: .constant(nil), nameKey: .layerName,
                      help: "", sortable: false, rowEdge: layersEdge)
     }
 
@@ -1224,7 +1229,7 @@ struct Sidebar: View {
                 }
                 // The end of the list: drop here to put a layer at the very back, outside any folder.
                 // A click on the empty part clears the selection (Akira 2026-12-05).
-                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12), rows: model.layerRows.count)).contentShape(Rectangle()).listRowSeparator(.hidden)
+                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)), rows: model.layerRows.count, row: LayerThumbs.rowHeight(layerThumbs))).contentShape(Rectangle()).listRowSeparator(.hidden)
                     .onTapGesture { model.deselectLayers() }
                     // Drag from the empty part: a box that picks the rows it touches (⇧ / ⌘ add to the picked ones).
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
@@ -1235,7 +1240,7 @@ struct Sidebar: View {
             .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
             .onPreferenceChange(DurationEdgeKey.self) { if layersEdge != $0 { layersEdge = $0 } }
             .overlay(BandBox(model: model, layers: true))
-            .frame(height: listH(hLayers, model.layerRows.count, max: 12))
+            .frame(height: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)))
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)   // a scroller narrowed one list only and moved its Duration column (Akira 2026-12-06)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
@@ -1254,9 +1259,11 @@ struct Sidebar: View {
                 Divider().frame(height: 14)
                 IconButton("arrow.up", L("選んだレイヤーを手前へ（ドラッグでも入れ替えられる）", "Bring the selected layer forward (or drag)")) { model.moveLayer(1) }
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
+                Divider().frame(height: 14)
+                IconButton(layerThumbs ? "photo.fill" : "photo", layerThumbs ? L("行のサムネイルを隠す", "Hide the row thumbnails") : L("行にサムネイルを出す", "Show a thumbnail in each row")) { layerThumbs.toggle() }
             }
 
-            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12))
+            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)))
             // The selected layer's movie, as under Footage (Akira 2026-11-26).
             if let i = model.selectedLayerIndex, model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) != nil {
                 clipDetails(model.editOutputs[i.o].layers[i.l].clipID)
@@ -1506,13 +1513,13 @@ struct Sidebar: View {
     }
 
     /// The height dragged for a list, or (0) just tall enough for its rows.
-    private func listH(_ dragged: Double, _ rows: Int, max m: Int) -> CGFloat {
-        dragged > 0 ? CGFloat(dragged) : listHeight(rows, max: m)
+    private func listH(_ dragged: Double, _ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat {
+        dragged > 0 ? CGFloat(dragged) : listHeight(rows, max: m, row: row)
     }
 
     /// A list just tall enough for its rows (up to max rows; more scroll inside the list).
     private func listHeight(_ rows: Int, max m: Int, row: CGFloat = 28) -> CGFloat { ListLayout.height(rows: rows, max: m, row: row) }
-    private func emptyRowHeight(listHeight h: CGFloat, rows: Int) -> CGFloat { ListLayout.emptyRow(listHeight: h, rows: rows) }
+    private func emptyRowHeight(listHeight h: CGFloat, rows: Int, row: CGFloat = 28) -> CGFloat { ListLayout.emptyRow(listHeight: h, rows: rows, row: row) }
 
     private var screenChoices: [Int] {
         let n = max(model.screenNames.count, (model.selectedOutputConfig?.screen ?? 0) + 1)
@@ -2680,6 +2687,8 @@ struct LengthText: View {
 struct ColumnHeader: View {
     let numberWidth: CGFloat?
     let gapForEye: Bool
+    /// Extra room before the Name column (the Layers thumbnail, 0 when hidden).
+    var extraGap: CGFloat = 0
     /// The gap between columns: the same as the rows below (Layers 8, Footage 4), so Name starts
     /// over the rows' names.
     let spacing: CGFloat
@@ -2719,6 +2728,7 @@ struct ColumnHeader: View {
                 .help(help)
             }
             if gapForEye { Color.clear.frame(width: 18, height: 1); Color.clear.frame(width: 18, height: 1) }   // eye, sound
+            if extraGap > 0 { Color.clear.frame(width: extraGap - 8, height: 1) }
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).
             head("Name", nameKey, alignment: .leading)

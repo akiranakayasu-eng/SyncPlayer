@@ -86,3 +86,33 @@ struct FootageThumb: View {
         }
     }
 }
+
+/// The Layers rows' small thumbnail (24 pt tall) and the row heights with and without it.
+enum LayerThumbs {
+    static let height: CGFloat = 24
+    static var width: CGFloat { height * 16 / 9 }
+    static func rowHeight(_ thumbs: Bool) -> CGFloat { thumbs ? 32 : 28 }
+}
+
+struct FootageThumbSmall: View {
+    let path: String
+    let playing: Bool
+    @State private var image: NSImage?
+    var body: some View {
+        ZStack {
+            Color.black
+            if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) }
+            else { Image(systemName: "film").font(.system(size: 9)).foregroundColor(.secondary) }
+        }
+        .frame(width: LayerThumbs.width, height: LayerThumbs.height)
+        .clipShape(RoundedRectangle(cornerRadius: 2))
+        .task(id: path) {
+            if image == nil { image = ThumbCache.shared.cached(path) }
+            guard image == nil, !playing, !path.isEmpty else { return }
+            image = await ThumbCache.shared.load(path)
+        }
+        .onChange(of: playing) { p in
+            if !p, image == nil, !path.isEmpty { Task { image = await ThumbCache.shared.load(path) } }
+        }
+    }
+}
