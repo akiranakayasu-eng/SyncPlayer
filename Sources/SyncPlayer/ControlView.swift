@@ -920,6 +920,14 @@ struct Sidebar: View {
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
             Divider()
         }
+        if many {
+            Menu(L("Screen に対して均等配置（縦横比を保つ）", "Distribute Evenly on Screen (keep aspect)")) {
+                Button(L("水平に均等", "Horizontally")) { model.distributeOnScreen(.horizontal) }
+                Button(L("垂直に均等", "Vertically")) { model.distributeOnScreen(.vertical) }
+                Button(L("格子に均等（自動）", "Grid (auto)")) { model.distributeOnScreen(.grid(cols: Int(ceil(sqrt(Double(model.layerPicks.count)))))) }
+            }
+            Divider()
+        }
         Button(many ? L("レイヤー \(model.layerPicks.count) つを消す…", "Delete \(model.layerPicks.count) Layers…") : L("レイヤーを消す…", "Delete Layer…"), role: .destructive) {
             layerTarget(l.id); model.removeLayer()
         }
@@ -1944,6 +1952,16 @@ struct PreviewBar: View {
             }
             // Double-click = Fit (the two single clicks cancel out, so the tool stays as it was; Akira 2026-12-05).
             .simultaneousGesture(TapGesture(count: 2).onEnded { model.setPreviewZoom(nil) })
+            BarIcon("rectangle.split.3x3", on: model.previewGrid, L("プレビューの格子（'）。Screen には出ない", "Preview grid ('). Not shown on the Screens")) {
+                model.previewGrid.toggle()
+            }
+            if model.previewGrid { GridPercentField(model: model) }
+            BarIcon("scope", on: model.snapToGrid, L("格子に吸着（;）。ドラッグ中に ⌃ を押すと逆", "Snap to the grid (;). Hold ⌃ while dragging for the opposite")) {
+                model.snapToGrid.toggle()
+            }
+            BarIcon("align.horizontal.center", on: model.snapToObjects, L("ほかのレイヤーと Screen の端・中心に吸着（スマートガイド）。⌃ で逆", "Snap to other layers and the Screen's edges and middles (smart guides). ⌃ for the opposite")) {
+                model.snapToObjects.toggle()
+            }
             BarIcon("tag", on: model.showLabels, L("レイヤー名とファイル名（T）", "Layer and file names (T)")) {
                 model.showLabels.toggle()
             }
@@ -3106,5 +3124,42 @@ enum ListLayout {
     /// The empty row fills what the rows leave (a list dragged taller than its rows included), 28 pt at least.
     static func emptyRow(listHeight h: CGFloat, rows: Int, row: CGFloat = 28) -> CGFloat {
         Swift.max(row, h - CGFloat(rows) * row - 14)
+    }
+}
+
+
+/// The preview grid's spacing (% of the Screen's width): a number that is typed in place.
+struct GridPercentField: View {
+    @ObservedObject var model: AppModel
+    @State private var editing = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    var body: some View {
+        Group {
+            if editing {
+                TextField("", text: $text)
+                    .renameFieldStyle()
+                    .font(.system(size: 11, design: .monospaced))
+                    .multilineTextAlignment(.trailing)
+                    .frame(width: 40)
+                    .focused($focused)
+                    .onSubmit { commit() }
+                    .onExitCommand { editing = false }
+                    .onAppear { focused = true }
+            } else {
+                Text(String(format: "%g%%", model.gridPercent))
+                    .editableNumber()
+                    .font(.system(size: 11, design: .monospaced))
+                    .frame(width: 40, alignment: .trailing)
+                    .contentShape(Rectangle())
+                    .onTapGesture { text = String(format: "%g", model.gridPercent); editing = true }
+                    .help(L("格子の間隔（Screen の幅の %）。押すと数字を打てる（Return で決める、esc でやめる）", "Grid spacing (% of the Screen's width). Click to type (Return to set, esc to cancel)"))
+            }
+        }
+    }
+    private func commit() {
+        let t = (text.applyingTransform(.fullwidthToHalfwidth, reverse: false) ?? text).replacingOccurrences(of: "%", with: "")
+        if let v = Double(t.trimmingCharacters(in: .whitespaces)), v.isFinite { model.gridPercent = v }
+        editing = false
     }
 }

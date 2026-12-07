@@ -8,20 +8,26 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
-- **Audio moves into a tab (Mac):** the Audio button is gone from the top bar; the tabs are now Screens / Seat Map / Audio / Debug, and the Audio tab shows every sound (on/off, movie, volume, output) at the tab's full width. Sound only comes from movies on the seat's Layers: the tab lists exactly those movies with an on/off switch each (no "Add a sound", no movie picker). The speaker switch (A key) is at its top. 音声を上のバーから外し、Screens / Seat Map / Audio / Debug の Audio タブへ（広く表示）。
-- **Top bar no longer cuts words to "…" (Mac):** the version is never shortened, and the status badge becomes a dot (words in the tooltip) when there is no room. 上のバーで文字が「…」に切れないように（版は常に全部、状態の札は幅がないとき丸だけ）。
-- **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The Screens title now only shows the Seat name, with a button that opens the Seat Map; seats are switched only in the Seat Map. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
-- **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
-- **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
+- **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 - **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
 
 - **Settings window is landscape (Mac):** a sidebar (Appearance / Playing / Confirmations / Control / Sync) and the pane on the right, 700 × 440, never taller than the screen; long warnings moved to tooltips. 設定の窓を横型（左にサイドバー、右に中身）にした。Sync もこの窓から開ける。
 - **`--master` / `--follower` no longer turn Sync on by themselves (Mac and Windows):** the default is No-Sync, so a launch that needs Sync now says `--sync on` too. `--master` / `--follower` だけでは Sync にならない。Sync にしたい起動は `--sync on` を付ける。
 - **Practice show uses Runway movies:** "Start with Practice Clips" / "Open the Practice Show" now opens four Runway movies (4 s, 854×480) bundled in the app, in a 2×2 grid with the round mask on the 4th layer. Nothing is generated any more. To compare sync across Macs, use the numbered test movies in the sample zip.
 
+### Unreleased
+
+- **Preview transform frame, Illustrator style:** the selected layer shows a thin frame (in the selection colour) with white square handles at the corners and edge middles and a centre mark. Dragging a corner scales with the opposite corner held and the proportions kept (⌥: about the centre); ⌘ (Windows: Ctrl) pins that corner alone. Edge handles stretch one side (⇧ keeps the proportions, ⌘ moves the edge's two corners).
+- **Preview grid and snapping:** `'` shows a preview-only grid (spacing in % of the Screen's width, click to type). `;` turns snapping on/off: dragging a layer, a corner/mesh point or a corner scale snaps to the grid and to other layers' and the Screen's edges and middles, with magenta smart guides. Hold ⌃ while dragging for the opposite.
+
 ### Unreleased (footage preview)
 
 - **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
+- **Audio moves into a tab (Mac):** the Audio button is gone from the top bar; the tabs are now Screens / Seat Map / Audio / Debug, and the Audio tab shows every sound (on/off, movie, volume, output) at the tab's full width. Sound only comes from movies on the seat's Layers: the tab lists exactly those movies with an on/off switch each (no "Add a sound", no movie picker). The speaker switch (A key) is at its top. 音声を上のバーから外し、Screens / Seat Map / Audio / Debug の Audio タブへ（広く表示）。
+- **Top bar no longer cuts words to "…" (Mac):** the version is never shortened, and the status badge becomes a dot (words in the tooltip) when there is no room. 上のバーで文字が「…」に切れないように（版は常に全部、状態の札は幅がないとき丸だけ）。
+- **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The Screens title now only shows the Seat name, with a button that opens the Seat Map; seats are switched only in the Seat Map. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
+- **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
+- **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 
 ### v0.5.3 (2026-12-07)
 
@@ -190,6 +196,15 @@ For exhibitions with many Macs.
 
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
+
+## 未リリース（Preview の複数選択）
+
+- **Preview で複数のレイヤーを選ぶ・均等配置:** 何もない所からドラッグした四角に触れるレイヤーをまとめて選べる（⇧・⌘ で足す。⇧・⌘ クリックで 1 枚ずつ足し引き）。選んだレイヤーは点線の枠で示す。その上で右クリック →「Screen に対して均等配置（縦横比を保つ）」で、水平・垂直・格子（列 × 行）に並べる。各レイヤーは割り当てられた枠に自分の縦横比のまま最大の大きさで入り、真ん中に置く（最後の行が短いときも真ん中）。⌘Z で 1 回で戻せる。Layers の右クリックにも同じ項目。
+
+## 未リリース（変形枠・格子）
+
+- **Preview の変形枠を Illustrator 風に:** 選んだレイヤーに細い枠、四隅と辺の中点に白い四角、中心の印。四隅のドラッグは反対の隅を止めて縦横比のまま拡縮（⌥ で中心から）、⌘（Windows は Ctrl）を押しながらだとその隅だけ動く。辺の点はその辺だけ伸び縮み（⇧ で縦横比そのまま、⌘ で辺の両端が動く）。
+- **Preview の格子と吸着:** `'` でプレビューだけの格子（間隔は Screen の幅の %、押して打てる）。`;` で吸着の入／切。レイヤーの移動・四隅やメッシュの点・四隅の拡縮が、格子とほかのレイヤー・Screen の端と中心に吸着し、桃色のガイドが出る。ドラッグ中 ⌃ で逆。
 
 ## 未リリース（素材のプレビュー）
 
