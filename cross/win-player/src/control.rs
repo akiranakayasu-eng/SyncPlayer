@@ -439,7 +439,6 @@ impl App {
             Action::Edit(c) => {
                 let told = match &c {
                     Change::RemoveSeat { .. } => Some(self.tr("Seat を消しました（Ctrl+Z で戻せる）", "Seat deleted (Ctrl+Z brings it back)")),
-                    Change::Tile { .. } => Some(self.tr("レイヤーを格子に並べました", "Layers tiled in a grid")),
                     Change::RemoveScreen { .. } => Some(self.tr("Screen を消しました（Ctrl+Z で戻せる）", "Screen deleted (Ctrl+Z brings it back)")),
                     Change::RemoveLayer { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layer deleted (Ctrl+Z brings it back)")),
                     Change::RemoveLayers { .. } => Some(self.tr("レイヤーを消しました（Ctrl+Z で戻せる）", "Layers deleted (Ctrl+Z brings them back)")),

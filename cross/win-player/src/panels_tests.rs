@@ -709,7 +709,7 @@ fn a_heading_has_a_help_mark_under_the_pointer_and_folding_is_kept() {
     again.edit = Edit::default();
     again.frame(vec![]);
     again.frame(vec![]);
-    assert!(again.find_all(I_TILE).is_empty());
+    assert!(again.find_all(I_COPY).into_iter().all(|p| p.x > 250.0), "the Layers buttons are folded away");
 }
 
 #[test]
@@ -787,14 +787,6 @@ fn a_value_beyond_a_slider_is_left_alone_and_a_broken_mask_is_said() {
     u.view.outputs[0].layers.clear();
     u.time_passes();
     assert!(!u.find_all("Select a layer at the left to adjust its transform, crop, mask and corner pin here").is_empty());
-}
-
-#[test]
-fn the_tile_button_asks_for_a_grid() {
-    let mut u = Ui2::new();
-    let at = u.find(I_TILE);
-    u.click(at);
-    assert_eq!(edits(&u.take()), vec![Change::Tile { screen: "o1".into() }]);
 }
 
 #[test]
@@ -1114,7 +1106,7 @@ fn a_screens_menu_moves_it_to_another_seat() {
     u.time_passes();
     let wall = below(&u, "2  Wall");
     right_click(&mut u, wall);
-    let menu = u.find("Move to Seat");
+    let menu = u.find("Move to Seat (leaves here)");
     u.click(menu);
     u.time_passes();
     let other = u.find("Seat「A」 (free)");
@@ -1127,7 +1119,7 @@ fn a_screens_menu_moves_it_to_another_seat() {
     u.time_passes();
     let wall = below(&u, "2  Wall");
     right_click(&mut u, wall);
-    assert!(u.find_all("Move to Seat").is_empty() && !u.find_all("Delete Screen").is_empty());
+    assert!(u.find_all("Move to Seat (leaves here)").is_empty() && !u.find_all("Delete Screen").is_empty());
 }
 
 #[test]
@@ -2465,4 +2457,21 @@ fn one_switch_makes_every_screen_full_screen() {
     let all = below(&u, "All Screens Full Screen");
     u.click(all);
     assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
+}
+
+/// Mac #166: a drag down the eye column gives every row it passes the first row's new state; the rows do not move.
+#[test]
+fn a_drag_down_the_eyes_hides_every_row_it_passes() {
+    let mut u = Ui2::new();
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut eyes: Vec<Pos2> = u.find_all(I_EYE).into_iter().filter(|p| p.x < 250.0).collect();
+    eyes.sort_by(|a, b| a.y.total_cmp(&b.y));
+    assert!(eyes.len() >= 3, "{eyes:?}");
+    u.take();
+    u.drag(eyes[0], eyes[2]);
+    let done = edits(&u.take());
+    let hidden: Vec<&Change> = done.iter().filter(|c| matches!(c, Change::Visible { on: false, .. })).collect();
+    assert_eq!(hidden.len(), 3, "{done:?}");
+    assert!(!done.iter().any(|c| matches!(c, Change::MoveLayer { .. } | Change::DropLayer { .. })), "{done:?}");
 }
