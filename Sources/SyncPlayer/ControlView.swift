@@ -1420,6 +1420,11 @@ enum SymbolCentre {
         default: return 0
         }
     }
+    /// The ±N-second arrows: the circle's box includes the arrowhead on top, so the circle itself sits about a
+    /// fifteenth of its size low; moved up (measured on Akira's screenshot 2026-12-07: ~1.5 px low at 15 pt).
+    static func dy(_ icon: String, size: CGFloat) -> CGFloat {
+        (icon.hasPrefix("gobackward") || icon.hasPrefix("goforward")) ? -(size / 15).rounded(.toNearestOrAwayFromZero) : 0
+    }
 }
 
 struct TransportButton: View {
@@ -1435,7 +1440,7 @@ struct TransportButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: big ? 20 : 15, weight: .medium))
-                .offset(x: SymbolCentre.dx(icon, size: big ? 20 : 15))
+                .offset(x: SymbolCentre.dx(icon, size: big ? 20 : 15), y: SymbolCentre.dy(icon, size: big ? 20 : 15))
                 .frame(width: big ? 34 : 26, height: 26)
                 .contentShape(Rectangle())
         }
