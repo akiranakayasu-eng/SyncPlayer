@@ -372,7 +372,7 @@ mod tests {
             let v = crate::panels::tests::sample_view();
             let mut time = 0.0;
             let mut run = |events: Vec<Event>, p: &mut Prefs| -> Vec<egui::epaint::ClippedShape> {
-                time += 1.0;
+                time += 0.05;   // a press longer than egui's click time is not a click
                 let raw = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(700.0, 440.0))), time: Some(time), events, focused: true, ..Default::default() };
                 let mut out = vec![];
                 ctx.run_ui(raw, |ui| draw(ui, p, &v, &mut out)).shapes
