@@ -4,7 +4,7 @@
 //! (ControlView.swift:322), opening a show runs off this thread so the picture and the master's
 //! beacons go on while the file dialog is up.
 use crate::edit::Change;
-use crate::panels::{Action, Prefs, StatusLine, View};
+use crate::panels::{Action, Prefs, StatusLine, View, CLIP_H, CLIP_H_AUTO};
 use crate::timefmt::time_string;
 use crate::{memory, App, Loaded};
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ pub fn load_prefs() -> Prefs {
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), preview_bg: n("previewBg"), theme: n("theme"), hide_left: b("hideLeft", false),
         hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), prop_tab: n("propTab").min(1), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-        preview_size: v.get("previewSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(0.3, 1.0)).unwrap_or(0.5),
+        clip_height: v.get("clipPreviewH").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(CLIP_H.0, CLIP_H.1)).unwrap_or(CLIP_H_AUTO),
         seat_list: b("seatList", false), seat_tab: n("seatTab").min(1), debug_wrap: b("debugWrap", true),
         seat_cols: crate::cols::read(&v["seatCols"]),
         duration_col: ["durationW", "layerDurationW", "clipDurationW"].iter().find_map(|k| v[*k].as_f64()).unwrap_or(0.0).clamp(0.0, 600.0) as f32,
@@ -57,7 +57,7 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "previewSize": p.preview_size, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "clipPreviewH": p.clip_height, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 
@@ -241,7 +241,7 @@ impl App {
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
             loop_clip: self.loop_clip.clone(), loop_auto: self.loop_clip.is_none() && self.loop_fixed == 0.0, preview: None, resting: false,
             outputs, clips, footage_folders,
-            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
+            status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, cut_still: None, clip_live: None, replace_still: None, editing: self.preview_drawing(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
             audio_on: self.sound_on, sounds: self.sound_views(),
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, recent: crate::recent::menu(&self.path, crate::store::backups_folder().as_deref()), show_info: self.info_shown_now(),
             map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
@@ -396,6 +396,7 @@ impl App {
                 if let Some(name) = name { self.go_to_seat(name); }
             }
             Action::Reveal(clip) => self.reveal(&clip),
+            Action::PreviewSound(s) => self.preview_sound(s, now),
             Action::LayerFromFile(layer) => self.layer_file_dialog(layer),
             Action::ShowLabels(on) => { self.show_labels = on; self.redraw_all(); }
             Action::ToggleGrid => self.toggle_grid(),
@@ -566,6 +567,14 @@ impl App {
     }
 
     /// The movie's file, selected in Explorer.
+    /// The Footage preview's sound (Mac #380): where its player is now, playing or not; None = silent.
+    fn preview_sound(&mut self, s: Option<(String, f64, bool)>, now: f64) {
+        self.preview = s.and_then(|(clip, at, playing)| {
+            let path = crate::show::ShowFile::parse(&self.doc.to_string(), &self.path).ok()?.clip_path(&clip)?;
+            Some((path, syncplayer_proto::Schedule { epoch: 1, playing, anchor_host: now, anchor_media: at.max(0.0), cycle: None }))
+        });
+    }
+
     fn reveal(&mut self, clip: &str) {
         let found = crate::show::ShowFile::parse(&self.doc.to_string(), &self.path).ok().and_then(|s| s.clip_path(clip));
         match found {

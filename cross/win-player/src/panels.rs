@@ -88,6 +88,8 @@ pub struct View {
     pub still: Option<(String, egui::TextureId, [f32; 2])>,
     /// For the Cut editor: the chosen layer's movie at the playing position (clip id, texture).
     pub cut_still: Option<(String, egui::TextureId)>,
+    /// The Footage preview's player picture while it plays or has been moved (clip id, texture; Mac #380).
+    pub clip_live: Option<(String, egui::TextureId)>,
     /// "Replace Clip": the movie under the pointer, small and silent (clip id, texture; Mac #168).
     pub replace_still: Option<(String, egui::TextureId)>,
     /// The points being edited, drawn over the preview.
@@ -143,6 +145,9 @@ impl View {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Action {
+    /// The Footage preview's sound (Mac #380): the clip, where its player is, and whether it plays; None = no sound.
+    /// Only the preview: the show's time does not move.
+    PreviewSound(Option<(String, f64, bool)>),
     SetMaster(bool),
     TogglePlay,
     Home,
@@ -281,8 +286,8 @@ pub struct Prefs {
     pub tab_order: String,
     /// The tab of a movie's details: 0 = Preview, 1 = Info (the Mac's clipDetailTab).
     pub clip_tab: u8,
-    /// The footage preview's size, 0.3 to 1 (the Mac's clipPreviewScale).
-    pub preview_size: f32,
+    /// The footage preview's picture height, 60 to 600 px (the Mac's ui.clipPreviewH; 100 at first), set by the line under it (Mac #380).
+    pub clip_height: f32,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
     pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
@@ -323,8 +328,56 @@ pub struct Prefs {
 pub enum MeshOp { ResetPoint(usize), ResetPointHandles(usize), CopyPoint(usize), PastePoint(usize), ResetHandles, ResetMesh, Size(u64) }
 
 /// Fields being typed or dragged, and folded sections.
+/// The Footage preview's height: the range of the line under it, and its first height (Mac #380).
+pub const CLIP_H: (f32, f32) = (60.0, 600.0);
+pub const CLIP_H_AUTO: f32 = 100.0;
+
+/// The Footage preview's own player (Mac #380 ClipPlayback): apart from the show, whose time it does
+/// not move. Sound is off unless switched on.
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct ClipPlay {
+    pub id: String,
+    pub at: f64,
+    pub playing: bool,
+    pub sound: bool,
+    /// The window's time at the last frame while playing.
+    last: Option<f64>,
+    /// The line under the picture is being dragged: its height when the drag began.
+    drag_from: Option<f32>,
+}
+
+impl ClipPlay {
+    /// "0:01.2" (minutes, seconds, tenths), as the Mac's ClipPlayback.clock.
+    pub fn clock(t: f64) -> String {
+        let v = t.max(0.0);
+        format!("{}:{:04.1}", (v / 60.0) as i64, v % 60.0)
+    }
+    /// Back to no movie, at the start and paused; the sound switch stays.
+    pub fn reset(&mut self) { *self = ClipPlay { sound: self.sound, ..Default::default() }; }
+    /// The picture comes from the player, not the still.
+    pub fn live(&self) -> bool { self.playing || self.at > 0.01 }
+    /// What the sound follows now (None: no sound).
+    fn sound_of(&self) -> Option<(String, f64, bool)> { self.sound.then(|| (self.id.clone(), self.at, self.playing)) }
+    /// Play / pause; from the end it starts again at the start.
+    pub fn toggle(&mut self, length: f64) {
+        if self.playing { self.playing = false; return; }
+        if length > 0.0 && self.at >= length - 0.05 { self.at = 0.0; }
+        self.playing = true;
+        self.last = None;
+    }
+    /// Moves on to the window's time `now`; at the end it pauses there (actionAtItemEnd = .pause).
+    pub fn step(&mut self, now: f64, length: f64) {
+        if !self.playing { self.last = None; return; }
+        if let Some(l) = self.last { self.at += (now - l).max(0.0); }
+        self.last = Some(now);
+        if length > 0.0 && self.at >= length { self.at = length; self.playing = false; self.last = None; }
+    }
+}
+
 #[derive(Default)]
 pub struct Edit {
+    /// The Footage preview's player (Mac #380).
+    pub clip_play: ClipPlay,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -513,6 +566,8 @@ const I_SCISSORS: &str = "\u{eae0}";
 const I_PENCIL: &str = "\u{e3b4}";
 const I_BACK_TO: &str = "\u{e08a}";
 const I_WRAP: &str = "\u{e484}";
+/// Phosphor folder: Reveal Source (Mac #380).
+const I_FOLDER: &str = "\u{e24a}";
 /// The line where a dragged layer or tab will go (blue, as the Mac's).
 const DROP_LINE: Color32 = Color32::from_rgb(10, 132, 255);
 /// The empty strip under the Layers list that takes a drop to the back (Mac #132).
@@ -1603,12 +1658,14 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let follows = v.loop_clip.as_ref().and_then(|id| v.clips.iter().find(|c| &c.id == id)).map(|c| format!(" = {}", c.name)).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.set_max_width(t.time * 14.0 + 40.0);
-                ui.add(egui::Label::new(RichText::new(format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"))).size(9.0).color(weak(ui))).truncate());
-            });
+            // the caption is centred over "time / loop" (Mac #399); it takes no width of its own, so a long movie name
+            // overhangs both sides evenly instead of pushing the fields
+            let caption = format!("{} / {}{follows}", l(p, "位置", "Current"), l(p, "ループ", "Loop"));
+            let (cap, _) = ui.allocate_exact_size(egui::vec2(0.0, 11.0), egui::Sense::hover());
+            let mut span = (0.0f32, 0.0f32);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 3.0;
+                span.0 = ui.cursor().left();
                 let color = if v.is_master { t.editable } else { plain };
                 let end = (v.duration - 0.001).max(0.0);
                 match time_field(ui, t, &mut e.time, &mut e.focus_field, &mut e.time_drag, v.position, v.is_master, color, (0.0, end)) {
@@ -1630,6 +1687,7 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     TimeOut::Dragged(s) => out.push(Action::SetLoop(s)),
                     TimeOut::None => {}
                 }
+                span.1 = ui.min_rect().right();
                 // What the loop length follows, switched in one place.
                 if v.is_master {
                     ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
@@ -1645,6 +1703,8 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     }).response.on_hover_text(l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows"));
                 }
             });
+            // centred over the two time fields, not the menu at their right
+            ui.painter().text(egui::pos2((span.0 + span.1) / 2.0, cap.center().y), egui::Align2::CENTER_CENTER, caption, egui::FontId::proportional(9.0), weak(ui));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut together = v.loop_together;
@@ -1903,12 +1963,12 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     });
 }
 
-/// The chosen movie's picture, its size slider (30 to 100 %, 50 at first; the Mac's "Size") and
-/// what the file is (ControlView.swift `clipDetails`).
-fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, id: &str) {
+/// The chosen movie's picture with its own player (play / pause, seek, "now / length", sound,
+/// folder; Mac #380), the line under it that sets its height, and what the file is (ControlView.swift `clipDetails`).
+fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
-    section(ui, t, e, "details", &c.name, |ui, _| {
+    section(ui, t, e, "details", &c.name, |ui, e| {
         // The Mac's clipDetailTab: 0 Preview, 1 Info (the Cut is in the layer's Properties).
         let mut tab = u8::from(p.clip_tab == 1);
         tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info"], &[]);
@@ -1925,33 +1985,78 @@ fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, i
                 ui.add(egui::Label::new(RichText::new(&c.path).small().color(weak(ui))).truncate().show_tooltip_when_elided(false)).on_hover_text(&c.path);
             }
             _ => {
-                let height = 200.0 * p.preview_size.clamp(0.3, 1.0);
+                let before = e.clip_play.sound_of();
+                let cp = &mut e.clip_play;
+                // another movie: its player starts at the start, paused; the sound switch stays
+                if cp.id != id { *cp = ClipPlay { id: id.to_string(), sound: cp.sound, ..Default::default() }; }
+                cp.step(ui.input(|i| i.time), c.length);
+                if cp.playing { ui.ctx().request_repaint_after(std::time::Duration::from_millis(50)); }
+                // a fixed height: the picture fits inside (black bars), so the controls stay in view
+                let height = p.clip_height.clamp(CLIP_H.0, CLIP_H.1);
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), egui::Sense::hover());
                 ui.painter().rect_filled(rect, 4.0, Color32::BLACK);
-                match &v.still {
-                    Some((of, tex, [w, h])) if of == id && *w > 0.0 && *h > 0.0 => {
+                let size = c.info.map(|(w, h, ..)| [w as f32, h as f32]).or(v.still.as_ref().filter(|s| s.0 == id).map(|s| s.2));
+                let live = v.clip_live.as_ref().filter(|(of, _)| cp.live() && of == id).map(|(_, tex)| *tex);
+                let still = v.still.as_ref().filter(|(of, ..)| of == id).map(|(_, tex, _)| *tex);
+                match (live.or(still), size) {
+                    (Some(tex), Some([w, h])) if w > 0.0 && h > 0.0 => {
                         let k = (rect.width() / w).min(rect.height() / h);
                         let at = egui::Rect::from_center_size(rect.center(), egui::vec2(w * k, h * k));
-                        ui.painter().image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+                        ui.painter().image(tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
                     }
                     _ => {
                         let words = if c.broken { l(p, "開けません", "can't open") } else { l(p, "読み込み中…", "Reading…") };
                         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, words, egui::FontId::proportional(t.small), Color32::from_gray(170));
                     }
                 }
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Size").color(weak(ui)));
-                    let mut percent = p.preview_size * 100.0;
-                    ui.spacing_mut().slider_width = (ui.available_width() - 84.0).max(40.0);
-                    if ui.add(egui::Slider::new(&mut percent, 30.0..=100.0).show_value(false)).changed() { p.preview_size = percent.round() / 100.0; }
-                    ui.label(RichText::new(format!("{:.0} %", p.preview_size * 100.0)).monospace());
-                    if ui.add_enabled((p.preview_size - 0.5).abs() > 0.001, egui::Button::new(icon(I_RESET, 12.0))).on_hover_text(l(p, "50 % に戻す", "Back to 50 %")).clicked() {
-                        p.preview_size = 0.5;
+                // play / pause, the seek slider, "now / length", sound and folder in one row
+                let seeked = ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let (glyph, tip) = if cp.playing { (I_PAUSE, l(p, "停止", "Pause")) } else { (I_PLAY, l(p, "再生（プレビューだけ。展示の時刻は動かない）", "Play (preview only; the show's time does not move)")) };
+                    if ui.add(egui::Button::new(icon(glyph, 13.0)).frame(false)).on_hover_text(tip).clicked() { cp.toggle(c.length); }
+                    let clock = format!("{} / {}", ClipPlay::clock(cp.at), ClipPlay::clock(c.length));
+                    let clock_w = ui.painter().layout_no_wrap(clock.clone(), egui::FontId::monospace(10.0), weak(ui)).size().x;
+                    ui.spacing_mut().slider_width = (ui.available_width() - clock_w - 2.0 * 20.0 - 3.0 * 6.0).max(30.0);
+                    let mut at = cp.at;
+                    let mut seeked = false;
+                    let r = ui.add_enabled(c.length > 0.0, egui::Slider::new(&mut at, 0.0..=c.length.max(0.01)).show_value(false));
+                    if r.changed() { cp.at = at.clamp(0.0, c.length.max(0.0)); cp.last = None; seeked = true; }
+                    ui.label(RichText::new(clock).monospace().size(10.0).color(weak(ui)));
+                    let (glyph, ink) = if cp.sound { (I_SPEAKER, t.text) } else { (I_MUTE, weak(ui)) };
+                    if ui.add(egui::Button::new(icon(glyph, 13.0).color(ink)).frame(false))
+                        .on_hover_text(l(p, "プレビューの音（既定は切。入れると展示のスピーカーからも出る）", "Preview sound (off by default; when on it plays through the show's speakers)")).clicked() { cp.sound = !cp.sound; }
+                    if ui.add(egui::Button::new(icon(I_FOLDER, 13.0)).frame(false)).on_hover_text(l(p, "ソースの場所をエクスプローラーで開く", "Reveal Source in Explorer")).clicked() {
+                        out.push(Action::Reveal(id.to_string()));
                     }
-                });
+                    seeked
+                }).inner;
+                if let Some(h) = height_line(ui, p, &mut cp.drag_from, p.clip_height) { p.clip_height = h; }
+                // the sound follows the player: told when it starts, stops, jumps or is switched
+                let now = e.clip_play.sound_of();
+                let key = |s: &Option<(String, f64, bool)>| s.as_ref().map(|(c, _, on)| (c.clone(), *on));
+                if key(&before) != key(&now) || (seeked && now.is_some()) { out.push(Action::PreviewSound(now)); }
             }
         }
     });
+}
+
+/// The line under the Footage preview (the Mac's HeightHandle): dragged up or down it makes the picture
+/// shorter or taller (60 to 600); a double-click goes back to 100. Some(height) when it changed.
+fn height_line(ui: &mut Ui, p: &Prefs, from: &mut Option<f32>, height: f32) -> Option<f32> {
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 11.0), egui::Sense::click_and_drag());
+    let hot = r.hovered() || r.dragged();
+    let ink = if hot { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.noninteractive.bg_stroke.color };
+    let y = rect.center().y;
+    ui.painter().line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], egui::Stroke::new(if hot { 3.0 } else { 1.0 }, ink));
+    if hot { ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical); }
+    let r = r.on_hover_text(l(p, "ドラッグしてプレビューの高さを変える（ダブルクリックで元の高さ）", "Drag to change the height of the preview (double-click: default height)"));
+    if r.double_clicked() { *from = None; return Some(CLIP_H_AUTO); }
+    if r.drag_started() { *from = Some(height); }
+    if r.drag_stopped() { *from = None; }
+    let start = (*from)?;
+    let total = ui.input(|i| i.pointer.press_origin().zip(i.pointer.interact_pos()).map(|(a, b)| b.y - a.y))?;
+    let h = (start + total).round().clamp(CLIP_H.0, CLIP_H.1);
+    (h != height).then_some(h)
 }
 
 /// The name being typed in place of a row's name. Return or leaving the field keeps it, Esc does
@@ -2591,7 +2696,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                 }                layer_buttons(ui, v, p, e, out);
             });
-            if let Some(id) = e.one_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.one_layer(v).map(|l| l.clip_id.clone()) { clip_details(ui, v, p, t, e, out, &id); }
         } else {
             section(ui, t, e, "footage", l(p, "Footage（全素材の置き場）", "Footage (every movie)"), |ui, e| {
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
@@ -2675,7 +2780,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 clip_buttons(ui, v, p, e, out);
             });
             // two or more movies picked: no details (Mac #223)
-            if let Some(id) = e.clip.clone().filter(|_| e.clip_picks.picks.len() < 2) { clip_details(ui, v, p, t, e, &id); }
+            if let Some(id) = e.clip.clone().filter(|_| e.clip_picks.picks.len() < 2) { clip_details(ui, v, p, t, e, out, &id); }
         }
     });
 }
