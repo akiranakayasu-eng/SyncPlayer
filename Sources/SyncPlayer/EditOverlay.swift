@@ -23,6 +23,8 @@ final class EditOverlay: NSView {
     var onChange: ((DisplaySettings) -> Void)?
     /// When not editing: a click picks the layer under it (normalized window point). Preview only.
     var pick: ((SIMD2<Double>) -> Void)?
+    /// Told after every press on the preview (and what it picked).
+    var pressed: (() -> Void)?
     /// Moves the picture in the preview (preview only). A left drag does it only with the hand tool
     /// (Akira 2026-12-02); otherwise a left drag moves, turns or scales the selected layer.
     var panBy: ((CGFloat, CGFloat) -> Void)?
@@ -307,6 +309,7 @@ final class EditOverlay: NSView {
     }
 
     override func mouseDown(with e: NSEvent) {
+        defer { pressed?() }   // after the pick: the preview now has the keyboard (Delete removes the selected layer)
         let p = convert(e.locationInWindow, from: nil)
         downPoint = p
         dragged = false

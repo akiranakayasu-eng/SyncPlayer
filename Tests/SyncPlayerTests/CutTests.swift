@@ -342,6 +342,26 @@ final class CutTests: XCTestCase {
         XCTAssertFalse(m.dropClipsOnPreview(["nope"], at: .zero), "an unknown movie adds nothing")
     }
 
+    // C-9k Delete on a layer picked in the preview: asks by default (Settings / "don't ask again" turn it off), and ⌘Z brings it back.
+    func testDeletingTheSelectedLayerAsksByDefaultAndUndoes() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        XCTAssertTrue(m.asks(.layer), "the layer deletion question is on by default")
+        var s = Fixtures.richShow()
+        var o = s.seats[0].outputs[0]
+        o.layers = ["l1", "l2"].map { id in var l = Layer(clipID: "c1"); l.id = id; return l }
+        s.seats[0].outputs[0] = o
+        m.show = s
+        m.selectedOutput = o.id
+        m.setAsks(.layer, false)   // as if "don't ask again" were ticked (the alert itself cannot run in a test)
+        defer { m.setAsks(.layer, true) }
+        m.selectedLayer = "l1"
+        m.removeLayer()
+        XCTAssertEqual(m.editOutputs[m.editOutputIndex!].layers.map(\.id), ["l2"])
+        m.undoShow()
+        XCTAssertEqual(Set(m.editOutputs[m.editOutputIndex!].layers.map(\.id)), ["l1", "l2"], "undo brings the layer back")
+    }
+
     // C-9i Open Recent Show: newest first, one row per file, rows told apart by their time (and folder when equal).
     func testRecentShowsList() {
         UserDefaults.standard.removeObject(forKey: "recentShows")
