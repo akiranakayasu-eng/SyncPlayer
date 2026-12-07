@@ -579,6 +579,10 @@ struct TopBar: View {
                 .help(isMaster_help(model.isMaster))
                 StatusBadge(status: status)
                 ControlChip(model: model)
+                // The version at a glance (Akira 2026-12-07): small, digits only; the commit follows when built from source.
+                Text("v" + AppModel.version).font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
+                    .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                    .help(L("SyncPlayer のバージョン（括弧はビルドしたコミット）", "SyncPlayer version (the commit it was built from in brackets)"))
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
                 // framed group with the word "Audio" so the menu reads as the sound source (Akira 23:39).
