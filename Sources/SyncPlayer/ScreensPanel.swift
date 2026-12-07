@@ -82,8 +82,17 @@ struct ScreensPanel: View {
                 .help(L("押すと「\(dev)」の再生をこの Screen「\(o.name)」に切り替える", "Press to make “\(dev)” play this screen “\(o.name)”"))
             }
             Spacer()
-            Text("Display \(o.screen + 1)" + (o.fullscreen ? L("・全画面", " · full screen") : "")).foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
+            Text("Display \(o.screen + 1)").foregroundColor(model.selectedOutput == o.id ? Color(nsColor: UIColors.selectText) : .secondary).font(.caption)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            // Full Screen per Screen, in its own row (F key = the selected Screen).
+            Button { model.setOutputFullscreen(o.id, !o.fullscreen) } label: {
+                Image(systemName: o.fullscreen ? "rectangle.inset.filled" : "rectangle")
+                    .font(.system(size: 13))
+                    .foregroundColor(o.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
+            }
+            .buttonStyle(.plain)
+            .disabled(model.isViewingOtherSeat)
+            .help(o.fullscreen ? L("全画面を戻す（F）", "Leave Full Screen (F)") : L("この Screen を全画面にする（F）", "Make this screen full screen (F)"))
         }
         .frame(height: 30)
         .listRowInsets(EdgeInsets(top: 3, leading: 8, bottom: 3, trailing: 8))
@@ -121,22 +130,33 @@ struct ScreensPanel: View {
         ScrollView { content }
     }
 
+    @ViewBuilder private func propRow<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary).frame(width: 66, alignment: .leading)
+            c()
+        }
+    }
+
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
         HStack(spacing: 6) {
             Text("Screens").font(.system(size: 14, weight: .semibold)).foregroundColor(.secondary)
-            if model.show.seats.count > 1 {
-                // Look at another seat's screens in the Preview (view only: this Mac still plays its own seat).
-                Menu {
-                    ForEach(model.show.seats) { st in
-                        Button((st.id == model.show.seatID ? "● " : "") + model.seatMenuTitle(st)) { model.viewSeat(st.id) }
-                    }
-                } label: {
-                    Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
-                        .padding(.vertical, 3)
+            if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+                // Parent switch of the row buttons: all on / all off; half-filled while only some are on.
+                let n = model.editOutputs.filter(\.fullscreen).count
+                Button { model.setAllFullscreen(!model.allFullscreen) } label: {
+                    Image(systemName: model.allFullscreen ? "rectangle.inset.filled" : (n > 0 ? "rectangle.lefthalf.filled" : "rectangle"))
+                        .font(.system(size: 13))
+                        .foregroundColor(n > 0 ? Color(nsColor: UIColors.seatEdit) : .secondary)
                 }
-                    .menuStyle(.borderlessButton).fixedSize().tint(Color(nsColor: UIColors.seatEdit))
-                    .help(L("別の Seat の Screen を見て直す（再生はこの Mac の Seat のまま）", "Look at and edit another seat's screens (this Mac keeps playing its own seat)"))
+                .buttonStyle(.plain)
+                .help(L("すべての Screen を全画面に / 戻す（一部だけ全画面のときは半分塗り）。同じディスプレイの Screen は最後の 1 つだけが全画面になる", "All screens full screen / back (half-filled when only some are). Of screens on one display only the last becomes full screen"))
+            }
+            if model.show.seats.count > 1 {
+                // Which seat is shown (its name only). Switching the seat is done in the Seat Map (Akira 2026-12-07).
+                Text("Seat " + model.viewSeatName).font(.system(size: 14, weight: .bold)).foregroundColor(Color(nsColor: UIColors.seatEdit))
+                    .lineLimit(1).fixedSize()
+                IconButton("square.grid.2x2", L("Seat Map を開く（Seat の切り替えはここで）", "Open the Seat Map (switch seats there)")) { model.showSeatMapWindow() }
                 // The machines in the shown seat, beside its name (several: names in a row; long: cut with …).
                 let names = model.deviceNames(inSeat: model.viewSeatName)
                 Text(names.isEmpty ? L("機器なし", "no device") : names.joined(separator: ", "))
@@ -162,20 +182,36 @@ struct ScreensPanel: View {
                 .disabled(model.isViewingOtherSeat)
         }
         HeightHandle(height: $hScreens, auto: screensAuto, range: 60...900)
-        if model.selectedOutputConfig != nil && !model.isViewingOtherSeat {
-            Picker("", selection: model.outputBinding(\.screen, 0)) {
-                ForEach(screenChoices, id: \.self) { i in
-                    Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)
+        if let sel = model.selectedOutputConfig, !model.isViewingOtherSeat {
+            // Properties of the selected Screen, one titled row each.
+            VStack(alignment: .leading, spacing: 6) {
+                propRow("Name") {
+                    Text(sel.name).lineLimit(1).truncationMode(.tail)
+                        .onTapGesture(count: 2) { renameText = sel.name; renamingOutput = sel.id }
+                        .help(L("ダブルクリックで名前を変える", "Double-click to rename"))
+                    Spacer()
+                }
+                propRow("Display") {
+                    Picker("", selection: model.outputBinding(\.screen, 0)) {
+                        ForEach(screenChoices, id: \.self) { i in
+                            Text(i < model.screenShort.count ? model.screenShort[i] : "Display \(i + 1)" + L("（つながっていない）", " (not connected)")).tag(i)
+                        }
+                    }
+                    .labelsHidden()
+                    .help(model.screenNames.joined(separator: "\n"))
+                }
+                propRow("Fullscreen") {
+                    Button { model.setOutputFullscreen(sel.id, !sel.fullscreen) } label: {
+                        Image(systemName: sel.fullscreen ? "rectangle.inset.filled" : "rectangle").font(.system(size: 14))
+                            .foregroundColor(sel.fullscreen ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("このディスプレイいっぱいに出す（F）。操作の窓とカーソルはそのディスプレイから消える", "Fill this display (F). The control window and pointer leave that display"))
+                    Spacer()
                 }
             }
-            .labelsHidden()
-            .help(model.screenNames.joined(separator: "\n"))
-            Toggle(L("全画面にする（F）", "Full Screen (F)"), isOn: model.outputBinding(\.fullscreen, false))
-                .help(L("このディスプレイいっぱいに出す。操作の窓とカーソルはそのディスプレイから消える", "Fill this display. The control window and pointer leave that display"))
-        }
-        if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
-            Toggle(L("すべての Screen を全画面にする", "All Screens Full Screen"), isOn: Binding(get: { model.allFullscreen }, set: { model.setAllFullscreen($0) }))
-                .help(L("この Seat のすべての Screen を一度に全画面にする（もう一度押すとすべて戻す）。同じディスプレイにある Screen は最後の 1 つだけが全画面になる", "Make every screen of this seat full screen at once (press again to put them all back). Of screens on one display only the last becomes full screen"))
+            .padding(8)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
         }
         }
     }

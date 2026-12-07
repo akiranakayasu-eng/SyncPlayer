@@ -1862,6 +1862,13 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// Full Screen of one Screen (its row button); the F key keeps toggling the selected one.
+    func setOutputFullscreen(_ id: String, _ on: Bool) {
+        guard !isViewingOtherSeat, let i = editOutputs.firstIndex(where: { $0.id == id }) else { return }
+        editOutputs[i].fullscreen = on
+        if on { outputs[id]?.window.makeKeyAndOrderFront(nil) }
+    }
+
     func toggleFullscreen() {
         guard let o = selectedOutputIndex else { return }
         show.outputs[o].fullscreen.toggle()

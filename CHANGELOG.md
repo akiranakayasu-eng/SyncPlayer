@@ -9,6 +9,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Next
 
 - **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (on); removing the last Layer of a movie removes it.
+- **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).
 - **Several layers in the Preview:** drag a rectangle from empty space to pick every layer it touches (⇧ / ⌘ adds), ⇧ / ⌘ click toggles one. Picked layers show dashed boxes. Right-click one of them: **Distribute Evenly on Screen (keep aspect)**: horizontally, vertically or in a grid (columns × rows). Each layer is fitted in its cell at its own aspect ratio and centred (a short last row is centred); one undo step. The Layers list's right-click menu has the same.
 - **Properties:** the gap between closed section headers (Crop, Mask, Corner Pin & Mesh…) is 9 pt instead of about 21 pt.
 
@@ -24,6 +25,11 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 ### Unreleased (footage preview)
 
 - **Footage preview:** the Size slider is gone; drag the line under the picture to change its height. Playback now has our own play / pause button, a seek slider and "now / length" (instead of the AVKit inline bar), with the sound and folder icons on the same row.
+- **Audio moves into a tab (Mac):** the Audio button is gone from the top bar; the tabs are now Screens / Seat Map / Audio / Debug, and the Audio tab shows every sound (on/off, movie, volume, output) at the tab's full width. Sound only comes from movies on the seat's Layers: the tab lists exactly those movies with an on/off switch each (no "Add a sound", no movie picker). The speaker switch (A key) is at its top. 音声を上のバーから外し、Screens / Seat Map / Audio / Debug の Audio タブへ（広く表示）。
+- **Top bar no longer cuts words to "…" (Mac):** the version is never shortened, and the status badge becomes a dot (words in the tooltip) when there is no room. 上のバーで文字が「…」に切れないように（版は常に全部、状態の札は幅がないとき丸だけ）。
+- **Switch the Seat shown in Screens from the Seat Map (Mac):** every Seat card / row has a pencil button (and a context-menu item) that shows that Seat's Screens and Layers; the one shown is filled. The Screens title now only shows the Seat name, with a button that opens the Seat Map; seats are switched only in the Seat Map. Seat Map の各 Seat のえんぴつボタンで、その Seat の Screens を出す。
+- **Seat and No-Sync / role look like buttons (Mac):** filled, bordered, brighter on hover, pressed-in on click; No-Sync is grey with a sync icon, Sync shows the role pulldown. Seat と No-Sync・役をボタンらしい見た目に。
+- **Full Screen moves into each Screen row (Mac):** the "Full Screen (F)" checkbox under the Display pulldown is gone; every row of the Screens list has its own full-screen button, and the F key still toggles the selected Screen. The all-Screens switch is now an icon beside the "Screens" title (half-filled while only some are full screen). The selected Screen's settings now sit under titled rows (Name, Display, Fullscreen). 選んだ Screen の設定を Name / Display / Fullscreen の見出し付きの行にまとめた。 「全画面にする（F）」を Display の下から外し、Screens の各行のボタンにした（F キーは今までどおり）。
 
 ### v0.5.3 (2026-12-07)
 
@@ -42,6 +48,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Windows: All Screens Full Screen (as Mac #370):** one switch under the Screens (and in the Screens menu) makes every Screen of the seat full screen at once, and puts them all back. Windows 版も Screens に「すべての Screen を全画面にする」。
 - **Windows: a click on a full-screen Screen brings it in front (as Mac #373); drag down the eyes to hide or show many layers (as Mac #166); Duplicate Screen, also to another seat (as Mac #288); the Tile button under Layers is gone (as Mac #376).** Windows 版: 全画面の Screen を押すと前に来る、目のアイコンをなぞって一括で隠す・見せる、Screen の複製、Layers の田の字ボタンを撤去。
 - **Windows: sound follows the Layers (as Mac #402, Akira 2026-12-07):** each movie on the seat's layers has its own sound with ON/OFF, volume and output in the Audio tab, and a speaker next to each layer's eye (the same switch; layers of one movie share it). A new layer's sound starts OFF; removing the last layer of a movie removes its sound; nothing is added or chosen in the Audio tab. Several sounds play at once, each to its own output. Windows 版の音を Layer に連動: Audio タブは映像ごとの ON/OFF・音量・出力先だけ、Layers の各行にスピーカー、Layer を足した直後の音は OFF。
+- **Windows: Settings laid out sideways (as Mac #398):** one 700×440 window with Appearance / Playing / Confirmations / Sync on the left and the chosen pane on the right, scrolled inside when long; Sync and the passphrase are in it too (Sync ▸ Sync Settings… stays). Long notes are one line with the rest in the tooltip. Windows 版の設定の窓を横型に（左に項目、右に中身。Sync と合言葉も同じ窓に）。
 
 ### v0.5.2 (2026-12-07)
 
@@ -196,6 +203,9 @@ For exhibitions with many Macs.
 ## 未リリース（Layer の音）
 
 - **Layers:** 目の隣のスピーカーのボタンで、そのレイヤーの音を入切できる。Audio の欄のその映像の行と同じ状態（片方で消音するともう片方にも出る。レイヤーの音を入れると Seat の音も入る）。同じ映像のレイヤーは 1 つの音を共有する。音はレイヤーに従う: レイヤーを足すとその映像の音が入り（ON）、その映像の最後のレイヤーを消すと音も消える。
+## 未リリース（再生位置の見出し）
+
+- **再生位置:** 時間の欄の上の「位置 / ループ」の見出しを、欄（時刻 / ループの長さ）の真上の中心にそろえた（左にずれていた）。
 ## 未リリース（Preview の複数選択）
 
 - **Preview で複数のレイヤーを選ぶ・均等配置:** 何もない所からドラッグした四角に触れるレイヤーをまとめて選べる（⇧・⌘ で足す。⇧・⌘ クリックで 1 枚ずつ足し引き）。選んだレイヤーは点線の枠で示す。その上で右クリック →「Screen に対して均等配置（縦横比を保つ）」で、水平・垂直・格子（列 × 行）に並べる。各レイヤーは割り当てられた枠に自分の縦横比のまま最大の大きさで入り、真ん中に置く（最後の行が短いときも真ん中）。⌘Z で 1 回で戻せる。Layers の右クリックにも同じ項目。
