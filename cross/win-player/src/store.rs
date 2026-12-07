@@ -215,7 +215,16 @@ impl App {
                     crate::memory::remember_show(&self.path);
                     if self.seat_chosen != Some(false) { crate::memory::remember(&self.path, &self.seat_id, &self.seat_name); }
                 }
-                let t = self.tr("新規ショーを作りました", "Made a new show");
+                // A new show starts as No-Sync (Mac #431, Akira 2026-12-08); the saved passphrase stays, so Sync can be
+                // chosen again in Sync Settings. Also replaces --sync given at launch, as choosing No-Sync does.
+                let was_sync = crate::sync_wanted(&self.args, &self.prefs);
+                if was_sync {
+                    self.prefs.sync = false; crate::control::save_prefs(&self.prefs);
+                    (self.args.sync, self.args.master, self.args.follower) = (Some(false), false, false);
+                    self.apply_sync();
+                }
+                let t = if was_sync { self.tr("新規ショーを作りました（Sync は No-Sync に戻しました）", "Made a new show (Sync is back to No-Sync)") }
+                    else { self.tr("新規ショーを作りました", "Made a new show") };
                 self.notify(t);
             }
             Err(e) => { let t = format!("{}: {e}", self.tr("新規ショーを作れませんでした", "Could not make a new show")); self.notify(t); }

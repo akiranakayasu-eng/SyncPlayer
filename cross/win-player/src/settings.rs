@@ -96,8 +96,8 @@ pub fn clear_show(p: &Prefs) -> Question {
 pub fn new_show(p: &Prefs) -> Question {
     let ja = p.japanese;
     Question { kind: None, title: pick(ja, "新規ショーを作りますか？", "Make a new show?"),
-        detail: pick(ja, "Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は Ctrl+Z で戻せません。",
-            "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). Ctrl+Z cannot bring it back."),
+        detail: pick(ja, "Footage も Layer もない、空のショーになり、Sync は No-Sync に戻ります（保存した合言葉は残ります）。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は Ctrl+Z で戻せません。",
+            "An empty show: no Footage, no layers, and Sync goes back to No-Sync (the saved passphrase stays). The current show is kept as a copy (a saved file is not touched). Ctrl+Z cannot bring it back."),
         ok: pick(ja, "新規ショー", "New Show"), then: Action::NewShow, never_again: false, cancel_first: true }
 }
 
