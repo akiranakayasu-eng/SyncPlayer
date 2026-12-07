@@ -52,6 +52,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Show / hide a Screen's window (Mac):** an eye at the left of each Screens row hides that Screen's window (it stays see-through and playing, in sync; the Screen and its Layers are kept); the eye by the "Screens" title does all. Saved with the show. Screen の窓を隠す／出す目のアイコン（各行と見出しの全 Screen 用）。再生と同期は続き、ショーに保存される。
 - **Pick several Screens (Mac):** ⌘-click adds / removes a Screen, ⇧-click picks a range in the Screens list; right-clicking a picked Screen shows what works on all of them: show / hide windows, full screen, duplicate, move / copy to a Seat, send to a Display, delete. Screens を ⌘／⇧ クリックで複数選び、右クリックで窓の表示・非表示、全画面、複製、Seat への移動・複製、Display への移動、削除をまとめて行える。
 - **Screens rows: readable Display, one-colour full-screen button (Mac):** "Display N" is readable on the selected green row; the full-screen button no longer changes colour (orange looked like a follower) — large outward arrows = not full screen, small inward arrows = full screen. 選択行で Display の文字が読める。全画面ボタンは色を変えず、大きい外向き矢印＝まだ、小さい内向き矢印＝全画面中。
+- **Pick Screens by dragging a box or with ⌘A (Mac):** drag from the empty part under the Screens rows to pick the rows the box touches (⇧ / ⌘ keep the picked ones); ⌘A in the Screens list picks every Screen. Screens は下の空きから箱をドラッグして選べる。⌘A で全選択。
 
 ### v0.5.3 (2026-12-07)
 

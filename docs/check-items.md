@@ -101,6 +101,7 @@
 | L-8 | Screens で Screen を切り替えると Layer は選ばれない（解除して戻っても選ばれない） | `testChooseScreenLeavesNoLayerSelected` |
 | L-9 | Screen の窓を目のアイコンで隠せる。隠れた Screen も Layer も残り、保存して開き直しても隠れたまま。古いショーは出た状態で開く | `testScreenHiddenFlagIsSavedAndOldFilesAreShown` |
 | L-10 | Screens を ⌘ / ⇧ クリックで複数選べる。右クリックで、選んだ Screen をまとめて 窓の表示・非表示、全画面、複製、別の Seat へ移す／複製、Display へ移動、削除 できる | `testPickedScreensAreActedOnTogether` |
+| L-11 | Screens の下の空きから箱をドラッグ、または ⌘A で、複数の Screen を選べる | `testScreensSelectAllAndBoxPick` |
 
 ### A: 音声（自動）
 
