@@ -243,8 +243,8 @@ impl Control {
         crate::theme::set_role(&self.ctx, (!view.is_master).then(|| view.seat_color.unwrap_or(crate::theme::DEFAULT_LABEL)));
         self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
         self.edit = edit;
-        // the menu bar's names follow the language
-        crate::winmenu::refresh();
+        // the menu bar's names follow the language, and its look the window's (dark or light)
+        crate::winmenu::refresh(self.ctx.theme() == egui::Theme::Dark);
         actions
     }
 

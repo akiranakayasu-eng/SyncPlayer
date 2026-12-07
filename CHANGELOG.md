@@ -11,6 +11,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Seat Map in No-Sync (Mac):** this Mac's row no longer shows a crown or "Master" in No-Sync; the Role cell reads No-Sync. No-Sync のとき、Seat Map に王冠と「Master」を出さず、役は「No-Sync」と出す。
 - **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master green, follower its seat's colour, orange by default) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
+- **Windows: dark menu bar:** in the dark look the menu bar and the menus it opens are dark too (the bar drawn by SyncPlayer, the menus by Windows' dark app mode), and follow a change of look at once. Windows 版のメニューバーと開いたメニューもダークで暗く。
 - **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
 - **Windows: Sync state counts the devices seen:** Sync Settings no longer says "connected" when no other device is seen; it gives the count and one line on what Sync sends on the network. Windows 版の Sync の状態を、見えている台数とネットワークに出すものの説明に。
 - **Windows: Master / Follower is a pull-down:** in Sync the top bar's role is a pull-down in the role's colour (green master, the seat's colour on a follower) with black words, as the Mac's. Windows 版の役の切り替えを、役の色のプルダウンに。
