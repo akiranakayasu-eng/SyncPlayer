@@ -76,3 +76,12 @@ final class SoundsFollowLayersTests: XCTestCase {
         XCTAssertNil(m.transport.nodes[clip2], "the movie of a deleted Layer no longer plays (nor sounds)")
     }
 }
+
+final class ScreenLabelTests: XCTestCase {
+    func testJoinScreenNames() {
+        XCTAssertEqual(AppModel.joinScreenNames(["Screen 1", "Screen 2"]), "Screen 1・2")
+        XCTAssertEqual(AppModel.joinScreenNames(["Screen 3"]), "Screen 3")
+        XCTAssertEqual(AppModel.joinScreenNames(["Left", "Screen 2"]), "Left・Screen 2")
+        XCTAssertEqual(AppModel.joinScreenNames([]), "")
+    }
+}

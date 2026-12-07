@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Audio tab shows the Screens (Mac):** each movie's row says which Screens use it ("Screen 1・2"). The Audio tab lists every movie of the Seat, while Layers shows one Screen, so a movie on another Screen looked as if it had been left behind (Akira 2026-12-07).
 - **Deleting a Layer stops its sound (Mac):** after the change that makes sounds follow the Layers, deleting the last Layer of a movie in the Preview removed its sound row but left the movie playing (and sounding) in the transport. The follow-up change is now compared with the show before the delete, so the movie leaves the transport at once.
 - **Layers:** a speaker button next to the eye turns that Layer's sound on / off. It is the same state as the movie's row in the Audio panel (muting in one shows in the other; switching a Layer on also switches the seat's sound on). Layers of the same movie share one sound. Sound follows the Layers: adding a Layer adds its movie's sound (OFF at first, so not every Layer sounds at once; press the speaker once to turn it on); removing the last Layer of a movie removes it.
 - **Transport:** the small caption "Current / Loop" over the time fields is centred on them (it sat to the left).

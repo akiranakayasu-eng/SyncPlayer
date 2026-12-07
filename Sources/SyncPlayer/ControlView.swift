@@ -3111,6 +3111,9 @@ struct AudioSoundsList: View {
             Label(c.name, systemImage: "waveform").lineLimit(1).truncationMode(.middle)
                 .frame(minWidth: 140, maxWidth: inTab ? 420 : 140, alignment: .leading)
                 .foregroundColor(on ? .primary : .secondary)
+            Text(model.screensUsing(c.id)).font(.caption2).foregroundColor(.secondary).lineLimit(1)
+                .frame(width: 70, alignment: .leading)
+                .help(L("この映像を使っている Screen", "The Screens that use this movie"))
             Group {
                 Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
                     .frame(width: 90)

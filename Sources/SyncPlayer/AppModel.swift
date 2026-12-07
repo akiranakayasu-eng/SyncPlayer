@@ -3169,6 +3169,19 @@ final class AppModel: ObservableObject {
     var viewAudioOn: Bool { viewSeatIndex.map { show.seats[$0].audioOn ?? false } ?? audioOn }
     /// The sounds of the shown seat (its own, or another seat's).
     var viewSounds: [SeatSound] { Show.sounds(of: viewSeatIndex.map { show.seats[$0] } ?? show.seat) }
+    /// Which Screens of the shown seat use a movie, as a short label ("Screen 1・2"): the Audio tab lists every
+    /// movie of the seat, while the Layers list shows one Screen only (Akira 2026-12-07).
+    func screensUsing(_ clipID: String) -> String {
+        let names = viewSeatOutputs.filter { $0.layers.contains { $0.clipID == clipID } }.map(\.name)
+        return AppModel.joinScreenNames(names)
+    }
+    static func joinScreenNames(_ names: [String]) -> String {
+        let prefix = "Screen "
+        if !names.isEmpty && names.allSatisfy({ $0.hasPrefix(prefix) }) {
+            return prefix + names.map { String($0.dropFirst(prefix.count)) }.joined(separator: "・")
+        }
+        return names.joined(separator: "・")
+    }
     var viewAudioClip: String { viewSounds.first?.clip ?? "" }
     /// The clips the sound menu offers: those on the shown seat's layers.
     var viewAudioChoices: [Clip] {
