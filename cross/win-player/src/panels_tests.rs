@@ -310,7 +310,6 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     let first = u.find_all("Display 1 (1920×1080)").into_iter().find(|p| p.y > chooser.y + 4.0).expect("the menu under the pulldown");
     u.click(first);
     assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
-    assert_eq!(edits(&u.take()), vec![Change::ScreenDisplay { screen: "o2".into(), display: 0 }]);
 }
 
 /// Mac #209/#222: New Show (leftmost) and Clear Properties (eraser, after Collect) are in the top row only, each
