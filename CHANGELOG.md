@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### v0.5.1 (2026-12-07)
 
+- **Master / Follower pulldown:** the role switch in the top bar is now a pulldown ("Master ⌄" / "Follower ⌄") filled in the current theme colour (master orange, follower its seat's colour) with dark text; No-Sync still shows the word "No-Sync".
 - **Version in the header:** the top bar shows `v<version> (commit)` in small grey digits.
 - **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
 - **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。

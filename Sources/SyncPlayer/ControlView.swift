@@ -401,16 +401,22 @@ struct RoleSwitch: View {
                 .buttonStyle(.plain)
                 .help(L("No-Sync: この Mac だけで再生しています（マスター・フォロワーはありません）。クリックで Sync 設定を開く", "No-Sync: this Mac plays alone (no master or follower). Click to open Sync Settings"))
         } else {
-        HStack(spacing: 6) {
-            Toggle("", isOn: Binding(get: { isMaster }, set: { set($0) }))
-                .toggleStyle(.switch).labelsHidden().controlSize(.small)
-                .tint(RoleSwitch.masterColor)
-            // One fixed word: with both names beside a switch it is easy to read it the wrong way (Akira).
-            Text(L("マスター", "Master"))
-                .font(.system(size: 12, weight: isMaster ? .bold : .regular))
-                .foregroundColor(isMaster ? Color(nsColor: UIColors.masterText) : .secondary)
+        // A pulldown (Akira 2026-12-07): the word and the fill follow the role, like the theme: the master in orange,
+        // a follower in its seat's colour (green by default), dark text on it.
+        Menu {
+            Button((isMaster ? "✓ " : "") + L("マスター", "Master")) { if !isMaster { set(true) } }
+            Button((!isMaster ? "✓ " : "") + L("フォロワー", "Follower")) { if isMaster { set(false) } }
+        } label: {
+            HStack(spacing: 4) {
+                Text(isMaster ? L("マスター", "Master") : L("フォロワー", "Follower")).font(.system(size: 12, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+            }
+            .lineLimit(1).fixedSize()
+            .foregroundColor(Color(nsColor: UIColors.selectText))
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 5).fill(Color(nsColor: UIColors.select)))
         }
-        .fixedSize()
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         }
     }
 }
