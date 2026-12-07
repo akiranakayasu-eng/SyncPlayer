@@ -1298,7 +1298,7 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
             ui.add(egui::Label::new(RichText::new(l(p, "No-Sync: 何も送らず、何も聞かない。共有ネットワーク（大学など）ではこちら。\nSync: 展示の閉じたネットワークで、つなぐ全台に。",
                 "No-Sync: sends and hears nothing; use on shared networks (university).\nSync: on a closed exhibition network, on every machine that takes part.")).small().color(weak(ui))).wrap());
             ui.add_space(4.0);
-            if pick == p.sync {
+            if pick == v.sync_live {
                 ui.add_enabled(false, egui::Button::new(l(p, "変更する…", "Change…")));
             } else if !armed {
                 if ui.button(l(p, "変更する…", "Change…")).clicked() { armed = true; }
@@ -1323,9 +1323,10 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
     }
 }
 
-/// Opens the Sync Settings window.
-fn open_sync_window(ui: &Ui, p: &Prefs) {
-    ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, p.sync, false)));
+/// Opens the Sync Settings window. The switch starts where Sync is now (a launch with --sync on is Sync even when the kept choice is No-Sync;
+/// NAKA-MOUSE 2026-12-07 showed "Sync" above a switch on No-Sync).
+fn open_sync_window(ui: &Ui, v: &View) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::new("sync_win"), (true, v.sync_live, false)));
 }
 
 /// Carries out an item chosen in the menu bar (menu.rs), with the same confirmations as the buttons.
@@ -1336,7 +1337,7 @@ fn run_menu(ui: &mut Ui, c: crate::menu::Cmd, first: bool, v: &View, p: &mut Pre
         Cmd::NewShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::new_show(p)) },
         Cmd::ClearShow => if !v.busy { crate::settings::ask(p, e, out, crate::settings::clear_show(p)) },
         // these change the window itself: once
-        Cmd::SyncWindow => if first { open_sync_window(ui, p) },
+        Cmd::SyncWindow => if first { open_sync_window(ui, v) },
         Cmd::ToggleLeft => if first { p.hide_left = !p.hide_left },
         Cmd::ToggleRight => if first { p.hide_right = !p.hide_right },
         Cmd::ToggleStatus => if first { p.hide_status = !p.hide_status },
@@ -1385,7 +1386,7 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                     l(p, "No-Sync: この PC だけで再生しています（マスター・フォロワーはありません）。Sync ▸ Sync 設定… で変えられます",
                         "No-Sync: this PC plays alone (no master or follower). Change it in Sync ▸ Sync Settings…")
                 };
-                if ui.add(egui::Label::new(RichText::new("No-Sync").strong()).sense(egui::Sense::click())).on_hover_text(tip).clicked() { open_sync_window(ui, p); }
+                if ui.add(egui::Label::new(RichText::new("No-Sync").strong()).sense(egui::Sense::click())).on_hover_text(tip).clicked() { open_sync_window(ui, v); }
             }
             // StatusBadge (ControlView.swift:276), filling what is left.
             ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -3226,7 +3227,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         // not a power-button-like switch; docs/design/sync-onoff-passphrase.md). It takes effect at once.
         ui.horizontal(|ui| {
             ui.label(format!("{}: {}", l(p, "同期", "Sync"), sync_state(v, p, crate::passphrase::exists())));
-            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, p); }
+            if ui.button(l(p, "Sync 設定…", "Sync Settings…")).clicked() { open_sync_window(ui, v); }
         });
         note(ui, l(p, "変えるのは、メニューバーの Sync ▸ Sync 設定…（ここのボタンも同じ窓を開く）。No-Sync のときは、ネットワークに何も出さず、何も聞かず、この PC だけで再生する（標準）。",
             "To change it: menu bar ▸ Sync ▸ Sync Settings… (this button opens the same window). In No-Sync this PC sends and hears nothing on the network and plays alone (default)."));
