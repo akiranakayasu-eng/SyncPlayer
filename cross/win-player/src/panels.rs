@@ -2497,7 +2497,10 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
 /// A small screen-shaped mark that is pressed: empty (0), half filled (1, only some), filled (2) in the seat colour.
 fn full_mark(ui: &mut Ui, t: &Theme, state: u8) -> egui::Response {
     let (rect, r) = ui.allocate_exact_size(egui::vec2(20.0, 16.0), egui::Sense::click());
-    let ink = if state > 0 { t.seat_edit } else if r.hovered() { t.text } else { weak(ui) };
+    // on a chosen row (its fill is the role colour, the same green as seat_edit on the master) the mark takes the
+    // row's text colour, so a filled mark does not melt into the row (Mac #412)
+    let on_row = ui.visuals().override_text_color;
+    let ink = match on_row { Some(c) => c, None => if state > 0 { t.seat_edit } else if r.hovered() { t.text } else { weak(ui) } };
     let frame = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 11.0));
     let painter = ui.painter();
     if r.hovered() { painter.rect_filled(rect.expand(1.0), 3.0, t.header); }

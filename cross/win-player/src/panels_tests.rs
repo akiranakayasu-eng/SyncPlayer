@@ -2736,3 +2736,29 @@ fn a_rectangle_picks_layers_and_they_spread() {
     picked.sort();
     assert_eq!(picked, ["l1", "l3"]);
 }
+
+/// Mac #412: on the chosen (green) Screens row a full-screen mark that is on keeps the row's text colour, so it does
+/// not vanish into the row's fill; the row's Display label stays too.
+#[test]
+fn a_full_mark_shows_on_the_chosen_row() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    u.view.outputs[0].full = true;
+    u.time_passes();
+    fn walk(s: &Shape, out: &mut Vec<(Rect, egui::Color32)>) {
+        match s {
+            Shape::Rect(r) => out.push((r.rect, r.fill)),
+            Shape::Vec(v) => for s in v { walk(s, out) },
+            _ => {}
+        }
+    }
+    let mut rects = vec![];
+    for c in &u.shapes { walk(&c.shape, &mut rects); }
+    let mark = full_marks(&u)[0];
+    let filled = rects.iter().find(|(r, f)| (r.width() - 16.0).abs() < 0.1 && (r.height() - 11.0).abs() < 0.1 && r.center().distance(mark) < 1.0 && *f != egui::Color32::TRANSPARENT)
+        .expect("the mark is filled");
+    let row = rects.iter().filter(|(r, f)| r.contains(mark) && r.width() > 100.0 && *f != egui::Color32::TRANSPARENT).min_by(|a, b| a.0.area().total_cmp(&b.0.area())).expect("the chosen row's fill");
+    assert_ne!(filled.1, row.1, "the filled mark differs from the row it sits on");
+    assert!(!u.find_all("Display 1").is_empty(), "the row's Display label");
+}
