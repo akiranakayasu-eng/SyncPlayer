@@ -57,6 +57,8 @@ pub struct View {
     pub can_switch_role: bool,
     /// Sync is on now (chosen and a passphrase is there); changed in place by Sync Settings.
     pub sync_live: bool,
+    /// Other machines heard now (the master: its followers; a follower: the master's list, or the master itself).
+    pub others_seen: usize,
     /// This seat's label colour (theme::LABELS index; None = Orange): the follower's chosen rows (Mac #334).
     pub seat_color: Option<u8>,
     pub playing: bool,
@@ -1133,10 +1135,21 @@ fn panel_toggle(ui: &mut Ui, hidden: &mut bool, glyph: RichText, tip: &str) {
 /// Sync ▸ Sync Settings… (Mac SyncSettings.swift): the one place Sync / No-Sync is changed, with a confirmation;
 /// it takes effect at once (no reopening, Akira 2026-12-06). Opened from the menu bar or Setup.
 /// The words for this PC's sync state (as the Mac's Sync Settings): on for this run, or why not.
-fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> &'static str {
-    if v.sync_live { l(p, "Sync（ほかの機器とつながっている）", "Sync (connected to other devices)") }
-    else if p.sync && !has_pass { l(p, "No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)") }
-    else { l(p, "No-Sync（この PC だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this PC only; nothing goes on the network)") }
+/// Sync says how many other machines are seen now, so "connected" is never shown alone (Akira 2026-12-07).
+fn sync_state(v: &View, p: &Prefs, has_pass: bool) -> String {
+    if v.sync_live {
+        if v.others_seen == 0 { l(p, "Sync（ほかの機器はまだ見えていない。同じ合言葉の機器を待っている）", "Sync (no other device seen yet; waiting for devices with the same passphrase)").into() }
+        else if p.japanese { format!("Sync（ほかの機器 {} 台とつながっている）", v.others_seen) }
+        else { format!("Sync (connected to {} other device{})", v.others_seen, if v.others_seen == 1 { "" } else { "s" }) }
+    }
+    else if p.sync && !has_pass { l(p, "No-Sync（Sync を選んでいますが、合言葉がないので何も出していません）", "No-Sync (Sync is chosen, but there is no passphrase, so nothing goes on the network)").into() }
+    else { l(p, "No-Sync（この PC だけで再生。ネットワークに何も出さない）", "No-Sync (plays on this PC only; nothing goes on the network)").into() }
+}
+
+/// What Sync puts on the network, so its risk can be judged (Akira 2026-12-07: "ネットワーク利用のリスクに関してわかるように").
+fn sync_network_note(p: &Prefs) -> &'static str {
+    l(p, "Sync の間は、同じネットワークの機器に向けて合図を出し続けます（UDP のブロードキャストと、機器を見つける mDNS のマルチキャスト。ポート 47800〜47802 と 5353）。合図は合言葉で暗号化され、合言葉の違う機器には読めません。学校や会社のネットワークでは止められていることがあります。",
+        "While in Sync, this PC keeps sending signals to the machines on the same network (UDP broadcast, and mDNS multicast to find devices; ports 47800–47802 and 5353). They are encrypted with the passphrase and cannot be read without it. School or company networks may block them.")
 }
 
 /// The passphrase part of the Sync window: 0 = the buttons, 1 = confirm a new room, 2 = enter one, 3 = show one.
@@ -1204,7 +1217,8 @@ fn sync_window(ui: &mut Ui, v: &View, p: &Prefs, out: &mut Vec<Action>) {
         egui::Window::new(l(p, "Sync 設定", "Sync Settings")).id(egui::Id::new("sync_win_w")).collapsible(false).resizable(false).default_width(460.0).max_width(460.0).open(&mut open).show(ui.ctx(), |ui| {
             let has_pass = crate::passphrase::exists();
             ui.label(RichText::new(l(p, "今の状態", "Current state")).strong());
-            ui.colored_label(if v.sync_live { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+            ui.colored_label(if v.sync_live && v.others_seen > 0 { egui::Color32::from_rgb(40, 160, 70) } else { weak(ui) }, sync_state(v, p, has_pass));
+            if v.sync_live { ui.add(egui::Label::new(RichText::new(sync_network_note(p)).small().color(weak(ui))).wrap()); }
             ui.separator();
             ui.label(RichText::new(l(p, "変える", "Change")).strong());
             ui.horizontal(|ui| {

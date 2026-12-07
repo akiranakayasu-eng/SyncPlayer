@@ -227,6 +227,7 @@ impl App {
         View {
             seats: self.seats.clone(), seat_index: self.seats.iter().position(|s| s == &self.seat_name).unwrap_or(0),
             headline, tone, is_master: self.master.is_some(), can_switch_role: !self.args.local && self.sync, sync_live: self.sync,
+            others_seen: if peers.is_empty() && self.master.is_none() && self.f.master_alive(now) { 1 } else { peers.len() },
             seat_color: self.doc["seats"].as_array().and_then(|a| a.iter().find(|s| s["name"] == self.seat_name.as_str())).and_then(crate::theme::seat_label),
             playing: self.shown.as_ref().map(|(s, _)| s.playing).unwrap_or(false),
             position: self.position(now), duration: self.duration(), loop_together: self.loop_together,
