@@ -48,7 +48,8 @@ extension AppModel {
             // preview clears this, and then the arrows move the point again.
             if (e.keyCode == 125 || e.keyCode == 126), let step = self.arrowTarget, w === self.control,
                !e.modifierFlags.contains(.command) {
-                step(e.keyCode == 125 ? 1 : -1)
+                if e.modifierFlags.contains(.shift) { self.extendRows(layers: self.layerListActive, e.keyCode == 125 ? 1 : -1) }   // ⇧ ↑ ↓ extend
+                else { step(e.keyCode == 125 ? 1 : -1) }
                 return nil
             }
             // The layer or footage list has the keyboard (clicked) but the row's click did not set
@@ -134,10 +135,19 @@ extension AppModel {
             case "a" where cutSelectAll != nil && cutEditorClickAt >= lastClickAt && NSApp.keyWindow === control
                            && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 cutSelectAll?(); return true      // ⌘A in the Cut outline editor: all points (Illustrator)
+            case "a" where arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
+                selectAllRows(layers: layerListActive); return true      // ⌘A in the Layers / Footage list: every row
+            case "d" where layerListActive && arrowTarget != nil && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
+                duplicateLayers(layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks); return true   // ⌘D: duplicate (Adobe)
             case "c" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
                 copyLayers(); return true         // ⌘C in the Layers list (a text field never gets here)
-            case "v" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty):
+            case "v" where layerListActive && NSApp.keyWindow === control && (selectedLayer != nil || !layerPicks.isEmpty || copiedClipsLast):
                 pasteLayers(); return true
+            case "c" where !layerListActive && arrowTarget != nil && NSApp.keyWindow === control && (selectedClip != nil || !clipPicks.isEmpty)
+                           && !(NSApp.keyWindow?.firstResponder is NSTextView):
+                copyClips(); return true          // ⌘C in the Footage list
+            case "v" where !layerListActive && arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
+                return pasteFilesIntoFootage()    // ⌘V in Footage: movie files copied in Finder (false = the menu's text paste)
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true
@@ -165,7 +175,24 @@ extension AppModel {
             return true
         case 49: master?.togglePlay(); return true                      // space
         case 48: nudgeOverlay?.selectNext(shift ? -1 : 1); return true   // tab
-        case 53: if editing { toggleEdit(editMode) }; return true       // esc
+        case 53:                                                        // esc
+            if editing { toggleEdit(editMode) }
+            else if arrowTarget != nil, NSApp.keyWindow === control { deselectRows(layers: layerListActive) }   // nothing picked
+            return true
+        case 115, 119:                                                  // home / end: first / last row of the list
+            guard arrowTarget != nil, NSApp.keyWindow === control else { return false }
+            let order = layerListActive ? layersInListOrder.map(\.id) : clipsInListOrder.map(\.id)
+            guard !order.isEmpty else { return false }
+            let n = e.keyCode == 115 ? -order.count : order.count   // far enough to hit the end
+            if shift { extendRows(layers: layerListActive, n) } else {
+                if layerListActive { rowClicking = true; layerPicks = []; selectedLayer = e.keyCode == 115 ? order.first : order.last; rowClicking = false }
+                else { clipPicks = []; selectedClip = e.keyCode == 115 ? order.first : order.last }
+            }
+            return true
+        case 36, 76:                                                    // return / enter: rename the picked layer
+            guard arrowTarget != nil, layerListActive, !shift, NSApp.keyWindow === control, !multipleLayersPicked, let id = selectedLayer else { return false }
+            layerRenameRequest = id
+            return true
         // Like Premiere / After Effects: ← → one frame (shift: 1 s), ↑ to the start, ↓ to 3 s before
         // the loop point (to look at the seam). While editing corners they move the point.
         case 123:                                                       // ←

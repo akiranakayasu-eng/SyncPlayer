@@ -299,9 +299,12 @@ Setup のタブで、Mac ごとに決める。
 | delete | 左の一覧で選んだ行を消す・外す |
 | O / L | 次の Screen／次のレイヤーを選ぶ |
 | ⌘O / ⌘S | ショーを開く／別名で保存 |
-| ⌘A | Slice 欄（Layers の Properties）で形の点を全部選ぶ（Slice の形の編集中だけ。ほかでは文字の全選択） |
+| ⌘A | Slice 欄（Layers の Properties）で形の点を全部選ぶ（Slice の形の編集中だけ）。Layers / Footage で行を押したあとは、その一覧の行を全部選ぶ。ほかでは文字の全選択 |
 | ⌘Z / ⇧⌘Z | 1 つ前に戻す／やり直す |
 | ⌘C / ⌘V | Layers で選んだレイヤーを複製する（元の手前に重なり、複製が選ばれる。複数選んでいれば全部。文字の欄では文字のコピー／貼り付け。English: copy / paste layers in Layers) |
+| ⌘D | Layers で選んだレイヤーを複製する（⌘C / ⌘V と同じ。English: duplicate) |
+| ⌘C（Footage）→ ⌘V（Layers） | Footage で選んだ映像をコピーし、Layers で貼ると新しいレイヤーになる。Finder でコピーした動画ファイルを Footage で ⌘V すると読み込む（English: copy in Footage, paste in Layers = new layers; paste movie files into Footage) |
+| Esc / ⇧↑ ⇧↓ / Home End / Return | 一覧で: Esc 選択を外す、⇧↑↓ 範囲を広げる、Home・End 先頭・末尾へ、Return でレイヤーの名前を変える（English: deselect, extend, first/last row, rename) |
 | ⌘/ | キー一覧の窓（ヘルプメニューの「キー一覧」） |
 | T | レイヤー名とファイル名を、見えている各レイヤーの真ん中に大きく出す／消す（この Mac だけ。Screen にも出る） |
 | ⇧Z | プレビューを、選んだレイヤーに合わせる（9 割ほどの大きさ） |
