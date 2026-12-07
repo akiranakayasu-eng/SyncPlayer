@@ -1430,6 +1430,15 @@ fn role_menu(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
     });
 }
 
+/// Paints an icon so the middle of its drawn shape is the middle of the button, both ways
+/// (Akira 2026-12-07: "図の中心がボタンの中心にして"); the font's own box puts some glyphs off by a pixel or two.
+fn centre_glyph(ui: &Ui, r: &egui::Response, glyph: &str, size: f32) {
+    let color = ui.style().interact(r).text_color();
+    let g = ui.painter().layout_no_wrap(glyph.to_string(), egui::FontId::new(size, egui::FontFamily::Name(ICONS.into())), color);
+    let at = r.rect.center() - g.mesh_bounds.center().to_vec2();
+    ui.painter().galley(at, g, color);
+}
+
 /// The four transport buttons, joined into one rounded group.
 fn transport_buttons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
     ui.add_enabled_ui(v.is_master, |ui| {
@@ -1442,10 +1451,12 @@ fn transport_buttons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<
         ];
         let n = buttons.len();
         for (k, (glyph, size, tip, a)) in buttons.into_iter().enumerate() {
-            let mut b = egui::Button::new(icon(glyph, size)).min_size(egui::vec2(34.0, 30.0));
+            let mut b = egui::Button::new("").min_size(egui::vec2(34.0, 30.0));
             let (first, last) = (if k == 0 { t.radius } else { 0 }, if k + 1 == n { t.radius } else { 0 });
             b = b.corner_radius(CornerRadius { nw: first, sw: first, ne: last, se: last });
-            if ui.add(b).on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
+            let r = ui.add(b);
+            centre_glyph(ui, &r, glyph, size);
+            if r.on_hover_text(tip).on_disabled_hover_text(l(p, "再生と位置はマスターで操作する", "Playback is controlled on the master")).clicked() { out.push(a); }
         }
     });
 }

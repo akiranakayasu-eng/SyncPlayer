@@ -10,6 +10,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 - **A new passphrase takes effect at once (Mac, #342):** changing the room's passphrase in Sync Settings no longer needs the app to be reopened. 合言葉を変えても、アプリを開き直さずにすぐ効く。
 - **No-Sync shows the word "No-Sync" (Mac and iOS, #344):** in No-Sync the top bar's master switch is replaced by the word No-Sync (as on Windows) and the Role row says No-Sync. No-Sync のとき、上のバーのマスタースイッチは「No-Sync」の語になる。
+- **Windows: transport icons centred:** the play row's icons are placed by the middle of their drawn shape, so each sits in the middle of its button. Windows 版の再生ボタン列の図をボタンの真ん中に。
 - **Windows: Sync state counts the devices seen:** Sync Settings no longer says "connected" when no other device is seen; it gives the count and one line on what Sync sends on the network. Windows 版の Sync の状態を、見えている台数とネットワークに出すものの説明に。
 - **Windows: Master / Follower is a pull-down:** in Sync the top bar's role is a pull-down in the role's colour (green master, the seat's colour on a follower) with black words, as the Mac's. Windows 版の役の切り替えを、役の色のプルダウンに。
 - **Windows: the version is in the header:** the control window's top bar (right end) and title show the version and commit, e.g. 0.4.1 (9beba6c). Windows 版も上のバーの右端とタイトルに版とコミット番号を出す。
