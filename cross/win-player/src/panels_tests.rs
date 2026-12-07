@@ -2865,3 +2865,18 @@ fn the_screens_eyes_hide_and_show_windows() {
     u.click(head);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)], "some hidden: all shown");
 }
+
+/// Mac (Akira 2026-12-08): the loop-length menu by the times lists only the movies on this seat's Layers (and
+/// "Longest Clip"), not the whole Footage.
+#[test]
+fn the_loop_menu_lists_only_the_movies_on_layers() {
+    let mut u = Ui2::new();
+    u.view.outputs[0].layers.retain(|l| l.clip_id != "c3");
+    u.time_passes();
+    let arrow = u.find_all(I_CARET_DOWN).into_iter().filter(|p| p.y < 120.0 || p.y > 600.0).find(|p| u.find_all("Loop Together").iter().any(|q| (q.y - p.y).abs() < 20.0)).expect("the loop menu's arrow");
+    u.click(arrow);
+    u.frame(vec![]);
+    assert!(!u.find_all("Longest Clip").is_empty());
+    assert!(u.find_all("bravo.mp4  0:04.0").len() == 1 && u.find_all("alpha.mp4  0:10.0").len() == 1, "the movies on the layers");
+    assert!(u.find_all("charlie.mp4  0:07.0").is_empty(), "not on a layer: not listed");
+}

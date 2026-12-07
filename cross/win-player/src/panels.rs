@@ -1974,7 +1974,8 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
                         if ui.selectable_label(v.loop_auto, l(p, "いちばん長い映像", "Longest Clip")).clicked() { out.push(Action::LoopToClip(None)); ui.close(); }
                         ui.separator();
-                        for c in &v.clips {
+                        // only the movies on this seat's Layers, not the whole Footage (Mac, Akira 2026-12-08)
+                        for c in v.clips.iter().filter(|c| v.outputs.iter().any(|o| o.layers.iter().any(|l| l.clip_id == c.id))) {
                             let len = if c.length > 0.0 { time_string(c.length) } else { l(p, "（長さが読めない）", "(length unknown)").into() };
                             let on = v.loop_clip.as_ref() == Some(&c.id);
                             if ui.add_enabled(c.length > 0.0, egui::Button::selectable(on, format!("{}  {len}", c.name))).clicked() {
