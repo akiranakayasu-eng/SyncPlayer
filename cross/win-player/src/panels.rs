@@ -2240,7 +2240,7 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
 fn clip_details(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, id: &str) {
     let Some(c) = v.clips.iter().find(|c| c.id == id) else { return };
     ui.add_space(4.0);
-    section(ui, t, e, "details", &c.name, |ui, _| {
+    section(ui, t, e, "details", &c.name, |ui, e| {
         // The Mac's clipDetailTab: 0 Preview, 1 Info (the Cut is in the layer's Properties).
         let mut tab = u8::from(p.clip_tab == 1);
         tabs(ui, &mut p.tab_order, "clipdetail", &mut tab, &["Preview", "Info"], &[]);
