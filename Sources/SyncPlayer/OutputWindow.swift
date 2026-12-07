@@ -91,8 +91,12 @@ final class AspectBox: NSView {
         return pv.overlay
     }
 
+    /// A strip of grey kept around the picture when it is fitted (points), so a box-select or a click can
+    /// start just outside the Screen's edge (Akira 2026-12-07: dragging from outside the picture did not pick).
+    /// Presses from other panels cannot reach this view, so the room is made inside it.
+    static let canvasMargin: CGFloat = 16
     private var fitSize: CGSize {
-        let b = bounds
+        let b = bounds.insetBy(dx: AspectBox.canvasMargin, dy: AspectBox.canvasMargin)
         guard b.width > 0, b.height > 0, aspect > 0 else { return .zero }
         var w = b.width, h = b.width / aspect
         if h > b.height { h = b.height; w = h * aspect }
@@ -277,6 +281,18 @@ final class OutputWindow: NSObject, NSWindowDelegate {
     var onMovedToScreen: ((Int) -> Void)?
     private var windowedFrame: NSRect?
     private(set) var isFull = false
+    /// The user hid this Screen's window (the eye): it stays up and keeps playing, but is see-through and takes no clicks.
+    private(set) var userHidden = false
+    /// Full screen and visible: what hides the control window or the Seat Map behind it.
+    var covers: Bool { isFull && !userHidden }
+    @discardableResult
+    func setHidden(_ h: Bool) -> Bool {
+        guard h != userHidden else { return false }
+        userHidden = h
+        window.alphaValue = h ? 0 : 1
+        window.ignoresMouseEvents = h
+        return true
+    }
     private(set) var screenIndex = -1
     /// True while the app itself moves or sizes the window (not a move by hand).
     private var placing = false
@@ -333,7 +349,8 @@ final class OutputWindow: NSObject, NSWindowDelegate {
     @discardableResult
     func apply(_ o: OutputConfig, index: Int, title: String) -> Bool {
         window.title = title
-        guard o.fullscreen != isFull || o.screen != screenIndex else { return false }
+        let hiddenChanged = setHidden(o.hidden)
+        guard o.fullscreen != isFull || o.screen != screenIndex else { return hiddenChanged }
         placing = true
         defer { placing = false }
         let screens = NSScreen.screens
