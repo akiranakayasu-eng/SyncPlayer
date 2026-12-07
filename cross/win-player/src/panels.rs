@@ -2848,7 +2848,9 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 /// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
 fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     // Audio is the fourth name (index 3) so a kept order still reads; it is shown before Debug (Mac: Screens / Seat Map / Audio / Debug)
-    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug", "Audio"], &[], false);
+    // narrow: the four names share the width (cut with …) rather than pushing the panel wider than it is
+    let narrow = ui.available_width() < 330.0;
+    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug", "Audio"], &[], narrow);
     match p.bottom_tab {
         3 => { egui::ScrollArea::vertical().id_salt("bottom audio").auto_shrink(false).show(ui, |ui| audio_tab(ui, v, p, t, out)); }
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
