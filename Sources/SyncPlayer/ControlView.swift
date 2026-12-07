@@ -512,13 +512,18 @@ extension View {
 struct StatusBadge: View {
     @ObservedObject var status: StatusModel
     var body: some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
-                .frame(width: 10, height: 10)
-            Text(status.headline.isEmpty ? L("準備中", "Starting") : status.headline)
-                .font(.system(size: 13, weight: .semibold))
-                .lineLimit(1).truncationMode(.tail)
+        // Not enough room: the dot alone (the words are in the tooltip), never a word cut to "space…".
+        let dot = Circle()
+            .fill(status.tone == 1 ? Color.green : status.tone == 2 ? Color.orange : Color.gray)
+            .frame(width: 10, height: 10)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 6) {
+                dot
+                Text(status.headline.isEmpty ? L("準備中", "Starting") : status.headline)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1).fixedSize()
+            }
+            dot
         }
         .padding(.horizontal, 10).padding(.vertical, 4)
         .background(Capsule().fill(Color.secondary.opacity(0.12)))
@@ -621,7 +626,7 @@ struct TopBar: View {
                 ControlChip(model: model)
                 // The version at a glance (Akira 2026-12-07): small, digits only; the commit follows when built from source.
                 Text("v" + AppModel.version).font(.system(size: 10, design: .monospaced)).foregroundColor(.secondary)
-                    .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                    .lineLimit(1).fixedSize().layoutPriority(1)
                     .help(L("SyncPlayer のバージョン（括弧はビルドしたコミット）", "SyncPlayer version (the commit it was built from in brackets)"))
                 Spacer(minLength: 8)
                 // Sound: a speaker switch and, beside it, which movie's sound (Akira 2026-11-25), in one
