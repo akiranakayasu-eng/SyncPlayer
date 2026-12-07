@@ -244,7 +244,7 @@ impl Control {
         self.paint_ui(gpu, theme, |ui| { actions.clear(); panels::draw(ui, view, prefs, &mut edit, &mut actions) });
         self.edit = edit;
         // the menu bar's names follow the language, and its look the window's (dark or light)
-        crate::winmenu::refresh(self.ctx.style().visuals.dark_mode);
+        crate::winmenu::refresh(self.ctx.theme() == egui::Theme::Dark);
         actions
     }
 

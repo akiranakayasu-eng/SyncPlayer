@@ -194,8 +194,8 @@ mod imp {
         next_id: usize,
     }
     thread_local! { static BAR: RefCell<Option<Bar>> = const { RefCell::new(None) }; }
-    /// The bar and its menus are drawn dark (None: not set yet). Apart from BAR, as drawing can be asked for
-    /// while BAR is borrowed.
+    // The bar and its menus are drawn dark (None: not set yet). Apart from BAR, as drawing can be asked for
+    // while BAR is borrowed.
     thread_local! { static DARK: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) }; }
 
     fn clear(m: Hmenu) {
