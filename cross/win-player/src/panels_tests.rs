@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2969,33 +2969,41 @@ fn footage_shows_as_icons() {
 /// button under the list hides them and shows them again.
 #[test]
 fn layers_rows_show_a_small_picture_with_a_switch() {
-    fn boxes(u: &Ui2) -> Vec<Pos2> {
-        fn walk(s: &Shape, out: &mut Vec<Pos2>) {
+    fn boxes(u: &Ui2, high: f32) -> Vec<Pos2> {
+        fn walk(s: &Shape, size: egui::Vec2, out: &mut Vec<Pos2>) {
             match s {
-                Shape::Rect(r) if (r.rect.width() - crate::panels::LAYER_THUMB.0).abs() < 0.1 && (r.rect.height() - crate::panels::LAYER_THUMB.1).abs() < 0.1 && r.fill == Color32::BLACK => out.push(r.rect.center()),
-                Shape::Vec(v) => for s in v { walk(s, out) },
+                Shape::Rect(r) if (r.rect.size() - size).length() < 0.1 && r.fill == Color32::BLACK => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, size, out) },
                 _ => {}
             }
         }
         let mut out = vec![];
-        for c in &u.shapes { walk(&c.shape, &mut out); }
+        for c in &u.shapes { walk(&c.shape, crate::panels::layer_thumb_box(high), &mut out); }
         out.retain(|p| p.x < 250.0);
         out
     }
     let mut u = Ui2::new();
     u.time_passes();
-    assert!(boxes(&u).is_empty(), "off: no pictures");
+    assert!(boxes(&u, 24.0).is_empty(), "off: no pictures");
     u.prefs.layer_thumbs = true;
     u.time_passes();
-    let shown = boxes(&u);
+    let shown = boxes(&u, 24.0);
     assert_eq!(shown.len(), 3, "one picture a row");
     let name = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).expect("the row's name");
     assert!(shown.iter().any(|b| (b.y - name.y).abs() < 8.0 && b.x < name.x), "the picture is before the name");
+    // Mac #438: their size, 16 to 64 high; the rows grow with them
+    let first = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    let last = u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.prefs.layer_thumb_size = 48.0;
+    u.time_passes();
+    assert_eq!(boxes(&u, 48.0).len(), 3, "larger pictures");
+    let (first2, last2) = (u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap(), u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap());
+    assert!(last2.y - first2.y > last.y - first.y + 20.0, "taller rows");
     let switch = u.find_all("\u{e2ca}").into_iter().find(|p| p.x < 250.0).expect("the pictures switch");
     u.click(switch);
     u.time_passes();
     assert!(!u.prefs.layer_thumbs, "the switch turns them off");
-    assert!(boxes(&u).is_empty());
+    assert!(boxes(&u, 48.0).is_empty());
 }
 
 /// Mac #434: a box dragged from the empty part under the Screens rows picks the rows it touches; a click there picks

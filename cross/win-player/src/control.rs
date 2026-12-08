@@ -4,7 +4,7 @@
 //! (ControlView.swift:322), opening a show runs off this thread so the picture and the master's
 //! beacons go on while the file dialog is up.
 use crate::edit::Change;
-use crate::panels::{Action, Prefs, StatusLine, View, CLIP_H, CLIP_H_AUTO, ICON_SIZE, ICON_SIZE_AUTO};
+use crate::panels::{Action, Prefs, StatusLine, View, CLIP_H, CLIP_H_AUTO, ICON_SIZE, ICON_SIZE_AUTO, LAYER_THUMB_SIZE, LAYER_THUMB_AUTO};
 use crate::timefmt::time_string;
 use crate::{memory, App, Loaded};
 use std::path::PathBuf;
@@ -39,7 +39,7 @@ pub fn load_prefs() -> Prefs {
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), preview_bg: n("previewBg"), theme: n("theme"), hide_left: b("hideLeft", false),
         hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), prop_tab: n("propTab").min(1), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
-        footage_icons: b("footageIcons", false), layer_thumbs: b("layerThumbs", true), icon_size: v.get("footageIconSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(ICON_SIZE.0, ICON_SIZE.1)).unwrap_or(ICON_SIZE_AUTO),
+        footage_icons: b("footageIcons", false), layer_thumbs: b("layerThumbs", true), layer_thumb_size: v.get("layerThumbSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1)).unwrap_or(LAYER_THUMB_AUTO), icon_size: v.get("footageIconSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(ICON_SIZE.0, ICON_SIZE.1)).unwrap_or(ICON_SIZE_AUTO),
         clip_height: v.get("clipPreviewH").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(CLIP_H.0, CLIP_H.1)).unwrap_or(CLIP_H_AUTO),
         preview_grid: b("previewGrid", false), grid_percent: v.get("previewGridPercent").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(1.0, 50.0)).unwrap_or(10.0),
         snap_grid: b("snapToGrid", true), snap_objects: b("snapToObjects", true),
@@ -60,7 +60,7 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "clipPreviewH": p.clip_height, "footageIcons": p.footage_icons, "layerThumbs": p.layer_thumbs, "footageIconSize": p.icon_size, "previewGrid": p.preview_grid, "previewGridPercent": p.grid_percent, "snapToGrid": p.snap_grid, "snapToObjects": p.snap_objects, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "clipPreviewH": p.clip_height, "footageIcons": p.footage_icons, "layerThumbs": p.layer_thumbs, "layerThumbSize": p.layer_thumb_size, "footageIconSize": p.icon_size, "previewGrid": p.preview_grid, "previewGridPercent": p.grid_percent, "snapToGrid": p.snap_grid, "snapToObjects": p.snap_objects, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height }));
 }
 

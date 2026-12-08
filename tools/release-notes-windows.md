@@ -9,7 +9,7 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません。
 **0.4.2 からの主な変更**（Mac と同じ操作にそろえました）
 - **Sync は `--sync on` のときだけ**: `--master` / `--follower` だけでは Sync になりません。**新規ショーを作ると No-Sync に戻ります**（保存した合言葉は残ります。確認の文とお知らせにも出ます）。
 - **Footage をアイコンで**: Footage の上の 2 つのアイコンで、リストと絵（各映像の最初のコマ）の並びを切り替えます。大きさはスライダー（ダブルクリックで元に戻る）、並びは名前順・長さ順。再生中は新しい絵を読みません。
-- **Layers の行に小さな絵**: 各行の名前の前に映像の最初のコマを出します。一覧の下の絵のボタンで出す・隠すを切り替えます。
+- **Layers の行に小さな絵**: 各行の名前の前に映像の最初のコマを出します。一覧の下の絵のボタンで出す・隠す、その横のスライダーで大きさを変えます。
 - **Screens の行**: 各行に Display ▾ と全画面ボタン。全画面ボタンは色を変えず、矢印の向きで表します（外向き＝全画面でない、内向き＝全画面）。行の左の目で Screen の窓を隠す・出す（見出しの目で全部）。
 - **Screens をまとめて**: Ctrl / Shift クリック、行の下の空いた所からの枠囲み、Ctrl+A で複数選び、右クリックで窓を隠す・全画面・Display 移動・複製（別の Seat へも）・Seat へ移す・削除（確認 1 回、Ctrl+Z 1 回で戻る）をまとめて行えます。緑の行でも Display の文字が読めます。
 - **複数のレイヤーをまとめて**: Preview で 2 つ以上選ぶと 1 つの枠が出て、中をドラッグで全部移動、角で拡大縮小、角の少し外で回転（Shift で 15° ずつ）。1 回のドラッグが Ctrl+Z 1 回で戻ります。
@@ -33,7 +33,7 @@ It does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or earlier.
 **Main changes since 0.4.2** (the same operations as on the Mac)
 - **Sync only with `--sync on`:** `--master` / `--follower` alone no longer turn Sync on. **A new show starts as No-Sync** (the saved passphrase stays; the question and the notice say so).
 - **Footage as icons:** two icons above Footage switch between the list and pictures (each movie's first frame). A slider sizes them (double-click resets); sort by name or length. No new pictures are read while playing.
-- **Small pictures in Layers:** each row shows its movie's first frame before the name; the picture button under the list shows or hides them.
+- **Small pictures in Layers:** each row shows its movie's first frame before the name; the picture button under the list shows or hides them, and the slider beside it sizes them.
 - **Screens rows:** each row has a Display ▾ and a full-screen button. The button keeps one colour; its arrows tell the state (outward = not full screen, inward = full screen). The eye at a row's left hides or shows that Screen's window (the heading's eye does all).
 - **Several Screens at once:** pick with Ctrl / Shift click, a box dragged from the empty part under the rows, or Ctrl+A; the right-click menu then hides, makes full screen, moves to a display, duplicates (also to another seat), moves to a seat or deletes them all (one question, one Ctrl+Z). The Display words stay readable on a green row.
 - **Several layers together:** with two or more picked in the preview, one frame goes round them: drag inside to move them all, a corner to scale, just outside a corner to turn (Shift: 15° steps). One drag is one Ctrl+Z.
