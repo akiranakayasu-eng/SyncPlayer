@@ -1,0 +1,49 @@
+# Investigation only (thread "Codex が実機確認と公開を代われる仕組みを作る"): can a hosted runner see a real window?
+name: probe-screen
+on:
+  push:
+    branches: [claude/project-thread-h2fm9n]
+    paths: [".github/workflows/probe-screen.yml"]
+permissions:
+  contents: read
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - name: hardware and display
+        run: |
+          sw_vers; uname -m; sysctl -n hw.ncpu; sysctl -n hw.memsize
+          system_profiler SPDisplaysDataType | head -30
+          id; launchctl managername 2>&1 || true
+      - name: window capture test
+        run: |
+          pip3 install --quiet pillow 2>&1 | tail -1
+          screencapture -x /tmp/before.png; echo "before rc=$?"
+          open -a Calculator; sleep 5
+          screencapture -x /tmp/after.png; echo "after rc=$?"
+          python3 - <<'PY'
+          from PIL import Image, ImageChops
+          a=Image.open('/tmp/before.png').convert('RGB'); b=Image.open('/tmp/after.png').convert('RGB')
+          print('size', a.size, b.size)
+          print('distinct colours before/after', len(set(a.resize((400,250)).getdata())), len(set(b.resize((400,250)).getdata())))
+          d=ImageChops.difference(a,b).getbbox(); print('diff bbox after opening Calculator:', d)
+          PY
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-shots, path: "/tmp/*.png", retention-days: 3 }
+  win:
+    runs-on: windows-latest
+    steps:
+      - name: display and capture
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_VideoController | Select Name,CurrentHorizontalResolution,CurrentVerticalResolution | Format-List
+          [Environment]::UserInteractive
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          function Shot($p){ $b=[Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object Drawing.Bitmap $b.Width,$b.Height; $g=[Drawing.Graphics]::FromImage($bmp); $g.CopyFromScreen($b.Left,$b.Top,0,0,$bmp.Size); $bmp.Save($p); "$p $($b.Width)x$($b.Height)" }
+          Shot "$env:RUNNER_TEMP\before.png"
+          Start-Process notepad; Start-Sleep 5
+          Shot "$env:RUNNER_TEMP\after.png"
+          $a=[IO.File]::ReadAllBytes("$env:RUNNER_TEMP\before.png"); $c=[IO.File]::ReadAllBytes("$env:RUNNER_TEMP\after.png")
+          "bytes before=$($a.Length) after=$($c.Length) identical=$((Compare-Object $a $c -SyncWindow 0 | Measure).Count -eq 0)"
+      - uses: actions/upload-artifact@v4
+        with: { name: win-shots, path: "${{ runner.temp }}/*.png", retention-days: 3 }
