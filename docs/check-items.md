@@ -160,6 +160,7 @@
 | G-1 | 共通データ `docs/design/layout-vectors.json` の全件を Swift と Rust が同じ答えで返す | `LayoutTreeTests`、`layout_vectors.rs` |
 | G-2 | 乱数の操作 600 通り × 60 手（拒否も含む）で、規則（Preview 1 つ・空の Area なし・比率 0.05〜0.95・深さ 32 以内）、保存して読み直すと同じ、タブが増減しない（分割は +1、閉じるは減る）が毎手守られる。`LAYOUT_FUZZ=30000` で長く回せる | `testRandomOperationsKeepEveryRule`（Swift・Rust） |
 | G-3 | 同じ乱数の操作を Swift と Rust が流し、終わりの状態の指紋が `docs/design/layout-fuzz-digest.txt` と一致する（言語どうしのずれを、人が書いていない場合で見つける）。生成器を変えたら指紋を更新する | 同上 |
+| G-4 | 配置の場所の計算: 標準の配置を幅 320〜3840・高さ 240〜2160 で、乱数の木 2000 通りでも、Area と境目が重ならず、すき間なく窓全体を埋める。小さすぎる Area（120 未満）は一覧に出る。共通データ `docs/design/layout-geometry-vectors.json` を Swift と Rust が同じ数で返す | `LayoutGeometryTests`、`layout_geometry.rs` |
 
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
@@ -240,7 +241,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), G-1 to G-3 (the movable-UI layout tree: shared vectors, random-operation property test, Swift/Rust fingerprint), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), G-1 to G-4 (the movable-UI layout tree: shared vectors, random-operation property test, Swift/Rust fingerprint, where the areas and dividers are drawn), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 
