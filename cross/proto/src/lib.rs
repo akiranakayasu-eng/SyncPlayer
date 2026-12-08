@@ -2,6 +2,7 @@
 pub mod clock;
 pub mod message;
 pub mod follower;
+pub mod layout;
 pub mod share;
 pub mod footage;
 pub mod mdns;
