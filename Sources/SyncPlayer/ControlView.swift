@@ -806,6 +806,7 @@ struct Sidebar: View {
     /// Footage as a list or as icons (thumbnails), and the thumbnail size (pt); kept per Mac (Akira 2026-12-07).
     /// A small thumbnail in each Layers row (Akira 2026-12-07); the rows are 32 pt with it, 28 pt without.
     @AppStorage("ui.layers.thumb") private var layerThumbs = true
+    @AppStorage("ui.layers.thumbSize") private var layerThumbSize = LayerThumbs.defaultSize
     @AppStorage("ui.footage.view") private var footageView = "list"
     @AppStorage("ui.footage.thumb") private var footageThumb = FootageGrid.defaultSize
 
@@ -1010,7 +1011,7 @@ struct Sidebar: View {
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
                         if layerThumbs {
-                            FootageThumbSmall(path: model.show.clip(l.clipID)?.path ?? "", playing: model.showPlaying)
+                            FootageThumbSmall(path: model.show.clip(l.clipID)?.path ?? "", playing: model.showPlaying, size: layerThumbSize)
                         }
                         // The layer's own name: double-click to type it (empty = the movie's name).
                         if renamingLayer == l.id {
@@ -1201,7 +1202,7 @@ struct Sidebar: View {
     @State private var clipsEdge: CGFloat?
 
     private var layersHeader: some View {
-        ColumnHeader(numberWidth: nil, gapForEye: true, extraGap: layerThumbs ? LayerThumbs.width + 8 : 0, spacing: 8, sort: .constant(nil), nameKey: .layerName,
+        ColumnHeader(numberWidth: nil, gapForEye: true, extraGap: layerThumbs ? LayerThumbs.width(layerThumbSize) + 8 : 0, spacing: 8, sort: .constant(nil), nameKey: .layerName,
                      help: "", sortable: false, rowEdge: layersEdge)
     }
 
@@ -1229,7 +1230,7 @@ struct Sidebar: View {
                 }
                 // The end of the list: drop here to put a layer at the very back, outside any folder.
                 // A click on the empty part clears the selection (Akira 2026-12-05).
-                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)), rows: model.layerRows.count, row: LayerThumbs.rowHeight(layerThumbs))).contentShape(Rectangle()).listRowSeparator(.hidden)
+                Color.clear.frame(maxWidth: .infinity, minHeight: emptyRowHeight(listHeight: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs, size: layerThumbSize)), rows: model.layerRows.count, row: LayerThumbs.rowHeight(layerThumbs, size: layerThumbSize))).contentShape(Rectangle()).listRowSeparator(.hidden)
                     .onTapGesture { model.deselectLayers() }
                     // Drag from the empty part: a box that picks the rows it touches (⇧ / ⌘ add to the picked ones).
                     .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
@@ -1240,7 +1241,7 @@ struct Sidebar: View {
             .onPreferenceChange(LayerRowFramesKey.self) { model.layerRowFrames = $0 }
             .onPreferenceChange(DurationEdgeKey.self) { if layersEdge != $0 { layersEdge = $0 } }
             .overlay(BandBox(model: model, layers: true))
-            .frame(height: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)))
+            .frame(height: listH(hLayers, model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs, size: layerThumbSize)))
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)   // a scroller narrowed one list only and moved its Duration column (Akira 2026-12-06)
             .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.panel)))
@@ -1261,9 +1262,15 @@ struct Sidebar: View {
                 IconButton("arrow.down", L("選んだレイヤーを奥へ", "Send the selected layer backward")) { model.moveLayer(-1) }
                 Divider().frame(height: 14)
                 IconButton(layerThumbs ? "photo.fill" : "photo", layerThumbs ? L("行のサムネイルを隠す", "Hide the row thumbnails") : L("行にサムネイルを出す", "Show a thumbnail in each row")) { layerThumbs.toggle() }
+                if layerThumbs {
+                    Slider(value: $layerThumbSize, in: LayerThumbs.sizeRange)
+                        .controlSize(.mini).frame(width: 70)
+                        .help(L("サムネイルの大きさ（\(Int(LayerThumbs.sizeRange.lowerBound))〜\(Int(LayerThumbs.sizeRange.upperBound)) pt）。ダブルクリックで元に戻す", "Thumbnail size (\(Int(LayerThumbs.sizeRange.lowerBound))–\(Int(LayerThumbs.sizeRange.upperBound)) pt). Double-click to reset"))
+                        .simultaneousGesture(TapGesture(count: 2).onEnded { layerThumbSize = LayerThumbs.defaultSize })
+                }
             }
 
-            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs)))
+            HeightHandle(height: $hLayers, auto: listHeight(model.layerRows.count, max: 12, row: LayerThumbs.rowHeight(layerThumbs, size: layerThumbSize)))
             // The selected layer's movie, as under Footage (Akira 2026-11-26).
             if let i = model.selectedLayerIndex, model.show.clip(model.editOutputs[i.o].layers[i.l].clipID) != nil {
                 clipDetails(model.editOutputs[i.o].layers[i.l].clipID)

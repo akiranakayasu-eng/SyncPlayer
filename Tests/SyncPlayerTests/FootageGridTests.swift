@@ -91,3 +91,14 @@ final class GridPercentCrashTests: XCTestCase {
         m.gridPercent = 12.5; XCTAssertEqual(d.double(forKey: "previewGridPercent"), 12.5)
     }
 }
+
+final class LayerThumbSizeTests: XCTestCase {
+    func testRangeIsHeldAndRowsGrowWithSize() {
+        XCTAssertEqual(LayerThumbs.clamp(2), 16); XCTAssertEqual(LayerThumbs.clamp(500), 64)
+        XCTAssertEqual(LayerThumbs.width(32), 32 * 16 / 9, accuracy: 1e-9)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 24), 32)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 64), 72)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 16), 28, "never shorter than a plain row")
+        XCTAssertEqual(LayerThumbs.rowHeight(false, size: 64), 28)
+    }
+}
