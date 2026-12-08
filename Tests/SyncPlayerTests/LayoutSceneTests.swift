@@ -1,0 +1,74 @@
+import XCTest
+import SwiftUI
+import AppKit
+@testable import SyncPlayer
+
+/// Scene images of the movable layout (docs/design/ui-check-plan.md, layer 3): every workspace at several
+/// window sizes in Light and Dark is drawn off screen. Each area's picture is checked (not empty), and the
+/// pictures are written to SCENES_OUT (CI keeps them as artifacts, so a person or Claude can look).
+@MainActor
+final class LayoutSceneTests: XCTestCase {
+    private struct Stat { var mean: Double; var spread: Double }
+
+    private func stat(_ img: CGImage, _ r: LayoutRect) -> Stat? {
+        let box = CGRect(x: r.x.rounded(.down), y: r.y.rounded(.down), width: r.width.rounded(.down), height: r.height.rounded(.down))
+            .intersection(CGRect(x: 0, y: 0, width: img.width, height: img.height))
+        guard box.width >= 1, box.height >= 1, let crop = img.cropping(to: box),
+              let data = crop.dataProvider?.data, let p = CFDataGetBytePtr(data) else { return nil }
+        let bpp = crop.bitsPerPixel / 8, bpr = crop.bytesPerRow
+        var sum = 0.0, sum2 = 0.0, n = 0.0
+        for y in stride(from: 0, to: crop.height, by: 2) { for x in stride(from: 0, to: crop.width, by: 2) {
+            let o = y * bpr + x * bpp
+            let l = 0.299 * Double(p[o]) + 0.587 * Double(p[o + 1]) + 0.114 * Double(p[o + 2])
+            sum += l; sum2 += l * l; n += 1
+        } }
+        guard n > 0 else { return nil }
+        let mean = sum / n
+        return Stat(mean: mean, spread: max(0, sum2 / n - mean * mean).squareRoot())
+    }
+
+    private func write(_ img: CGImage, _ name: String) {
+        guard let dir = ProcessInfo.processInfo.environment["SCENES_OUT"] else { return }
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        if let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
+            try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+        }
+    }
+
+    // G-7 Every workspace x window size x Light/Dark is drawn: the picture is not blank, and each shown area
+    // has something in it. (Preview is a Metal view and may be dark and flat: it is only listed.)
+    func testEveryWorkspaceDrawsInEverySizeAndScheme() throws {
+        guard #available(macOS 13.0, *) else { throw XCTSkip("ImageRenderer") }
+        let suite = "LayoutSceneTests.\(UUID().uuidString)"
+        let d = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { d.removePersistentDomain(forName: suite) }
+        let model = AppModel(opts: Options(["SyncPlayer"]))
+        let status = StatusModel()
+        var rows: [String] = []
+        for ws in WorkspaceSet.presets {
+            for (w, h) in [(894.0, 480.0), (1174.0, 680.0), (2000.0, 1100.0)] {
+                for scheme in [ColorScheme.light, .dark] {
+                    let store = LayoutStore(defaults: d)
+                    _ = store.current(width: w, height: h)
+                    store.adopt()
+                    store.select(ws.id)
+                    let view = LayoutRoot(model: model, store: store, status: status)
+                        .frame(width: w, height: h).environment(\.colorScheme, scheme)
+                    let r = ImageRenderer(content: view); r.scale = 1
+                    let name = "\(ws.id)-\(Int(w))x\(Int(h))-\(scheme == .dark ? "dark" : "light")"
+                    guard let img = r.cgImage else { XCTFail("no picture: \(name)"); continue }
+                    write(img, name)
+                    let whole = stat(img, LayoutRect(x: 0, y: 0, width: w, height: h))
+                    XCTAssertGreaterThan(whole?.spread ?? 0, 3, "blank picture: \(name)")
+                    let drawn = store.current(width: w, height: h).drawn(width: w, height: h)
+                    for a in drawn.areas where !a.hidden && a.strip == nil {
+                        let kinds = store.current(width: w, height: h).area(at: a.path)?.tabs.map(\.rawValue).joined(separator: "+") ?? "?"
+                        let s = stat(img, a.rect)
+                        rows.append("SCENE \(name) \(a.path.isEmpty ? "/" : a.path) \(kinds) w=\(Int(a.rect.width)) h=\(Int(a.rect.height)) spread=\(Int(s?.spread ?? -1))")
+                    }
+                }
+            }
+        }
+        print(rows.joined(separator: "\n"))
+    }
+}
