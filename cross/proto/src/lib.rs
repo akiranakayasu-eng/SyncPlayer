@@ -7,6 +7,7 @@ pub mod footage;
 pub mod mdns;
 pub mod sp2;
 pub mod sp2_net;
+pub mod layout;
 mod serve_footage;
 
 pub use clock::ClockSync;

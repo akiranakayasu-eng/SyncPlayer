@@ -153,6 +153,17 @@
 | D-10 | 主な機能の名前（Slice・Seat Map・Mesh・Edge Blend・素材をまとめる）がガイドにある（今は Slice が既知） |
 | D-11 | C-6〜C-9 が参照する Slice の回帰試験が `CutTests.swift` にある |
 
+### G: 動かせる UI の配置（自動、設計は docs/design/ui-check-plan.md）
+
+| # | 確かめること | テスト |
+|---|---|---|
+| G-1 | 共通データ `docs/design/layout-vectors.json`（`tools/layout_oracle.py` が作る）の全件を Swift・Rust・Python の 3 つが同じ答えで返す | `testSharedVectors`、`layout_vectors.rs` |
+| G-2 | 標準の配置は規則を守り、保存して読み直すと同じ | `testStandardIsValidAndRoundTrips` |
+| G-3 | Preview は木に 1 つだけ。2 つめは作れず、Preview のある Area は閉じられない | `testPreviewStaysSingle` |
+| G-4 | 壊れた・古い・未知のデータは標準の配置に戻る（`active` が大きすぎるときだけ丸める） | `testBrokenLoad` |
+| G-5 | 最後のタブを出した Area は消え、親の分割も畳まれる | `testEmptiedAreaCollapses` |
+| G-6 | 乱数の操作 600 通り × 60 手（拒否も含む）で、規則（Preview 1 つ・空の Area なし・比率の範囲・同じ種類は 1 回）・往復・タブの増減・Area が窓を隙間なく埋めることが崩れない。`LAYOUT_FUZZ=30000` で長く回せる | `testRandomOperationsKeepEveryRule`、`tools/layout_oracle.py --check` |
+
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
 U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物のアプリを起動して命令ポートから動かす）が自動で確かめる。CI の `ui-smoke` ジョブでも回る（今は参考情報）。そのほかは次のとおり、Pro で。起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Slice スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
@@ -232,7 +243,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), G-1 to G-6 (the movable-UI layout tree: shared vectors in three implementations, single Preview, fallback on broken data, random-operation property test), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 

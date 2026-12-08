@@ -1,0 +1,6491 @@
+{
+ "cases": [
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "a": {
+         "active": 0,
+         "collapsed": false,
+         "tabs": [
+          "preview"
+         ],
+         "type": "area"
+        },
+        "axis": "h",
+        "b": {
+         "active": 0,
+         "collapsed": false,
+         "tabs": [
+          "slice"
+         ],
+         "type": "area"
+        },
+        "ratio": 0.5,
+        "type": "split"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "split Preview area, new kind slice",
+   "op": {
+    "axis": "h",
+    "kind": "slice",
+    "op": "split",
+    "path": [
+     1,
+     0,
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "split refuses a second preview",
+   "op": {
+    "axis": "v",
+    "kind": "preview",
+    "op": "split",
+    "path": [
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "split refuses a kind already in the tree",
+   "op": {
+    "axis": "v",
+    "kind": "layers",
+    "op": "split",
+    "path": [
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers",
+        "footage"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.95,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "split ratio is clamped",
+   "op": {
+    "axis": "v",
+    "kind": "slice",
+    "op": "split",
+    "path": [
+     0
+    ],
+    "ratio": 2.0
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "split refuses a split node path",
+   "op": {
+    "axis": "v",
+    "kind": "slice",
+    "op": "split",
+    "path": [],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "join siblings",
+   "op": {
+    "keep": [
+     1,
+     0,
+     0
+    ],
+    "op": "join",
+    "remove": [
+     1,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "join refuses non-siblings",
+   "op": {
+    "keep": [
+     0
+    ],
+    "op": "join",
+    "remove": [
+     1,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "join refuses the same area",
+   "op": {
+    "keep": [
+     0
+    ],
+    "op": "join",
+    "remove": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers",
+        "footage"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "swap two areas",
+   "op": {
+    "a": [
+     0
+    ],
+    "b": [
+     1,
+     1
+    ],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "swap refuses the same area",
+   "op": {
+    "a": [
+     0
+    ],
+    "b": [
+     0
+    ],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "footage",
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "moveTab to another area",
+   "op": {
+    "from": [
+     0
+    ],
+    "index": 0,
+    "op": "moveTab",
+    "tab": 1,
+    "to": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 3,
+        "collapsed": false,
+        "tabs": [
+         "seatMap",
+         "audio",
+         "debug",
+         "screens"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "moveTab reorders inside one area",
+   "op": {
+    "from": [
+     1,
+     0,
+     1
+    ],
+    "index": 3,
+    "op": "moveTab",
+    "tab": 0,
+    "to": [
+     1,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview",
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "moveTab empties an area and the tree collapses",
+   "op": {
+    "from": [
+     1,
+     0,
+     0
+    ],
+    "index": 0,
+    "op": "moveTab",
+    "tab": 0,
+    "to": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "moveTab refuses a bad tab index",
+   "op": {
+    "from": [
+     0
+    ],
+    "index": 0,
+    "op": "moveTab",
+    "tab": 9,
+    "to": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.3,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "resize a split",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.3
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "resize clamps low",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.0
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "resize refuses an area path",
+   "op": {
+    "op": "resize",
+    "path": [
+     0
+    ],
+    "ratio": 0.3
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": true,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "setCollapsed",
+   "op": {
+    "collapsed": true,
+    "op": "setCollapsed",
+    "path": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "close an area",
+   "op": {
+    "op": "close",
+    "path": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "close refuses the area with preview",
+   "op": {
+    "op": "close",
+    "path": [
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "preview",
+      "layers"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "close refuses the root",
+   "op": {
+    "op": "close",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "bad path is refused",
+   "op": {
+    "collapsed": true,
+    "op": "setCollapsed",
+    "path": [
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.5,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 0",
+   "op": {
+    "op": "resize",
+    "path": [
+     1,
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.5,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.75,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.5,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.75,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 8",
+   "op": {
+    "collapsed": true,
+    "op": "setCollapsed",
+    "path": [
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 3,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "setup",
+      "preview",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "setup",
+      "guide",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 16",
+   "op": {
+    "from": [],
+    "index": 5,
+    "op": "moveTab",
+    "tab": 2,
+    "to": []
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 3,
+     "collapsed": true,
+     "tabs": [
+      "properties",
+      "setup",
+      "preview",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 3,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "setup",
+      "preview",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 24",
+   "op": {
+    "collapsed": true,
+    "op": "setCollapsed",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 3,
+     "collapsed": true,
+     "tabs": [
+      "setup",
+      "preview",
+      "guide",
+      "properties"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 32",
+   "op": {
+    "op": "resize",
+    "path": [
+     2
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.3305338055024868,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 40",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.3305338055024868
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 48",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers",
+        "footage"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.5,
+      "type": "split"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 56",
+   "op": {
+    "op": "close",
+    "path": [
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 3,
+     "collapsed": true,
+     "tabs": [
+      "layers",
+      "footage",
+      "slice",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 64",
+   "op": {
+    "axis": "v",
+    "kind": "layers",
+    "op": "split",
+    "path": [],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 2,
+     "collapsed": false,
+     "tabs": [
+      "footage",
+      "layers",
+      "preview",
+      "slice"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 2,
+     "collapsed": true,
+     "tabs": [
+      "footage",
+      "layers",
+      "preview",
+      "slice"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 72",
+   "op": {
+    "collapsed": false,
+    "op": "setCollapsed",
+    "path": []
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 80",
+   "op": {
+    "op": "resize",
+    "path": [
+     1
+    ],
+    "ratio": 0.3333333333333333
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.3333333333333333,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 88",
+   "op": {
+    "keep": [
+     1
+    ],
+    "op": "join",
+    "remove": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 2,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 96",
+   "op": {
+    "axis": "v",
+    "kind": "properties",
+    "op": "split",
+    "path": [],
+    "ratio": 0.25
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 2,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 104",
+   "op": {
+    "a": [],
+    "b": [],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "seatMap",
+      "properties",
+      "guide",
+      "setup",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 112",
+   "op": {
+    "op": "close",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 120",
+   "op": {
+    "axis": "h",
+    "kind": "screens",
+    "op": "split",
+    "path": [
+     1,
+     1
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": true,
+      "tabs": [
+       "preview",
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.3333333333333333,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 1,
+       "collapsed": true,
+       "tabs": [
+        "preview",
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 128",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "properties",
+      "setup",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 136",
+   "op": {
+    "keep": [],
+    "op": "join",
+    "remove": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": false,
+     "tabs": [
+      "preview",
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "properties",
+      "setup",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 144",
+   "op": {
+    "op": "resize",
+    "path": [
+     2
+    ],
+    "ratio": 0.581527952015332
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": false,
+     "tabs": [
+      "preview",
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "properties",
+      "setup",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 152",
+   "op": {
+    "op": "resize",
+    "path": [
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ratio": 0.01
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.75,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 160",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "footage",
+        "screens"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "slice"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.5,
+       "type": "split"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "footage",
+        "screens"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "slice"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.5,
+       "type": "split"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 168",
+   "op": {
+    "collapsed": false,
+    "op": "setCollapsed",
+    "path": [
+     1
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": true,
+      "tabs": [
+       "seatMap",
+       "slice",
+       "audio",
+       "debug",
+       "preview",
+       "footage",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "footage",
+        "screens"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 1,
+       "collapsed": true,
+       "tabs": [
+        "seatMap",
+        "slice",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.7,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 176",
+   "op": {
+    "keep": [
+     0,
+     1
+    ],
+    "op": "join",
+    "remove": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "seatMap",
+       "slice",
+       "audio",
+       "debug",
+       "preview",
+       "footage",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "seatMap",
+       "slice",
+       "audio",
+       "debug",
+       "preview",
+       "footage",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 184",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.01
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 1,
+     "collapsed": false,
+     "tabs": [
+      "seatMap",
+      "slice",
+      "audio",
+      "debug",
+      "preview",
+      "footage",
+      "screens"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "guide"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "seatMap",
+       "slice",
+       "audio",
+       "debug",
+       "preview",
+       "footage",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 192",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 200",
+   "op": {
+    "op": "close",
+    "path": [
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 1,
+        "collapsed": true,
+        "tabs": [
+         "preview",
+         "guide"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": true,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.75,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 1,
+        "collapsed": true,
+        "tabs": [
+         "preview",
+         "guide"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": true,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.75,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 208",
+   "op": {
+    "collapsed": true,
+    "op": "setCollapsed",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "preview",
+       "guide"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "setup"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.75,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 1,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 216",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "guide",
+      "properties",
+      "setup"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 224",
+   "op": {
+    "keep": [],
+    "op": "join",
+    "remove": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "guide",
+      "properties",
+      "setup"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 232",
+   "op": {
+    "op": "resize",
+    "path": [
+     1
+    ],
+    "ratio": 0.25
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 240",
+   "op": {
+    "axis": "h",
+    "kind": "debug",
+    "op": "split",
+    "path": [
+     1,
+     0,
+     1
+    ],
+    "ratio": 0.99
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "footage",
+       "properties",
+       "guide",
+       "setup"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": true,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.8971057691502976,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "footage",
+       "properties",
+       "guide",
+       "setup"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": true,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.8971057691502976,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 248",
+   "op": {
+    "collapsed": false,
+    "op": "setCollapsed",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug",
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "footage",
+        "properties",
+        "guide",
+        "setup"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "layers"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "ratio": 0.5,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 256",
+   "op": {
+    "op": "close",
+    "path": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": true,
+     "tabs": [
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 264",
+   "op": {
+    "collapsed": false,
+    "op": "setCollapsed",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 2,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "preview",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "slice"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.25,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 272",
+   "op": {
+    "keep": [
+     1
+    ],
+    "op": "join",
+    "remove": [
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 280",
+   "op": {
+    "axis": "v",
+    "kind": "preview",
+    "op": "split",
+    "path": [
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "seatMap"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "footage"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "seatMap"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.05,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 288",
+   "op": {
+    "op": "close",
+    "path": [
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": false,
+     "tabs": [
+      "seatMap",
+      "preview"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 296",
+   "op": {
+    "op": "close",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "seatMap"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 304",
+   "op": {
+    "keep": [],
+    "op": "join",
+    "remove": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 1,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "seatMap"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 312",
+   "op": {
+    "a": [],
+    "b": [],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 320",
+   "op": {
+    "op": "close",
+    "path": [
+     1,
+     0,
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "footage",
+       "layers"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": true,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "h",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "setup"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.25,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 328",
+   "op": {
+    "keep": [
+     1,
+     1
+    ],
+    "op": "join",
+    "remove": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "footage",
+       "layers"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "properties"
+        ],
+        "type": "area"
+       },
+       "axis": "h",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "setup"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.05,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": true,
+       "tabs": [
+        "preview"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.5,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 336",
+   "op": {
+    "from": [
+     1,
+     1
+    ],
+    "index": 5,
+    "op": "moveTab",
+    "tab": 1,
+    "to": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "preview",
+       "setup",
+       "footage",
+       "layers"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "slice"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.75,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "setup",
+      "footage",
+      "layers"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 344",
+   "op": {
+    "axis": "v",
+    "kind": "slice",
+    "op": "split",
+    "path": [],
+    "ratio": 0.75
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 4,
+     "collapsed": true,
+     "tabs": [
+      "preview",
+      "setup",
+      "slice",
+      "layers",
+      "footage"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 352",
+   "op": {
+    "keep": [],
+    "op": "join",
+    "remove": [
+     0,
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 360",
+   "op": {
+    "op": "resize",
+    "path": [
+     0,
+     1,
+     1
+    ],
+    "ratio": 0.75
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 2,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "preview",
+      "screens",
+      "seatMap",
+      "audio",
+      "debug",
+      "layers",
+      "footage"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 2,
+      "collapsed": false,
+      "tabs": [
+       "properties",
+       "guide",
+       "setup",
+       "preview",
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 368",
+   "op": {
+    "keep": [
+     1
+    ],
+    "op": "join",
+    "remove": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "preview",
+      "screens",
+      "footage",
+      "seatMap",
+      "audio",
+      "debug",
+      "layers"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 376",
+   "op": {
+    "a": [],
+    "b": [],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 3,
+     "collapsed": true,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "audio",
+      "preview",
+      "screens",
+      "footage",
+      "seatMap",
+      "debug",
+      "layers",
+      "slice"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 3,
+      "collapsed": true,
+      "tabs": [
+       "properties",
+       "guide",
+       "setup",
+       "audio",
+       "preview",
+       "screens",
+       "footage",
+       "seatMap",
+       "debug",
+       "layers"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "slice"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.6157518381504984,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 384",
+   "op": {
+    "keep": [
+     0
+    ],
+    "op": "join",
+    "remove": [
+     1
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 3,
+     "collapsed": true,
+     "tabs": [
+      "properties",
+      "guide",
+      "setup",
+      "audio",
+      "preview",
+      "screens",
+      "footage",
+      "seatMap",
+      "debug",
+      "layers",
+      "slice"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 392",
+   "op": {
+    "axis": "h",
+    "kind": "setup",
+    "op": "split",
+    "path": [],
+    "ratio": 0.3333333333333333
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 1,
+        "collapsed": false,
+        "tabs": [
+         "preview",
+         "setup"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 400",
+   "op": {
+    "from": [
+     1,
+     1
+    ],
+    "index": 4,
+    "op": "moveTab",
+    "tab": 1,
+    "to": [
+     1,
+     0,
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "guide"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 2,
+        "collapsed": true,
+        "tabs": [
+         "preview",
+         "setup",
+         "properties"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "layers",
+         "footage"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "screens",
+        "seatMap",
+        "audio",
+        "debug"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.95,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 408",
+   "op": {
+    "a": [
+     1,
+     0,
+     1
+    ],
+    "b": [],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 1,
+       "collapsed": false,
+       "tabs": [
+        "layers",
+        "properties",
+        "footage",
+        "setup"
+       ],
+       "type": "area"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.5,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 3,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "preview",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "properties",
+       "footage",
+       "setup"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "active": 3,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "preview",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 416",
+   "op": {
+    "axis": "h",
+    "kind": "slice",
+    "op": "split",
+    "path": [
+     0
+    ],
+    "ratio": 0.5
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "slice",
+      "layers",
+      "properties",
+      "footage",
+      "setup",
+      "screens",
+      "seatMap",
+      "audio",
+      "preview",
+      "debug"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": true,
+     "tabs": [
+      "slice",
+      "layers",
+      "properties",
+      "footage",
+      "setup",
+      "screens",
+      "seatMap",
+      "audio",
+      "preview",
+      "debug"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 424",
+   "op": {
+    "collapsed": false,
+    "op": "setCollapsed",
+    "path": []
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "slice",
+      "layers",
+      "properties",
+      "footage",
+      "setup",
+      "screens",
+      "seatMap",
+      "audio",
+      "preview",
+      "debug"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "name": "random step 432",
+   "op": {
+    "a": [],
+    "b": [],
+    "op": "swap"
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 440",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.99
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.2890391669405967,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.95,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 448",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.2890391669405967
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 1,
+      "collapsed": false,
+      "tabs": [
+       "preview",
+       "seatMap"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.2890391669405967,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.2890391669405967,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 456",
+   "op": {
+    "from": [
+     1
+    ],
+    "index": 5,
+    "op": "moveTab",
+    "tab": 1,
+    "to": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": null,
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 1,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "seatMap"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "guide"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.5,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 464",
+   "op": {
+    "from": [
+     1
+    ],
+    "index": 3,
+    "op": "moveTab",
+    "tab": 0,
+    "to": [
+     0
+    ]
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 1,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "seatMap"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "guide",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.34176938076128005,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "input": {
+    "root": {
+     "a": {
+      "a": {
+       "active": 1,
+       "collapsed": false,
+       "tabs": [
+        "preview",
+        "seatMap"
+       ],
+       "type": "area"
+      },
+      "axis": "v",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "slice"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.3333333333333333,
+      "type": "split"
+     },
+     "axis": "h",
+     "b": {
+      "active": 0,
+      "collapsed": true,
+      "tabs": [
+       "guide",
+       "screens"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.5,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "name": "random step 472",
+   "op": {
+    "op": "resize",
+    "path": [],
+    "ratio": 0.34176938076128005
+   }
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{{{",
+   "name": "load: not json"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 2, \"root\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 0.2, \"a\": {\"type\": \"area\", \"tabs\": [\"layers\", \"footage\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 0.75, \"a\": {\"type\": \"split\", \"axis\": \"v\", \"ratio\": 0.7, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [\"screens\", \"seatMap\", \"audio\", \"debug\"], \"active\": 0, \"collapsed\": false}}, \"b\": {\"type\": \"area\", \"tabs\": [\"properties\", \"setup\", \"guide\"], \"active\": 0, \"collapsed\": false}}}}",
+   "name": "load: wrong version"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"area\", \"tabs\": [\"preview\", \"nope\"], \"active\": 0, \"collapsed\": false}}",
+   "name": "load: unknown kind"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 1.5, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [\"layers\"], \"active\": 0, \"collapsed\": false}}}",
+   "name": "load: ratio out of range"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 0.5, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [], \"active\": 0, \"collapsed\": false}}}",
+   "name": "load: empty area"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 0.5, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\", \"layers\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [\"layers\"], \"active\": 0, \"collapsed\": false}}}",
+   "name": "load: kind twice"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"area\", \"tabs\": [\"layers\"], \"active\": 0, \"collapsed\": false}}",
+   "name": "load: no preview"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"split\", \"axis\": \"h\", \"ratio\": 0.5, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}}}",
+   "name": "load: two previews"
+  },
+  {
+   "expected": {
+    "root": {
+     "active": 1,
+     "collapsed": false,
+     "tabs": [
+      "preview",
+      "layers"
+     ],
+     "type": "area"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"area\", \"tabs\": [\"preview\", \"layers\"], \"active\": 7, \"collapsed\": false}}",
+   "name": "load: active clamped"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"area\", \"tabs\": [\"preview\", \"layers\"], \"active\": -1, \"collapsed\": false}}",
+   "name": "load: active negative"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 1,
+      "collapsed": true,
+      "tabs": [
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.4,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1, \"root\": {\"type\": \"split\", \"axis\": \"v\", \"ratio\": 0.4, \"a\": {\"type\": \"area\", \"tabs\": [\"preview\"], \"active\": 0, \"collapsed\": false}, \"b\": {\"type\": \"area\", \"tabs\": [\"audio\", \"debug\"], \"active\": 1, \"collapsed\": true}}}",
+   "name": "load: valid custom"
+  },
+  {
+   "expected": {
+    "root": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "layers",
+       "footage"
+      ],
+      "type": "area"
+     },
+     "axis": "h",
+     "b": {
+      "a": {
+       "a": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "preview"
+        ],
+        "type": "area"
+       },
+       "axis": "v",
+       "b": {
+        "active": 0,
+        "collapsed": false,
+        "tabs": [
+         "screens",
+         "seatMap",
+         "audio",
+         "debug"
+        ],
+        "type": "area"
+       },
+       "ratio": 0.7,
+       "type": "split"
+      },
+      "axis": "h",
+      "b": {
+       "active": 0,
+       "collapsed": false,
+       "tabs": [
+        "properties",
+        "setup",
+        "guide"
+       ],
+       "type": "area"
+      },
+      "ratio": 0.75,
+      "type": "split"
+     },
+     "ratio": 0.2,
+     "type": "split"
+    },
+    "version": 1
+   },
+   "load": "{\"version\": 1}",
+   "name": "load: missing root"
+  }
+ ],
+ "default": {
+  "root": {
+   "a": {
+    "active": 0,
+    "collapsed": false,
+    "tabs": [
+     "layers",
+     "footage"
+    ],
+    "type": "area"
+   },
+   "axis": "h",
+   "b": {
+    "a": {
+     "a": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "preview"
+      ],
+      "type": "area"
+     },
+     "axis": "v",
+     "b": {
+      "active": 0,
+      "collapsed": false,
+      "tabs": [
+       "screens",
+       "seatMap",
+       "audio",
+       "debug"
+      ],
+      "type": "area"
+     },
+     "ratio": 0.7,
+     "type": "split"
+    },
+    "axis": "h",
+    "b": {
+     "active": 0,
+     "collapsed": false,
+     "tabs": [
+      "properties",
+      "setup",
+      "guide"
+     ],
+     "type": "area"
+    },
+    "ratio": 0.75,
+    "type": "split"
+   },
+   "ratio": 0.2,
+   "type": "split"
+  },
+  "version": 1
+ },
+ "note": "Generated by tools/layout_oracle.py --write. Swift and Rust replay every case; do not edit by hand."
+}

@@ -74,6 +74,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/check-docs.py
+      - run: python3 tools/layout_oracle.py --check
       - run: sh ios/check-shared.sh
       - run: sudo apt-get install -y ffmpeg
       - run: python3 -m unittest tools/test_make_sync_test.py tools/test_hap_ffmpeg.py
