@@ -127,6 +127,8 @@ final class AppModel: ObservableObject {
     var control: NSWindow?
     var preview: PictureView?
     var previewBox: AspectBox?
+    /// Where the panels of the control window are (kept per Mac).
+    let layoutStore = LayoutStore()
     /// The preview's zoom (nil = fit), shown and chosen under the preview.
     @Published var previewZoom: Double?
     func setPreviewZoom(_ z: Double?) { previewBox?.setZoom(z) }
@@ -570,6 +572,7 @@ final class AppModel: ObservableObject {
         if let n = opts.selectClip, n >= 1 {
             // Footage tab with that clip picked (its preview under the list), for tests run without the screen.
             UserDefaults.standard.set(1, forKey: "ui.leftTab")
+            layoutStore.activate(.footage)
             if n <= show.clips.count { selectedClip = show.clips[n - 1].id }
         }
         if let q = opts.quitAfter {
@@ -632,6 +635,10 @@ final class AppModel: ObservableObject {
         let st = MenuAction.item(L("詳しい状態を隠す／出す", "Hide / Show Status Panel"), key: "y") { AppModel.toggleUI("ui.hideStatus") }
         st.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(st)
+        view.addItem(MenuAction.item(L("配置を初期に戻す", "Reset Layout"), key: "") { [weak self] in
+            for k in ["ui.hideLeft", "ui.hideRight", "ui.hideStatus"] { UserDefaults.standard.set(false, forKey: k) }
+            self?.layoutStore.reset()
+        })
         view.addItem(.separator())
         let map = MenuAction.item("Seat Map", key: "m") { [weak self] in self?.showSeatMapWindow() }
         map.keyEquivalentModifierMask = [.command, .shift]
