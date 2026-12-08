@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new() };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2673,6 +2673,8 @@ fn the_top_bar_cuts_no_words() {
     let mut u = Ui2::new();
     let long = "Playing in sync with the master — 3 machines, error 0.4 ms, loop 2 of 12, all screens full screen";
     u.view.headline = long.into();
+    // wide enough for the long words next to the six workspace icons
+    u.width = 1700.0;
     u.time_passes();
     assert!(u.uncut(long), "room enough: the whole words");
     u.width = 760.0;
@@ -3266,4 +3268,81 @@ fn corners_divide_the_menu_changes_the_kind_and_ctrl_enter_fills_the_window() {
     u.drag(footage, egui::pos2(bottom.left() + 10.0, bottom.center().y));
     let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
     assert_eq!(l.area("baba").map(|a| a.tabs.clone()), Some(vec![PanelKind::Footage]), "{}", u.prefs.layout);
+}
+
+/// 回帰項目 152 (Mac stage 4, Workspaces.swift): six workspaces in the top bar and View ▸ Workspace; each keeps its
+/// own layout and hidden columns; Show is locked (dividers and corners do nothing there); new ones are named in a box.
+#[test]
+fn workspaces_switch_keep_their_columns_and_show_is_locked() {
+    use crate::menu::{self, Cmd, Item, WsCmd};
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(u.prefs.workspaces.is_empty(), "nothing kept until something changes");
+    let m = menu::shown();
+    for name in ["Import", "Edit", "Slice", "Adjust", "Seats", "Show", "Lock Layout", "Save Current Layout as New Workspace…"] {
+        assert!(matches!(menu::find(&m, name), Some(Item::Cmd { .. })), "{name}");
+    }
+    assert!(matches!(menu::find(&m, "Edit"), Some(Item::Cmd { checked: true, key: "Ctrl+2", .. })));
+    // Ctrl+3 (as the key sends it): Slice, its Slice panel at the right with Properties
+    menu::choose(Cmd::Workspace(WsCmd::Index(2)));
+    u.time_passes();
+    u.time_passes();
+    let s = workspace_set(&u.prefs).expect("kept once switched");
+    assert_eq!(s.current(), "slice");
+    assert_eq!(s.shown().layout.area("bb").map(|a| a.tabs.clone()), Some(vec![PanelKind::Slice, PanelKind::Properties]));
+    assert!(!u.find_all("Select one layer with footage at the left to edit its Slice here").is_empty() || u.edit.one_layer(&u.view).is_some());
+    // the left column hidden here stays hidden here only
+    u.prefs.hide_left = true;
+    menu::choose(Cmd::Workspace(WsCmd::Step(-1)));
+    u.time_passes();
+    assert_eq!(workspace_set(&u.prefs).unwrap().current(), "edit");
+    assert!(!u.prefs.hide_left, "Edit's own columns");
+    menu::choose(Cmd::Workspace(WsCmd::Select("slice".into())));
+    u.time_passes();
+    assert!(u.prefs.hide_left, "Slice's hidden column again");
+    u.prefs.hide_left = false;
+    // the Show icon in the top bar (projector screen): locked, so a divider drag changes nothing
+    let show = u.find(I_SHOW_WS);
+    u.click(show);
+    u.time_passes();
+    let s = workspace_set(&u.prefs).unwrap();
+    assert_eq!(s.current(), "show");
+    assert!(s.shown().locked);
+    let before = u.prefs.workspaces.clone();
+    let preview = u.edit.area_rects.iter().find(|(p, _)| p == "a").map(|(_, r)| *r).expect("the preview area");
+    let at = egui::pos2(preview.right() + 2.0, preview.center().y);
+    u.drag(at, at + egui::vec2(-80.0, 0.0));
+    assert_eq!(u.prefs.workspaces, before, "a locked workspace keeps its layout");
+    // unlocked from the menu: the same drag moves the divider
+    menu::choose(Cmd::Workspace(WsCmd::Lock));
+    u.time_passes();
+    u.drag(at, at + egui::vec2(-80.0, 0.0));
+    let after = workspace_set(&u.prefs).unwrap();
+    assert!(!after.shown().locked);
+    assert_ne!(after.shown().layout, ws::presets()[5].layout, "moved once unlocked");
+    // Save Current Layout as New Workspace…: a box asks the name
+    menu::choose(Cmd::Workspace(WsCmd::Add));
+    u.time_passes();
+    assert!(matches!(u.edit.ws_dialog, Some(WsDialog::Add(_))));
+    u.type_and_enter("Mine");
+    u.time_passes();
+    assert!(u.edit.ws_dialog.is_none());
+    let s = workspace_set(&u.prefs).unwrap();
+    assert_eq!((s.list().len(), ws::title(s.shown(), false)), (7, "Mine".to_string()));
+    // Reset All… asks, then the six again
+    menu::choose(Cmd::Workspace(WsCmd::ResetAll));
+    // a new box is laid out unseen in its first frame and placed in the next
+    u.time_passes();
+    u.time_passes();
+    assert!(matches!(u.edit.ws_dialog, Some(WsDialog::ResetAll)));
+    let ask = u.find("Reset all workspaces? The ones you added are removed.");
+    let reset = u.find_all("Reset").into_iter().filter(|r| r.y > ask.y && r.y < ask.y + 60.0 && (r.x - ask.x).abs() < 200.0).min_by(|a, b| a.y.total_cmp(&b.y)).expect("the box's Reset button");
+    u.click(reset);
+    u.time_passes();
+    let s = workspace_set(&u.prefs).unwrap();
+    assert_eq!((s.list().len(), s.current()), (6, "edit"));
+    // Export hands the JSON on (the file dialog is control.rs's)
+    menu::choose(Cmd::Workspace(WsCmd::Export));
+    u.frame(vec![]);
+    assert!(u.take().iter().any(|a| matches!(a, Action::ExportWorkspaces(j) if j.contains("\"current\":\"edit\""))));
 }

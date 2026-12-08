@@ -3,6 +3,7 @@ pub mod clock;
 pub mod message;
 pub mod follower;
 pub mod layout;
+pub mod workspaces;
 pub mod layout_geometry;
 pub mod share;
 pub mod footage;

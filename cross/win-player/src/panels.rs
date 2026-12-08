@@ -14,6 +14,7 @@ use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
 use syncplayer_proto::layout::{Layout, PanelKind};
+use syncplayer_proto::workspaces::{self as ws, HiddenColumns, WorkspaceSet};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
@@ -201,6 +202,9 @@ pub enum Action {
     SavePassphrase(String),
     SetOpenAtLogin(bool),
     SetHideControl(bool),
+    /// View ▸ Workspace ▸ Export: this JSON to a file the user picks; Import: a file's workspaces added.
+    ExportWorkspaces(String),
+    ImportWorkspaces,
     ShowInfo(bool),
     ShowIdent(bool),
     ShowLabels(bool),
@@ -357,6 +361,8 @@ pub struct Prefs {
     /// This PC's layout of the window as JSON (Mac and Windows share the form, docs/design/layout-schema.md);
     /// empty until it is first changed: today's window is drawn from the widths and tabs above.
     pub layout: String,
+    /// This PC's workspaces (proto::workspaces JSON, the Mac's "ui.workspaces"); empty until the layout is first changed.
+    pub workspaces: String,
     pub status_height: u16,
     /// What the Guide has ticked (guide.rs Done).
     pub learned: u16,
@@ -538,6 +544,10 @@ pub struct Edit {
     corner_act: Option<crate::layout_draw::CornerAction>,
     /// One area filling the window for a while (Ctrl+Enter); not kept.
     pub(crate) maximized: Option<String>,
+    /// The size the layout was last drawn in (what a new set of workspaces and Reset are made for).
+    layout_size: (f64, f64),
+    /// A question about the workspaces being asked (Add / Rename / Delete / Reset All).
+    pub(crate) ws_dialog: Option<WsDialog>,
     pub delete_wanted: bool,
     /// Ctrl+A was typed in the control window.
     pub select_all_wanted: bool,
@@ -693,6 +703,15 @@ const I_CARET_DOWN: &str = "\u{e136}";
 const I_CHECK: &str = "\u{e182}";
 const I_CARET_RIGHT: &str = "\u{e13a}";
 const I_FILM: &str = "\u{e792}";
+// the workspaces' icons (Phosphor download-simple, sliders-horizontal, map-trifold, squares-four)
+const I_DOWNLOAD: &str = "\u{e20c}";
+const I_SLIDERS: &str = "\u{e434}";
+const I_MAP: &str = "\u{e31a}";
+const I_SQUARES: &str = "\u{e464}";
+// Slice and Show get their own marks here (selection-foreground, projector-screen): the scissors are the Slice
+// mark of a layer and ▶ is the play button, both near by
+const I_SLICE_WS: &str = "\u{eaf6}";
+const I_SHOW_WS: &str = "\u{e658}";
 const I_MONITOR: &str = "\u{e32e}";
 const I_SIDEBAR: &str = "\u{ec24}";
 const I_RIGHT_HALF: &str = "\u{e462}";
@@ -751,6 +770,7 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
     // Under the top bar: the layout tree (Mac stage 2, docs/design/ui-layout-design-v0.md 3): areas with tabs,
     // dividers between them, kept per PC.
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| layout_area(ui, v, p, &t, e, out));
+    workspace_dialog(ui, p, e);
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
     if std::mem::take(&mut e.cuts.next_background) { p.preview_bg = (p.preview_bg + 1) % 3; }
@@ -1769,6 +1789,7 @@ fn run_menu(ui: &mut Ui, c: crate::menu::Cmd, first: bool, v: &View, p: &mut Pre
             for o in v.outputs.iter().filter(|o| o.display as u64 != d) { out.push(Action::Edit(Change::ScreenDisplay { screen: o.id.clone(), display: d })); }
             out.push(Action::Notify(words));
         }
+        Cmd::Workspace(w) => if first { workspace_cmd(p, e, out, w) },
         Cmd::Nothing => {}
     }
 }
@@ -1783,6 +1804,9 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_SAVE, 16.0))).on_hover_text(l(p, "ショーとして保存（Ctrl+S）。変えた所は、開いているファイルにも自動で書き込まれる", "Save Show As (Ctrl+S). Changes are also written to the open file by themselves")).clicked() { out.push(Action::SaveAs); }
             if ui.add_enabled(!v.busy, egui::Button::new(icon(I_PACKAGE, 16.0))).on_hover_text(l(p, "素材をまとめる（Ctrl+Shift+E）: ショーと映像・マスクを 1 つのフォルダか zip に写す。ほかの機器へ運ぶとき", "Collect Files (Ctrl+Shift+E): copy the show, clips and masks into one folder or zip, to carry to other machines")).clicked() { out.push(Action::Collect); }
             clear_show_button(ui, v, p, e, out);
+        ui.separator();
+        // the workspaces (Mac WorkspaceTabs, docs/design/ui-layout-design-v0.md 2.4)
+        ui.scope(|ui| workspace_tabs(ui, p, e, out));
         ui.separator();
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
@@ -3748,19 +3772,194 @@ fn migrated(p: &Prefs, w: f64, h: f64) -> Layout {
     l
 }
 
-/// The layout now: the one being dragged, this PC's kept one, or today's window.
+/// The layout now: the one being dragged, the shown workspace's, this PC's kept one (from before the workspaces),
+/// or today's window.
 fn current_layout(p: &Prefs, e: &Edit, w: f64, h: f64) -> Layout {
     if let Some(l) = &e.layout_live { return l.clone(); }
+    if let Some(s) = workspace_set(p) { return s.shown().layout.clone(); }
+    kept_or_migrated(p, w, h)
+}
+
+/// The one layout kept before there were workspaces, or today's window.
+fn kept_or_migrated(p: &Prefs, w: f64, h: f64) -> Layout {
     if !p.layout.is_empty() {
         if let Ok(v) = serde_json::from_str::<serde_json::Value>(&p.layout) { if let Some(l) = Layout::parse(&v) { return l; } }
     }
     migrated(p, w, h)
 }
 
-/// A changed layout becomes this PC's.
-fn keep_layout(p: &mut Prefs, l: &Layout) {
-    let json = l.to_json();
-    if json != p.layout { p.layout = json; }
+/// This PC's workspaces (None until the layout or a workspace is first changed: then the six first ones are drawn,
+/// Edit being the window as it is).
+pub(crate) fn workspace_set(p: &Prefs) -> Option<WorkspaceSet> {
+    if p.workspaces.is_empty() { None } else { WorkspaceSet::parse(&p.workspaces) }
+}
+
+/// The set, made on first use with Edit as the window is (the Mac's `adopt`).
+fn adopted(p: &Prefs, size: (f64, f64)) -> WorkspaceSet {
+    workspace_set(p).unwrap_or_else(|| WorkspaceSet::new(kept_or_migrated(p, size.0, size.1)))
+}
+
+/// The set is kept; the shown layout also as the one layout (what an earlier version reads).
+fn keep_set(p: &mut Prefs, s: &WorkspaceSet) {
+    let json = s.to_json();
+    if json != p.workspaces { p.workspaces = json; }
+    let one = s.shown().layout.to_json();
+    if one != p.layout { p.layout = one; }
+}
+
+/// A changed layout becomes the shown workspace's.
+fn keep_layout(p: &mut Prefs, l: &Layout, size: (f64, f64)) {
+    let mut s = adopted(p, size);
+    s.set_layout(l.clone());
+    keep_set(p, &s);
+}
+
+/// The size the layout was last drawn in (before the first frame: a usual window).
+fn layout_size(e: &Edit) -> (f64, f64) { if e.layout_size.0 > 0.0 { e.layout_size } else { (1280.0, 760.0) } }
+
+fn hiding(p: &Prefs) -> HiddenColumns { HiddenColumns { left: p.hide_left, right: p.hide_right, status: p.hide_status } }
+fn hide(p: &mut Prefs, h: HiddenColumns) { (p.hide_left, p.hide_right, p.hide_status) = (h.left, h.right, h.status); }
+
+/// The window's plain layout for this size (what Reset gives an added workspace, and Edit).
+fn plain(size: (f64, f64)) -> Layout {
+    crate::layout_draw::fitted(size.0, size.1, 250.0, RIGHT_START as f64, 170.0, crate::layout_draw::Spec::default())
+}
+
+/// The workspaces' symbol names (the Mac's SF Symbols, kept in the JSON) as this app's icons.
+fn workspace_icon(name: &str) -> &'static str {
+    match name {
+        "square.and.arrow.down" => I_DOWNLOAD,
+        "film" => I_FILM,
+        "scissors" => I_SLICE_WS,
+        "slider.horizontal.3" => I_SLIDERS,
+        "map" => I_MAP,
+        "play.fill" => I_SHOW_WS,
+        _ => I_SQUARES,
+    }
+}
+
+/// A workspace command from the menu, the top bar or a key (Mac LayoutStore + WorkspaceDialogs).
+fn workspace_cmd(p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>, c: crate::menu::WsCmd) {
+    use crate::menu::WsCmd;
+    let size = layout_size(e);
+    let mut s = adopted(p, size);
+    let before = s.current().to_string();
+    let now = hiding(p);
+    let mut switches: Option<HiddenColumns> = None;
+    match c {
+        WsCmd::Select(id) => switches = s.select(&id, now),
+        WsCmd::Index(i) => if let Some(id) = s.list().get(i).map(|w| w.id.clone()) { switches = s.select(&id, now) },
+        WsCmd::Step(by) => { let id = s.neighbour(by); switches = s.select(&id, now); }
+        WsCmd::Add => { e.ws_dialog = Some(WsDialog::Add(String::new())); return; }
+        WsCmd::Rename => { e.ws_dialog = Some(WsDialog::Rename(ws::title(s.shown(), p.japanese))); return; }
+        WsCmd::Delete => { if s.list().len() > 1 { e.ws_dialog = Some(WsDialog::Delete); } return; }
+        WsCmd::ResetAll => { e.ws_dialog = Some(WsDialog::ResetAll); return; }
+        WsCmd::Duplicate => s.duplicate(now, p.japanese),
+        WsCmd::Lock => { let on = !s.shown().locked; s.set_locked(on); }
+        WsCmd::Reset => { e.maximized = None; s.reset(&plain(size)); switches = Some(HiddenColumns::default()); }
+        WsCmd::Export => { out.push(Action::ExportWorkspaces(s.to_json())); return; }
+        WsCmd::Import => { out.push(Action::ImportWorkspaces); return; }
+    }
+    if s.current() != before { (e.maximized, e.corner_act, e.corner_drag, e.tab_drag) = (None, None, None, None); }
+    keep_set(p, &s);
+    if let Some(h) = switches { hide(p, h); }
+}
+
+/// An exported file's workspaces added to this PC's (control.rs, after the file dialog). How many came in.
+pub fn take_workspaces(p: &mut Prefs, text: &str) -> usize {
+    let mut s = adopted(p, (1280.0, 760.0));
+    let n = s.take(text);
+    keep_set(p, &s);
+    n
+}
+
+/// The questions asked about workspaces (Mac WorkspaceDialogs), as a box over the window.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WsDialog { Add(String), Rename(String), Delete, ResetAll }
+
+fn workspace_dialog(ui: &mut Ui, p: &mut Prefs, e: &mut Edit) {
+    let Some(mut d) = e.ws_dialog.clone() else { return };
+    let size = layout_size(e);
+    let shown = adopted(p, size);
+    let title_now = ws::title(shown.shown(), p.japanese);
+    let mut done: Option<bool> = None;
+    egui::Modal::new(egui::Id::new("workspace question")).show(ui.ctx(), |ui| {
+        ui.set_width(340.0);
+        match &mut d {
+            WsDialog::Add(name) | WsDialog::Rename(name) => {
+                let adding = matches!(e.ws_dialog, Some(WsDialog::Add(_)));
+                ui.label(RichText::new(if adding { l(p, "いまの配置を新しいワークスペースとして保存", "Save the current layout as a new workspace") } else { l(p, "ワークスペースの名前", "Workspace name") }).strong());
+                let r = ui.add(egui::TextEdit::singleline(name).desired_width(f32::INFINITY));
+                if !r.has_focus() && !r.lost_focus() { r.request_focus(); }
+                if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) { done = Some(true); }
+            }
+            WsDialog::Delete => { ui.label(RichText::new(if p.japanese { format!("ワークスペース「{title_now}」を削除しますか？") } else { format!("Delete the workspace \u{201c}{title_now}\u{201d}?") }).strong()); }
+            WsDialog::ResetAll => { ui.label(RichText::new(l(p, "ワークスペースをすべて初期に戻しますか？追加したものは消えます。", "Reset all workspaces? The ones you added are removed.")).strong()); }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            let ok = match d { WsDialog::Delete => l(p, "削除", "Delete"), WsDialog::ResetAll => l(p, "初期に戻す", "Reset"), _ => "OK" };
+            if ui.button(ok).clicked() { done = Some(true); }
+            if ui.button(l(p, "キャンセル", "Cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) { done = Some(false); }
+        });
+    });
+    match done {
+        None => e.ws_dialog = Some(d),
+        Some(false) => e.ws_dialog = None,
+        Some(true) => {
+            e.ws_dialog = None;
+            let mut s = shown;
+            let now = hiding(p);
+            match d {
+                WsDialog::Add(name) => s.add(&name, now),
+                WsDialog::Rename(name) => s.rename(&name),
+                WsDialog::Delete => { if let Some(h) = s.remove() { hide(p, h); } e.maximized = None; }
+                WsDialog::ResetAll => { e.maximized = None; s = WorkspaceSet::new(plain(size)); hide(p, HiddenColumns::default()); }
+            }
+            keep_set(p, &s);
+        }
+    }
+}
+
+/// The workspaces as icons in the top bar (Mac WorkspaceTabs): the shown one highlighted, the names in the
+/// tooltips, the right-click menu acting on the one pressed.
+fn workspace_tabs(ui: &mut Ui, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+    use crate::menu::WsCmd;
+    let (list, current) = match workspace_set(p) {
+        Some(s) => (s.list().to_vec(), s.current().to_string()),
+        None => (ws::presets(), "edit".to_string()),
+    };
+    let mut chosen: Vec<WsCmd> = vec![];
+    ui.spacing_mut().item_spacing.x = 2.0;
+    // a narrow window: one menu with the shown one's icon (the Mac's ViewThatFits)
+    if ui.available_width() < 26.0 * list.len() as f32 + 600.0 {
+        let now = list.iter().find(|w| w.id == current).map(|w| workspace_icon(&w.icon)).unwrap_or(I_SQUARES);
+        ui.menu_button(icon(now, 15.0), |ui| {
+            for w in &list {
+                if ui.add(egui::Button::selectable(w.id == current, ws::title(w, p.japanese))).clicked() {
+                    if w.id != current { chosen.push(WsCmd::Select(w.id.clone())); }
+                    ui.close();
+                }
+            }
+        }).response.on_hover_text(l(p, "ワークスペースを選ぶ", "Choose a workspace"));
+        for c in chosen { workspace_cmd(p, e, out, c); }
+        return;
+    }
+    for (i, w) in list.iter().enumerate() {
+        let name = ws::title(w, p.japanese);
+        let tip = format!("{name}{}{}", if i < 6 { format!("（Ctrl+{}）", i + 1) } else { String::new() }, if w.locked { l(p, "・ロック中", " (locked)") } else { "" });
+        let r = ui.add(egui::Button::selectable(w.id == current, icon(workspace_icon(&w.icon), 15.0))).on_hover_text(tip);
+        if r.clicked() && w.id != current { chosen.push(WsCmd::Select(w.id.clone())); }
+        r.context_menu(|ui| {
+            for (words, c) in [(l(p, "名前を変える…", "Rename…"), WsCmd::Rename), (l(p, "複製", "Duplicate"), WsCmd::Duplicate), (l(p, "削除…", "Delete…"), WsCmd::Delete)] {
+                if ui.add_enabled(c != WsCmd::Delete || list.len() > 1, egui::Button::new(words)).clicked() { chosen.extend([WsCmd::Select(w.id.clone()), c]); ui.close(); }
+            }
+            ui.separator();
+            if ui.button(l(p, "この配置を既定に戻す", "Reset This Layout")).clicked() { chosen.extend([WsCmd::Select(w.id.clone()), WsCmd::Reset]); ui.close(); }
+            if ui.button(l(p, "ロックの切り替え", "Lock / Unlock")).clicked() { chosen.extend([WsCmd::Select(w.id.clone()), WsCmd::Lock]); ui.close(); }
+        });
+    }
+    for c in chosen { workspace_cmd(p, e, out, c); }
 }
 
 fn kind_title(kind: PanelKind, v: &View) -> String {
@@ -3776,14 +3975,21 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
     use crate::layout_draw::{self as ld, Edge, Spec};
     let whole = ui.max_rect();
     let spec = Spec { handle_h: 4.0, handle_v: 4.0, strip: 24.0 };
-    let mut lay = current_layout(p, e, whole.width() as f64, whole.height() as f64);
+    let size = (whole.width() as f64, whole.height() as f64);
+    e.layout_size = size;
+    let mut lay = current_layout(p, e, size.0, size.1);
+    // a locked workspace (Show at the start) takes only another tab shown and a strip opened (Mac LayoutStore.change)
+    let locked = workspace_set(p).is_some_and(|s| s.shown().locked);
     // a tab chosen elsewhere (a key, a menu, a button) shows its panel where it is, and opens its edge
     let now = (p.left_tab, p.right_tab, p.bottom_tab);
     if let Some(seen) = e.seen_tabs {
         for (changed, kind) in [(now.0 != seen.0, LEFT_KINDS.get(now.0 as usize)), (now.1 != seen.1, RIGHT_KINDS.get(now.1 as usize)), (now.2 != seen.2, BOTTOM_KINDS.get(now.2 as usize))] {
             let (true, Some(kind)) = (changed, kind) else { continue };
             if let Some(next) = ld::show_kind(&lay, *kind) {
-                if next != lay { lay = next; if e.layout_live.is_none() && !p.layout.is_empty() { keep_layout(p, &lay); } }
+                if next != lay && !(locked && !ws::moves_nothing(&lay, &next)) {
+                    lay = next;
+                    if e.layout_live.is_none() && (!p.layout.is_empty() || !p.workspaces.is_empty()) { keep_layout(p, &lay, size); }
+                }
             }
             if let Some((path, _)) = lay.find(*kind) {
                 if ld::areas_on(&lay, Edge::Left).contains(&path) { p.hide_left = false; }
@@ -3846,13 +4052,13 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
                     PanelKind::SeatMap => bottom(ui, v, p, t, e, out, 1),
                     PanelKind::Debug => bottom(ui, v, p, t, e, out, 2),
                     PanelKind::Audio => bottom(ui, v, p, t, e, out, 3),
-                    PanelKind::Slice => { ui.label(RichText::new(l(p, "Slice は Properties の中で編集します", "Slices are edited in Properties")).color(weak(ui))); }
+                    PanelKind::Slice => slice_panel(ui, v, p, t, e, out),
                 }
             });
     }
     // the corners of each area: drag inward = divide, into the other half of its split = join, Ctrl+drag = swap
     let to_ld = |p: egui::Pos2| ((p.x - whole.min.x) as f64, (p.y - whole.min.y) as f64);
-    if e.maximized.is_none() {
+    if e.maximized.is_none() && !locked {
         for a in d.areas.iter().filter(|a| !a.hidden && a.strip.is_none()) {
             let rect = at(&a.rect);
             for (k, c) in ld::Corner::ALL.iter().enumerate() {
@@ -3901,7 +4107,7 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
         }
     }
     // the dividers: drag to change the two areas beside one (the others keep their size)
-    for h in d.handles.iter().filter(|h| h.draggable) {
+    for h in d.handles.iter().filter(|h| h.draggable && !locked) {
         let rect = at(&h.rect).expand(3.0);
         let r = ui.interact(rect, ui.id().with(("divider", &h.path)), egui::Sense::drag());
         let along = |pos: egui::Pos2| if h.axis == syncplayer_proto::layout::Axis::H { pos.x } else { pos.y };
@@ -3919,12 +4125,18 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
         if r.hovered() || r.dragged() { ui.painter().rect_filled(at(&h.rect), 0.0, DROP_LINE.gamma_multiply(0.6)); }
     }
     if e.layout_drag.is_some() && !ui.input(|i| i.pointer.primary_down()) {
-        if let Some(l) = e.layout_live.take() { keep_layout(p, &l); lay = l; }
+        if let Some(l) = e.layout_live.take() { keep_layout(p, &l, size); lay = l; }
         e.layout_drag = None;
     }
     if let Some(n) = next {
-        keep_layout(p, &n);
-        lay = n;
+        if locked && !ws::moves_nothing(&lay, &n) {
+            if ui.ctx().current_pass_index() == 0 {
+                out.push(Action::Notice(l(p, "このワークスペースはロック中です（表示 ▸ ワークスペース ▸ 配置をロック で外せます）", "This workspace is locked (View ▸ Workspace ▸ Lock Layout unlocks it)").into()));
+            }
+        } else {
+            keep_layout(p, &n, size);
+            lay = n;
+        }
     }
     // the old tab numbers follow what is shown (keys, menus and the map's data read them)
     let hidden_now = hidden;
@@ -4173,6 +4385,21 @@ fn mesh_fit_blocker(p: &Prefs, v: &View, layer: &LayerView) -> Option<&'static s
 }
 
 fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（映像の一部分）を出しています", "This layer shows a Slice (a part of the movie)") }
+
+/// The Slice panel (Mac SlicePanel): the chosen layer's Slice editor alone, as in Properties.
+fn slice_panel(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    let p = &*p;
+    egui::ScrollArea::vertical().id_salt("slice panel").auto_shrink(false).show(ui, |ui| {
+        let layer = e.one_layer(v);
+        match layer.and_then(|layer| v.clips.iter().find(|c| c.id == layer.clip_id).map(|c| (layer, c))) {
+            Some((layer, c)) => {
+                let still = v.cut_still.as_ref().filter(|(of, _)| *of == c.id).map(|(_, tex)| *tex);
+                cuts::section(ui, v, p, t, e, out, c, layer, still);
+            }
+            None => { ui.add(egui::Label::new(RichText::new(l(p, "左の Layers で映像のあるレイヤーを 1 つ選ぶと、ここでその Slice を編集できます", "Select one layer with footage at the left to edit its Slice here")).color(weak(ui))).wrap()); }
+        }
+    });
+}
 
 /// Properties (ControlView.swift :2335, Mac #307): two tabs, what belongs to the selected Layer and what
 /// belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.

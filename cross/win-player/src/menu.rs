@@ -20,8 +20,29 @@ pub enum Cmd {
     SelectScreen(String),
     /// every Screen to this display, then the words to show
     Gather(u64, String),
+    /// View ▸ Workspace, the top bar's workspace icons and their keys (Mac WorkspaceViews.swift)
+    Workspace(WsCmd),
     /// already so (a checked item chosen again)
     Nothing,
+}
+
+/// What is done to the workspaces (panels.rs `workspace_cmd`). The ones with … ask first.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WsCmd {
+    Select(String),
+    /// Ctrl+1 … Ctrl+6
+    Index(usize),
+    /// Ctrl+PageUp / Ctrl+PageDown
+    Step(i64),
+    Add,
+    Rename,
+    Duplicate,
+    Delete,
+    Reset,
+    ResetAll,
+    Lock,
+    Export,
+    Import,
 }
 
 #[derive(Clone, Debug)]
@@ -92,6 +113,8 @@ pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
         check(l(p, "右の欄(&R)", "&Right Column"), !p.hide_right, Cmd::ToggleRight),
         check(l(p, "詳しい状態(&S)", "&Status Panel"), !p.hide_status, Cmd::ToggleStatus),
         Item::Sep,
+        Item::Sub { text: l(p, "ワークスペース(&W)", "&Workspace").into(), enabled: true, items: workspace_items(p) },
+        Item::Sep,
         cmd("Seat &Map", "Ctrl+Shift+M", true, Cmd::Act(Action::SeatMap)),
     ];
     // Screens: pick one, send the picked one to a display, gather all on one display
@@ -125,6 +148,40 @@ pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
         Top { text: "S&ync".into(), items: vec![cmd(l(p, "Sync 設定(&S)…", "&Sync Settings…"), "", true, Cmd::SyncWindow)] },
         Top { text: l(p, "ヘルプ(&H)", "&Help").into(), items: vec![cmd(l(p, "キー一覧(&K)", "&Keyboard Shortcuts"), "Ctrl+/", true, Cmd::Act(Action::KeyList))] },
     ]
+}
+
+/// View ▸ Workspace (Mac WorkspaceMenu): the list with Ctrl+1–6, previous / next, then what is done to the shown one.
+fn workspace_items(p: &Prefs) -> Vec<Item> {
+    use syncplayer_proto::workspaces::title;
+    const KEYS: [&str; 6] = ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4", "Ctrl+5", "Ctrl+6"];
+    let set = crate::panels::workspace_set(p);
+    let (list, current, locked) = match &set {
+        Some(s) => (s.list().to_vec(), s.current().to_string(), s.shown().locked),
+        None => (syncplayer_proto::workspaces::presets(), "edit".to_string(), false),
+    };
+    let mut items: Vec<Item> = list.iter().enumerate().map(|(i, w)| Item::Cmd {
+        text: title(w, p.japanese), key: KEYS.get(i).copied().unwrap_or(""), enabled: true, checked: w.id == current,
+        cmd: if w.id == current { Cmd::Nothing } else { Cmd::Workspace(WsCmd::Select(w.id.clone())) },
+    }).collect();
+    let ws = |c: WsCmd| Cmd::Workspace(c);
+    items.extend([
+        Item::Sep,
+        cmd(l(p, "前のワークスペース(&P)", "&Previous Workspace"), "Ctrl+PgUp", true, ws(WsCmd::Step(-1))),
+        cmd(l(p, "次のワークスペース(&N)", "&Next Workspace"), "Ctrl+PgDn", true, ws(WsCmd::Step(1))),
+        Item::Sep,
+        cmd(l(p, "いまの配置を新しいワークスペースとして保存(&S)…", "&Save Current Layout as New Workspace…"), "", list.len() < syncplayer_proto::workspaces::MOST, ws(WsCmd::Add)),
+        cmd(l(p, "名前を変える(&R)…", "&Rename…"), "", true, ws(WsCmd::Rename)),
+        cmd(l(p, "複製(&D)", "&Duplicate"), "", list.len() < syncplayer_proto::workspaces::MOST, ws(WsCmd::Duplicate)),
+        cmd(l(p, "削除(&E)…", "D&elete…"), "", list.len() > 1, ws(WsCmd::Delete)),
+        Item::Sep,
+        cmd(l(p, "この配置を既定に戻す(&T)", "Rese&t This Layout"), "", true, ws(WsCmd::Reset)),
+        cmd(l(p, "すべて初期に戻す(&A)…", "Reset &All…"), "", true, ws(WsCmd::ResetAll)),
+        check(l(p, "配置をロック(&L)", "&Lock Layout"), locked, ws(WsCmd::Lock)),
+        Item::Sep,
+        cmd(l(p, "書き出す(&X)…", "E&xport…"), "", true, ws(WsCmd::Export)),
+        cmd(l(p, "読み込む(&I)…", "&Import…"), "", true, ws(WsCmd::Import)),
+    ]);
+    items
 }
 
 // Kept per thread: the window's menu messages come on the thread that draws it (and tests run side by side).

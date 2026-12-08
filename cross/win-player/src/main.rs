@@ -1407,11 +1407,18 @@ impl App {
                     if self.alt { self.prefs.hide_right = !self.prefs.hide_right; } else { self.prefs.hide_left = !self.prefs.hide_left; }
                     control::save_prefs(&self.prefs);
                 }
+                // the workspaces, as the Mac's ⌘1–⌘6 (panels.rs workspace_cmd, on the control window's next frame)
+                n @ ("1" | "2" | "3" | "4" | "5" | "6") if !repeat && !self.alt => {
+                    crate::menu::choose(crate::menu::Cmd::Workspace(crate::menu::WsCmd::Index(n.parse::<usize>().unwrap_or(1) - 1)));
+                }
                 "q" if !repeat => self.request_quit(el),
                 "s" if !repeat => self.save_as_dialog(),
                 "z" => self.undo(self.shift),
                 _ => {}
             },
+            // the previous / next workspace (the Mac's ⌥⌘← / ⌥⌘→; Ctrl+Alt+arrows turn the screen on many Windows PCs)
+            Key::Named(NamedKey::PageUp) if self.ctrl && !repeat => crate::menu::choose(crate::menu::Cmd::Workspace(crate::menu::WsCmd::Step(-1))),
+            Key::Named(NamedKey::PageDown) if self.ctrl && !repeat => crate::menu::choose(crate::menu::Cmd::Workspace(crate::menu::WsCmd::Step(1))),
             Key::Named(NamedKey::Escape) => if self.edit_mode != handles::Mode::None { self.set_edit_mode(self.edit_mode) } else if self.screen_is_full() { self.set_full(false) },
             Key::Character(c) if c.eq_ignore_ascii_case("f") && !repeat => { let full = self.screen_is_full(); self.set_full(!full) }
             Key::Character(c) if c.eq_ignore_ascii_case("d") && !repeat => self.to_next_display(),
