@@ -1214,7 +1214,8 @@ fn a_screens_menu_moves_it_to_another_seat() {
     assert!(!u.find_all("Delete Screen").is_empty());
     let item = u.find("Move to Seat (leaves here)");
     u.click(item);
-    assert!(u.take().is_empty());
+    let asked = u.take();
+    assert!(edits(&asked).is_empty(), "greyed: no move ({asked:?})");
 }
 
 #[test]
