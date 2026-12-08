@@ -90,7 +90,7 @@ struct FootageThumb: View {
 /// The Layers rows' small thumbnail (24 pt tall) and the row heights with and without it.
 enum LayerThumbs {
     /// Picture height range (pt) set by the slider beside the thumbnail switch (Akira 2026-12-08: "サイズスケールできるように、限界は決めて").
-    static let sizeRange: ClosedRange<Double> = 16...64
+    static let sizeRange: ClosedRange<Double> = 16...40
     static let defaultSize: Double = 24
     static func clamp(_ v: Double) -> CGFloat { CGFloat(min(max(v, sizeRange.lowerBound), sizeRange.upperBound)) }
     static func width(_ size: Double = defaultSize) -> CGFloat { clamp(size) * 16 / 9 }

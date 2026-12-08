@@ -3617,8 +3617,24 @@ final class AppModel: ObservableObject {
         guard layerPicks.count > 1, let o = selectedOutputConfig else { return }
         AppModel.undoHold = true; AppModel.undoHoldUsed = false   // the whole drag is one undo step
         groupStart = Dictionary(uniqueKeysWithValues: o.layers.filter { layerPicks.contains($0.id) }.map { ($0.id, $0.look) })
+        groupKeep = (selectedLayer, layerPicks)
     }
-    func groupEnd() { groupStart = nil; AppModel.undoHold = false }
+    /// The selection the drag began with: the picked layers stay picked after the drag (Akira 2026-12-08: it was lost).
+    private var groupKeep: (focus: String?, picks: Set<String>)?
+    func groupEnd() {
+        groupStart = nil; AppModel.undoHold = false
+        guard let keep = groupKeep else { return }
+        groupKeep = nil
+        let restore = { [weak self] in
+            guard let self, keep.picks.count > 1, self.layerPicks != keep.picks else { return }
+            self.rowClicking = true; defer { self.rowClicking = false }
+            if self.selectedLayer != keep.focus { self.selectedLayer = keep.focus }
+            self.layerPicks = keep.picks
+            self.redrawOverlays()
+        }
+        restore()
+        DispatchQueue.main.async(execute: restore)   // a change that lands just after the mouse-up
+    }
 
     /// Where a layer's middle is on the Screen (normalized): its own middle plus its position.
     static func layerMiddle(_ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> SIMD2<Double> {
