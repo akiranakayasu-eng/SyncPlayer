@@ -25,7 +25,7 @@ json.dump(show, open(f"{t}/smoke.syncshow", "w"), indent=1, sort_keys=True)
 PY
 cp "$T/smoke.syncshow" "$T/before.json"
 export HOME="$T/home"; mkdir -p "$HOME"          # own settings, never the real ones
-"$EXE" --show "$T/smoke.syncshow" --master --sync on --passphrase AAAA-BBBB-CC --name smoke --seat A --control local --control-port $PORT --control-key $KEY --log --quit-after 60 >"$T/app.log" 2>&1 &
+"$EXE" --show "$T/smoke.syncshow" --master --sync on --passphrase AAAA-BBBB-CC --name smoke --seat A --control local --control-port $PORT --control-key $KEY --log --quit-after 150 >"$T/app.log" 2>&1 &
 PID=$!
 fails=0
 ok()  { echo "ok    $1"; }
@@ -57,6 +57,37 @@ near "$P" 7.5 && ok "U-6 /seek goes to 7.5" || bad "U-6 /seek gave $P"
 post /home >/dev/null; sleep 1; P=$(get /status | js 'round(d["position"],1)')
 near "$P" 0 && ok "U-6 /home goes to 0" || bad "U-6 /home gave $P"
 [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/status")" = 401 ] || [ "$(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/status")" = 403 ] && ok "U-8 a request without the key is refused" || bad "U-8 request without the key was answered"
+# Layout commands (docs/check-items.md G-8): workspaces, rearranging areas, refusals, and that the layout is saved.
+post "/workspace?id=edit" >/dev/null; sleep 0.5; S=$(get /status)
+[ "$(echo "$S" | js 'd.get("workspace")')" = edit ] && ok "G-8 workspace edit is shown" || bad "G-8 workspace: $(echo "$S" | js 'd.get("workspace")')"
+areas() { get /status | js 'json.dumps([[a["path"],a["tabs"],a["active"],a["collapsed"]] for a in d["areas"]], sort_keys=True)'; }
+pathof() { get /status | js "[a['path'] for a in d['areas'] if '$1' in a['tabs']][0]"; }
+START=$(areas)
+for n in 1 2 3 4 5 6; do
+  post "/workspace?n=$n" >/dev/null; sleep 0.4; S=$(get /status)
+  [ "$(echo "$S" | js 'len(d["areas"])>0 and any("preview" in a["tabs"] for a in d["areas"])')" = True ] && ok "G-8 workspace $n has a Preview" || bad "G-8 workspace $n: $(echo "$S" | js 'd["areas"]')"
+done
+post "/workspace?id=edit" >/dev/null; sleep 0.4
+FROM=$(pathof footage); TO=$(pathof properties)
+post "/layout?op=moveTab&from=$FROM&tab=1&to=$TO&index=0" >/dev/null; sleep 0.4
+[ "$(get /status | js '"footage" in [a for a in d["areas"] if "properties" in a["tabs"]][0]["tabs"]')" = True ] && ok "G-8 a tab moved to another area" || bad "G-8 moveTab"
+PV=$(pathof preview); N0=$(get /status | js 'len(d["areas"])')
+post "/layout?op=split&path=$PV&axis=h&ratio=0.4&kind=slice" >/dev/null; sleep 0.4
+[ "$(get /status | js 'len(d["areas"])')" = "$((N0+1))" ] && ok "G-8 split adds an area" || bad "G-8 split"
+code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -X POST -H "X-Key: $KEY" "http://127.0.0.1:$PORT/layout?op=split&path=$PV&axis=h&ratio=0.4&kind=preview")
+[ "$code" = 409 ] && ok "G-8 a second Preview is refused (409)" || bad "G-8 second Preview answered $code"
+post "/layout?op=maximize" >/dev/null; sleep 0.3
+[ -n "$(get /status | js 'd["maximized"]')" ] && ok "G-8 maximize shows one area" || bad "G-8 maximize"
+post "/layout?op=maximize" >/dev/null; sleep 0.3
+[ -z "$(get /status | js 'd["maximized"]')" ] && ok "G-8 maximize again brings everything back" || bad "G-8 maximize off"
+AFTER=$(areas)
+kill $PID 2>/dev/null; wait $PID 2>/dev/null
+"$EXE" --show "$T/smoke.syncshow" --master --sync on --passphrase AAAA-BBBB-CC --name smoke --seat A --control local --control-port $PORT --control-key $KEY --log --quit-after 150 >"$T/app2.log" 2>&1 &
+PID=$!
+for i in $(seq 1 40); do get /status | grep -q '"ok"' && break; sleep 0.5; done
+post "/workspace?id=edit" >/dev/null; sleep 0.5
+[ "$(areas)" = "$AFTER" ] && ok "G-8 the rearranged layout is back after a restart" || bad "G-8 layout after restart: $(areas)"
+[ "$AFTER" != "$START" ] && ok "G-8 (the layout really had changed)" || bad "G-8 layout did not change"
 mkdir -p smoke-out; screencapture -x smoke-out/screen.png 2>/dev/null && ok "screenshot taken (smoke-out/screen.png)" || echo "      (no screenshot: no display)"
 cp "$T/app.log" smoke-out/app.log
 grep -qiE "fatal|crash|exception" "$T/app.log" && bad "the log has fatal / crash / exception" || ok "no crash words in the log"

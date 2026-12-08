@@ -123,11 +123,14 @@ extension AppModel {
             DispatchQueue.main.async { [weak self] in self?.openShow(at: u) }
             log("open \(name)")
             return ControlPort.Reply(body: ["ok": true, "opening": name])
+        case "/workspace", "/layout":
+            if let refusal = layoutCommand(path, q) { return refusal }
+            log("\(path) \(q["op"] ?? q["id"] ?? q["n"] ?? q["step"] ?? "")")
         case "/reset-counts":
             clearCounts()   // the same as Clear in the status, play-time drop counts too (check 71 L5)
             log("reset counts")
         default:
-            return .error(404, "unknown command \(r.path). Commands: /status /play /pause /toggle /home /seek?t= /role?master= /audio?on= /layer?o=&n=&visible=&opacity= /overlay?grid=&names=&info=&labels= /open?show= /reset-counts")
+            return .error(404, "unknown command \(r.path). Commands: /status /play /pause /toggle /home /seek?t= /role?master= /audio?on= /layer?o=&n=&visible=&opacity= /overlay?grid=&names=&info=&labels= /open?show= /workspace?id= /layout?op= /reset-counts")
         }
         notify(L("外からの命令: \(r.path)", "Command from outside: \(r.path)"))
         var b = controlStatus()
@@ -146,6 +149,7 @@ extension AppModel {
             "position": transport.currentPosition(), "duration": transport.duration,
             "jumps": transport.resyncCount, "maxErrorMs": transport.maxError * 1000,
         ]
+        b.merge(layoutStatus()) { $1 }
         if let m = master { b["playing"] = m.schedule.playing }
         else if let s = follower?.localSchedule() { b["playing"] = s.playing }
         if let p = transport.primary {
