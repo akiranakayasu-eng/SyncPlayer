@@ -3334,7 +3334,7 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     u.time_passes();
     assert!(matches!(u.edit.ws_dialog, Some(WsDialog::ResetAll)));
     let ask = u.find("Reset all workspaces? The ones you added are removed.");
-    let reset = u.find_all("Reset").into_iter().filter(|r| r.y > ask.y && r.y < ask.y + 60.0).min_by(|a, b| a.y.total_cmp(&b.y)).expect("the box's Reset button");
+    let reset = u.find_all("Reset").into_iter().filter(|r| r.y > ask.y && r.y < ask.y + 60.0 && (r.x - ask.x).abs() < 200.0).min_by(|a, b| a.y.total_cmp(&b.y)).expect("the box's Reset button");
     u.click(reset);
     u.time_passes();
     let s = workspace_set(&u.prefs).unwrap();
