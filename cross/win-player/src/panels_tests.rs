@@ -2571,20 +2571,20 @@ fn one_switch_makes_every_screen_full_screen() {
     u.time_passes();
     let marks = full_marks(&u);
     assert_eq!(marks.len(), 3, "{marks:?}");
-    // a row's own mark: that Screen only, the row is not chosen
-    u.click(marks[1]);
-    assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
+    // the heading band's mark is on top (Mac #446); a row's own mark: that Screen only, the row is not chosen
     u.click(marks[2]);
+    assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(true)]);
     u.view.outputs[1].full = true;
     u.time_passes();
     let marks = full_marks(&u);
-    u.click(marks[2]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(true)], "some are full (half filled): all of them");
     for o in &mut u.view.outputs { o.full = true; }
     u.time_passes();
     let marks = full_marks(&u);
-    u.click(marks[2]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
 }
 
@@ -2906,17 +2906,17 @@ fn the_screens_eyes_hide_and_show_windows() {
     u.time_passes();
     let mut eyes: Vec<Pos2> = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).collect();
     eyes.sort_by(|a, b| a.y.total_cmp(&b.y));
-    assert_eq!(eyes.len(), 3, "two rows and the heading: {eyes:?}");
-    u.click(eyes[1]);
-    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], true)], "the row's eye: that Screen only, not chosen");
+    assert_eq!(eyes.len(), 3, "the heading band (on top, Mac #446) and two rows: {eyes:?}");
     u.click(eyes[2]);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], true)], "the row's eye: that Screen only, not chosen");
+    u.click(eyes[0]);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o1".into(), "o2".into()], true)]);
     u.view.outputs[1].hidden = true;
     u.time_passes();
     let off = u.find_all(I_EYE_OFF).into_iter().find(|p| p.x > 250.0 && p.y > 450.0).expect("the hidden one's eye");
     u.click(off);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)]);
-    let head = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    let head = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
     u.click(head);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)], "some hidden: all shown");
 }
@@ -3137,4 +3137,25 @@ fn the_tab_band_is_full_height_and_a_follower_sees_the_loop_menu_greyed() {
     let restart = u.find_all("Restart All from the Top (R)");
     for at in restart { u.click(at); }
     assert!(u.take().is_empty());
+}
+
+/// 回帰項目 148 (Mac #446): the Screens heading is a band like Audio's: a bold "Screens" with what it covers, the
+/// large eye on its left and the all-screens full-screen button on its right, both only with two or more Screens.
+#[test]
+fn the_screens_heading_is_a_band_like_audio() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    u.time_passes();
+    let cap = u.find("Whole (all of this seat's Screens)");
+    let title = u.find_all("Screens").into_iter().find(|p| p.y < cap.y && cap.y - p.y < 30.0).expect("the band's bold title over its caption");
+    assert_eq!(full_marks(&u).len(), 1, "one Screen: only its row's mark");
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display) = ("o2".into(), "Wall".into(), 1);
+    u.view.outputs.push(two);
+    u.time_passes();
+    let marks = full_marks(&u);
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    assert!((eye.y - title.y).abs() < 20.0 && eye.x < title.x, "the eye left of the title: {eye:?} {title:?}");
+    assert!((marks[0].y - title.y).abs() < 20.0 && marks[0].x > title.x + 100.0, "the full-screen button at the right: {marks:?}");
 }
