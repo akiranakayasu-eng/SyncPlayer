@@ -3097,3 +3097,18 @@ fn the_icons_empty_places_clear_and_start_a_box() {
     picked.sort();
     assert_eq!(picked, ["c1", "c2", "c3"], "the box from there picks the icons it touches");
 }
+
+/// Mac #442: an empty Footage says what the sample movies are and offers them in one press (Footage only).
+#[test]
+fn an_empty_footage_offers_the_sample_movies() {
+    let mut u = Ui2::new();
+    u.prefs.left_tab = 1;
+    u.time_passes();
+    assert!(u.find_all("Load Sample Movies").is_empty(), "not while there are movies");
+    u.view.clips.clear();
+    u.time_passes();
+    let button = u.find("Load Sample Movies");
+    u.take();
+    u.click(button);
+    assert!(u.take().contains(&Action::AddSamples));
+}

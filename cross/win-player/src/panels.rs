@@ -239,6 +239,8 @@ pub enum Action {
     Edit(Change),
     /// Movies to add / to put in place of a clip (the file dialog).
     AddClips,
+    /// Footage is empty: the practice movies go into it, no layer (Mac #442).
+    AddSamples,
     ReplaceClip(String),
     /// Corner / mesh editing on or off.
     EditMode(Mode),
@@ -3197,6 +3199,14 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 ui.add(egui::Label::new(RichText::new(l(p, "ショー全体の素材。取り込み・情報・配布。再生する配置と編集は Layers で。",
                     "Every movie of the show: import, info, distribution. What plays, and editing, is in Layers.")).small().color(weak(ui))).wrap());
                 footage_view_bar(ui, p, t, e);
+                // nothing yet: the sample movies in one press, said what they are (Mac #442)
+                if v.clips.is_empty() {
+                    ui.add_space(6.0);
+                    ui.add(egui::Label::new(RichText::new(l(p, "まだ映像がありません。動きを試すための練習用の映像（番号と時間が入った 4 本）を Footage に入れられます。レイヤーは作りません。",
+                        "No movies yet. Practice movies (four, showing their number and time) can go into Footage to try things out. No layer is made.")).small()).wrap());
+                    if ui.add_enabled(!v.busy, egui::Button::new(l(p, "練習用の映像を読み込む", "Load Sample Movies"))).clicked() { out.push(Action::AddSamples); }
+                    ui.add_space(6.0);
+                }
                 let order = clip_order(v, e);
                 let mut clip_rects: Vec<(egui::Rect, String)> = vec![];
                 let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
