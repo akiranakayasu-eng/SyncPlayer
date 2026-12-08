@@ -16,7 +16,7 @@
 | 同期（時刻合わせ・予約再生） | 知らせ（UDP）、時計合わせ、予約再生、ループ、役の切り替え | `Protocol.swift`、`Net.swift`、`ClockSync.swift`、`Transport.swift`、`SyncNode.swift`、`Roles.swift` | 80 / 110 / 30 / 100 / 390 / 470 |
 | 描画 | Metal、四隅・メッシュ・Slice の形・エッジブレンド | `Renderer.swift`、`Warp.swift`、`MeshFit.swift`、`OutputWindow.swift` | 530 / 250 / 170 / 430 |
 | 編集の重ね（プレビュー・Screen の上の点） | 四隅・メッシュ・ベジェの点をドラッグ | `EditOverlay.swift` | 530 |
-| 操作の窓（UI） | 上の段、左（Screens・Footage）、まん中（プレビュー・状態）、右（Properties・Setup・Guide） | `ControlView.swift`、`PanelKind.swift`、`Panel*.swift`（パネル 1 つ = 1 ファイル。下の欄の入れ物は `PanelBottom.swift`）、`ClipDetails.swift`、`SidebarShared.swift`、`CutsView.swift`、`SeatMapView.swift`、`SeatsView.swift`、`ScreensPanel.swift`、`ClipPreview.swift`、`BlenderStyle.swift`、`WarningHelp.swift`、`Lang.swift` | 2570 / 510 / 540 / 160 / 80 / 100 / 260 / 135 / 60 |
+| 操作の窓（UI） | 上の段、左（Screens・Footage）、まん中（プレビュー・状態）、右（Properties・Setup・Guide） | `ControlView.swift`、`PanelKind.swift`、`LayoutTree.swift`（配置の木。画面はまだ使わない）、`Panel*.swift`（パネル 1 つ = 1 ファイル。下の欄の入れ物は `PanelBottom.swift`）、`ClipDetails.swift`、`SidebarShared.swift`、`CutsView.swift`、`SeatMapView.swift`、`SeatsView.swift`、`ScreensPanel.swift`、`ClipPreview.swift`、`BlenderStyle.swift`、`WarningHelp.swift`、`Lang.swift` | 2570 / 510 / 540 / 160 / 80 / 100 / 260 / 135 / 60 |
 | アプリの中心（状態と操作） | ショー・選択・キー・メニュー・保存・Seat・Screen・レイヤー・Footage・役・状態の言葉・点検 | `AppModel.swift`（1 ファイル） | 3415 |
 | 配る | ショー・素材をほかの機器へ（TCP）、受け取り | `ShowShare.swift`、`FootageShare.swift`、`FootageFetch.swift` | 255 / 220 / 240 |
 | 外から操作 | HTTP の命令（Claude・Max・TD） | `ControlPort.swift`、`ControlCommands.swift` | 190 / 180 |
@@ -106,7 +106,7 @@ Last updated: 2026-12-04 (main 77b8e56). Check items in [check-items.md](check-i
 | Sync | UDP beacon, clock sync, scheduled playback, loop, role switching | `Protocol.swift`, `Net.swift`, `ClockSync.swift`, `Transport.swift`, `SyncNode.swift`, `Roles.swift` |
 | Rendering | Metal, corner pin, mesh, Slice shape, edge blend | `Renderer.swift`, `Warp.swift`, `MeshFit.swift`, `OutputWindow.swift` |
 | Edit overlay | dragging corner / mesh / Bezier points on the preview and the Screen | `EditOverlay.swift` |
-| Control window (UI) | top bar, left (Screens, Footage), middle (preview, status), right (Properties, Setup, Guide) | `ControlView.swift`, `PanelKind.swift`, `Panel*.swift` (one file per panel; the bottom area is `PanelBottom.swift`), `ClipDetails.swift`, `SidebarShared.swift`, `CutsView.swift`, `SeatMapView.swift`, `SeatsView.swift`, `ScreensPanel.swift`, `ClipPreview.swift`, `BlenderStyle.swift`, `WarningHelp.swift`, `Lang.swift` |
+| Control window (UI) | top bar, left (Screens, Footage), middle (preview, status), right (Properties, Setup, Guide) | `ControlView.swift`, `PanelKind.swift`, `LayoutTree.swift` (layout tree, not used on screen yet), `Panel*.swift` (one file per panel; the bottom area is `PanelBottom.swift`), `ClipDetails.swift`, `SidebarShared.swift`, `CutsView.swift`, `SeatMapView.swift`, `SeatsView.swift`, `ScreensPanel.swift`, `ClipPreview.swift`, `BlenderStyle.swift`, `WarningHelp.swift`, `Lang.swift` |
 | App core (state and actions) | show, selection, keys, menus, saving, Seats, Screens, layers, Footage, roles, status text, pre-show check | `AppModel.swift` (one 3,400-line file) |
 | Distribution | show and footage to other machines (TCP) | `ShowShare.swift`, `FootageShare.swift`, `FootageFetch.swift` |
 | Remote control | HTTP commands | `ControlPort.swift`, `ControlCommands.swift` |
