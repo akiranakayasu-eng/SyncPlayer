@@ -28,6 +28,8 @@ pub enum Picked {
     ForLayer(Option<PathBuf>, String),
     /// The file of a movie or mask that was not found.
     Located(Option<PathBuf>, crate::collect::Item),
+    /// Work done away from the window that went wrong: said in the headline.
+    Failed(String),
 }
 
 /// How long a message stays in the headline and the status.
@@ -484,6 +486,7 @@ impl App {
                 if let Some(t) = moved { if self.doc != before { self.notify(t); } }
             }
             Action::AddClips => self.movies_dialog(None),
+            Action::AddSamples => self.add_samples(),
             Action::ReplaceClip(id) => self.movies_dialog(Some(id)),
         }
         self.next_status = 0.0;
@@ -667,6 +670,7 @@ impl App {
                 Err(e) => { let t = format!("{}: {e}", self.tr("読めない画像です", "Not an image that reads")); self.notify(t); }
             },
             Some(Picked::Movies(files, replace)) if !files.is_empty() => self.take_movies(files, replace),
+            Some(Picked::Failed(e)) => { let t = format!("{}: {e}", self.tr("できませんでした", "Not done")); self.notify(t); }
             _ => {} // the dialog was cancelled
         }
     }

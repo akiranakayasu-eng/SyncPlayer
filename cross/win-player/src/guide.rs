@@ -237,12 +237,18 @@ fn practice_show() -> serde_json::Value {
 }
 
 /// Makes what is missing (a few seconds the first time) and writes the show anew.
-pub fn make_practice(folder: &Path) -> Result<PathBuf, String> {
+/// The practice movies, made once (ffmpeg) in `folder`: their paths.
+pub fn practice_movies(folder: &Path) -> Result<Vec<PathBuf>, String> {
     std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    for n in 1..=4 {
+    (1..=4).map(|n| {
         let movie = folder.join(format!("練習{n}.mp4"));
         if !movie.is_file() { write_movie(n, &movie)?; }
-    }
+        Ok(movie)
+    }).collect()
+}
+
+pub fn make_practice(folder: &Path) -> Result<PathBuf, String> {
+    practice_movies(folder)?;
     let mask = folder.join("練習マスク（丸）.png");
     if !mask.is_file() { write_mask(&mask)?; }
     let show = folder.join("練習.syncshow");
@@ -339,6 +345,18 @@ impl App {
         self.notify(t);
         self.save_now();
         self.pick(move || crate::control::Picked::Show(Some(make_practice(&folder).and_then(|p| crate::Loaded::read(&p, Some("A"), w, h)))));
+    }
+
+    /// Footage is empty: the practice movies go into it (Footage only, no layer; Mac #442 loads its bundled
+    /// samples the same way). Made once with ffmpeg, then reused.
+    pub fn add_samples(&mut self) {
+        let Some(folder) = practice_folder() else { return };
+        let t = self.tr("練習用の映像を用意しています…", "Preparing practice clips…");
+        self.notify(t);
+        self.pick(move || match practice_movies(&folder) {
+            Ok(files) => crate::control::Picked::Movies(files, None),
+            Err(e) => crate::control::Picked::Failed(e),
+        });
     }
 }
 
