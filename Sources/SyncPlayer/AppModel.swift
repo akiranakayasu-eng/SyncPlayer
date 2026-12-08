@@ -2658,6 +2658,24 @@ final class AppModel: ObservableObject {
         notify(L("映像を Footage に \(urls.count) つ足しました（Layers へは、右クリックの「新しいレイヤーに出す」かドラッグで）", "Added \(urls.count) clip(s) to Footage (put them in Layers with right-click “Add as New Layer” or by dragging)"))
     }
 
+    /// How many sample movies the app carries (0 when they can't be found, the button is then hidden).
+    var sampleCount: Int { Practice.sampleNames().count }
+
+    /// Footage gets the sample movies bundled with the app (Akira 2026-12-07: a button in the empty Footage of a new
+    /// show). They go on the shelf only, like any movie added; the same file is in Footage once.
+    func addSampleClips() {
+        let paths = Practice.installSamples()
+        guard !paths.isEmpty else {
+            notify(L("同封のサンプル映像が見つかりません", "The bundled sample movies were not found"))
+            return
+        }
+        var s = show
+        for p in paths { _ = s.clipReusing(path: p) }
+        if s != show { show = s }
+        learned("added")
+        notify(L("サンプル映像を Footage に \(paths.count) つ足しました", "Added \(paths.count) sample clip(s) to Footage"))
+    }
+
     /// Show a different movie on one layer (from the layer list's movie chooser or a drop).
     func setLayerClip(_ layerID: String, _ clipID: String) {
         guard show.clip(clipID) != nil else { return }
