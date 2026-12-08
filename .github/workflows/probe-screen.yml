@@ -13,15 +13,15 @@ jobs:
       - name: hardware and display
         run: |
           sw_vers; uname -m; sysctl -n hw.ncpu; sysctl -n hw.memsize
-          system_profiler SPDisplaysDataType | head -30
+          system_profiler SPDisplaysDataType | head -30 | sed 's/^/DISP /'
           id; launchctl managername 2>&1 || true
       - name: window capture test
         run: |
-          pip3 install --quiet pillow 2>&1 | tail -1
+          python3 -m venv /tmp/v && /tmp/v/bin/pip install --quiet pillow 2>&1 | tail -2
           screencapture -x /tmp/before.png; echo "before rc=$?"
           open -a Calculator; sleep 5
           screencapture -x /tmp/after.png; echo "after rc=$?"
-          python3 - <<'PY'
+          /tmp/v/bin/python - <<'PY'
           from PIL import Image, ImageChops
           a=Image.open('/tmp/before.png').convert('RGB'); b=Image.open('/tmp/after.png').convert('RGB')
           print('size', a.size, b.size)
