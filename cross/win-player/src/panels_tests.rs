@@ -3331,6 +3331,8 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     assert_eq!((s.list().len(), ws::title(s.shown(), false)), (7, "Mine".to_string()));
     // Reset All… asks, then the six again
     menu::choose(Cmd::Workspace(WsCmd::ResetAll));
+    // a new box is laid out unseen in its first frame and placed in the next
+    u.time_passes();
     u.time_passes();
     assert!(matches!(u.edit.ws_dialog, Some(WsDialog::ResetAll)));
     let ask = u.find("Reset all workspaces? The ones you added are removed.");
