@@ -33,6 +33,13 @@ struct DrawnHandle: Equatable {
     var range: ClosedRange<Double>
     var draggable: Bool
 
+    /// The same divider, not to be dragged.
+    var fixed: DrawnHandle {
+        var h = self
+        h.draggable = false
+        return h
+    }
+
     /// The ratio that makes the first side `newFirst` long.
     func ratio(forFirst newFirst: Double) -> Double {
         let f = min(max(newFirst, range.lowerBound), range.upperBound)
@@ -50,7 +57,7 @@ extension PanelKind {
     var smallest: (width: Double, height: Double) {
         switch self {
         case .preview: return (260, 210)
-        case .layers, .footage: return (200, 70)
+        case .layers, .footage: return (250, 70)   // narrower, the rows and the buttons under the list are cut
         case .properties, .setup, .guide, .slice: return (260, 70)
         case .screens, .seatMap, .audio, .debug: return (200, 70)
         }

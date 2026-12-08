@@ -434,6 +434,7 @@ struct TopBar: View {
                     .help(L("SyncPlayer のバージョン（括弧はビルドしたコミット）", "SyncPlayer version (the commit it was built from in brackets)"))
                 Spacer(minLength: 8)
                 Spacer(minLength: 0)
+                WorkspaceTabs(model: model, store: model.layoutStore)
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }

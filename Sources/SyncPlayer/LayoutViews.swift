@@ -28,13 +28,13 @@ struct LayoutRoot: View {
                         }
                         .opacity(a.hidden ? 0 : 1)
                         .allowsHitTesting(!a.hidden)
-                        .id(area.tabs.contains(.preview) ? "preview" : a.path)
+                        .id(area.tabs.contains(.preview) ? "preview" : (store.workspaces?.current ?? "") + "/" + a.path)
                     }
                 }
                 ForEach(drawn.handles, id: \.path) { h in
-                    place(h.rect) { SplitHandle(store: store, handle: h) }
+                    place(h.rect) { SplitHandle(store: store, handle: store.locked ? h.fixed : h) }
                 }
-                ForEach(drawn.areas.filter { !$0.hidden && $0.strip == nil }, id: \.path) { a in
+                ForEach(drawn.areas.filter { !$0.hidden && $0.strip == nil && !store.locked }, id: \.path) { a in
                     ForEach(LayoutCorner.allCases, id: \.self) { c in
                         CornerGrip(store: store, path: a.path, corner: c)
                             .offset(x: CGFloat(c.isLeft ? a.rect.x : a.rect.x + a.rect.width) - (c.isLeft ? 0 : CornerGrip.side),
@@ -74,8 +74,8 @@ struct LayoutRoot: View {
         // A button under the preview: show where the same thing is set (Akira 2026-11-26).
         .onChange(of: model.inspectorReveal) { r in
             switch r.place {
-            case "warp": show(.properties); propTab = 0; state(0).wrappedValue.folds.warp = true
-            case "thisMac": show(.setup); UserDefaults.standard.set(true, forKey: "ui.fold.thisMac")
+            case "warp": go(to: .properties); show(.properties); propTab = 0; state(0).wrappedValue.folds.warp = true
+            case "thisMac": go(to: .setup); show(.setup); UserDefaults.standard.set(true, forKey: "ui.fold.thisMac")
             default: return
             }
         }
@@ -149,12 +149,17 @@ struct LayoutRoot: View {
         [.properties, .setup, .guide].contains(area.tabs[area.active])
     }
 
+    /// A button that asks for a panel the shown workspace does not have goes to one that does.
+    private func go(to kind: PanelKind) {
+        if let id = store.workspaces?.holding(kind) { store.select(id) }
+    }
+
     /// Brings the panel to the front: its tab shown, its area opened and not hidden.
     private func show(_ kind: PanelKind) {
         store.maximized = nil
         store.activate(kind)
         guard let layout = store.layout, let at = layout.find(kind) else { return }
-        store.change { $0.setCollapsed(at.path, false) }
+        store.change(evenLocked: true) { $0.setCollapsed(at.path, false) }
         if layout.areas(on: .left).contains(at.path) { hideLeft = false }
         if layout.areas(on: .right).contains(at.path) { hideRight = false }
         if layout.areas(on: .bottom).contains(at.path) { hideStatus = false }
@@ -179,7 +184,7 @@ struct AreaHolder: View {
 
     @ViewBuilder private var content: some View {
         if let strip {
-            Button { store.change { $0.setCollapsed(path, false) } } label: {
+            Button { store.change(evenLocked: true) { $0.setCollapsed(path, false) } } label: {
                 Image(systemName: strip == .h ? "chevron.left.chevron.right" : "chevron.up.chevron.down")
                     .font(.system(size: 11, weight: .semibold))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -274,11 +279,27 @@ struct AreaView: View {
             }
         case .screens, .seatMap, .audio, .debug:
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                if kind == .debug {
+                    // In a narrow area the legend goes first, then the buttons move to a second line.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            tabRow(spread: false)
+                            DebugLegend()
+                            Spacer(minLength: 4)
+                            DebugTools(model: model, status: status)
+                        }
+                        HStack(spacing: 6) {
+                            tabRow(spread: false)
+                            Spacer(minLength: 4)
+                            DebugTools(model: model, status: status)
+                        }
+                        VStack(alignment: .trailing, spacing: 2) {
+                            tabRow(spread: false).frame(maxWidth: .infinity, alignment: .leading)
+                            DebugTools(model: model, status: status)
+                        }
+                    }
+                } else {
                     tabRow(spread: false)
-                    if kind == .debug { DebugLegend() }
-                    Spacer(minLength: 4)
-                    if kind == .debug { DebugTools(model: model, status: status) }
                 }
                 panelView(kind, context)
             }
@@ -305,7 +326,7 @@ struct AreaView: View {
         let titles = area.tabs.map { Self.title($0) + ($0 == .footage && missing ? " ⚠︎" : "") }
         return BlenderTabs(
             items: titles.enumerated().map { ($0.offset, $0.element) },
-            selection: Binding(get: { area.active }, set: { i in store.change { $0.activate(path, tab: i) } }),
+            selection: Binding(get: { area.active }, set: { i in store.show(path, tab: i) }),
             spread: spread,
             onMove: { from, to in store.change { $0.moveTab(from: path, tab: from, to: path, index: to) } },
             onAway: { tab, point, ended in away(tab, titles[tab], point, ended) })
@@ -315,7 +336,7 @@ struct AreaView: View {
     /// A tab dragged out of its bar: shown at the pointer, dropped as a tab of the area under it, or into a new
     /// half of it when dropped near an edge.
     private func away(_ tab: Int, _ title: String, _ point: CGPoint?, _ ended: Bool) {
-        guard let point else { store.drag = nil; return }
+        guard let point, !store.locked else { store.drag = nil; return }
         let x = Double(point.x), y = Double(point.y)
         var target = store.area(x: x, y: y)
         var zone = DropZone.tab
@@ -358,7 +379,7 @@ struct AreaMenu: View {
     var body: some View {
         let kind = area.tabs[min(max(area.active, 0), area.tabs.count - 1)]
         Menu {
-            ForEach(PanelKind.allCases.filter { $0 != .preview }) { k in
+            ForEach(PanelKind.allCases.filter { $0 != .preview && !store.locked }) { k in
                 Button { store.change { $0.showing(k, at: path) } } label: {
                     Label(AreaView.title(k), systemImage: k.symbol)
                 }
@@ -383,6 +404,21 @@ struct AreaCommands: View {
     let area: LayoutArea
 
     var body: some View {
+        if store.locked {
+            Button(L("配置のロックを外す", "Unlock Layout")) { store.setLocked(false) }
+            maximize
+        } else {
+            unlocked
+        }
+    }
+
+    private var maximize: some View {
+        Button(store.maximized == nil ? L("この欄を最大化（⌘↩）", "Maximize This Area (⌘↩)") : L("元に戻す（⌘↩）", "Restore (⌘↩)")) {
+            store.toggleMaximized(path)
+        }
+    }
+
+    @ViewBuilder private var unlocked: some View {
         Menu(L("タブを足す", "Add Tab")) {
             ForEach(PanelKind.allCases.filter { $0 != .preview && !area.tabs.contains($0) }) { k in
                 Button { store.change { $0.adding(k, to: path) } } label: { Label(AreaView.title(k), systemImage: k.symbol) }
@@ -390,15 +426,13 @@ struct AreaCommands: View {
         }
         Button(L("左右に分ける", "Split Left / Right")) { divide(.h) }
         Button(L("上下に分ける", "Split Top / Bottom")) { divide(.v) }
-        Button(store.maximized == nil ? L("この欄を最大化（⌘↩）", "Maximize This Area (⌘↩)") : L("元に戻す（⌘↩）", "Restore (⌘↩)")) {
-            store.toggleMaximized(path)
-        }
+        maximize
         if !area.tabs.contains(.preview) {
             Button(L("この欄をたたむ", "Collapse This Area")) { store.change { $0.setCollapsed(path, true) } }
             Button(L("この欄を閉じる", "Close This Area")) { store.change { $0.close(path) } }
         }
         Divider()
-        Button(L("配置を初期に戻す", "Reset Layout")) { store.reset() }
+        Button(L("この配置を既定に戻す", "Reset This Layout")) { store.reset() }
     }
 
     private func divide(_ axis: LayoutAxis) {
@@ -496,7 +530,7 @@ struct SplitHandle: View {
 
     /// The size this divider has in the first-day window, if the tree still has it there.
     private func reset() {
-        let day = PanelLayout.fitted(width: store.size.width, height: store.size.height, left: 250, right: 380, bottom: 170)
+        let day = store.startLayout()
         guard case .split(let axis, let ratio, _, _)? = day.node(at: handle.path), axis == handle.axis else { return }
         store.change { $0.resize(handle.path, ratio: ratio) }
     }

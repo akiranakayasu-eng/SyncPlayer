@@ -1,11 +1,13 @@
 import SwiftUI
 
-/// This Mac's layout of the control window (kept in UserDefaults, never in a show).
+/// This Mac's layouts of the control window (kept in UserDefaults, never in a show).
 final class LayoutStore: ObservableObject {
-    static let key = "ui.layout"
+    static let key = "ui.workspaces"
+    /// Where the one layout was kept before there were workspaces.
+    static let oldKey = "ui.layout"
 
     /// nil until the window has told its size the first time on this Mac.
-    @Published private(set) var layout: PanelLayout?
+    @Published private(set) var workspaces: WorkspaceSet?
     /// A tab being dragged to another area: its name, where the pointer is, and where it would drop.
     @Published var drag: (title: String, x: Double, y: Double, target: String?, zone: DropZone)?
     /// What letting go of the corner being dragged would do.
@@ -23,8 +25,13 @@ final class LayoutStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        layout = defaults.data(forKey: Self.key).map(PanelLayout.load)
+        workspaces = defaults.data(forKey: Self.key).flatMap(WorkspaceSet.init(data:))
+            ?? defaults.data(forKey: Self.oldKey).map { WorkspaceSet(edit: PanelLayout.load($0)) }
     }
+
+    /// The shown workspace's layout.
+    var layout: PanelLayout? { workspaces?.shown.layout }
+    var locked: Bool { workspaces?.shown.locked ?? false }
 
     /// The layout to draw in a space of this size: the saved one, or today's window with the widths,
     /// tab orders and shown tabs this Mac had before the layout could be changed.
@@ -35,26 +42,39 @@ final class LayoutStore: ObservableObject {
 
     /// Keeps what is on screen as this Mac's layout (once).
     func adopt() {
-        if layout == nil { set(Self.migrated(defaults, width: size.width, height: size.height)) }
+        if workspaces == nil { keep(WorkspaceSet(edit: Self.migrated(defaults, width: size.width, height: size.height))) }
     }
 
-    func set(_ new: PanelLayout?) {
-        guard let new, new != layout else { return }
-        // A maximized area is found by its path: any change of the tree's shape ends the maximizing.
-        if let layout, layout.root.areas().map(\.path) != new.root.areas().map(\.path) { maximized = nil }
-        layout = new
+    private func keep(_ new: WorkspaceSet) {
+        guard new != workspaces else { return }
+        // A maximized area is found by its path: another tree ends the maximizing.
+        if let old = layout, old.root.areas().map(\.path) != new.shown.layout.root.areas().map(\.path) { maximized = nil }
+        workspaces = new
         defaults.set(new.json(), forKey: Self.key)
     }
 
-    /// One change to the layout on screen (nil: not allowed, nothing happens).
-    func change(_ operation: (PanelLayout) -> PanelLayout?) {
+    /// A new layout for the shown workspace.
+    func set(_ new: PanelLayout?) {
         adopt()
-        if let layout { set(operation(layout)) }
+        guard let new, var w = workspaces else { return }
+        w.setLayout(new)
+        keep(w)
     }
 
-    /// Shows the tab of this kind, wherever it is.
+    /// One change to the layout on screen (nil: not allowed, nothing happens). A locked workspace only takes the
+    /// changes that move nothing (`evenLocked`: which tab is shown, opening a strip).
+    func change(evenLocked: Bool = false, _ operation: (PanelLayout) -> PanelLayout?) {
+        adopt()
+        if evenLocked || !locked, let layout { set(operation(layout)) }
+    }
+
+    func show(_ path: String, tab: Int) {
+        change(evenLocked: true) { $0.activate(path, tab: tab) }
+    }
+
+    /// Shows the tab of this kind, wherever it is in the shown workspace.
     func activate(_ kind: PanelKind) {
-        change { l in l.find(kind).flatMap { l.activate($0.path, tab: $0.tab) } }
+        change(evenLocked: true) { l in l.find(kind).flatMap { l.activate($0.path, tab: $0.tab) } }
     }
 
     /// ⌘↩: the area under the pointer fills the window, or everything comes back.
@@ -64,10 +84,66 @@ final class LayoutStore: ObservableObject {
         maximized = p
     }
 
-    /// Back to the first-day window.
+    // MARK: workspaces
+
+    private var hiding: HiddenColumns {
+        HiddenColumns(left: defaults.bool(forKey: "ui.hideLeft"), right: defaults.bool(forKey: "ui.hideRight"),
+                      status: defaults.bool(forKey: "ui.hideStatus"))
+    }
+    private func hide(_ h: HiddenColumns) {
+        defaults.set(h.left, forKey: "ui.hideLeft")
+        defaults.set(h.right, forKey: "ui.hideRight")
+        defaults.set(h.status, forKey: "ui.hideStatus")
+    }
+
+    private var plain: PanelLayout { .fitted(width: size.width, height: size.height, left: 250, right: 380, bottom: 170) }
+
+    private func update(_ operation: (inout WorkspaceSet, HiddenColumns) -> HiddenColumns?) {
+        adopt()
+        guard var w = workspaces else { return }
+        let switches = operation(&w, hiding)
+        if w.current != workspaces?.current { maximized = nil; corner = nil; drag = nil }
+        keep(w)
+        if let switches { hide(switches) }
+    }
+
+    func select(_ id: String) { update { $0.select(id, hiding: $1) } }
+    func select(index: Int) {
+        adopt()
+        if let list = workspaces?.list, list.indices.contains(index) { select(list[index].id) }
+    }
+    func step(_ by: Int) {
+        adopt()
+        if let id = workspaces?.neighbour(by) { select(id) }
+    }
+    func add(name: String) { update { $0.add(name: name, hiding: $1); return nil } }
+    func duplicate() { update { $0.duplicate(hiding: $1); return nil } }
+    func rename(_ name: String) { update { w, _ in w.rename(name); return nil } }
+    func remove() { update { w, _ in w.remove() } }
+    func setLocked(_ on: Bool) { update { w, _ in w.setLocked(on); return nil } }
+    func take(_ data: Data) -> Int {
+        var n = 0
+        update { w, _ in n = w.take(data); return nil }
+        return n
+    }
+
+    /// The shown workspace back to how it started.
     func reset() {
         maximized = nil
-        set(.fitted(width: size.width, height: size.height, left: 250, right: 380, bottom: 170))
+        update { w, _ in w.reset(edit: plain); return HiddenColumns() }
+    }
+
+    /// The six first workspaces again; the ones added are gone.
+    func resetAll() {
+        maximized = nil
+        keep(WorkspaceSet(edit: plain))
+        hide(HiddenColumns())
+    }
+
+    /// What the divider at `path` is in the shown workspace as it started.
+    func startLayout() -> PanelLayout {
+        adopt()
+        return workspaces?.start(edit: plain) ?? plain
     }
 
     /// The area under a point of the layout's space.
