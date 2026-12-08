@@ -407,7 +407,7 @@ pub const CLIP_H_AUTO: f32 = 100.0;
 pub const ICON_SIZE: (f32, f32) = (56.0, 200.0);
 pub const ICON_SIZE_AUTO: f32 = 96.0;
 /// The Layers rows' pictures: their height's range and first value (Mac #438).
-pub const LAYER_THUMB_SIZE: (f32, f32) = (16.0, 64.0);
+pub const LAYER_THUMB_SIZE: (f32, f32) = (16.0, 40.0); // 40 at most: taller left no room for the name and Duration (Mac 2026-12-08)
 pub const LAYER_THUMB_AUTO: f32 = 24.0;
 
 /// The Footage preview's own player (Mac #380 ClipPlayback): apart from the show, whose time it does
