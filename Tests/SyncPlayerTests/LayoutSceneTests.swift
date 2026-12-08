@@ -32,6 +32,12 @@ final class LayoutSceneTests: XCTestCase {
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         if let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) {
             try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent(name + ".png"))
+            // SCENES_B64=edit-1174x680,show-: also print those pictures into the log (as base64), for when
+            // the artifact cannot be downloaded
+            if let want = ProcessInfo.processInfo.environment["SCENES_B64"], want.split(separator: ",").contains(where: { name.contains($0) }) {
+                let b = png.base64EncodedString(); var i = b.startIndex
+                while i < b.endIndex { let j = b.index(i, offsetBy: 180, limitedBy: b.endIndex) ?? b.endIndex; print("B64 \(name) \(b[i..<j])"); i = j }
+            }
         }
     }
 
@@ -43,6 +49,8 @@ final class LayoutSceneTests: XCTestCase {
         let d = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { d.removePersistentDomain(forName: suite) }
         let model = AppModel(opts: Options(["SyncPlayer"]))
+        model.show = Fixtures.richShow()                 // movies, layers, folders and two Screens to draw
+        model.selectedOutput = model.show.seats[0].outputs[0].id
         let status = StatusModel()
         var rows: [String] = []
         for ws in WorkspaceSet.presets {
