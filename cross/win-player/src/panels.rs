@@ -313,6 +313,8 @@ pub struct Prefs {
     pub icon_size: f32,
     /// A small first-frame picture before each Layers row's name (Mac #429; shown at first, kept per PC).
     pub layer_thumbs: bool,
+    /// Their height, 16 to 64 pt (24 at first; Mac #438).
+    pub layer_thumb_size: f32,
     /// The preview's grid ('), its spacing in % of the Screen's width (1 to 50, 10 at first), and snapping (;) to the
     /// grid and to the other layers and the Screen (Mac #379). Preview only; kept per PC.
     pub preview_grid: bool,
@@ -402,6 +404,9 @@ pub const CLIP_H_AUTO: f32 = 100.0;
 /// The Footage icons' width (Mac #424): 56 to 200 pt, 96 at first and on a double click of the slider.
 pub const ICON_SIZE: (f32, f32) = (56.0, 200.0);
 pub const ICON_SIZE_AUTO: f32 = 96.0;
+/// The Layers rows' pictures: their height's range and first value (Mac #438).
+pub const LAYER_THUMB_SIZE: (f32, f32) = (16.0, 64.0);
+pub const LAYER_THUMB_AUTO: f32 = 24.0;
 
 /// The Footage preview's own player (Mac #380 ClipPlayback): apart from the show, whose time it does
 /// not move. Sound is off unless switched on.
@@ -2897,6 +2902,15 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut V
         let on = p.layer_thumbs;
         let text = if on { icon(I_IMAGE, 14.0).color(ui.visuals().selection.bg_fill) } else { icon(I_IMAGE, 14.0) };
         if ui.add(egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked() { p.layer_thumbs = !on; }
+        // and their size beside it (Mac #438): the rows grow with them
+        if p.layer_thumbs {
+            let mut size = p.layer_thumb_size;
+            ui.spacing_mut().slider_width = 64.0;
+            let r = ui.add(egui::Slider::new(&mut size, LAYER_THUMB_SIZE.0..=LAYER_THUMB_SIZE.1).show_value(false))
+                .on_hover_text(l(p, "行の絵の大きさ（ダブルクリックで元に戻す）", "Row picture size (double-click to reset)"));
+            if r.double_clicked() { size = LAYER_THUMB_AUTO; }
+            p.layer_thumb_size = size.clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1);
+        }
     });
 }
 
@@ -3032,7 +3046,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         speaker = ui.add(egui::Label::new(if sound_on { glyph } else { glyph.color(weak(ui)) }).selectable(false)).rect.expand(2.0);
                         if inside { ui.add_space(14.0); }
                         // the movie's first frame, 24 high, before the name (Mac #429); not read while playing
-                        if p.layer_thumbs { layer_thumb(ui, v, &layer.clip_id); }
+                        if p.layer_thumbs { layer_thumb(ui, v, &layer.clip_id, p.layer_thumb_size); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
@@ -3307,9 +3321,9 @@ fn footage_view_bar(ui: &mut Ui, p: &mut Prefs, t: &Theme, e: &mut Edit) {
 }
 
 /// The Footage as a grid of first-frame icons (Mac #424): picking, dragging, the menu and Delete as in the list.
-/// A Layers row's small picture: the first frame of its movie in a 16:9 box 24 high (Mac #429).
-fn layer_thumb(ui: &mut Ui, v: &View, clip: &str) {
-    let (room, _) = ui.allocate_exact_size(egui::vec2(LAYER_THUMB.0, LAYER_THUMB.1), egui::Sense::hover());
+/// A Layers row's small picture: the first frame of its movie in a 16:9 box, 24 high at first (Mac #429, #438).
+fn layer_thumb(ui: &mut Ui, v: &View, clip: &str, high: f32) {
+    let (room, _) = ui.allocate_exact_size(layer_thumb_box(high), egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(room, 2.0, Color32::BLACK);
     match v.thumbs.get(clip) {
@@ -3321,7 +3335,8 @@ fn layer_thumb(ui: &mut Ui, v: &View, clip: &str) {
         _ => { painter.text(room.center(), egui::Align2::CENTER_CENTER, I_FILM, egui::FontId::proportional(11.0), Color32::from_gray(140)); }
     }
 }
-pub const LAYER_THUMB: (f32, f32) = (43.0, 24.0);
+/// A row picture's box: 16:9, `high` tall (Mac #438).
+pub fn layer_thumb_box(high: f32) -> egui::Vec2 { let h = high.clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1); egui::vec2((h * 16.0 / 9.0).round(), h) }
 
 fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, order: &[String], rects: &mut Vec<(egui::Rect, String)>) {
     let side = p.icon_size;
