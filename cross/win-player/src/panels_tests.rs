@@ -298,7 +298,9 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.time_passes();
     // no details pane under the list any more (Mac #412): the row's own mark and Display pulldown
     assert!(u.find_all("Fullscreen").is_empty(), "no Name/Display/Fullscreen pane (\"Name\" is also a list column)");
-    let full = full_marks(&u)[0];
+    // the rows' marks come after the heading band's (Mac #446): the first row's is o1's
+    let marks = full_marks(&u);
+    let full = marks[marks.len() - u.view.outputs.len()];
     u.click(full);
     assert_eq!(u.take(), vec![Action::ScreenFull("o1".into(), true)]);
     u.time_passes();
@@ -3015,7 +3017,9 @@ fn layers_rows_show_a_small_picture_with_a_switch() {
 #[test]
 fn screens_are_picked_with_a_box_and_ctrl_a() {
     let mut u = Ui2::new();
-    (u.height, u.prefs.status_height) = (900.0, 420);
+    // room for the heading band (Mac #446), the three rows, the + bar and empty space under it
+    (u.height, u.prefs.status_height) = (1100.0, 560);
+    u.ctx.memory_mut(|m| *m = Default::default());
     for (id, name) in [("o2", "Wall"), ("o3", "Floor")] {
         let mut s = u.view.outputs[0].clone();
         (s.id, s.name) = (id.into(), name.into());
