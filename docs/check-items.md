@@ -161,6 +161,9 @@
 | G-2 | 乱数の操作 600 通り × 60 手（拒否も含む）で、規則（Preview 1 つ・空の Area なし・比率 0.05〜0.95・深さ 32 以内）、保存して読み直すと同じ、タブが増減しない（分割は +1、閉じるは減る）が毎手守られる。`LAYOUT_FUZZ=30000` で長く回せる | `testRandomOperationsKeepEveryRule`（Swift・Rust） |
 | G-3 | 同じ乱数の操作を Swift と Rust が流し、終わりの状態の指紋が `docs/design/layout-fuzz-digest.txt` と一致する（言語どうしのずれを、人が書いていない場合で見つける）。生成器を変えたら指紋を更新する | 同上 |
 | G-4 | 配置の場所の計算: 標準の配置を幅 320〜3840・高さ 240〜2160 で、乱数の木 2000 通りでも、Area と境目が重ならず、すき間なく窓全体を埋める。小さすぎる Area（120 未満）は一覧に出る。共通データ `docs/design/layout-geometry-vectors.json` を Swift と Rust が同じ数で返す | `LayoutGeometryTests`、`layout_geometry.rs` |
+| G-5 | 画面への描き方: 窓の大きさと、左・右・下を隠す全組み合わせで、Area と境目が重ならず窓を埋め、各 Area が最小の大きさを守る。1 つの欄を隠しても他の欄の幅は変わらない。境目を動かすと、接する 2 つの Area だけが変わる。たたんだ Area は細い帯になる。前の版の欄の幅・タブの順・開いていたタブを引き継ぐ。乱数の操作で作った配置でも描ける | `LayoutDrawTests` |
+| G-6 | ポインタでの組み替え: 角を中へ = ドラッグした向きに分割（小さすぎる分割はしない）、隣（同じ分割のもう半分）へ = 結合（Preview の欄は消えない。分割して結合すると元に戻る）、⌘ + ドラッグ = 入れ替え、タブを端に落とす = 分割、欄のメニュー、最大化。乱数の操作でも木は壊れない | `LayoutEditTests` |
+| G-7 | ワークスペース: 最初の 6 つは木が正しく最小の窓にも収まる。切り替えても、それぞれの配置と隠した欄を覚え、次の起動で同じものを出す。ロック中は何も動かず、タブの切り替えだけできる。追加・名前・削除・既定に戻す・書き出しと読み込み。乱数の操作でも一覧は壊れず、保存して読み直すと同じ。前の版の配置は「編集」に引き継ぐ | `WorkspaceTests` |
 
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
@@ -241,7 +244,7 @@ A defect that is found is fixed in a PR where possible. A gap that is knowingly 
 
 ### Items
 
-The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), G-1 to G-4 (the movable-UI layout tree: shared vectors, random-operation property test, Swift/Rust fingerprint, where the areas and dividers are drawn), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
+The Japanese tables above list every item with its test name: S-1 to S-19 (show file and storage location), C-1 to C-14 (Slices, mesh, warp), N-1 to N-14 (sync and protocol; N-11 is the Pi box's presence broadcast, N-12 its loop-seam correction, N-13 its gapless loop, N-14 the Bonjour list on its status page), L-1 to L-7 (layer order and folders), G-1 to G-7 (the movable-UI layout tree: shared vectors, random-operation property test, Swift/Rust fingerprint, where the areas and dividers are drawn, how the Mac draws them, rearranging with the pointer, and workspaces), V-1 to V-5 (HAP movies; V-5 = the Windows ffmpeg path), H-1 to H-5 (sharing and Collect Files), M-1 (sync measurement clip), D-1 to D-10 (docs drift), U-1 to U-9 (UI procedure on the Pro, including a width sweep of 800–1600 px in 100 px steps), P-1 to P-6 (real devices only).
 
 ### Windows suggestions
 

@@ -1,6 +1,6 @@
 import Foundation
 
-// The layout of the movable areas as data (stage 1; nothing on screen uses it yet). The Rust twin is
+// The layout of the movable areas as data (drawn by LayoutViews.swift). The Rust twin is
 // cross/proto/src/layout.rs, and docs/design/layout-vectors.json keeps the two giving the same results.
 // The rules are written in docs/design/layout-schema.md. This is a per-Mac setting, never part of a show.
 

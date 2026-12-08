@@ -130,6 +130,10 @@ extension AppModel {
         let hasLayer = selectedLook != nil
 
         if cmd {
+            // ⌥⌘← / ⌥⌘→: the workspace before / after.
+            if e.modifierFlags.contains(.option), e.keyCode == 123 || e.keyCode == 124, NSApp.keyWindow === control {
+                layoutStore.step(e.keyCode == 123 ? -1 : 1); return true
+            }
             guard let c = e.charactersIgnoringModifiers?.lowercased(), let ch = c.first else { return false }
             switch ch {
             case "a" where cutSelectAll != nil && cutEditorClickAt >= lastClickAt && NSApp.keyWindow === control
@@ -159,6 +163,8 @@ extension AppModel {
             case ",": showSettingsWindow(); return true
             case "y" where shift: AppModel.toggleUI("ui.hideStatus"); return true
             case "m" where shift: showSeatMapWindow(); return true
+            case "1", "2", "3", "4", "5", "6":      // ⌘1–⌘6: the first six workspaces
+                layoutStore.select(index: Int(String(ch))! - 1); return true
             case "0": AppModel.toggleUI(e.modifierFlags.contains(.option) ? "ui.hideRight" : "ui.hideLeft"); return true
             default: return false   // ⌘Q, copy / paste and the rest go to the menu
             }

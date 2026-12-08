@@ -127,6 +127,9 @@ final class AppModel: ObservableObject {
     var control: NSWindow?
     var preview: PictureView?
     var previewBox: AspectBox?
+    /// Where the panels of the control window are (kept per Mac).
+    let layoutStore = LayoutStore()
+    let workspaceMenu = WorkspaceMenu()
     /// The preview's zoom (nil = fit), shown and chosen under the preview.
     @Published var previewZoom: Double?
     func setPreviewZoom(_ z: Double?) { previewBox?.setZoom(z) }
@@ -335,6 +338,9 @@ final class AppModel: ObservableObject {
             KeyItem(key: "⌘0", what: L("左の欄を隠す／出す", "Hide / show the left column")),
             KeyItem(key: "⌥⌘0", what: L("右の欄を隠す／出す", "Hide / show the right column")),
             KeyItem(key: "⇧⌘Y", what: L("詳しい状態を隠す／出す", "Hide / show the status panel")),
+            KeyItem(key: "⌘1 – ⌘6", what: L("ワークスペースを選ぶ", "Choose a workspace")),
+            KeyItem(key: "⌥⌘←  ⌥⌘→", what: L("前／次のワークスペース", "Previous / next workspace")),
+            KeyItem(key: "⌘↩", what: L("ポインタの下の欄を最大化／戻す", "Maximize / restore the area under the pointer")),
             KeyItem(key: "⇧⌘M", what: L("Seat Map（全部の Seat と機器）", "Seat Map (every seat and machine)")),
             KeyItem(key: "I", what: L("動作確認の文字", "Info text")),
             KeyItem(key: "N", what: L("Mac 名とディスプレイの番号", "Mac names and display numbers")),
@@ -570,6 +576,7 @@ final class AppModel: ObservableObject {
         if let n = opts.selectClip, n >= 1 {
             // Footage tab with that clip picked (its preview under the list), for tests run without the screen.
             UserDefaults.standard.set(1, forKey: "ui.leftTab")
+            if layoutStore.layout != nil { layoutStore.activate(.footage) }   // else the first layout reads ui.leftTab
             if n <= show.clips.count { selectedClip = show.clips[n - 1].id }
         }
         if let q = opts.quitAfter {
@@ -632,6 +639,12 @@ final class AppModel: ObservableObject {
         let st = MenuAction.item(L("詳しい状態を隠す／出す", "Hide / Show Status Panel"), key: "y") { AppModel.toggleUI("ui.hideStatus") }
         st.keyEquivalentModifierMask = [.command, .shift]
         view.addItem(st)
+        view.addItem(MenuAction.item(L("欄を最大化／戻す", "Maximize / Restore Area"), key: "\r") { [weak self] in
+            self?.layoutStore.toggleMaximized()
+        })
+        let workspaces = NSMenuItem(title: L("ワークスペース", "Workspace"), action: nil, keyEquivalent: "")
+        workspaces.submenu = workspaceMenu.menu(for: self)
+        view.addItem(workspaces)
         view.addItem(.separator())
         let map = MenuAction.item("Seat Map", key: "m") { [weak self] in self?.showSeatMapWindow() }
         map.keyEquivalentModifierMask = [.command, .shift]

@@ -29,16 +29,7 @@ func timeString(_ t: Double) -> String {
 struct ControlView: View {
     @ObservedObject var model: AppModel
     let status: StatusModel
-    @AppStorage("ui.sidebarWidth") private var sidebarWidth: Double = 250
-    // The side columns can be hidden (⌘0 left, ⌥⌘0 right, or the buttons in the top bar; kept per Mac).
     @AppStorage("ui.hideLeft") private var hideLeft = false
-    @AppStorage("ui.hideRight") private var hideRight = false
-    @AppStorage("ui.hideStatus") private var hideStatus = false
-    @AppStorage("ui.inspectorWidth") private var inspectorWidth: Double = 380
-    /// The narrowest right column. The Cut editor's icon row wraps onto more lines and the sliders shrink,
-    /// so Properties stays whole and usable down to here (Akira 2026-12-05).
-    static let inspectorMin: Double = 260
-    @AppStorage("ui.statusHeight") private var statusHeight: Double = 170
 
     var body: some View {
         VStack(spacing: 0) {
@@ -46,54 +37,7 @@ struct ControlView: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .panelSurface()
             if model.isViewingOtherSeat { SeatEditBand(model: model) }
-            HStack(spacing: 0) {
-                if !hideLeft {
-                    Sidebar(model: model)
-                        .frame(width: sidebarWidth)
-                        .panelSurface()
-                    // Drag the line to widen or narrow the left column (kept per Mac).
-                    WidthHandle(width: $sidebarWidth, range: 200...520)
-                }
-                // Own line between the preview and Status (not VSplitView): it turns blue under the
-                // pointer like the other handles, and the height is kept per Mac (Akira 2026-11-26).
-                GeometryReader { geo in
-                VStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(model.previewTitle).font(.caption).foregroundColor(.secondary)
-                            SeatTag(model: model)
-                        }
-                        PreviewView(model: model)
-                            .frame(minHeight: 160)
-                            .overlay(Rectangle().stroke(Color(nsColor: UIColors.seatEdit), lineWidth: model.isViewingOtherSeat ? 3 : 0).allowsHitTesting(false))
-                        PreviewBar(model: model)
-                    }
-                    .padding(8)
-                    .frame(maxHeight: .infinity)
-                    .panelSurface()
-                    if !hideStatus {
-                    HeightHandle(height: $statusHeight, auto: 170, range: 70...max(71, Double(geo.size.height) - 209), below: true,
-                                 shown: max(70, min(statusHeight > 0 ? statusHeight : 170, Double(geo.size.height) - 209)))
-                    BottomArea(model: model, status: status)
-                    .padding(.horizontal, 8).padding(.vertical, 4)
-                    // The preview keeps at least 200 pt (the window is at least 600 tall).
-                    .frame(height: CGFloat(max(70, min(statusHeight > 0 ? statusHeight : 170, Double(geo.size.height) - 209))))
-                    .panelSurface()
-                    }
-                }
-                }
-                // Drag the line to widen or narrow the right column (kept per Mac; Akira 2026-12-03).
-                if !hideRight { WidthHandle(width: $inspectorWidth, range: Self.inspectorMin...700, inverted: true).zIndex(1) }
-                // Hidden by width, not removed, so its tabs and folds stay as they were (check 46 L1).
-                Inspector(model: model)
-                    // Never narrower than the toolbars inside need: a narrower frame centred the content and cut
-                    // its left (the labels) off (Akira 2026-12-05). Anchored at the left edge.
-                    .frame(width: hideRight ? 0 : CGFloat(max(inspectorWidth, Self.inspectorMin)), alignment: .leading)
-                    .panelSurface()
-                    .opacity(hideRight ? 0 : 1)
-                    .allowsHitTesting(!hideRight)
-                    .clipped()
-            }
+            LayoutRoot(model: model, store: model.layoutStore, status: status)
         }
         .padding(3)
         .background(Color(nsColor: UIColors.gap))
@@ -490,6 +434,7 @@ struct TopBar: View {
                     .help(L("SyncPlayer のバージョン（括弧はビルドしたコミット）", "SyncPlayer version (the commit it was built from in brackets)"))
                 Spacer(minLength: 8)
                 Spacer(minLength: 0)
+                WorkspaceTabs(model: model, store: model.layoutStore)
                 Divider().frame(height: 18)
                 // Hide or show the side columns, like the sidebar buttons in Xcode and Finder.
                 Button { AppModel.toggleUI("ui.hideLeft") } label: { Image(systemName: "sidebar.left") }
@@ -646,36 +591,6 @@ struct TopBar: View {
 
 // MARK: left side
 
-/// Seats (a Mac and its projectors), opened from the seat chip in the top bar: set up once, so not
-/// always on screen (Akira 2026-11-25, left column plan 1). The one marked is this Mac.
-struct Sidebar: View {
-    @ObservedObject var model: AppModel
-    // Left tabs (Akira 2026-11-26): 0 = outputs and layers (the default), 1 = footage. Kept per Mac.
-    @AppStorage("ui.leftTab") private var leftTab = 0
-    @State private var state = PanelState()
-
-    var body: some View {
-        // Scrolls when the window is low, so the top bar is never pushed out. The lists are as tall
-        // as their rows (they do not scroll themselves), so the wheel moves this column.
-        ScrollView {
-        VStack(alignment: .leading, spacing: 6) {
-            // Two tabs, like the right side (Akira 2026-11-26): outputs and layers are shown by default;
-            // footage is added once and then rarely touched, so it has its own tab. Seats are in the top bar.
-            // Short words so both fit in the narrowest column (check 46 M3); the count is in the tooltip.
-            BlenderTabs(items: [(0, "Layers"),
-                                (1, "Footage" + (model.show.clips.contains(where: { model.clipBroken($0.id) }) ? " ⚠︎" : ""))],
-                        selection: $leftTab, reorderKey: "left")
-            .padding(.bottom, 2)
-            .help(L("Footage（全素材の置き場）: \(model.show.clips.count) 本。再生の配置と編集は Layers", "Footage (all movies): \(model.show.clips.count) clips. What plays, and editing, is in Layers"))
-            panelView(leftTab == 0 ? .layers : .footage,
-                      PanelContext(model: model, state: $state))
-        }
-        .padding(8)
-        }
-        .scrollIndicators(.hidden)   // a scroller that appeared once a Layer was picked narrowed the whole column and cut the names (Akira 2026-12-07); the wheel still scrolls
-    }
-}
-
 /// A borderless transport symbol (play is larger).
 /// Moves a symbol so that its visual centre (not its box) is at the button's centre (Akira 2026-12-07).
 /// The amounts are fractions of the symbol's font size, from Tests/SyncPlayerTests/IconCentreTests.swift (it draws
@@ -719,42 +634,6 @@ struct TransportButton: View {
         .buttonStyle(BlenderButtonStyle())
         // Dimmed on a follower: say why (the group's own help does not reach a child that has its own).
         .help(isEnabled ? help : L("マスターの Mac で操作します", "Use the master Mac to control playback"))
-    }
-}
-
-/// A vertical line that can be dragged sideways to change the width of the column on its left.
-struct WidthHandle: View {
-    @Binding var width: Double
-    let range: ClosedRange<Double>
-    /// The column is on the right of the line: dragging left makes it wider.
-    var inverted = false
-    @State private var start: Double?
-    @State private var hover = false
-    var body: some View {
-        // A wider grab area (9 pt) and a blue line while over it, like the list handles (Akira 2026-11-26).
-        Rectangle()
-            .fill(hover || start != nil ? Color.accentColor : Color(nsColor: .separatorColor))
-            .frame(width: 1)
-            .overlay(Rectangle().fill(hover || start != nil ? Color.accentColor : .clear).frame(width: 3))
-            .padding(.horizontal, 4)
-            .contentShape(Rectangle())
-            .onHover { hover = $0 }
-            // The cursor rect alone was reset by the neighbouring list / preview, so the arrow showed until
-            // a drag started. Set it on every pointer move over the line as well (Akira 2026-12-03).
-            .onContinuousHover { phase in
-                if case .active = phase { NSCursor.resizeLeftRight.set() }
-            }
-            .background(CursorArea(cursor: .resizeLeftRight).allowsHitTesting(false))
-            // Measured on the screen, not on the line itself: the line moves while dragged, which made it jitter (Akira 2026-11-26).
-            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                .onChanged { g in
-                    NSCursor.resizeLeftRight.set()
-                    if start == nil { start = width }
-                    let w = min(max(((start ?? width) + (inverted ? -g.translation.width : g.translation.width)).rounded(), range.lowerBound), range.upperBound)
-                    if w != width { width = w }   // no rewrite (and re-layout) when nothing changed
-                }
-                .onEnded { _ in start = nil; cursorAfterDrag() })
-            .help(L("ドラッグして欄の幅を変える", "Drag to change the width of the column"))
     }
 }
 
@@ -1650,54 +1529,6 @@ struct StepLine: View {
             Image(systemName: done ? "checkmark.circle.fill" : "circle")
                 .foregroundColor(done ? .green : .secondary)
             Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
-struct Inspector: View {
-    @ObservedObject var model: AppModel
-    /// Opens on 画面の調整 (or on 手順 until the show is saved), never on 展示の設定, which is
-    /// touched once while setting up.
-    @State private var tab = 0
-    @State private var state = PanelState()
-    /// The tab inside Properties: 0 = Layer, 1 = Screen (kept per Mac).
-    @AppStorage("ui.propTab") private var propTab = 0
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            // Properties at the left, Guide at the right; English names (Akira 2026-11-26).
-            BlenderTabs(items: [(0, "Properties"), (1, "Setup"), (3, "Guide")], selection: $tab, reorderKey: "inspector")
-                .padding(10)
-                .onAppear { if model.showFile == nil { tab = 3 } }
-            ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: FoldLayout.spacing) {
-                    panelView(tab == 3 ? .guide : tab == 1 ? .setup : .properties,
-                              PanelContext(model: model, state: $state))
-                }
-                .padding(10)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // A button under the preview: show where the same thing is set (Akira 2026-11-26).
-            .onChange(of: model.inspectorReveal) { r in
-                switch r.place {
-                case "warp": tab = 0; propTab = 0; state.folds.warp = true
-                case "thisMac": tab = 1; UserDefaults.standard.set(true, forKey: "ui.fold.thisMac")
-                default: return
-                }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    withAnimation { proxy.scrollTo(r.place, anchor: .top) }
-                }
-            }
-            // Editing corners or the mesh: show where it is controlled.
-            .onChange(of: model.editMode) { m in
-                guard m != .none else { return }
-                tab = 0; propTab = 0; state.folds.warp = true
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                    withAnimation { proxy.scrollTo("warp", anchor: .bottom) }
-                }
-            }
-            }
         }
     }
 }

@@ -48,6 +48,14 @@ struct BlenderTabs<T: Hashable>: View {
     var spread = true
     /// Set for tab bars whose order the person can change; nil for a small choice (Light / Dark etc.).
     var reorderKey: String? = nil
+    /// Set when the owner keeps the order (the layout's areas): a tab was dragged to place `to` of the others.
+    var onMove: ((_ from: Int, _ to: Int) -> Void)? = nil
+    /// Set when a tab can be taken out of the bar: where the pointer is in the "layout" space while it is
+    /// away (nil when it is back), and whether the drag ended there.
+    var onAway: ((_ tab: Int, _ point: CGPoint?, _ ended: Bool) -> Void)? = nil
+    /// The bar's place in the "layout" space.
+    @State private var bar = CGRect.zero
+    @State private var away = false
     @State private var frames: [Int: CGRect] = [:]
     @State private var dragging: Int?
     @State private var dragDX: CGFloat = 0
@@ -84,11 +92,22 @@ struct BlenderTabs<T: Hashable>: View {
         return d.others.last.flatMap { frames[$0] }.map { $0.maxX + 1 }
     }
 
+    /// Outside the bar, with a little slack so a sideways drag that wobbles still reorders.
+    private func isAway(_ p: CGPoint) -> Bool {
+        p.y < -14 || p.y > bar.height + 14 || p.x < -40 || p.x > bar.width + 40
+    }
+    private func inLayout(_ p: CGPoint) -> CGPoint { CGPoint(x: bar.minX + p.x, y: bar.minY + p.y) }
+
     private func endGrab() { if grabbing { NSCursor.pop(); grabbing = false } }
 
     private func finishDrag(_ from: Int, dx: CGFloat) {
         defer { dragging = nil; dragDX = 0; endGrab() }
-        guard let k = reorderKey, let d = drop(from, dx: dx) else { return }
+        guard let d = drop(from, dx: dx) else { return }
+        if let onMove {
+            if d.pos != order.firstIndex(of: from) { onMove(from, d.pos) }
+            return
+        }
+        guard let k = reorderKey else { return }
         var o = d.others
         o.insert(from, at: d.pos)
         UserDefaults.standard.set(o.map(String.init).joined(separator: ","), forKey: "ui.tabOrder." + k)
@@ -119,15 +138,33 @@ struct BlenderTabs<T: Hashable>: View {
                 .offset(x: dragging == idx ? dragDX : 0)
                 .zIndex(dragging == idx ? 1 : 0)
                 .opacity(dragging == idx ? 0.8 : 1)
-                .tabDrag(reorderKey != nil, DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
+                .tabDrag(reorderKey != nil || onMove != nil, DragGesture(minimumDistance: 8, coordinateSpace: .named("tabbar"))
                     .onChanged { v in
-                        dragging = idx; dragDX = v.translation.width
                         if !grabbing { NSCursor.closedHand.push(); grabbing = true }
+                        if let onAway, isAway(v.location) {
+                            away = true; dragging = nil; dragDX = 0
+                            onAway(idx, inLayout(v.location), false)
+                        } else {
+                            if away { away = false; onAway?(idx, nil, false) }
+                            dragging = idx; dragDX = v.translation.width
+                        }
                     }
-                    .onEnded { v in finishDrag(idx, dx: v.translation.width) })
+                    .onEnded { v in
+                        if away {
+                            away = false; endGrab()
+                            onAway?(idx, inLayout(v.location), true)
+                        } else {
+                            finishDrag(idx, dx: v.translation.width)
+                        }
+                    })
             }
         }
         .coordinateSpace(name: "tabbar")
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { bar = g.frame(in: .named("layout")) }
+                .onChange(of: g.frame(in: .named("layout"))) { bar = $0 }
+        })
         .overlay(alignment: .topLeading) {
             if let x = dropLineX {
                 Rectangle().fill(Color(nsColor: UIColors.select)).frame(width: 2, height: 24)
