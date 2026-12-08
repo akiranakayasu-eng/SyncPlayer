@@ -102,6 +102,7 @@
 | L-9 | Screen の窓を目のアイコンで隠せる。隠れた Screen も Layer も残り、保存して開き直しても隠れたまま。古いショーは出た状態で開く | `testScreenHiddenFlagIsSavedAndOldFilesAreShown` |
 | L-10 | Screens を ⌘ / ⇧ クリックで複数選べる。右クリックで、選んだ Screen をまとめて 窓の表示・非表示、全画面、複製、別の Seat へ移す／複製、Display へ移動、削除 できる | `testPickedScreensAreActedOnTogether` |
 | L-11 | Screens の下の空きから箱をドラッグ、または ⌘A で、複数の Screen を選べる | `testScreensSelectAllAndBoxPick` |
+| L-12 | Screens の見出しが Audio と同じ帯（左に大きな目、太い題、右に全画面ボタン）で、目と全画面ボタンが全 Screen に効く | 実機（目視） |
 
 ### A: 音声（自動）
 

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Screens header like the Audio header (Mac):** the all-screens controls sit in one band: a large eye on the left (hide / show every window), a bold "Screens" title with a caption, and the all-screens full-screen button on the right, above the row buttons. / Screens の見出しを Audio の見出しと同じ形に: 左に大きな目（全窓の表示／非表示）、太い題とキャプション、右に全 Screen の全画面ボタン（Akira 2026-12-08）。
 - **Sample movies button in an empty Footage (Mac):** while Footage has no movie, a box above the list explains and offers "Load Sample Movies": the movies the app carries (runway01–10) are added to Footage only, not to Layers, and can be removed later. Hidden when the app carries none (Akira 2026-12-07).
 - **Footage icon view: drag from any empty space (Mac):** the whole area behind the thumbnails counts as empty, including the space right of the last thumbnail of a row and below the last row, so a drag from there draws the picking box and a click clears the selection (Akira 2026-12-08).
 - **Layers thumbnail size (Mac):** a small slider beside the picture icon under the Layers list sets the thumbnail height from 16 to 64 pt (default 24; double-click resets). Rows grow with it (never below 28 pt). Kept per Mac (Akira 2026-12-08).

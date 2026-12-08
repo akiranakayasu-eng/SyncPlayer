@@ -204,19 +204,28 @@ struct ScreensPanel: View {
 
     @ViewBuilder private var content: some View {
         VStack(alignment: .leading, spacing: 6) {
-        HStack(spacing: 6) {
-            Text("Screens").font(.system(size: 14, weight: .semibold)).foregroundColor(.secondary)
-            if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+        // The header is the master strip of the whole Seat's Screens, the same form as the Audio header: a large
+        // icon on the left (all windows hide / show), a bold title with a caption, its own band, and the
+        // all-screens full-screen button on the right, above the row buttons (Akira 2026-12-08).
+        let multi = !model.isViewingOtherSeat && model.editOutputs.count > 1
+        HStack(spacing: 10) {
+            if multi {
                 let hn = model.editOutputs.filter(\.hidden).count
                 Button { model.setAllHidden(!model.allHidden) } label: {
-                    Image(systemName: model.allHidden ? "eye.slash" : (hn > 0 ? "eye.circle" : "eye")).font(.system(size: 13))
-                        .foregroundColor(hn > 0 ? Color(nsColor: UIColors.seatEdit) : .secondary)
+                    Image(systemName: model.allHidden ? "eye.slash.fill" : (hn > 0 ? "eye.circle.fill" : "eye.fill"))
+                        .font(.system(size: 18))
+                        .foregroundColor(hn > 0 ? Color(nsColor: UIColors.seatEdit) : .primary).frame(width: 28, height: 24)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(BlenderButtonStyle())
                 .help(model.allHidden ? L("すべての Screen の窓を出す", "Show all screen windows")
                                       : L("すべての Screen の窓を隠す（一部だけ隠れているときも全部隠す）。Screen・Layer・再生は続く", "Hide all screen windows (also when only some are hidden). Screens, layers and playback go on"))
             }
-            if !model.isViewingOtherSeat, model.editOutputs.count > 1 {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Screens").font(.system(size: 14, weight: .bold))
+                Text(L("全体（この Seat の全 Screen）", "Master (all Screens of this Seat)")).font(.caption2).foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+            if multi {
                 // Parent switch of the row buttons: all on / all off; half-filled while only some are on.
                 let n = model.editOutputs.filter(\.fullscreen).count
                 FullscreenButton(state: model.allFullscreen ? .on : (n > 0 ? .some : .off), onRow: false,
@@ -226,6 +235,8 @@ struct ScreensPanel: View {
                 }
             }
         }
+        .padding(.horizontal, 8).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.08)))
         List {
             ForEach(model.viewSeatOutputs) { o in
                 outputRow(o)
