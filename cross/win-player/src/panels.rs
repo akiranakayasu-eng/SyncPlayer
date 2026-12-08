@@ -2204,6 +2204,25 @@ fn tabs_as(ui: &mut Ui, order_saved: &mut String, key: &str, current: &mut u8, n
     ui.add_space(2.0);
 }
 
+/// A tab of a side strip (Mac #452, as Blender's sidebar): 24 wide, its words turned a quarter so they read from
+/// bottom to top; chosen = the selection colour with dark words, as `tab_button_sized`.
+pub(crate) fn side_tab(ui: &mut Ui, on: bool, text: &str) -> egui::Response {
+    let t = theme::theme(ui.visuals().dark_mode);
+    let ink = if on { t.select_text } else { ui.visuals().text_color() };
+    let galley = egui::WidgetText::from(text).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(24.0, galley.size().x + 18.0), egui::Sense::click());
+    if ui.is_rect_visible(rect) {
+        if on { ui.painter().rect_filled(rect, 5.0, t.select); }
+        else if r.hovered() { ui.painter().rect_filled(rect, 5.0, t.hover.gamma_multiply(0.35)); }
+        // turned -90°: the text's top-left corner sits at the bottom-left of where it shows
+        let size = galley.size();
+        let at = egui::pos2(rect.center().x - size.y / 2.0, rect.center().y + size.x / 2.0);
+        ui.painter().add(egui::epaint::TextShape::new(at, galley.clone(), ink).with_angle(-std::f32::consts::FRAC_PI_2));
+    }
+    r.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, on, galley.text()));
+    r
+}
+
 /// A tab or a choice among a few words, drawn as the Mac's BlenderTabs (BlenderStyle.swift): the chosen one an
 /// orange (theme) rounded box with dark words, the others plain words on the panel, 24 high (Akira 2026-12-06,
 /// "このあたりのデザインが異なる"). `width`: the whole width given (spread tabs); None: as wide as the words.
@@ -3877,7 +3896,7 @@ fn properties(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out
         strip = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for (k, name) in ["Layer", "Screen"].iter().enumerate() {
-                if tab_button_sized(ui, p.prop_tab == k as u8, *name, Some(62.0), egui::Sense::click()).clicked() { p.prop_tab = k as u8; }
+                if side_tab(ui, p.prop_tab == k as u8, name).clicked() { p.prop_tab = k as u8; }
             }
         }).response.rect;
         ui.add_space(1.0);

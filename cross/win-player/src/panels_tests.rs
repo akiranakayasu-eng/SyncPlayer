@@ -107,7 +107,8 @@ impl Ui2 {
     pub fn find_all(&self, word: &str) -> Vec<Pos2> {
         fn walk(s: &Shape, word: &str, out: &mut Vec<Pos2>) {
             match s {
-                Shape::Text(t) if t.galley.text() == word => out.push(t.pos + t.galley.rect.center().to_vec2()),
+                // a turned text (side tabs, Mac #452) has its middle turned about its corner too
+                Shape::Text(t) if t.galley.text() == word => out.push(t.pos + egui::emath::Rot2::from_angle(t.angle) * t.galley.rect.center().to_vec2()),
                 Shape::Vec(v) => for s in v { walk(s, word, out) },
                 _ => {}
             }
@@ -3133,6 +3134,12 @@ fn the_tab_band_is_full_height_and_a_follower_sees_the_loop_menu_greyed() {
     let layer = u.find("Layer");
     assert!(band.contains(egui::pos2(band.center().x, layer.y)), "the tabs are on the band: {band:?} {layer:?}");
     assert!(band.bottom() > u.height - 60.0, "down to the panel's foot: {band:?}");
+    // Mac #452: a thin strip (24 wide) whose words are turned to read from bottom to top
+    assert!((band.width() - 24.0).abs() < 1.0, "24 wide: {band:?}");
+    for word in ["Layer", "Screen"] {
+        let turned = u.shapes.iter().any(|c| matches!(&c.shape, Shape::Text(t) if t.galley.text() == word && (t.angle + std::f32::consts::FRAC_PI_2).abs() < 0.01));
+        assert!(turned, "{word} reads from bottom to top");
+    }
     // follower: the ▾ is there, and pressing it opens no list
     u.view.is_master = false;
     u.time_passes();
