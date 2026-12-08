@@ -105,7 +105,8 @@ jobs:
           T="${{ inputs.tag }}"
           [ -n "$T" ] || T="v${{ inputs.version }}"
           if ! gh release view "$T" >/dev/null 2>&1; then
-            gh release create "$T" --draft --target "$GITHUB_SHA" --title "SyncPlayer for Windows ${{ inputs.version }}" \
+            # never "Latest": the Mac release keeps it, whichever is published first (Akira 2026-12-08)
+            gh release create "$T" --draft --latest=false --target "$GITHUB_SHA" --title "SyncPlayer for Windows ${{ inputs.version }}" \
               --notes-file tools/release-notes-windows.md
           fi
           # a draft made again from a newer main points at the commit the zip was built from
@@ -116,5 +117,5 @@ jobs:
           fi
           gh release upload "$T" "$D.zip" "$D.zip.sha256" --clobber
           if [ "${{ inputs.publish }}" = "true" ]; then
-            gh release edit "$T" --draft=false
+            gh release edit "$T" --draft=false --latest=false
           fi
