@@ -1206,12 +1206,15 @@ fn a_screens_menu_moves_it_to_another_seat() {
     u.take();
     u.click(other);
     assert_eq!(edits(&u.take()), vec![Change::MoveScreen { screen: "o2".into(), seat: "s0".into() }]);
-    // a follower has no such item
+    // a follower sees the item greyed and it does nothing (Mac #444: shown, not gone)
     u.view.is_master = false;
     u.time_passes();
     let wall = below(&u, "2  Wall");
     right_click(&mut u, wall);
-    assert!(u.find_all("Move to Seat (leaves here)").is_empty() && !u.find_all("Delete Screen").is_empty());
+    assert!(!u.find_all("Delete Screen").is_empty());
+    let item = u.find("Move to Seat (leaves here)");
+    u.click(item);
+    assert!(u.take().is_empty());
 }
 
 #[test]
@@ -3111,4 +3114,27 @@ fn an_empty_footage_offers_the_sample_movies() {
     u.take();
     u.click(button);
     assert!(u.take().contains(&Action::AddSamples));
+}
+
+/// 回帰項目 147 (Mac #444): the Properties tab strip is a band down the whole panel, and the loop menu's ▾ stays
+/// on a follower, greyed (it opens nothing), as do the master's Screen items, instead of vanishing.
+#[test]
+fn the_tab_band_is_full_height_and_a_follower_sees_the_loop_menu_greyed() {
+    let mut u = Ui2::new();
+    (u.prefs.right_tab, u.height) = (0, 900.0);
+    for _ in 0..2 { u.frame(vec![]); }
+    let band = u.edit.prop_band.expect("the tab band");
+    let layer = u.find("Layer");
+    assert!(band.contains(egui::pos2(band.center().x, layer.y)), "the tabs are on the band: {band:?} {layer:?}");
+    assert!(band.bottom() > u.height - 60.0, "down to the panel's foot: {band:?}");
+    // follower: the ▾ is there, and pressing it opens no list
+    u.view.is_master = false;
+    u.time_passes();
+    let caret = u.loop_menu();
+    u.click(caret);
+    assert!(u.find_all("Longest Clip").is_empty());
+    assert!(u.take().is_empty());
+    let restart = u.find_all("Restart All from the Top (R)");
+    for at in restart { u.click(at); }
+    assert!(u.take().is_empty());
 }

@@ -16,6 +16,7 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません。
 - **Preview**: 選んだレイヤーに変形枠（角で拡大縮小、辺で伸ばす）。`'` で格子（間隔はプルダウン 2〜50 %）、`;` で吸着の入切。何もない所からの枠で複数のレイヤーを選び、「均等に並べる」。Footage の映像をプレビューに落とすとレイヤーに。Fit の周りに 16pt の余白。
 - **音**: 新しいレイヤーの音は最初は切。音は Layer の映像からだけで、Audio タブの各行に使っている Screen が出ます。レイヤーを消すとその音も止まります。
 - **空の Footage に練習用の映像**: Footage が空のとき、ボタン 1 つで練習用の映像 4 本を入れられます。
+- **フォロワーで消えていた所を灰色で表示**: ループの ▾ や Screen の複製・移す・全台やり直しは、フォロワーでは灰色で出ます（マスターで操作）。Properties の Layer / Screen の帯はパネルの下まで続きます。
 - **素材のプレビュー**: 再生・シーク・音・フォルダを 1 行に。下の線で高さを変えられます。
 - **画面のつくり**: 設定の窓は横長。Properties の Layer / Screen は縦のタブ。2 つの時間を大きく、ループの長さのメニューは Layer にある映像だけ。
 
@@ -41,6 +42,7 @@ It does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or earlier.
 - **Preview:** the chosen layer has a transform frame (corners scale, edges stretch). `'` shows a grid (spacing pulldown 2–50 %), `;` turns snapping on or off. A box from empty space picks several layers; "Distribute Evenly". Drop a Footage movie on the preview to make a layer. A 16 pt margin around the fitted picture.
 - **Sound:** a new layer's sound starts off. Sound comes only from Layers' movies, and each Audio row names the Screens using it. Deleting a layer stops its sound.
 - **Sample movies for an empty Footage:** one button puts four practice movies into an empty Footage.
+- **Master-only items greyed on a follower:** the loop menu ▾, Duplicate / Move Screen and Restart All now show greyed on a follower (they are done on the master). The Layer / Screen tab band runs the full height of Properties.
 - **Footage preview:** play, seek, sound and folder in one row; the line under it sets its height.
 - **Layout:** the settings window is landscape. Properties' Layer / Screen are vertical tabs. The two times are larger; the loop-length menu lists only movies on Layers.
 
