@@ -20,7 +20,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          SCENES_B64="edit-1174x680-dark,show-1174x680-dark" SCENES_OUT="$PWD/scenes-out" CENTRE_STRICT=1 CENTRE_OUT="$PWD/icon-centre-out" swift test 2>&1 | tee test.log
+          SCENES_B64="${SCENES_B64:-}" SCENES_OUT="$PWD/scenes-out" CENTRE_STRICT=1 CENTRE_OUT="$PWD/icon-centre-out" swift test 2>&1 | tee test.log
           grep "CENTRE " test.log > icon-centre.txt || true
       - uses: actions/upload-artifact@v4
         if: always()

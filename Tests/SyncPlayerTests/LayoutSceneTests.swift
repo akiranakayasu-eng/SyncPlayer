@@ -59,7 +59,7 @@ final class LayoutSceneTests: XCTestCase {
     }
 
     // G-7 Every workspace x window size x Light/Dark is drawn: the picture is not blank, and each shown area
-    // has something in it. (Preview is a Metal view and may be dark and flat: it is only listed.)
+    // has something in it. (Preview is a Metal view and is blank here: it is only listed.)
     func testEveryWorkspaceDrawsInEverySizeAndScheme() throws {
         let suite = "LayoutSceneTests.\(UUID().uuidString)"
         let d = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -85,8 +85,13 @@ final class LayoutSceneTests: XCTestCase {
                     XCTAssertGreaterThan(whole?.spread ?? 0, 3, "blank picture: \(name)")
                     let drawn = store.current(width: w, height: h).drawn(width: w, height: h)
                     for a in drawn.areas where !a.hidden && a.strip == nil {
-                        let kinds = store.current(width: w, height: h).area(at: a.path)?.tabs.map(\.rawValue).joined(separator: "+") ?? "?"
+                        let area = store.current(width: w, height: h).area(at: a.path)
+                        let kinds = area?.tabs.map(\.rawValue).joined(separator: "+") ?? "?"
                         let s = stat(img, LayoutRect(x: a.rect.x * k, y: a.rect.y * k, width: a.rect.width * k, height: a.rect.height * k))
+                        // Preview is a Metal view (blank here); every other area shows its panel (header, rows, buttons).
+                        if !(a.rect.width < 1) && !(area?.tabs.contains(.preview) ?? false) {
+                            XCTAssertGreaterThan(s?.spread ?? 0, 4, "empty-looking area \(a.path) (\(kinds)) in \(name)")
+                        }
                         rows.append("SCENE \(name) \(a.path.isEmpty ? "/" : a.path) \(kinds) w=\(Int(a.rect.width)) h=\(Int(a.rect.height)) spread=\(Int(s?.spread ?? -1))")
                     }
                 }
