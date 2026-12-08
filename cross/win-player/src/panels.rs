@@ -533,6 +533,11 @@ pub struct Edit {
     seen_tabs: Option<(u8, u8, u8)>,
     /// Where each area was drawn this frame.
     pub(crate) area_rects: Vec<(String, egui::Rect)>,
+    /// A corner being dragged (its area, which corner, where it started) and what letting go would do.
+    corner_drag: Option<(String, crate::layout_draw::Corner, egui::Pos2)>,
+    corner_act: Option<crate::layout_draw::CornerAction>,
+    /// One area filling the window for a while (Ctrl+Enter); not kept.
+    pub(crate) maximized: Option<String>,
     pub delete_wanted: bool,
     /// Ctrl+A was typed in the control window.
     pub select_all_wanted: bool,
@@ -3791,6 +3796,14 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
     for (on, edge) in [(p.hide_left, Edge::Left), (p.hide_right, Edge::Right), (p.hide_status, Edge::Bottom)] {
         if on { hidden.extend(ld::areas_on(&lay, edge)); }
     }
+    // Ctrl+Enter: the area under the pointer fills the window, and back (Mac ⌘↩)
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
+        let under = ui.input(|i| i.pointer.hover_pos()).and_then(|at| e.area_rects.iter().find(|(_, r)| r.contains(at)).map(|(p, _)| p.clone()));
+        e.maximized = if e.maximized.is_some() { None } else { under };
+    }
+    if let Some(m) = &e.maximized {
+        if lay.area(m).is_some() { hidden = lay.areas().into_iter().map(|(p, _)| p).filter(|p| p != m).collect(); } else { e.maximized = None; }
+    }
     let d = ld::drawn(&lay, whole.width() as f64, whole.height() as f64, &hidden, spec);
     let at = |r: &ld::Rect| egui::Rect::from_min_size(whole.min + egui::vec2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32));
     e.area_rects = d.areas.iter().filter(|a| !a.hidden).map(|a| (a.path.clone(), at(&a.rect))).collect();
@@ -3803,8 +3816,8 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
             // what is left of a collapsed area: one press opens it
             let r = ui.interact(rect, ui.id().with(("strip", &a.path)), egui::Sense::click());
             ui.painter().rect_filled(rect.shrink(1.0), CornerRadius::same(t.radius), if r.hovered() { t.hover } else { t.panel });
-            let glyph = if axis == syncplayer_proto::layout::Axis::H { "⟷" } else { "↕" };
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(12.0), weak(ui));
+            let glyph = if axis == syncplayer_proto::layout::Axis::H { I_CARET_RIGHT } else { I_CARET_DOWN };
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(12.0, egui::FontFamily::Name(ICONS.into())), weak(ui));
             let names: Vec<String> = x.tabs.iter().map(|k| kind_title(*k, v)).collect();
             if r.on_hover_text(format!("{}{}", l(p, "開く: ", "Open: "), names.join(", "))).clicked() {
                 next = lay.set_collapsed(&a.path, false);
@@ -3836,6 +3849,56 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
                     PanelKind::Slice => { ui.label(RichText::new(l(p, "Slice は Properties の中で編集します", "Slices are edited in Properties")).color(weak(ui))); }
                 }
             });
+    }
+    // the corners of each area: drag inward = divide, into the other half of its split = join, Ctrl+drag = swap
+    let to_ld = |p: egui::Pos2| ((p.x - whole.min.x) as f64, (p.y - whole.min.y) as f64);
+    if e.maximized.is_none() {
+        for a in d.areas.iter().filter(|a| !a.hidden && a.strip.is_none()) {
+            let rect = at(&a.rect);
+            for (k, c) in ld::Corner::ALL.iter().enumerate() {
+                let side = 8.0;
+                let x = if c.is_left() { rect.left() + 1.0 } else { rect.right() - 1.0 - side };
+                let y = if c.is_top() { rect.top() + 1.0 } else { rect.bottom() - 1.0 - side };
+                let grip = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(side, side));
+                let r = ui.interact(grip, ui.id().with(("corner", &a.path, k)), egui::Sense::drag());
+                if r.hovered() || r.dragged() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                    let tip = egui::pos2(if c.is_left() { grip.left() } else { grip.right() }, if c.is_top() { grip.top() } else { grip.bottom() });
+                    let p1 = egui::pos2(if c.is_left() { grip.right() } else { grip.left() }, tip.y);
+                    let p2 = egui::pos2(tip.x, if c.is_top() { grip.bottom() } else { grip.top() });
+                    ui.painter().add(egui::Shape::convex_polygon(vec![tip, p1, p2], DROP_LINE, egui::Stroke::NONE));
+                }
+                let r = r.on_hover_text(l(p, "角をドラッグ: 中へ = 分割、隣へ = 結合、Ctrl + ドラッグ = 入れ替え", "Drag the corner: inward = split, into the neighbour = join, Ctrl-drag = swap"));
+                if r.drag_started() { if let Some(pos) = r.interact_pointer_pos() { e.corner_drag = Some((a.path.clone(), *c, pos)); } }
+                if r.dragged() {
+                    if let (Some((path, corner, start)), Some(pos)) = (&e.corner_drag, r.interact_pointer_pos()) {
+                        let ctrl = ui.input(|i| i.modifiers.command);
+                        e.corner_act = ld::corner_action(&lay, path, *corner, to_ld(*start), to_ld(pos), ctrl, &d.areas);
+                    }
+                }
+                if r.drag_stopped() {
+                    if let Some(act) = e.corner_act.take() { if let Some(n) = ld::applying(&lay, &act) { next = Some(n); } }
+                    e.corner_drag = None;
+                }
+            }
+        }
+    }
+    // while a corner is dragged: the line where the area would divide, a dark cover on the area that would go,
+    // the two areas that would change places
+    if let Some(act) = &e.corner_act {
+        let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("corner preview")));
+        let rect_of = |path: &str| d.areas.iter().find(|a| a.path == path).map(|a| at(&a.rect));
+        match act {
+            ld::CornerAction::Split { path, axis, share, new_first } => if let Some(r) = rect_of(path) {
+                let f = if *new_first { *share as f32 } else { 1.0 - *share as f32 };
+                if *axis == syncplayer_proto::layout::Axis::H { let x = r.left() + r.width() * f; painter.vline(x, r.y_range(), egui::Stroke::new(3.0, DROP_LINE)); }
+                else { let y = r.top() + r.height() * f; painter.hline(r.x_range(), y, egui::Stroke::new(3.0, DROP_LINE)); }
+            },
+            ld::CornerAction::Join { remove, .. } => if let Some(r) = rect_of(remove) { painter.rect_filled(r, CornerRadius::same(6), Color32::from_black_alpha(150)); },
+            ld::CornerAction::Swap(a, b) => for r in [rect_of(a), rect_of(b)].into_iter().flatten() {
+                painter.rect_stroke(r.shrink(2.0), CornerRadius::same(6), egui::Stroke::new(3.0, DROP_LINE), egui::StrokeKind::Inside);
+            },
+        }
     }
     // the dividers: drag to change the two areas beside one (the others keep their size)
     for h in d.handles.iter().filter(|h| h.draggable) {
@@ -3887,6 +3950,29 @@ fn area_tabs(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, lay: &La
     ui.add_space(2.0);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 2.0;
+        // the area's menu: what it shows, one more tab, collapse, fill the window, close (Blender's editor type)
+        ui.menu_button(icon(I_CARET_DOWN, 11.0), |ui| {
+            for kind in PanelKind::ALL.iter().filter(|k| !matches!(k, PanelKind::Preview | PanelKind::Slice)) {
+                if ui.add(egui::Button::selectable(x.tabs.get(x.active) == Some(kind), kind_title(*kind, v))).clicked() {
+                    next = crate::layout_draw::showing(lay, *kind, path);
+                    ui.close();
+                }
+            }
+            ui.separator();
+            ui.menu_button(l(p, "タブとして足す", "Add as a Tab"), |ui| {
+                for kind in PanelKind::ALL.iter().filter(|k| !matches!(k, PanelKind::Preview | PanelKind::Slice) && !x.tabs.contains(k)) {
+                    if ui.button(kind_title(*kind, v)).clicked() { next = crate::layout_draw::adding(lay, *kind, path); ui.close(); }
+                }
+            });
+            let preview_here = x.tabs.contains(&PanelKind::Preview);
+            if ui.add_enabled(!preview_here, egui::Button::new(l(p, "この欄をたたむ", "Collapse This Area"))).clicked() { next = lay.set_collapsed(path, true); ui.close(); }
+            let filled = e.maximized.as_deref() == Some(path);
+            if ui.button(if filled { l(p, "元の大きさに戻す（Ctrl+Enter）", "Back to Its Size (Ctrl+Enter)") } else { l(p, "窓いっぱいに出す（Ctrl+Enter）", "Fill the Window (Ctrl+Enter)") }).clicked() {
+                e.maximized = if filled { None } else { Some(path.to_string()) };
+                ui.close();
+            }
+            if ui.add_enabled(!preview_here && lay.areas().len() > 1, egui::Button::new(l(p, "この欄を閉じる", "Close This Area"))).clicked() { next = lay.close(path); ui.close(); }
+        }).response.on_hover_text(l(p, "この欄の種類とメニュー", "This area's kind and menu"));
         let each = ((ui.available_width() - 2.0 * (n as f32 - 1.0)) / n as f32).max(8.0);
         for (k, kind) in x.tabs.iter().enumerate() {
             let r = tab_button_sized(ui, x.active == k, kind_title(*kind, v), spread.then_some(each), egui::Sense::click_and_drag());
@@ -3919,10 +4005,17 @@ fn area_tabs(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, lay: &La
             let others: Vec<&egui::Rect> = order.iter().filter(|o| **o != k).map(|o| &rects[*o]).collect();
             let line_x = if slot < others.len() { others[slot].left() - 1.0 } else { others.last().map(|r| r.right() + 1.0).unwrap_or(row.right()) };
             ui.painter().line_segment([egui::pos2(line_x, row.top()), egui::pos2(line_x, row.bottom())], egui::Stroke::new(3.0, DROP_LINE));
-        } else if let Some((_, target)) = e.area_rects.iter().find(|(q, r)| q != path && r.contains(at)) {
-            // over another area: it is outlined, the tab joins its tabs when let go
-            ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tab drop"))).rect_stroke(target.shrink(2.0), CornerRadius::same(5), egui::Stroke::new(3.0, DROP_LINE), egui::StrokeKind::Inside);
-            ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tab drop"))).text(at + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, kind_title(x.tabs[k], v), egui::FontId::proportional(12.0), DROP_LINE);
+        } else if let Some((q, target)) = e.area_rects.iter().find(|(_, r)| r.contains(at)) {
+            // over an area: its middle adds the tab, an outer quarter divides it (the part is shaded)
+            let zone = crate::layout_draw::DropZone::at(at.x as f64, at.y as f64, &crate::layout_draw::Rect { x: target.left() as f64, y: target.top() as f64, w: target.width() as f64, h: target.height() as f64 });
+            if !(q == path && zone == crate::layout_draw::DropZone::Tab) {
+                let part = zone.part(&crate::layout_draw::Rect { x: target.left() as f64, y: target.top() as f64, w: target.width() as f64, h: target.height() as f64 });
+                let part = egui::Rect::from_min_size(egui::pos2(part.x as f32, part.y as f32), egui::vec2(part.w as f32, part.h as f32));
+                let painter = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tab drop")));
+                if zone != crate::layout_draw::DropZone::Tab { painter.rect_filled(part.shrink(2.0), CornerRadius::same(5), DROP_LINE.gamma_multiply(0.25)); }
+                painter.rect_stroke(part.shrink(2.0), CornerRadius::same(5), egui::Stroke::new(3.0, DROP_LINE), egui::StrokeKind::Inside);
+                painter.text(at + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, kind_title(x.tabs[k], v), egui::FontId::proportional(12.0), DROP_LINE);
+            }
         }
     }
     if let Some((k, at)) = stopped {
@@ -3930,9 +4023,9 @@ fn area_tabs(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, lay: &La
         if row.expand2(egui::vec2(0.0, 12.0)).contains(at) {
             let slot = drop_slot(&order, &rects, k, at.x);
             if slot != k { next = lay.move_tab(path, k, path, slot); }
-        } else if let Some((target, _)) = e.area_rects.iter().find(|(q, r)| q != path && r.contains(at)) {
-            let end = lay.area(target).map(|a| a.tabs.len()).unwrap_or(0);
-            next = lay.move_tab(path, k, target, end);
+        } else if let Some((target, r)) = e.area_rects.iter().find(|(_, r)| r.contains(at)) {
+            let zone = crate::layout_draw::DropZone::at(at.x as f64, at.y as f64, &crate::layout_draw::Rect { x: r.left() as f64, y: r.top() as f64, w: r.width() as f64, h: r.height() as f64 });
+            next = crate::layout_draw::dropping(lay, path, k, target, zone);
         }
     }
     next

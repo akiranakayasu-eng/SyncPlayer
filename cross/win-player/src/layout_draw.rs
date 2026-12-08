@@ -251,6 +251,163 @@ pub fn fitted(width: f64, height: f64, left: f64, right: f64, bottom: f64, spec:
     out
 }
 
+// Changing the areas with the pointer (the Mac's LayoutEdit.swift): what a drag from an area's corner does, and a
+// tab dropped on an edge.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Corner { TopLeft, TopRight, BottomLeft, BottomRight }
+
+impl Corner {
+    pub const ALL: [Corner; 4] = [Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight];
+    pub fn is_left(self) -> bool { matches!(self, Corner::TopLeft | Corner::BottomLeft) }
+    pub fn is_top(self) -> bool { matches!(self, Corner::TopLeft | Corner::TopRight) }
+}
+
+/// What letting go of a corner would do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum CornerAction {
+    /// The area is divided; the new area takes `share` of it, on the left / top when `new_first`.
+    Split { path: String, axis: Axis, share: f64, new_first: bool },
+    /// `keep` grows over `remove`, which goes away (its tabs come along).
+    Join { keep: String, remove: String },
+    /// The two areas change places.
+    Swap(String, String),
+}
+
+/// Where on an area a dragged tab is dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropZone { Tab, Left, Right, Top, Bottom }
+
+impl DropZone {
+    /// The outer quarter on each side divides the area; the rest adds a tab.
+    pub fn at(x: f64, y: f64, r: &Rect) -> DropZone {
+        if r.w <= 0.0 || r.h <= 0.0 { return DropZone::Tab; }
+        let edges = [(DropZone::Left, (x - r.x) / r.w), (DropZone::Right, (r.x + r.w - x) / r.w), (DropZone::Top, (y - r.y) / r.h), (DropZone::Bottom, (r.y + r.h - y) / r.h)];
+        let near = edges.iter().fold(edges[0], |m, e| if e.1 < m.1 { *e } else { m });
+        if near.1 < 0.25 { near.0 } else { DropZone::Tab }
+    }
+
+    /// The part of the area the new one would take (for the highlight).
+    pub fn part(self, r: &Rect) -> Rect {
+        match self {
+            DropZone::Tab => *r,
+            DropZone::Left => Rect { w: r.w / 2.0, ..*r },
+            DropZone::Right => Rect { x: r.x + r.w / 2.0, w: r.w / 2.0, ..*r },
+            DropZone::Top => Rect { h: r.h / 2.0, ..*r },
+            DropZone::Bottom => Rect { y: r.y + r.h / 2.0, h: r.h / 2.0, ..*r },
+        }
+    }
+}
+
+/// What a new area made from one showing this panel shows (the preview is never twice).
+pub fn copied(kind: PanelKind) -> PanelKind { if kind == PanelKind::Preview { PanelKind::Screens } else { kind } }
+
+/// The most areas a window can usefully hold.
+pub const MOST_AREAS: usize = 16;
+
+fn parent(path: &str) -> &str { &path[..path.len().saturating_sub(1)] }
+
+/// What a corner drag from `start` to `point` would do, or None. `swapping`: Ctrl is held.
+pub fn corner_action(layout: &Layout, path: &str, corner: Corner, start: (f64, f64), point: (f64, f64), swapping: bool, areas: &[DrawnArea]) -> Option<CornerAction> {
+    let me = areas.iter().find(|a| a.path == path && !a.hidden)?;
+    let mine = layout.area(path)?;
+    if mine.collapsed { return None; }
+    let r = me.rect;
+    let under = areas.iter().find(|a| !a.hidden && point.0 >= a.rect.x && point.0 < a.rect.x + a.rect.w && point.1 >= a.rect.y && point.1 < a.rect.y + a.rect.h)?.path.clone();
+    if swapping { return if under == path { None } else { Some(CornerAction::Swap(path.to_string(), under)) }; }
+    if under != path {
+        // only the other half of the same split, and never the preview's area
+        if path.is_empty() || parent(path) != parent(&under) || under.len() != path.len() { return None; }
+        if layout.area(&under)?.tabs.contains(&PanelKind::Preview) { return None; }
+        return Some(CornerAction::Join { keep: path.to_string(), remove: under });
+    }
+    let (dx, dy) = (point.0 - start.0, point.1 - start.1);
+    if dx.abs().max(dy.abs()) < 24.0 || layout.areas().len() >= MOST_AREAS || path.len() >= syncplayer_proto::layout::MAX_DEPTH { return None; }
+    let axis = if dx.abs() >= dy.abs() { Axis::H } else { Axis::V };
+    let new_first = if axis == Axis::H { corner.is_left() } else { corner.is_top() };
+    let length = if axis == Axis::H { r.w } else { r.h };
+    let offset = if axis == Axis::H { point.0 - r.x } else { point.1 - r.y };
+    let new_size = if new_first { offset } else { length - offset };
+    let kind = mine.tabs[mine.active.min(mine.tabs.len() - 1)];
+    let least = |k: PanelKind| if axis == Axis::H { smallest(k).0 } else { smallest(k).1 };
+    let old_least = mine.tabs.iter().map(|k| least(*k)).fold(0.0, f64::max);
+    if new_size < least(copied(kind)) || length - new_size < old_least { return None; }
+    Some(CornerAction::Split { path: path.to_string(), axis, share: new_size / length, new_first })
+}
+
+pub fn applying(layout: &Layout, action: &CornerAction) -> Option<Layout> {
+    match action {
+        CornerAction::Split { path, axis, share, new_first } => {
+            let old = layout.area(path)?;
+            let kind = copied(old.tabs[old.active.min(old.tabs.len() - 1)]);
+            dividing(layout, path, *axis, *share, *new_first, kind)
+        }
+        CornerAction::Join { keep, remove } => {
+            let gone = layout.area(remove)?.clone();
+            let kept = layout.area(keep)?.clone();
+            let joined = layout.join(keep, remove)?;
+            let at = parent(keep);
+            // the panels of the area that goes come along as tabs, except those still seen elsewhere (so a split
+            // followed by a join leaves things as they were)
+            let elsewhere: Vec<PanelKind> = layout.areas().into_iter().filter(|(p, _)| p != remove && p != keep).flat_map(|(_, x)| x.tabs.clone()).collect();
+            let mut x = kept.clone();
+            x.tabs.extend(gone.tabs.iter().filter(|k| !kept.tabs.contains(k) && !elsewhere.contains(k)));
+            x.collapsed = false;
+            joined.with_node(at, Node::Area(x))
+        }
+        CornerAction::Swap(a, b) => layout.swap(a, b),
+    }
+}
+
+/// The area becomes two: itself and a new one with `kind` taking `share` of it.
+pub fn dividing(layout: &Layout, path: &str, axis: Axis, share: f64, new_first: bool, kind: PanelKind) -> Option<Layout> {
+    let two = layout.split(path, axis, 1.0 - share, kind)?;
+    if !new_first { return Some(two); }
+    two.swap(&format!("{path}a"), &format!("{path}b"))?.resize(path, share)
+}
+
+/// Tab `tab` of area `from` dropped on area `to`: added to its tabs, or into a new half of it.
+pub fn dropping(layout: &Layout, from: &str, tab: usize, to: &str, zone: DropZone) -> Option<Layout> {
+    let mut source = layout.area(from)?.clone();
+    let target = layout.area(to)?;
+    if tab >= source.tabs.len() { return None; }
+    let kind = source.tabs[tab];
+    if zone == DropZone::Tab {
+        return if from == to { None } else { layout.move_tab(from, tab, to, target.tabs.len()) };
+    }
+    if kind == PanelKind::Preview || layout.areas().len() >= MOST_AREAS || (from == to && source.tabs.len() <= 1) { return None; }
+    source.tabs.remove(tab);
+    if tab < source.active { source.active -= 1; }
+    source.active = source.active.min(source.tabs.len().saturating_sub(1));
+    let axis = if matches!(zone, DropZone::Left | DropZone::Right) { Axis::H } else { Axis::V };
+    let first = matches!(zone, DropZone::Left | DropZone::Top);
+    if source.tabs.is_empty() {
+        return dividing(layout, to, axis, 0.5, first, kind)?.close(from);
+    }
+    dividing(&layout.with_node(from, Node::Area(source))?, to, axis, 0.5, first, kind)
+}
+
+/// The shown tab of the area becomes another panel (the preview's tab stays: the panel is added instead).
+pub fn showing(layout: &Layout, kind: PanelKind, path: &str) -> Option<Layout> {
+    if kind == PanelKind::Preview { return None; }
+    let mut x = layout.area(path)?.clone();
+    if let Some(i) = x.tabs.iter().position(|k| *k == kind) { return activate(layout, path, i); }
+    if x.tabs.get(x.active) == Some(&PanelKind::Preview) { return adding(layout, kind, path); }
+    let i = x.active.min(x.tabs.len() - 1);
+    x.tabs[i] = kind;
+    layout.with_node(path, Node::Area(x))
+}
+
+/// One more tab, shown.
+pub fn adding(layout: &Layout, kind: PanelKind, path: &str) -> Option<Layout> {
+    if kind == PanelKind::Preview { return None; }
+    let mut x = layout.area(path)?.clone();
+    if let Some(i) = x.tabs.iter().position(|k| *k == kind) { return activate(layout, path, i); }
+    x.tabs.push(kind);
+    x.active = x.tabs.len() - 1;
+    layout.with_node(path, Node::Area(x))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,5 +465,52 @@ mod tests {
         let s = show_kind(&l, PanelKind::Footage).unwrap();
         assert!(kind_shown(&s, PanelKind::Footage, &[]) && !kind_shown(&s, PanelKind::Layers, &[]));
         assert!(kind_shown(&s, PanelKind::Preview, &[]));
+    }
+
+    #[test]
+    fn a_corner_splits_joins_and_swaps() {
+        let l = fitted(1360.0, 700.0, 250.0, 380.0, 170.0, Spec::default());
+        let d = drawn(&l, 1360.0, 700.0, &[], Spec::default());
+        let right = area_rect(&d, "bb");
+        // from the right column's top-left corner, 300 down: it divides, the new part on top
+        let start = (right.x + 1.0, right.y + 1.0);
+        let act = corner_action(&l, "bb", Corner::TopLeft, start, (right.x + 20.0, right.y + 300.0), false, &d.areas).unwrap();
+        let CornerAction::Split { axis, new_first, share, .. } = act.clone() else { panic!("{act:?}") };
+        assert_eq!((axis, new_first), (Axis::V, true));
+        assert!((share - 300.0 / right.h).abs() < 0.01);
+        // sideways, too narrow for two Properties: nothing
+        assert!(corner_action(&l, "bb", Corner::TopLeft, start, (right.x + 150.0, right.y + 20.0), false, &d.areas).is_none());
+        let two = applying(&l, &CornerAction::Split { path: "bb".into(), axis: Axis::V, share: 0.5, new_first: false }).unwrap();
+        assert_eq!(two.area("bbb").unwrap().tabs, vec![PanelKind::Properties]);
+        // and the two halves join back to what it was
+        let back = applying(&two, &CornerAction::Join { keep: "bba".into(), remove: "bbb".into() }).unwrap();
+        assert_eq!(back.area("bb").unwrap().tabs, l.area("bb").unwrap().tabs);
+        // joining over the preview's area is refused, swapping is not
+        let left = area_rect(&d, "a");
+        let preview = area_rect(&d, "baa");
+        assert!(corner_action(&l, "a", Corner::TopRight, (left.x + left.w - 1.0, left.y + 1.0), (preview.x + 50.0, preview.y + 50.0), false, &d.areas).is_none());
+        let sw = corner_action(&l, "a", Corner::TopRight, (left.x + left.w - 1.0, left.y + 1.0), (preview.x + 50.0, preview.y + 50.0), true, &d.areas).unwrap();
+        let swapped = applying(&l, &sw).unwrap();
+        assert_eq!(swapped.area("a").unwrap().tabs, vec![PanelKind::Preview]);
+    }
+
+    #[test]
+    fn a_tab_dropped_on_an_edge_makes_a_new_half() {
+        let l = Layout::default();
+        let r = Rect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 };
+        assert_eq!(DropZone::at(20.0, 150.0, &r), DropZone::Left);
+        assert_eq!(DropZone::at(200.0, 290.0, &r), DropZone::Bottom);
+        assert_eq!(DropZone::at(200.0, 150.0, &r), DropZone::Tab);
+        // Footage (tab 1 of the left area) onto the right edge of the bottom area
+        let n = dropping(&l, "a", 1, "bab", DropZone::Right).unwrap();
+        assert_eq!(n.area("a").unwrap().tabs, vec![PanelKind::Layers]);
+        assert_eq!(n.area("babb").unwrap().tabs, vec![PanelKind::Footage]);
+        // the preview never moves to an edge
+        assert!(dropping(&l, "baa", 0, "bab", DropZone::Top).is_none());
+        // the area's kind changes from its menu; the preview's area gets a tab instead
+        let s = showing(&l, PanelKind::Audio, "bb").unwrap();
+        assert_eq!(s.area("bb").unwrap().tabs[0], PanelKind::Audio);
+        let p = showing(&l, PanelKind::Debug, "baa").unwrap();
+        assert_eq!(p.area("baa").unwrap().tabs, vec![PanelKind::Preview, PanelKind::Debug]);
     }
 }

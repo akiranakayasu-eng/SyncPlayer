@@ -3221,3 +3221,49 @@ fn the_areas_are_moved_dragged_and_collapsed_and_kept() {
     let r = l.area("bb").unwrap();
     assert_eq!(r.tabs[r.active], PanelKind::Setup);
 }
+
+/// 回帰項目 151 (Mac movable panels stage 3): a corner dragged inward divides its area; the area menu changes what an
+/// area shows; Ctrl+Enter fills the window with the area under the pointer and back; a tab dropped on an area's edge
+/// makes a new half there.
+#[test]
+fn corners_divide_the_menu_changes_the_kind_and_ctrl_enter_fills_the_window() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    let rect = |u: &Ui2, path: &str| u.edit.area_rects.iter().find(|(p, _)| p == path).map(|(_, r)| *r).unwrap_or_else(|| panic!("no area {path}: {:?}", u.edit.area_rects));
+    // the right column's top-left corner, dragged 300 down: two areas, the new one on top showing Properties
+    let right = rect(&u, "bb");
+    let corner = right.min + egui::vec2(5.0, 5.0);
+    u.drag(corner, corner + egui::vec2(15.0, 300.0));
+    let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
+    assert_eq!(l.area("bba").map(|a| a.tabs.clone()), Some(vec![PanelKind::Properties]), "{}", u.prefs.layout);
+    assert!(l.area("bbb").is_some());
+    // the new area's menu: it shows Audio instead
+    u.time_passes();
+    let top = rect(&u, "bba");
+    let caret = u.find_all(I_CARET_DOWN).into_iter().find(|c| top.contains(*c) && c.y < top.top() + 30.0).expect("the area's menu");
+    u.click(caret);
+    let audio = u.find_all("Audio").into_iter().find(|a| a.x > right.left() - 40.0 && a.y < top.bottom()).expect("Audio in the menu");
+    u.click(audio);
+    let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
+    let a = l.area("bba").unwrap();
+    assert_eq!(a.tabs[a.active], PanelKind::Audio);
+    // Ctrl+Enter over the preview: it alone fills the window; again: back
+    u.time_passes();
+    let middle = rect(&u, "baa").center();
+    let key = |pressed| Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Modifiers::COMMAND };
+    u.frame(vec![Event::PointerMoved(middle)]);
+    u.frame(vec![key(true), key(false)]);
+    u.frame(vec![]);
+    assert_eq!(u.edit.maximized.as_deref(), Some("baa"));
+    assert_eq!(u.edit.area_rects.len(), 1);
+    u.frame(vec![key(true), key(false)]);
+    u.frame(vec![]);
+    assert!(u.edit.maximized.is_none() && u.edit.area_rects.len() > 3);
+    // Footage dropped on the left edge of the area under the preview: a new half at its left
+    u.time_passes();
+    let footage = u.find("Footage");
+    let bottom = rect(&u, "bab");
+    u.drag(footage, egui::pos2(bottom.left() + 10.0, bottom.center().y));
+    let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
+    assert_eq!(l.area("baba").map(|a| a.tabs.clone()), Some(vec![PanelKind::Footage]), "{}", u.prefs.layout);
+}
