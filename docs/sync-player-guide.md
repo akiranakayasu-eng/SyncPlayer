@@ -383,6 +383,7 @@ Setup のタブで、Mac ごとに決める。
   - `POST /layer?o=1&n=2&visible=0&opacity=0.5` … o は Screen の番号（省くと 1）、n はレイヤーの番号（1 が手前）。⌘Z で戻せる
   - `POST /overlay?names=1&info=0&grid=0&labels=1` … N・I・G・T の表示
   - `POST /open?show=名前.syncshow` … 今のショーと同じフォルダのショーだけ
+  - `POST /workspace?id=edit`（`n=2`、`step=1` も可）、`POST /layout?op=moveTab|split|join|swap|resize|collapse|close|maximize&…` … ワークスペースの切り替えと欄の組み替え（画面で人がするのと同じ。断られたら 409）。ショーは変えず、この Mac の窓の配置だけが変わる。`/status` に workspace・areas・maximized が出る
   - `POST /reset-counts` … 詳しい状態の数を 0 に
   - 変える命令に `mac=名前` か `seat=Seat の名前` を付けると、違う Mac・Seat では断る（送り先の取り違えを防ぐ）。
 - 消す・終了・保存先の上書き・設定を変える命令はない。
