@@ -2997,19 +2997,20 @@ fn layers_rows_show_a_small_picture_with_a_switch() {
     assert_eq!(shown.len(), 3, "one picture a row");
     let name = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).expect("the row's name");
     assert!(shown.iter().any(|b| (b.y - name.y).abs() < 8.0 && b.x < name.x), "the picture is before the name");
-    // Mac #438: their size, 16 to 64 high; the rows grow with them
+    // Mac #438: their size, 16 to 40 high (40 at most, Mac 2026-12-08); the rows grow with them
+    assert_eq!(crate::panels::layer_thumb_box(64.0).y, 40.0, "a larger saved size is held to 40");
     let first = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
     let last = u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
-    u.prefs.layer_thumb_size = 48.0;
+    u.prefs.layer_thumb_size = 40.0;
     u.time_passes();
-    assert_eq!(boxes(&u, 48.0).len(), 3, "larger pictures");
+    assert_eq!(boxes(&u, 40.0).len(), 3, "larger pictures");
     let (first2, last2) = (u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap(), u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap());
     assert!(last2.y - first2.y > last.y - first.y + 20.0, "taller rows");
     let switch = u.find_all("\u{e2ca}").into_iter().find(|p| p.x < 250.0).expect("the pictures switch");
     u.click(switch);
     u.time_passes();
     assert!(!u.prefs.layer_thumbs, "the switch turns them off");
-    assert!(boxes(&u, 48.0).is_empty());
+    assert!(boxes(&u, 40.0).is_empty());
 }
 
 /// Mac #434: a box dragged from the empty part under the Screens rows picks the rows it touches; a click there picks
