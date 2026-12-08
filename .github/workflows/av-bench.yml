@@ -1,0 +1,17 @@
+# Experiment only: Mac video decode benchmark (experiments/av-bench). Does not touch the release.
+name: av-bench
+on:
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-iaoal9]
+    paths: ['experiments/av-bench/**', '.github/workflows/av-bench.yml']
+jobs:
+  bench:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ffmpeg
+      - run: bash experiments/av-bench/run.sh results 3840 2160 60 5
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: av-bench-results, path: "experiments/av-bench/results/*", retention-days: 30 }

@@ -6,3 +6,6 @@ media/
 build/
 
 __pycache__/
+experiments/av-bench/results/
+experiments/av-bench/rust/target/
+experiments/av-bench/swift/.build/
