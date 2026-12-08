@@ -976,6 +976,11 @@ struct Sidebar: View {
         .padding(10)
     }
 
+    /// The small picture of the Layer's movie (split out so the row's body stays quick to type-check).
+    private func layerThumb(_ l: Layer) -> FootageThumbSmall {
+        FootageThumbSmall(path: model.show.clip(l.clipID)?.path ?? "", playing: model.showPlaying, size: layerThumbSize)
+    }
+
     /// One layer's row of the Layers list.
     @ViewBuilder private func layerRowView(_ l: Layer, inFolder: Bool) -> some View {
                     HStack(spacing: 8) {   // spelled out: the column header above uses the same gap
@@ -1010,9 +1015,7 @@ struct Sidebar: View {
                                       : L("音は出ない（押すと出す。Seat の音も入る）", "Sound off (click to turn on; the seat's sound is switched on too)"))
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
-                        if layerThumbs {
-                            FootageThumbSmall(path: model.show.clip(l.clipID)?.path ?? "", playing: model.showPlaying, size: layerThumbSize)
-                        }
+                        if layerThumbs { layerThumb(l) }
                         // The layer's own name: double-click to type it (empty = the movie's name).
                         if renamingLayer == l.id {
                             TextField(model.clipName(l.clipID), text: $renameText)

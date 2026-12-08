@@ -60,7 +60,6 @@ struct FootageThumb: View {
     let selected: Bool
     let broken: Bool
     let playing: Bool
-    var size: Double = LayerThumbs.defaultSize
     @State private var image: NSImage?
 
     var body: some View {
@@ -101,6 +100,7 @@ enum LayerThumbs {
 struct FootageThumbSmall: View {
     let path: String
     let playing: Bool
+    var size: Double = LayerThumbs.defaultSize
     @State private var image: NSImage?
     var body: some View {
         ZStack {
