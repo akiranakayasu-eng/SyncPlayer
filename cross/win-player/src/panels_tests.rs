@@ -3073,3 +3073,27 @@ fn several_picked_layers_move_scale_and_turn_together() {
         g => panic!("{g:?}"),
     }
 }
+
+/// Mac #440: with Footage as icons, the empty place right of a row's last icon is the list's empty part: a click there
+/// picks none, a drag from there is a box that picks the icons it touches.
+#[test]
+fn the_icons_empty_places_clear_and_start_a_box() {
+    let mut u = Ui2::new();
+    (u.prefs.left_tab, u.prefs.footage_icons) = (1, true);
+    u.time_passes();
+    u.time_passes();
+    let (a, c) = (u.find("alpha.mp4"), u.find("charlie.mp4"));
+    assert!(c.y > a.y + 10.0, "two a row: the third on the next");
+    u.click(a);
+    assert_eq!(u.edit.clip.as_deref(), Some("c2"));
+    let empty = pos2(c.x + 110.0, c.y - 20.0);
+    assert!(empty.x < 245.0, "{empty:?} is still in the column");
+    u.time_passes();
+    u.click(empty);
+    assert_eq!(u.edit.clip, None, "a click on the empty place picks none");
+    u.time_passes();
+    u.drag(empty, a);
+    let mut picked: Vec<String> = u.edit.clip_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["c1", "c2", "c3"], "the box from there picks the icons it touches");
+}

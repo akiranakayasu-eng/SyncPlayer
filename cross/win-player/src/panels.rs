@@ -3200,8 +3200,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 let order = clip_order(v, e);
                 let mut clip_rects: Vec<(egui::Rect, String)> = vec![];
                 let mut folder_rects: Vec<(egui::Rect, String)> = vec![];
+                let mut ground: Option<egui::Response> = None;
                 if p.footage_icons {
-                    footage_icons(ui, v, p, t, e, out, &order, &mut clip_rects);
+                    ground = Some(footage_icons(ui, v, p, t, e, out, &order, &mut clip_rects));
                 } else {
                 let (mut column, list) = (p.duration_col, ui.available_width());
                 column_header(ui, p, t, Some(&mut e.clip_sort), &mut column, duration_width(p.duration_col, list));
@@ -3255,6 +3256,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                 }
                 // a click on the empty part under the rows chooses nothing (Mac #176)
                 let (_, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), END_STRIP), egui::Sense::click_and_drag());
+                // with icons, the grid's empty places too (Mac #440)
+                let below = match ground { Some(g) if g.clicked() || g.dragged() => g, _ => below };
                 if below.clicked() && e.clip_dragging.is_none() { (e.clip, e.clip_picks, e.last_list) = (None, Picked::default(), None); }
                 // a drag from there: a box that picks the rows it touches (Mac #192)
                 let now = if e.clip_picks.picks.is_empty() { e.clip.iter().cloned().collect() } else { e.clip_picks.picks.clone() };
@@ -3338,10 +3341,15 @@ fn layer_thumb(ui: &mut Ui, v: &View, clip: &str, high: f32) {
 /// A row picture's box: 16:9, `high` tall (Mac #438).
 pub fn layer_thumb_box(high: f32) -> egui::Vec2 { let h = high.clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1); egui::vec2((h * 16.0 / 9.0).round(), h) }
 
-fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, order: &[String], rects: &mut Vec<(egui::Rect, String)>) {
+fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, order: &[String], rects: &mut Vec<(egui::Rect, String)>) -> egui::Response {
     let side = p.icon_size;
     let (pic_h, label_h, gap) = (side * 9.0 / 16.0, 16.0, 6.0);
     let cols = (((ui.available_width() + gap) / (side + gap)).floor() as usize).max(1);
+    // the grid's empty places (right of the last icon of a row, between them) are the list's empty part too: put
+    // under the icons first, so the icons keep their own presses (Mac #440)
+    let rows = order.len().div_ceil(cols).max(1) as f32;
+    let high = rows * (pic_h + label_h + 4.0 + gap + 2.0 * ui.spacing().item_spacing.y);
+    let ground = ui.interact(egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), high)), ui.id().with("footage icons ground"), egui::Sense::click_and_drag());
     for chunk in order.chunks(cols) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
@@ -3371,6 +3379,7 @@ fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         });
         ui.add_space(gap);
     }
+    ground
 }
 
 fn picked_layers(v: &View, e: &Edit) -> Vec<String> {
