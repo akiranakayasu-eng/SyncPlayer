@@ -258,6 +258,32 @@ impl Layout {
         }
     }
 
+    /// The node at `path` replaced by `new` (the drawing's helpers: another tab shown, a divider moved).
+    pub fn with_node(&self, path: &str, new: Node) -> Option<Layout> {
+        self.replacing(path, new)
+    }
+
+    /// Every area with its path, in drawing order ("a" before "b").
+    pub fn areas(&self) -> Vec<(String, &Area)> {
+        fn walk<'a>(node: &'a Node, path: String, out: &mut Vec<(String, &'a Area)>) {
+            match node {
+                Node::Area(x) => out.push((path, x)),
+                Node::Split { a, b, .. } => {
+                    walk(a, format!("{path}a"), out);
+                    walk(b, format!("{path}b"), out);
+                }
+            }
+        }
+        let mut out = vec![];
+        walk(&self.root, String::new(), &mut out);
+        out
+    }
+
+    /// The first area that has `kind`, and the tab's place in it.
+    pub fn find(&self, kind: PanelKind) -> Option<(String, usize)> {
+        self.areas().into_iter().find_map(|(p, x)| x.tabs.iter().position(|k| *k == kind).map(|i| (p, i)))
+    }
+
     fn replacing(&self, path: &str, new: Node) -> Option<Layout> {
         let mut out = self.clone();
         let mut node = &mut out.root;
