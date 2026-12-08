@@ -316,8 +316,11 @@ struct VerticalTabs<T: Hashable>: View {
                 }
                 .buttonStyle(.plain)
             }
+            Spacer(minLength: 0)
         }
         .padding(2)
+        // A tall strip as high as the panel beside it, like the tab strip of Blender's sidebar (Akira 2026-12-08).
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(RoundedRectangle(cornerRadius: 7).fill(Color(nsColor: UIColors.button)))
         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Color(nsColor: UIColors.line), lineWidth: 1))
     }
