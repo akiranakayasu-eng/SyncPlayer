@@ -732,7 +732,7 @@ struct TopBar: View {
                 }
                     // What the loop length follows, switched in one place (Akira 2026-11-26: "ループ時間を
                     // 特定のレイヤーかフッテージに合わせられるように。UI は単純で切り替えられるように").
-                    if status.isMaster {
+                    do {   // always drawn; greyed on a follower so it does not look as if it had vanished (Akira 2026-12-08)
                         Menu {
                             Button { model.loopToClip(nil) } label: {
                                 let on = model.show.loopClip == nil && model.show.loopLength == 0
@@ -753,7 +753,8 @@ struct TopBar: View {
                             .menuIndicator(.hidden)
                             .fixedSize()
                             .padding(.leading, 2)
-                            .help((model.show.loopClip.map { L("ループ = ", "Loop = ") + model.clipName($0) + "。" } ?? "") + L("ループの長さを合わせる映像を選ぶ（数字を打つかドラッグすると、その長さに戻る）", "Choose the clip the loop length follows (typing or dragging the time sets a length instead)"))
+                            .disabled(!status.isMaster)
+                            .help((status.isMaster ? "" : L("マスターの Mac で選べる。", "Choose it on the master Mac. ")) + (model.show.loopClip.map { L("ループ = ", "Loop = ") + model.clipName($0) + "。" } ?? "") + L("ループの長さを合わせる映像を選ぶ（数字を打つかドラッグすると、その長さに戻る）", "Choose the clip the loop length follows (typing or dragging the time sets a length instead)"))
                     }
                 }
                 .frame(minWidth: 120)
