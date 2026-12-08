@@ -134,7 +134,8 @@ final class LayoutFuzzTests: XCTestCase {
                 guard let r = run(step, l) else { refused += 1; fnv.add("x"); continue }
                 valid += 1
                 XCTAssertEqual(problems(r), [], "sequence \(s) step \(i): \(step)")
-                XCTAssertEqual(PanelLayout.load(r.json()), r, "round trip, sequence \(s) step \(i): \(step)")
+                // Ratios come back within 1e-9 (JSON text does not keep the last binary digit), everything else exactly.
+                XCTAssertEqual(canon(PanelLayout.load(r.json()).root), canon(r.root), "round trip, sequence \(s) step \(i): \(step)")
                 let before = kinds(l.root).map(\.rawValue).sorted(), after = kinds(r.root).map(\.rawValue).sorted()
                 switch step {
                 case .split: XCTAssertEqual(after.count, before.count + 1, "\(step)")
