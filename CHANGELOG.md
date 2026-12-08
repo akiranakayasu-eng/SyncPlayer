@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Properties tabs are turned 90° (Mac):** the Layer / Screen words are rotated (read bottom-up, like Blender's sidebar tabs) in a narrow 24 pt strip, so the panel gets about 40 pt more width (Akira 2026-12-08).
 - **Thumbnail size tops at 40 pt; picks stay after a group drag (Mac):** at 64 pt the Layers thumbnail left no room for the name and Duration in the narrow left column, so the limit is now 16–40 pt. After moving / scaling / turning several picked Layers in the Preview, they stay picked (Akira 2026-12-08, Pro 03082fe).
 - **Screens header like the Audio header (Mac):** the all-screens controls sit in one band: a large eye on the left (hide / show every window), a bold "Screens" title with a caption, and the all-screens full-screen button on the right, above the row buttons. / Screens の見出しを Audio の見出しと同じ形に: 左に大きな目（全窓の表示／非表示）、太い題とキャプション、右に全 Screen の全画面ボタン（Akira 2026-12-08）。
 - **Loop-follow arrow stays visible on a follower (Mac):** the arrow beside the time fields was drawn only on the master, so on a follower it looked as if it had vanished. It is now always there, greyed on a follower, with a tip that says to choose on the master (Akira 2026-12-08, Pro check 8).
