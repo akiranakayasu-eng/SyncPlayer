@@ -89,14 +89,18 @@ struct FootageThumb: View {
 
 /// The Layers rows' small thumbnail (24 pt tall) and the row heights with and without it.
 enum LayerThumbs {
-    static let height: CGFloat = 24
-    static var width: CGFloat { height * 16 / 9 }
-    static func rowHeight(_ thumbs: Bool) -> CGFloat { thumbs ? 32 : 28 }
+    /// Picture height range (pt) set by the slider beside the thumbnail switch (Akira 2026-12-08: "サイズスケールできるように、限界は決めて").
+    static let sizeRange: ClosedRange<Double> = 16...64
+    static let defaultSize: Double = 24
+    static func clamp(_ v: Double) -> CGFloat { CGFloat(min(max(v, sizeRange.lowerBound), sizeRange.upperBound)) }
+    static func width(_ size: Double = defaultSize) -> CGFloat { clamp(size) * 16 / 9 }
+    static func rowHeight(_ thumbs: Bool, size: Double = defaultSize) -> CGFloat { thumbs ? max(28, clamp(size) + 8) : 28 }
 }
 
 struct FootageThumbSmall: View {
     let path: String
     let playing: Bool
+    var size: Double = LayerThumbs.defaultSize
     @State private var image: NSImage?
     var body: some View {
         ZStack {
@@ -104,7 +108,7 @@ struct FootageThumbSmall: View {
             if let image { Image(nsImage: image).resizable().aspectRatio(contentMode: .fit) }
             else { Image(systemName: "film").font(.system(size: 9)).foregroundColor(.secondary) }
         }
-        .frame(width: LayerThumbs.width, height: LayerThumbs.height)
+        .frame(width: LayerThumbs.width(size), height: LayerThumbs.clamp(size))
         .clipShape(RoundedRectangle(cornerRadius: 2))
         .task(id: path) {
             if image == nil { image = ThumbCache.shared.cached(path) }
