@@ -13,6 +13,7 @@ use crate::lists::{self, Key as SortKey, Sort};
 use crate::theme::{self, Theme};
 use crate::timefmt::{parse_time, time_string};
 use egui::{Color32, CornerRadius, RichText, Ui};
+use syncplayer_proto::layout::{Layout, PanelKind};
 use std::collections::{HashMap, HashSet};
 
 #[derive(Clone)]
@@ -353,6 +354,9 @@ pub struct Prefs {
     /// The folded sections, the left column's width and the status' height (points).
     pub folded: Vec<String>,
     pub left_width: u16,
+    /// This PC's layout of the window as JSON (Mac and Windows share the form, docs/design/layout-schema.md);
+    /// empty until it is first changed: today's window is drawn from the widths and tabs above.
+    pub layout: String,
     pub status_height: u16,
     /// What the Guide has ticked (guide.rs Done).
     pub learned: u16,
@@ -519,6 +523,16 @@ pub struct Edit {
     /// The left list pressed last (what Delete deletes), and a Delete not yet taken.
     last_list: Option<List>,
     left_rect: Option<egui::Rect>,
+    /// The layout while a divider is dragged (kept to the prefs when let go), and the divider with where the
+    /// pointer took it.
+    layout_live: Option<Layout>,
+    layout_drag: Option<(crate::layout_draw::DrawnHandle, f32, Layout)>,
+    /// A tab being dragged: its area and its place there.
+    tab_drag: Option<(String, usize)>,
+    /// The left / right / bottom tab numbers seen last frame (a change made elsewhere shows that panel).
+    seen_tabs: Option<(u8, u8, u8)>,
+    /// Where each area was drawn this frame.
+    pub(crate) area_rects: Vec<(String, egui::Rect)>,
     pub delete_wanted: bool,
     /// Ctrl+A was typed in the control window.
     pub select_all_wanted: bool,
@@ -729,32 +743,9 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
         egui::Panel::top("seat band").show_separator_line(false).frame(egui::Frame::new().fill(t.seat_edit).inner_margin(egui::Margin::symmetric(12, 6)))
             .show(ui, |ui| seat_band(ui, v, p, &t, e, out));
     }
-    if !p.hide_left {
-        let r = egui::Panel::left("left").show_separator_line(false).resizable(true).default_size(p.left_width as f32).size_range(200.0..=520.0)
-            .frame(area(&t, 6)).show(ui, |ui| { e.left_rect = Some(ui.max_rect()); left(ui, v, p, &t, e, out) });
-        // the width and the status' height are kept once the mouse is let go
-        if !ui.input(|i| i.pointer.primary_down()) {
-            // written only when it changed (Mac #141: no writes for nothing)
-            let w = r.response.rect.width().round().clamp(200.0, 520.0) as u16;
-            if w != p.left_width { p.left_width = w; }
-        }
-    }
-    if !p.hide_right {
-        egui::Panel::right("right").show_separator_line(false).resizable(true).default_size(RIGHT_START).size_range(RIGHT_LEAST..=640.0)
-            .frame(area(&t, 6)).show(ui, |ui| right(ui, v, p, &t, e, out));
-    }
-    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-        if !p.hide_status {
-            let max = (ui.available_height() - 200.0).max(80.0);
-            let r = egui::Panel::bottom("status").show_separator_line(false).resizable(true).default_size(p.status_height as f32).size_range(70.0..=max)
-                .frame(area(&t, 6)).show(ui, |ui| bottom(ui, v, p, &t, e, out));
-            if !ui.input(|i| i.pointer.primary_down()) {
-                let h = r.response.rect.height().round().clamp(70.0, 2000.0) as u16;
-                if h != p.status_height { p.status_height = h; }
-            }
-        }
-        egui::CentralPanel::default().frame(area(&t, 6)).show(ui, |ui| preview(ui, v, p, &t, e, out));
-    });
+    // Under the top bar: the layout tree (Mac stage 2, docs/design/ui-layout-design-v0.md 3): areas with tabs,
+    // dividers between them, kept per PC.
+    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| layout_area(ui, v, p, &t, e, out));
     crate::seats::chooser(ui, v, p, e, out);
     out.append(&mut e.help_asked);
     if std::mem::take(&mut e.cuts.next_background) { p.preview_bg = (p.preview_bg + 1) % 3; }
@@ -3041,14 +3032,10 @@ fn clip_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
 }
 
-fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    let broken = v.clips.iter().any(|c| c.broken);
-    // Footage is the show's store of movies (Mac #150): what plays, and editing, is in Layers
-    let footage_tip = if p.japanese { format!("Footage（全素材の置き場）: {} 本。再生の配置と編集は Layers", v.clips.len()) }
-        else { format!("Footage (every movie of the show): {}. What plays, and editing, is in Layers", v.clips.len()) };
-    tabs(ui, &mut p.tab_order, "left", &mut p.left_tab, &["Layers", if broken { "Footage ⚠" } else { "Footage" }], &["", &footage_tip]);
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
-        if p.left_tab == 0 {
+/// Layers (`footage` false) or Footage: the area's tab row is drawn by `area_tabs`.
+fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, footage: bool) {
+    egui::ScrollArea::vertical().id_salt(if footage { "footage area" } else { "layers area" }).auto_shrink(false).show(ui, |ui| {
+        if !footage {
             section_tagged(ui, t, e, "layers", "Layers", v.view_seat.as_ref().map(|s| s.1.as_str()), |ui, e| {
                 let Some(o) = v.shown() else { return };
                 if o.layers.is_empty() { ui.label(RichText::new(l(p, "レイヤーがありません", "No layers")).color(weak(ui))); layer_buttons(ui, v, p, e, out); return; }
@@ -3722,12 +3709,9 @@ fn footage_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 
 /// Under the preview: Screens, the Seat Map and Debug (the status per clip) as tabs of one place,
 /// as the Mac's ("ui.bottomTab"); their names can be dragged into another order.
-fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    // Audio is the fourth name (index 3) so a kept order still reads; it is shown before Debug (Mac: Screens / Seat Map / Audio / Debug)
-    // narrow: the four names share the width (cut with …) rather than pushing the panel wider than it is
-    let narrow = ui.available_width() < 330.0;
-    tabs_as(ui, &mut p.tab_order, "bottom", &mut p.bottom_tab, &["Screens", "Seat Map", "Debug", "Audio"], &[], narrow);
-    match p.bottom_tab {
+/// Screens (0), Seat Map (1), Debug (2) or Audio (3); the tab row is the area's.
+fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, which: u8) {
+    match which {
         3 => { egui::ScrollArea::vertical().id_salt("bottom audio").auto_shrink(false).show(ui, |ui| audio_tab(ui, v, p, t, out)); }
         0 => { egui::ScrollArea::vertical().id_salt("bottom screens").auto_shrink(false).show(ui, |ui| screen_list(ui, v, p, t, e, out)); }
         1 => if let Some(map) = &v.map {
@@ -3738,6 +3722,220 @@ fn bottom(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &m
         },
         _ => status(ui, v, p, t, out),
     }
+}
+
+/// The kinds of the old fixed columns, in the numbers the prefs keep (left_tab, right_tab, bottom_tab).
+const LEFT_KINDS: [PanelKind; 2] = [PanelKind::Layers, PanelKind::Footage];
+const RIGHT_KINDS: [PanelKind; 3] = [PanelKind::Properties, PanelKind::Setup, PanelKind::Guide];
+const BOTTOM_KINDS: [PanelKind; 4] = [PanelKind::Screens, PanelKind::SeatMap, PanelKind::Debug, PanelKind::Audio];
+
+/// Today's window as a layout for this size: the kept widths, tab orders and shown tabs (before any change).
+fn migrated(p: &Prefs, w: f64, h: f64) -> Layout {
+    use crate::layout_draw::{fitted, Spec};
+    let mut l = fitted(w, h, p.left_width as f64, RIGHT_START as f64, p.status_height as f64, Spec::default());
+    for (path, key, kinds, current) in [("a", "left", &LEFT_KINDS[..], p.left_tab), ("bb", "right", &RIGHT_KINDS[..], p.right_tab), ("bab", "bottom", &BOTTOM_KINDS[..], p.bottom_tab)] {
+        let order = tab_order(&p.tab_order, key, kinds.len());
+        let tabs: Vec<PanelKind> = order.iter().map(|k| kinds[*k]).collect();
+        let active = order.iter().position(|k| *k == current as usize).unwrap_or(0);
+        let x = syncplayer_proto::layout::Area { tabs, active, collapsed: false };
+        l = l.with_node(path, syncplayer_proto::layout::Node::Area(x)).unwrap_or(l);
+    }
+    l
+}
+
+/// The layout now: the one being dragged, this PC's kept one, or today's window.
+fn current_layout(p: &Prefs, e: &Edit, w: f64, h: f64) -> Layout {
+    if let Some(l) = &e.layout_live { return l.clone(); }
+    if !p.layout.is_empty() {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&p.layout) { if let Some(l) = Layout::parse(&v) { return l; } }
+    }
+    migrated(p, w, h)
+}
+
+/// A changed layout becomes this PC's.
+fn keep_layout(p: &mut Prefs, l: &Layout) {
+    let json = l.to_json();
+    if json != p.layout { p.layout = json; }
+}
+
+fn kind_title(kind: PanelKind, v: &View) -> String {
+    match kind {
+        PanelKind::Footage if v.clips.iter().any(|c| c.broken) => "Footage ⚠".into(),
+        PanelKind::SeatMap => "Seat Map".into(),
+        k => k.name().chars().next().map(|c| c.to_uppercase().collect::<String>() + &k.name()[c.len_utf8()..]).unwrap_or_default(),
+    }
+}
+
+/// The areas of the layout under the top bar, the dividers between them and the strips of collapsed ones.
+fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
+    use crate::layout_draw::{self as ld, Edge, Spec};
+    let whole = ui.max_rect();
+    let spec = Spec { handle_h: 4.0, handle_v: 4.0, strip: 24.0 };
+    let mut lay = current_layout(p, e, whole.width() as f64, whole.height() as f64);
+    // a tab chosen elsewhere (a key, a menu, a button) shows its panel where it is, and opens its edge
+    let now = (p.left_tab, p.right_tab, p.bottom_tab);
+    if let Some(seen) = e.seen_tabs {
+        for (changed, kind) in [(now.0 != seen.0, LEFT_KINDS.get(now.0 as usize)), (now.1 != seen.1, RIGHT_KINDS.get(now.1 as usize)), (now.2 != seen.2, BOTTOM_KINDS.get(now.2 as usize))] {
+            let (true, Some(kind)) = (changed, kind) else { continue };
+            if let Some(next) = ld::show_kind(&lay, *kind) {
+                if next != lay { lay = next; if e.layout_live.is_none() && !p.layout.is_empty() { keep_layout(p, &lay); } }
+            }
+            if let Some((path, _)) = lay.find(*kind) {
+                if ld::areas_on(&lay, Edge::Left).contains(&path) { p.hide_left = false; }
+                if ld::areas_on(&lay, Edge::Right).contains(&path) { p.hide_right = false; }
+                if ld::areas_on(&lay, Edge::Bottom).contains(&path) { p.hide_status = false; }
+            }
+        }
+    }
+    let mut hidden: Vec<String> = vec![];
+    for (on, edge) in [(p.hide_left, Edge::Left), (p.hide_right, Edge::Right), (p.hide_status, Edge::Bottom)] {
+        if on { hidden.extend(ld::areas_on(&lay, edge)); }
+    }
+    let d = ld::drawn(&lay, whole.width() as f64, whole.height() as f64, &hidden, spec);
+    let at = |r: &ld::Rect| egui::Rect::from_min_size(whole.min + egui::vec2(r.x as f32, r.y as f32), egui::vec2(r.w as f32, r.h as f32));
+    e.area_rects = d.areas.iter().filter(|a| !a.hidden).map(|a| (a.path.clone(), at(&a.rect))).collect();
+    e.left_rect = None;
+    let mut next: Option<Layout> = None;
+    for a in d.areas.iter().filter(|a| !a.hidden) {
+        let Some(x) = lay.area(&a.path).cloned() else { continue };
+        let rect = at(&a.rect);
+        if let Some(axis) = a.strip {
+            // what is left of a collapsed area: one press opens it
+            let r = ui.interact(rect, ui.id().with(("strip", &a.path)), egui::Sense::click());
+            ui.painter().rect_filled(rect.shrink(1.0), CornerRadius::same(t.radius), if r.hovered() { t.hover } else { t.panel });
+            let glyph = if axis == syncplayer_proto::layout::Axis::H { "⟷" } else { "↕" };
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::proportional(12.0), weak(ui));
+            let names: Vec<String> = x.tabs.iter().map(|k| kind_title(*k, v)).collect();
+            if r.on_hover_text(format!("{}{}", l(p, "開く: ", "Open: "), names.join(", "))).clicked() {
+                next = lay.set_collapsed(&a.path, false);
+            }
+            continue;
+        }
+        let kind = x.tabs.get(x.active.min(x.tabs.len().saturating_sub(1))).copied().unwrap_or(PanelKind::Preview);
+        if matches!(kind, PanelKind::Layers | PanelKind::Footage) { e.left_rect = Some(rect); }
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect).id_salt(("area", &a.path)));
+        child.set_clip_rect(rect.intersect(ui.clip_rect()));
+        let margin = if kind == PanelKind::Preview { 6 } else { 6 };
+        egui::Frame::new().fill(t.panel).inner_margin(egui::Margin::same(margin)).outer_margin(egui::Margin::same(1)).corner_radius(CornerRadius::same(t.radius))
+            .show(&mut child, |ui| {
+                ui.set_min_size(ui.available_size());
+                if !(x.tabs.len() == 1 && kind == PanelKind::Preview) {
+                    if let Some(n) = area_tabs(ui, v, p, t, e, &lay, &a.path, &x) { next = Some(n); }
+                }
+                match kind {
+                    PanelKind::Preview => preview(ui, v, p, t, e, out),
+                    PanelKind::Layers => left(ui, v, p, t, e, out, false),
+                    PanelKind::Footage => left(ui, v, p, t, e, out, true),
+                    PanelKind::Properties => right(ui, v, p, t, e, out, 0),
+                    PanelKind::Setup => right(ui, v, p, t, e, out, 1),
+                    PanelKind::Guide => right(ui, v, p, t, e, out, 2),
+                    PanelKind::Screens => bottom(ui, v, p, t, e, out, 0),
+                    PanelKind::SeatMap => bottom(ui, v, p, t, e, out, 1),
+                    PanelKind::Debug => bottom(ui, v, p, t, e, out, 2),
+                    PanelKind::Audio => bottom(ui, v, p, t, e, out, 3),
+                    PanelKind::Slice => { ui.label(RichText::new(l(p, "Slice は Properties の中で編集します", "Slices are edited in Properties")).color(weak(ui))); }
+                }
+            });
+    }
+    // the dividers: drag to change the two areas beside one (the others keep their size)
+    for h in d.handles.iter().filter(|h| h.draggable) {
+        let rect = at(&h.rect).expand(3.0);
+        let r = ui.interact(rect, ui.id().with(("divider", &h.path)), egui::Sense::drag());
+        let along = |pos: egui::Pos2| if h.axis == syncplayer_proto::layout::Axis::H { pos.x } else { pos.y };
+        if r.hovered() || r.dragged() {
+            ui.ctx().set_cursor_icon(if h.axis == syncplayer_proto::layout::Axis::H { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
+        }
+        if r.drag_started() { if let Some(pos) = r.interact_pointer_pos() { e.layout_drag = Some((h.clone(), along(pos), lay.clone())); e.layout_live = Some(lay.clone()); } }
+        if r.dragged() {
+            if let (Some((start, from, base)), Some(pos)) = (&e.layout_drag, r.interact_pointer_pos()) {
+                if start.path == h.path {
+                    if let Some(n) = ld::moving(base, start, start.first + (along(pos) - from) as f64) { e.layout_live = Some(n); }
+                }
+            }
+        }
+        if r.hovered() || r.dragged() { ui.painter().rect_filled(at(&h.rect), 0.0, DROP_LINE.gamma_multiply(0.6)); }
+    }
+    if e.layout_drag.is_some() && !ui.input(|i| i.pointer.primary_down()) {
+        if let Some(l) = e.layout_live.take() { keep_layout(p, &l); lay = l; }
+        e.layout_drag = None;
+    }
+    if let Some(n) = next {
+        keep_layout(p, &n);
+        lay = n;
+    }
+    // the old tab numbers follow what is shown (keys, menus and the map's data read them)
+    let hidden_now = hidden;
+    for (kinds, slot) in [(&LEFT_KINDS[..], 0usize), (&RIGHT_KINDS[..], 1), (&BOTTOM_KINDS[..], 2)] {
+        if let Some(k) = kinds.iter().position(|k| ld::kind_shown(&lay, *k, &hidden_now)) {
+            match slot { 0 => p.left_tab = k as u8, 1 => p.right_tab = k as u8, _ => p.bottom_tab = k as u8 }
+        }
+    }
+    e.seen_tabs = Some((p.left_tab, p.right_tab, p.bottom_tab));
+}
+
+/// An area's row of tabs: a press shows one; a drag along the row changes the order, onto another area moves the
+/// tab there; the right-click menu collapses the area. Returns the changed layout.
+#[allow(clippy::too_many_arguments)]
+fn area_tabs(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, lay: &Layout, path: &str, x: &syncplayer_proto::layout::Area) -> Option<Layout> {
+    let _ = t;
+    let mut next = None;
+    let n = x.tabs.len();
+    let mut rects = vec![egui::Rect::NOTHING; n];
+    let mut stopped: Option<(usize, egui::Pos2)> = None;
+    let mut dragging: Option<(usize, egui::Pos2)> = None;
+    let spread = matches!(x.tabs.first(), Some(PanelKind::Layers | PanelKind::Footage | PanelKind::Properties | PanelKind::Setup | PanelKind::Guide)) || ui.available_width() < 330.0;
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 2.0;
+        let each = ((ui.available_width() - 2.0 * (n as f32 - 1.0)) / n as f32).max(8.0);
+        for (k, kind) in x.tabs.iter().enumerate() {
+            let r = tab_button_sized(ui, x.active == k, kind_title(*kind, v), spread.then_some(each), egui::Sense::click_and_drag());
+            let r = if *kind == PanelKind::Footage {
+                r.on_hover_text(if p.japanese { format!("Footage（全素材の置き場）: {} 本。再生の配置と編集は Layers", v.clips.len()) }
+                    else { format!("Footage (every movie of the show): {}. What plays, and editing, is in Layers", v.clips.len()) })
+            } else { r };
+            rects[k] = r.rect;
+            if r.clicked() && x.active != k { next = crate::layout_draw::activate(lay, path, k); }
+            if r.drag_started() { e.tab_drag = Some((path.to_string(), k)); }
+            if r.dragged() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+                if let Some(at) = r.interact_pointer_pos() { dragging = Some((k, at)); }
+            }
+            if r.drag_stopped() { if let Some(at) = r.interact_pointer_pos() { stopped = Some((k, at)); } }
+            let preview_only = x.tabs.contains(&PanelKind::Preview);
+            r.context_menu(|ui| {
+                if ui.add_enabled(!preview_only, egui::Button::new(l(p, "この欄をたたむ", "Collapse This Area"))).clicked() {
+                    next = lay.set_collapsed(path, true);
+                    ui.close();
+                }
+            });
+        }
+    });
+    let row = rects.iter().fold(egui::Rect::NOTHING, |a, b| a.union(*b));
+    let order: Vec<usize> = (0..n).collect();
+    if let Some((k, at)) = dragging {
+        if row.expand2(egui::vec2(0.0, 12.0)).contains(at) {
+            let slot = drop_slot(&order, &rects, k, at.x);
+            let others: Vec<&egui::Rect> = order.iter().filter(|o| **o != k).map(|o| &rects[*o]).collect();
+            let line_x = if slot < others.len() { others[slot].left() - 1.0 } else { others.last().map(|r| r.right() + 1.0).unwrap_or(row.right()) };
+            ui.painter().line_segment([egui::pos2(line_x, row.top()), egui::pos2(line_x, row.bottom())], egui::Stroke::new(3.0, DROP_LINE));
+        } else if let Some((_, target)) = e.area_rects.iter().find(|(q, r)| q != path && r.contains(at)) {
+            // over another area: it is outlined, the tab joins its tabs when let go
+            ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tab drop"))).rect_stroke(target.shrink(2.0), CornerRadius::same(5), egui::Stroke::new(3.0, DROP_LINE), egui::StrokeKind::Inside);
+            ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("tab drop"))).text(at + egui::vec2(12.0, 0.0), egui::Align2::LEFT_CENTER, kind_title(x.tabs[k], v), egui::FontId::proportional(12.0), DROP_LINE);
+        }
+    }
+    if let Some((k, at)) = stopped {
+        e.tab_drag = None;
+        if row.expand2(egui::vec2(0.0, 12.0)).contains(at) {
+            let slot = drop_slot(&order, &rects, k, at.x);
+            if slot != k { next = lay.move_tab(path, k, path, slot); }
+        } else if let Some((target, _)) = e.area_rects.iter().find(|(q, r)| q != path && r.contains(at)) {
+            let end = lay.area(target).map(|a| a.tabs.len()).unwrap_or(0);
+            next = lay.move_tab(path, k, target, end);
+        }
+    }
+    next
 }
 
 /// The Debug text as it is copied: the headline, then every line with its "→ fix".
@@ -4155,9 +4353,9 @@ fn choice(ui: &mut Ui, current: &mut u8, names: &[&str]) {
     });
 }
 
-fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
-    tabs(ui, &mut p.tab_order, "right", &mut p.right_tab, &["Properties", "Setup", "Guide"], &[]);
-    egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| match p.right_tab {
+/// Properties (0), Setup (1) or Guide (2); the tab row is the area's.
+fn right(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, which: u8) {
+    egui::ScrollArea::vertical().id_salt(("right area", which)).auto_shrink(false).show(ui, |ui| match which {
         1 => {
             section(ui, t, e, "check", "Pre-show Check", |ui, _| crate::guide::check_list(ui, v, p, out));
             section(ui, t, e, "appearance", l(p, "この PC の見た目", "This PC's appearance"), |ui, _| {

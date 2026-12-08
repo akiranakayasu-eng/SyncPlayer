@@ -54,6 +54,7 @@ mod grab;
 mod guide;
 mod handles;
 mod keys;
+mod layout_draw;
 mod lists;
 mod marks;
 mod master;

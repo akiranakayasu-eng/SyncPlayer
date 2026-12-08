@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new() };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -3171,4 +3171,53 @@ fn the_screens_heading_is_a_band_like_audio() {
     let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
     assert!((eye.y - title.y).abs() < 20.0 && eye.x < title.x, "the eye left of the title: {eye:?} {title:?}");
     assert!((marks[0].y - title.y).abs() < 20.0 && marks[0].x > title.x + 100.0, "the full-screen button at the right: {marks:?}");
+}
+
+/// 回帰項目 150 (Mac movable panels stage 2): the window is drawn from the layout tree. Today's window until it is
+/// changed; a divider dragged changes the two areas beside it and is kept; a tab dragged onto another area joins it;
+/// an area collapses to a strip from its tab's menu and opens with one press; a tab chosen elsewhere is shown.
+#[test]
+fn the_areas_are_moved_dragged_and_collapsed_and_kept() {
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(u.prefs.layout.is_empty(), "nothing kept until changed");
+    let rect = |u: &Ui2, path: &str| u.edit.area_rects.iter().find(|(p, _)| p == path).map(|(_, r)| *r).unwrap_or_else(|| panic!("no area {path}: {:?}", u.edit.area_rects));
+    let left = rect(&u, "a");
+    assert!((left.width() - 250.0).abs() < 2.0, "today's left column: {left:?}");
+    // the divider right of the left column, dragged 60 to the right
+    let at = egui::pos2(left.right() + 2.0, left.center().y);
+    u.drag(at, at + egui::vec2(60.0, 0.0));
+    let wider = rect(&u, "a");
+    assert!((wider.width() - 310.0).abs() < 3.0, "{wider:?}");
+    assert!(!u.prefs.layout.is_empty(), "kept for this PC");
+    let right = rect(&u, "bb");
+    assert!((right.right() - u.width).abs() < 2.0 && (right.width() - RIGHT_START).abs() < 3.0, "the right column keeps its size: {right:?}");
+    // Footage's tab dragged onto the area under the preview: it joins those tabs and is shown there
+    u.time_passes();
+    let footage = u.find("Footage");
+    let below = rect(&u, "bab").center();
+    u.drag(footage, below);
+    let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
+    assert_eq!(l.area("a").unwrap().tabs, vec![PanelKind::Layers]);
+    let b = l.area("bab").unwrap();
+    assert_eq!(b.tabs.last(), Some(&PanelKind::Footage));
+    assert_eq!(b.tabs[b.active], PanelKind::Footage);
+    // the Layers area collapses from its tab's menu, and opens again from its strip
+    u.time_passes();
+    let layers = u.find_all("Layers").into_iter().find(|p| p.x < 330.0).expect("the Layers tab");
+    u.right_click(layers);
+    let fold = u.find("Collapse This Area");
+    u.click(fold);
+    u.time_passes();
+    let strip = rect(&u, "a");
+    assert!((strip.width() - 24.0).abs() < 1.0, "a strip: {strip:?}");
+    u.click(strip.center());
+    u.time_passes();
+    assert!(rect(&u, "a").width() > 200.0, "open again");
+    // a tab chosen elsewhere (Setup, as from a key) is shown in its area
+    u.prefs.right_tab = 1;
+    u.time_passes();
+    let l = syncplayer_proto::layout::Layout::load(&u.prefs.layout);
+    let r = l.area("bb").unwrap();
+    assert_eq!(r.tabs[r.active], PanelKind::Setup);
 }
