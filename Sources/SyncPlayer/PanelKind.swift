@@ -3,7 +3,7 @@ import SwiftUI
 /// The panels of the control window that can be placed: one panel = one kind = one View (stage 0 of the
 /// panel layout work: the code is split, the window looks and works as before).
 enum PanelKind: String, CaseIterable, Identifiable {
-    case layers, footage, properties, setup, guide
+    case layers, footage, properties, setup, guide, screens, seatMap, audio, debug
     var id: String { rawValue }
 }
 
@@ -28,5 +28,9 @@ struct PanelContext {
     case .properties: PropertiesPanel(model: context.model, folds: context.state.folds)
     case .setup: SetupPanel(model: context.model)
     case .guide: GuidePanel(model: context.model)
+    case .screens: ScreensPanel(model: context.model)
+    case .seatMap: SeatMapView(model: context.model, embedded: true)
+    case .audio: AudioPanel(model: context.model)
+    case .debug: DebugPanel(model: context.model)
     }
 }
