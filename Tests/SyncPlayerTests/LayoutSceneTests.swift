@@ -27,6 +27,23 @@ final class LayoutSceneTests: XCTestCase {
         return Stat(mean: mean, spread: max(0, sum2 / n - mean * mean).squareRoot())
     }
 
+    /// The real AppKit drawing of a SwiftUI view (ImageRenderer draws a "no entry" sign for lists, scroll views
+    /// and other AppKit-backed controls, so it cannot be used for the panels).
+    private func snapshot<V: View>(_ view: V, width: Double, height: Double, dark: Bool) -> CGImage? {
+        let host = NSHostingView(rootView: view.frame(width: width, height: height).environment(\.colorScheme, dark ? .dark : .light))
+        let frame = NSRect(x: 0, y: 0, width: width, height: height)
+        host.frame = frame
+        let win = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        win.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        win.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.25))      // let SwiftUI and the lists settle
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        return rep.cgImage
+    }
+
     private func write(_ img: CGImage, _ name: String) {
         guard let dir = ProcessInfo.processInfo.environment["SCENES_OUT"] else { return }
         try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -44,7 +61,6 @@ final class LayoutSceneTests: XCTestCase {
     // G-7 Every workspace x window size x Light/Dark is drawn: the picture is not blank, and each shown area
     // has something in it. (Preview is a Metal view and may be dark and flat: it is only listed.)
     func testEveryWorkspaceDrawsInEverySizeAndScheme() throws {
-        guard #available(macOS 13.0, *) else { throw XCTSkip("ImageRenderer") }
         let suite = "LayoutSceneTests.\(UUID().uuidString)"
         let d = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { d.removePersistentDomain(forName: suite) }
@@ -60,18 +76,17 @@ final class LayoutSceneTests: XCTestCase {
                     _ = store.current(width: w, height: h)
                     store.adopt()
                     store.select(ws.id)
-                    let view = LayoutRoot(model: model, store: store, status: status)
-                        .frame(width: w, height: h).environment(\.colorScheme, scheme)
-                    let r = ImageRenderer(content: view); r.scale = 1
                     let name = "\(ws.id)-\(Int(w))x\(Int(h))-\(scheme == .dark ? "dark" : "light")"
-                    guard let img = r.cgImage else { XCTFail("no picture: \(name)"); continue }
+                    guard let img = snapshot(LayoutRoot(model: model, store: store, status: status), width: w, height: h, dark: scheme == .dark)
+                    else { XCTFail("no picture: \(name)"); continue }
+                    let k = Double(img.width) / w                 // pixels per point
                     write(img, name)
-                    let whole = stat(img, LayoutRect(x: 0, y: 0, width: w, height: h))
+                    let whole = stat(img, LayoutRect(x: 0, y: 0, width: w * k, height: h * k))
                     XCTAssertGreaterThan(whole?.spread ?? 0, 3, "blank picture: \(name)")
                     let drawn = store.current(width: w, height: h).drawn(width: w, height: h)
                     for a in drawn.areas where !a.hidden && a.strip == nil {
                         let kinds = store.current(width: w, height: h).area(at: a.path)?.tabs.map(\.rawValue).joined(separator: "+") ?? "?"
-                        let s = stat(img, a.rect)
+                        let s = stat(img, LayoutRect(x: a.rect.x * k, y: a.rect.y * k, width: a.rect.width * k, height: a.rect.height * k))
                         rows.append("SCENE \(name) \(a.path.isEmpty ? "/" : a.path) \(kinds) w=\(Int(a.rect.width)) h=\(Int(a.rect.height)) spread=\(Int(s?.spread ?? -1))")
                     }
                 }
