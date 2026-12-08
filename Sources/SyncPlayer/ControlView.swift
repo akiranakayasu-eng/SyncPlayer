@@ -1378,6 +1378,20 @@ struct Sidebar: View {
         .dropDestination(for: String.self) { items, _ in dropClips(items, into: nil) }
     }
 
+    /// Shown while Footage is empty: loads the movies the app carries, so a new show can be tried at once.
+    private var sampleFootageBox: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(L("Footage が空です。アプリに同封のサンプル映像（\(model.sampleCount) 本）を読み込めます。押すと Footage に並びます。Layers には入らず、あとで消せます。",
+                   "Footage is empty. You can load the \(model.sampleCount) sample movies that come with the app. They are only put in Footage (not in Layers) and can be removed later."))
+                .font(.caption2).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(L("サンプル映像を読み込む", "Load Sample Movies")) { model.addSampleClips() }
+                .controlSize(.small)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.secondary.opacity(0.1)))
+    }
+
     @ViewBuilder private var footageSection: some View {
                 // Footage: added once, then rarely touched, so in its own tab (kept per Mac).
                 VStack(alignment: .leading, spacing: 6) {
@@ -1391,6 +1405,7 @@ struct Sidebar: View {
                 // One line per movie (the list was 2 lines a movie and made the column long). Replace and
                 // remove act on the selected movie, like the layer buttons.
                 footageViewBar
+                if model.show.clips.isEmpty, model.sampleCount > 0 { sampleFootageBox }
                 if footageView == "icons" { footageIcons } else {
                 clipsHeader
                 ScrollViewReader { proxy in
