@@ -4,6 +4,8 @@
 
 [iOS の単独同期と審査メモ / iOS-only sync and App Review notes](ios-app-review-notes.md)
 
+[核（core）の仕様と載せ替えの順序 / Core specification and migration order](core/core-spec.md)
+
 ## 日本語
 
 最終更新: 2026-12-04（main 77b8e56 時点）。作った人: 自動チェックの仕組みのスレッド。チェック項目は [check-items.md](check-items.md) の ID（S-1 など）でこの地図の行に結びつく。
