@@ -3797,7 +3797,7 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
         if on { hidden.extend(ld::areas_on(&lay, edge)); }
     }
     // Ctrl+Enter: the area under the pointer fills the window, and back (Mac ⌘↩)
-    if ui.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
+    if ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
         let under = ui.input(|i| i.pointer.hover_pos()).and_then(|at| e.area_rects.iter().find(|(_, r)| r.contains(at)).map(|(p, _)| p.clone()));
         e.maximized = if e.maximized.is_some() { None } else { under };
     }
