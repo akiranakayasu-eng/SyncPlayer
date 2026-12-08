@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Screens header like the Audio header (Mac):** the all-screens controls sit in one band: a large eye on the left (hide / show every window), a bold "Screens" title with a caption, and the all-screens full-screen button on the right, above the row buttons. / Screens の見出しを Audio の見出しと同じ形に: 左に大きな目（全窓の表示／非表示）、太い題とキャプション、右に全 Screen の全画面ボタン（Akira 2026-12-08）。
 - **Loop-follow arrow stays visible on a follower (Mac):** the arrow beside the time fields was drawn only on the master, so on a follower it looked as if it had vanished. It is now always there, greyed on a follower, with a tip that says to choose on the master (Akira 2026-12-08, Pro check 8).
 - **Properties tab strip is tall (Mac):** the Layer / Screen strip at the left of Properties now runs the full height of the panel (the text stays horizontal), like the tab strip of Blender's sidebar (Akira 2026-12-08).
 - **Sample movies button in an empty Footage (Mac):** while Footage has no movie, a box above the list explains and offers "Load Sample Movies": the movies the app carries (runway01–10) are added to Footage only, not to Layers, and can be removed later. Hidden when the app carries none (Akira 2026-12-07).
