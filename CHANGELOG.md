@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Footage icon view: drag from any empty space (Mac):** the whole area behind the thumbnails counts as empty, including the space right of the last thumbnail of a row and below the last row, so a drag from there draws the picking box and a click clears the selection (Akira 2026-12-08).
 - **Layers thumbnail size (Mac):** a small slider beside the picture icon under the Layers list sets the thumbnail height from 16 to 64 pt (default 24; double-click resets). Rows grow with it (never below 28 pt). Kept per Mac (Akira 2026-12-08).
 - **Left column has no scroll bar (Mac):** picking a Layer made the left column's scroll bar appear, which narrowed every row so the selection band shrank and names were cut ("r…4"). The bar is hidden; the wheel and trackpad still scroll (Akira 2026-12-07, Pro d5d0622 check 4).
 - **⌘A in the Preview (Mac):** after a click in the Preview (or anywhere in the window outside a text field and the lists), ⌘A picks every Layer of the shown Screen; the group frame then appears (Akira 2026-12-07).

@@ -1331,6 +1331,15 @@ struct Sidebar: View {
         }
     }
 
+    /// Behind the Footage thumbnails: clears the selection on a click and draws the picking box on a drag.
+    private var footageEmptyArea: some View {
+        Color.clear.contentShape(Rectangle())
+            .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
+            .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
+                .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
+                .onEnded { _ in model.bandEnd() })
+    }
+
     /// Footage as thumbnails: the same clips, selection, drag, menu and delete as the list rows.
     @ViewBuilder private var footageIcons: some View {
         let size = CGFloat(min(max(footageThumb, FootageGrid.sizeRange.lowerBound), FootageGrid.sizeRange.upperBound))
@@ -1355,13 +1364,11 @@ struct Sidebar: View {
                         }
                     }
                 }
-                // The empty part clears the selection, and a drag from it draws the picking box.
-                Color.clear.frame(maxWidth: .infinity, minHeight: 24).contentShape(Rectangle())
-                    .onTapGesture { model.selectedClip = nil; model.clipPicks = [] }
-                    .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                        .onChanged { g in model.bandSelect(layers: false, rect: CGRect(origin: CGPoint(x: min(g.startLocation.x, g.location.x), y: min(g.startLocation.y, g.location.y)), size: CGSize(width: abs(g.location.x - g.startLocation.x), height: abs(g.location.y - g.startLocation.y))), started: false) }
-                        .onEnded { _ in model.bandEnd() })
             }
+            // The whole area is the empty part, including the space right of and below the last thumbnails:
+            // a click clears the selection and a drag draws the picking box (Akira 2026-12-08).
+            .frame(maxWidth: .infinity, minHeight: CGFloat(max(hClips, 0) > 0 ? hClips : 240) - 12, alignment: .topLeading)
+            .background(footageEmptyArea)
             .padding(6)
         }
         .onPreferenceChange(ClipRowFramesKey.self) { model.clipRowFrames = $0 }
