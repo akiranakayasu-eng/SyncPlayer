@@ -77,6 +77,7 @@ jobs:
       - run: sh ios/check-shared.sh
       - run: sudo apt-get install -y ffmpeg
       - run: python3 -m unittest tools/test_make_sync_test.py tools/test_hap_ffmpeg.py
+      - run: python3 -m unittest discover -s box -p 'test_*.py'   # the Pi box tests, incl. docs/design/sync-vectors.json
 
   proto:
     runs-on: ubuntu-latest
