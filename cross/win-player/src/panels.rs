@@ -466,6 +466,8 @@ pub struct Edit {
     /// last (Ctrl+A then picks every Screen).
     screens_band: Option<Band>,
     screens_keys: bool,
+    /// Where the Properties tab strip was drawn (its band runs the panel's height, Mac #444).
+    pub(crate) prop_band: Option<egui::Rect>,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -2038,7 +2040,8 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                     TimeOut::None => {}
                 }
                 // What the loop length follows, switched in one place.
-                if v.is_master {
+                // a follower sees it greyed with why, instead of nothing (Mac #444)
+                ui.add_enabled_ui(v.is_master, |ui| {
                     ui.menu_button(icon(I_CARET_DOWN, 12.0), |ui| {
                         if ui.selectable_label(v.loop_auto, l(p, "いちばん長い映像", "Longest Clip")).clicked() { out.push(Action::LoopToClip(None)); ui.close(); }
                         ui.separator();
@@ -2050,8 +2053,10 @@ fn transport_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, 
                                 out.push(Action::LoopToClip(Some(c.id.clone()))); ui.close();
                             }
                         }
-                    }).response.on_hover_text(format!("{}{follows}", l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows")));
-                }
+                    }).response
+                        .on_hover_text(format!("{}{follows}", l(p, "ループの長さを合わせる映像を選ぶ", "Choose the clip the loop length follows")))
+                        .on_disabled_hover_text(format!("{}{follows}", l(p, "マスターで選びます（フォロワーはマスターに従います）", "Chosen on the master (a follower follows it)")));
+                });
             });
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -2445,6 +2450,50 @@ fn seat_back(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mu
 
 /// The seat's Screens (ControlView.swift :668): choose, rename (double click), add, delete, and
 /// where the chosen one goes.
+/// The Screens heading as a band, the same form as the Audio one (Mac #446, Akira 2026-12-08): a large eye on the
+/// left (every Screen's window hidden / shown), a bold "Screens" with what it covers, and the all-screens full-screen
+/// button at the right end. With one Screen only the words are there (the row's own eye and button do it).
+fn screens_band(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>) {
+    let multi = v.outputs.len() > 1;
+    egui::Frame::new().fill(t.header).corner_radius(CornerRadius::same(t.radius)).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            if multi {
+                // an eye with a ring while only some are hidden (Mac #419)
+                let hidden = v.outputs.iter().filter(|o| o.hidden).count();
+                let all = hidden == v.outputs.len();
+                let glyph = if all { icon(I_EYE_OFF, 24.0).color(weak(ui)) } else { icon(I_EYE, 24.0).color(if hidden > 0 { t.seat_edit } else { t.text }) };
+                let tip = if all { l(p, "すべての Screen の窓が隠れている。押すと全部出す", "All screens' windows are hidden. Press to show them all") }
+                    else if hidden > 0 { l(p, "一部の Screen の窓が隠れている。押すと全部出す", "Some screens' windows are hidden. Press to show them all") }
+                    else { l(p, "押すと、すべての Screen の窓を隠す（再生と同期は続く）", "Press to hide every screen's window (they keep playing and following)") };
+                let eye = ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(30.0, 30.0))).on_hover_text(tip);
+                if hidden > 0 && !all {
+                    ui.painter().circle_stroke(eye.rect.center(), 13.0, egui::Stroke::new(1.4, t.seat_edit));
+                }
+                if eye.clicked() {
+                    let show = hidden > 0;
+                    out.push(Action::HideScreens(v.outputs.iter().filter(|o| o.hidden == show).map(|o| o.id.clone()).collect(), !show));
+                }
+            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.add(egui::Label::new(RichText::new("Screens").size(t.body + 4.0).strong()).selectable(false));
+                ui.add(egui::Label::new(RichText::new(l(p, "全体（この Seat の全 Screen）", "Whole (all of this seat's Screens)")).small().color(weak(ui))).selectable(false));
+            });
+            if multi {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // the rows' parent switch: all on / all off, half filled while only some are (Mac #381)
+                    let n = v.outputs.iter().filter(|o| o.full).count();
+                    let state = if n == v.outputs.len() { 2 } else if n > 0 { 1 } else { 0 };
+                    let tip = if state == 2 { l(p, "すべての Screen が全画面。押すと全部やめる", "All screens are full screen. Press to leave full screen on all") }
+                        else { l(p, "押すと、すべての Screen を全画面にする（一部だけ全画面のときも全部にする）。同じ Display の Screen は最後の 1 つだけが全画面になる", "Press to make all screens full screen (also when only some are). Of screens on one display only the last becomes full screen") };
+                    if full_mark(ui, t, state).on_hover_text(tip).clicked() { out.push(Action::SetAllFull(state != 2)); }
+                });
+            }
+        });
+    });
+}
+
 fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     let chosen = v.shown().map(|o| o.id.clone());
     let other = v.view_seat.is_some();
@@ -2457,6 +2506,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
         if !egui::Popup::is_any_open(ui.ctx()) { e.screens_keys = ui.clip_rect().contains(at) && !other; }
     }
+    if !other { screens_band(ui, v, p, t, out); ui.add_space(4.0); }
     let mut rows: Vec<(egui::Rect, String)> = vec![];
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
@@ -2555,23 +2605,24 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             if ui.button(l(p, "名前を変える", "Rename")).clicked() { e.renaming = Some((o.id.clone(), o.name.clone(), true)); ui.close(); }
             // A copy next to it, or in another seat (Mac #288): layers, folders and Slices with new ids.
             let ids = || (0..1 + o.layers.len() + o.folders.len()).map(|_| edit::new_id()).collect::<Vec<_>>();
-            if v.is_master && ui.button(l(p, "Screen を複製", "Duplicate Screen")).clicked() {
+            // a follower sees the master's items greyed with why, instead of nothing (Mac #444)
+            if ui.add_enabled(v.is_master, egui::Button::new(l(p, "Screen を複製", "Duplicate Screen"))).on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master")).clicked() {
                 out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: None, ids: ids() }));
                 ui.close();
             }
-            if v.is_master && v.seat_rows.len() > 1 {
-                ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
+            if v.seat_rows.len() > 1 {
+                ui.add_enabled_ui(v.is_master, |ui| ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
                     for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
                         if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                             out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: Some(seat.id.clone()), ids: ids() }));
                             ui.close();
                         }
                     }
-                });
+                })).response.on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master"));
             }
             // The master shares a show out: a Screen goes to another seat (Mac #133).
-            if v.is_master && v.seat_rows.len() > 1 && v.outputs.len() > 1 {
-                ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
+            if v.seat_rows.len() > 1 && v.outputs.len() > 1 {
+                ui.add_enabled_ui(v.is_master, |ui| ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
                     for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
                         if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                             e.layer = None;
@@ -2579,32 +2630,17 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
                             ui.close();
                         }
                     }
-                });
+                })).response.on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master"));
             }
             if ui.add_enabled(v.outputs.len() > 1, egui::Button::new(l(p, "Screen を消す", "Delete Screen"))).clicked() { remove_screen(p, v, e, out, &o.id); ui.close(); }
         });
     }
     // Display, full screen, adding and removing Screens: this PC's own seat only (Mac #173).
-    // The heading holds only the all-screens switch (Mac #412): no seat name or Seat Map button here; another seat
-    // is reached by the Seat Map's pencils, and left by the way back.
+    // The row buttons (add / delete) stay under the rows; the all-screens eye and full-screen button are in the
+    // band over them (Mac #446). Another seat is reached by the Seat Map's pencils, and left by the way back.
     if other { ui.horizontal_wrapped(|ui| seat_back(ui, v, p, t, e, out)); return; }
     let seat = v.seats.get(v.seat_index).cloned().unwrap_or_default();
     ui.horizontal(|ui| {
-        // every Screen's window at once (Mac #419): an eye with a ring while only some are hidden
-        let hidden = v.outputs.iter().filter(|o| o.hidden).count();
-        let all = hidden == v.outputs.len();
-        let glyph = if all { icon(I_EYE_OFF, 15.0).color(weak(ui)) } else { icon(I_EYE, 15.0) };
-        let tip = if all { l(p, "すべての Screen の窓が隠れている。押すと全部出す", "All screens' windows are hidden. Press to show them all") }
-            else if hidden > 0 { l(p, "一部の Screen の窓が隠れている。押すと全部出す", "Some screens' windows are hidden. Press to show them all") }
-            else { l(p, "押すと、すべての Screen の窓を隠す（再生と同期は続く）", "Press to hide every screen's window (they keep playing and following)") };
-        let eye = ui.add(egui::Button::new(glyph).frame(false).min_size(egui::vec2(22.0, 20.0))).on_hover_text(tip);
-        if hidden > 0 && !all {
-            ui.painter().circle_stroke(eye.rect.center(), 8.5, egui::Stroke::new(1.2, t.seat_edit));
-        }
-        if eye.clicked() {
-            let show = hidden > 0;
-            out.push(Action::HideScreens(v.outputs.iter().filter(|o| o.hidden == show).map(|o| o.id.clone()).collect(), !show));
-        }
         if tool(ui, I_PLUS, true, l(p, "Screen を足す（別のディスプレイに出すとき）", "Add a screen (for another display)")) {
             // the first display no Screen is on
             let display = (0..v.displays.len()).find(|d| !v.outputs.iter().any(|o| o.display == *d)).unwrap_or(0);
@@ -2615,17 +2651,6 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         }
         if tool(ui, I_MINUS, v.outputs.len() > 1, l(p, "選んだ Screen を消す…", "Delete the chosen screen")) {
             if let Some(id) = &chosen { remove_screen(p, v, e, out, id); }
-        }
-        // the rows' parent switch: all on / all off, half filled while only some are (Mac #381)
-        if v.outputs.len() > 1 {
-            ui.add_space(4.0);
-            let n = v.outputs.iter().filter(|o| o.full).count();
-            let state = if n == v.outputs.len() { 2 } else if n > 0 { 1 } else { 0 };
-            let tip = if state == 2 { l(p, "すべての Screen が全画面。押すと全部やめる", "All screens are full screen. Press to leave full screen on all") }
-                else { l(p, "押すと、すべての Screen を全画面にする（一部だけ全画面のときも全部にする）。同じ Display の Screen は最後の 1 つだけが全画面になる", "Press to make all screens full screen (also when only some are). Of screens on one display only the last becomes full screen") };
-            if full_mark(ui, t, state).on_hover_text(tip).clicked() {
-                out.push(Action::SetAllFull(state != 2));
-            }
         }
     });
     // the empty part under the rows: a click picks none, a drag is a box that picks the rows it touches; Shift / Ctrl
@@ -2663,21 +2688,21 @@ fn screens_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
     });
     ui.separator();
     let ids_for = |o: &OutputView| (0..1 + o.layers.len() + o.folders.len()).map(|_| edit::new_id()).collect::<Vec<_>>();
-    if v.is_master && ui.button(l(p, "Screen を複製", "Duplicate Screens")).clicked() {
+    if ui.add_enabled(v.is_master, egui::Button::new(l(p, "Screen を複製", "Duplicate Screens"))).on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master")).clicked() {
         for o in &picked { out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: None, ids: ids_for(o) })); }
         ui.close();
     }
-    if v.is_master && v.seat_rows.len() > 1 {
-        ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
+    if v.seat_rows.len() > 1 {
+        ui.add_enabled_ui(v.is_master, |ui| ui.menu_button(l(p, "別の Seat へ複製（元にも残る）", "Duplicate to Seat (kept here too)"), |ui| {
             for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
                 if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                     for o in &picked { out.push(Action::Edit(Change::DuplicateScreen { screen: o.id.clone(), seat: Some(seat.id.clone()), ids: ids_for(o) })); }
                     ui.close();
                 }
             }
-        });
+        })).response.on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master"));
         // all of a seat's Screens cannot leave it: one stays
-        ui.add_enabled_ui(n < v.outputs.len(), |ui| ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
+        ui.add_enabled_ui(v.is_master && n < v.outputs.len(), |ui| ui.menu_button(l(p, "別の Seat へ移す（元からは無くなる）", "Move to Seat (leaves here)"), |ui| {
             for (_, seat) in v.seat_rows.iter().enumerate().filter(|(k, _)| *k != v.seat_index) {
                 if ui.button(crate::seats::menu_title(seat, None, p.japanese)).clicked() {
                     e.layer = None;
@@ -3843,17 +3868,27 @@ fn cut_words(p: &Prefs) -> &'static str { l(p, "このレイヤーは Slice（�
 /// belongs to the Screen it is on (its name and Display, Edge Blend). The chosen tab is kept.
 fn properties(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
     // Layer / Screen as tabs stacked at the left of what they show (Mac, Akira 2026-12-08: vertical tabs)
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
+    // The tab strip is a band down the whole panel, not only as tall as its two tabs (Mac #444): its colour is
+    // laid under the tabs first and sized once the body's height is known.
+    let top = ui.cursor().top();
+    let (band_slot, line_slot) = (ui.painter().add(egui::Shape::Noop), ui.painter().add(egui::Shape::Noop));
+    let mut strip = egui::Rect::NOTHING;
+    let body = ui.horizontal_top(|ui| {
+        strip = ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
             for (k, name) in ["Layer", "Screen"].iter().enumerate() {
                 if tab_button_sized(ui, p.prop_tab == k as u8, *name, Some(62.0), egui::Sense::click()).clicked() { p.prop_tab = k as u8; }
             }
-        });
-        let (line, _) = ui.allocate_exact_size(egui::vec2(1.0, ui.available_height().max(60.0)), egui::Sense::hover());
-        ui.painter().vline(line.center().x, line.y_range(), egui::Stroke::new(1.0, t.line));
+        }).response.rect;
+        ui.add_space(1.0);
         ui.vertical(|ui| properties_body(ui, v, p, t, e, out));
-    });
+    }).response.rect;
+    let bottom = ui.clip_rect().bottom().max(body.bottom());
+    let band = egui::Rect::from_min_max(egui::pos2(strip.left(), top), egui::pos2(strip.right(), bottom));
+    ui.painter().set(band_slot, egui::Shape::rect_filled(band, 0.0, t.well));
+    let x = band.right() + 0.5;
+    ui.painter().set(line_slot, egui::Shape::vline(x, band.y_range(), egui::Stroke::new(1.0, t.line)));
+    e.prop_band = Some(band);
 }
 
 fn properties_body(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>) {
@@ -4086,7 +4121,7 @@ fn setup_this_pc(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         ui.add(egui::Label::new(RichText::new(l(p, "どの PC のどのディスプレイかを確かめる。マスターで入れると全台に出ます。", "Find which machine and display is which. On the master it shows on all machines.")).small().color(weak(ui))).wrap());
         let mut on = v.show_info;
         if ui.checkbox(&mut on, l(p, "動作確認の文字を出す（I）", "Show Info Text (I)")).changed() { out.push(Action::ShowInfo(on)); }
-        if v.is_master && ui.button(l(p, "全台を頭からやり直す（R）", "Restart All from the Top (R)")).clicked() { out.push(Action::Home); }
+        if ui.add_enabled(v.is_master, egui::Button::new(l(p, "全台を頭からやり直す（R）", "Restart All from the Top (R)"))).on_disabled_hover_text(l(p, "マスターで操作します", "Done on the master")).clicked() { out.push(Action::Home); }
         ui.add(egui::Label::new(RichText::new(l(p, "1 台だけ映らない・ずれるときは、その機器の SyncPlayer を終了して開き直します（数秒でそろう）。全部止まったときは、展示のマスターを開き直します。",
             "If one machine is blank or off, quit SyncPlayer on it and open it again (syncs in seconds). If all stopped, reopen the exhibition master.")).small().color(weak(ui))).wrap());
     });

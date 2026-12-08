@@ -298,7 +298,9 @@ fn screens_are_chosen_added_placed_and_deleted_with_two_presses() {
     u.time_passes();
     // no details pane under the list any more (Mac #412): the row's own mark and Display pulldown
     assert!(u.find_all("Fullscreen").is_empty(), "no Name/Display/Fullscreen pane (\"Name\" is also a list column)");
-    let full = full_marks(&u)[0];
+    // the rows' marks come after the heading band's (Mac #446): the first row's is o1's
+    let marks = full_marks(&u);
+    let full = marks[marks.len() - u.view.outputs.len()];
     u.click(full);
     assert_eq!(u.take(), vec![Action::ScreenFull("o1".into(), true)]);
     u.time_passes();
@@ -1206,12 +1208,16 @@ fn a_screens_menu_moves_it_to_another_seat() {
     u.take();
     u.click(other);
     assert_eq!(edits(&u.take()), vec![Change::MoveScreen { screen: "o2".into(), seat: "s0".into() }]);
-    // a follower has no such item
+    // a follower sees the item greyed and it does nothing (Mac #444: shown, not gone)
     u.view.is_master = false;
     u.time_passes();
     let wall = below(&u, "2  Wall");
     right_click(&mut u, wall);
-    assert!(u.find_all("Move to Seat (leaves here)").is_empty() && !u.find_all("Delete Screen").is_empty());
+    assert!(!u.find_all("Delete Screen").is_empty());
+    let item = u.find("Move to Seat (leaves here)");
+    u.click(item);
+    let asked = u.take();
+    assert!(edits(&asked).is_empty(), "greyed: no move ({asked:?})");
 }
 
 #[test]
@@ -2568,20 +2574,20 @@ fn one_switch_makes_every_screen_full_screen() {
     u.time_passes();
     let marks = full_marks(&u);
     assert_eq!(marks.len(), 3, "{marks:?}");
-    // a row's own mark: that Screen only, the row is not chosen
-    u.click(marks[1]);
-    assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
+    // the heading band's mark is on top (Mac #446); a row's own mark: that Screen only, the row is not chosen
     u.click(marks[2]);
+    assert_eq!(u.take(), vec![Action::ScreenFull("o2".into(), true)]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(true)]);
     u.view.outputs[1].full = true;
     u.time_passes();
     let marks = full_marks(&u);
-    u.click(marks[2]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(true)], "some are full (half filled): all of them");
     for o in &mut u.view.outputs { o.full = true; }
     u.time_passes();
     let marks = full_marks(&u);
-    u.click(marks[2]);
+    u.click(marks[0]);
     assert_eq!(u.take(), vec![Action::SetAllFull(false)]);
 }
 
@@ -2903,17 +2909,17 @@ fn the_screens_eyes_hide_and_show_windows() {
     u.time_passes();
     let mut eyes: Vec<Pos2> = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).collect();
     eyes.sort_by(|a, b| a.y.total_cmp(&b.y));
-    assert_eq!(eyes.len(), 3, "two rows and the heading: {eyes:?}");
-    u.click(eyes[1]);
-    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], true)], "the row's eye: that Screen only, not chosen");
+    assert_eq!(eyes.len(), 3, "the heading band (on top, Mac #446) and two rows: {eyes:?}");
     u.click(eyes[2]);
+    assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], true)], "the row's eye: that Screen only, not chosen");
+    u.click(eyes[0]);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o1".into(), "o2".into()], true)]);
     u.view.outputs[1].hidden = true;
     u.time_passes();
     let off = u.find_all(I_EYE_OFF).into_iter().find(|p| p.x > 250.0 && p.y > 450.0).expect("the hidden one's eye");
     u.click(off);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)]);
-    let head = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).max_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    let head = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
     u.click(head);
     assert_eq!(u.take(), vec![Action::HideScreens(vec!["o2".into()], false)], "some hidden: all shown");
 }
@@ -3011,7 +3017,9 @@ fn layers_rows_show_a_small_picture_with_a_switch() {
 #[test]
 fn screens_are_picked_with_a_box_and_ctrl_a() {
     let mut u = Ui2::new();
-    (u.height, u.prefs.status_height) = (900.0, 420);
+    // room for the heading band (Mac #446), the three rows, the + bar and empty space under it
+    (u.height, u.prefs.status_height) = (1100.0, 560);
+    u.ctx.memory_mut(|m| *m = Default::default());
     for (id, name) in [("o2", "Wall"), ("o3", "Floor")] {
         let mut s = u.view.outputs[0].clone();
         (s.id, s.name) = (id.into(), name.into());
@@ -3111,4 +3119,48 @@ fn an_empty_footage_offers_the_sample_movies() {
     u.take();
     u.click(button);
     assert!(u.take().contains(&Action::AddSamples));
+}
+
+/// 回帰項目 147 (Mac #444): the Properties tab strip is a band down the whole panel, and the loop menu's ▾ stays
+/// on a follower, greyed (it opens nothing), as do the master's Screen items, instead of vanishing.
+#[test]
+fn the_tab_band_is_full_height_and_a_follower_sees_the_loop_menu_greyed() {
+    let mut u = Ui2::new();
+    (u.prefs.right_tab, u.height) = (0, 900.0);
+    for _ in 0..2 { u.frame(vec![]); }
+    let band = u.edit.prop_band.expect("the tab band");
+    let layer = u.find("Layer");
+    assert!(band.contains(egui::pos2(band.center().x, layer.y)), "the tabs are on the band: {band:?} {layer:?}");
+    assert!(band.bottom() > u.height - 60.0, "down to the panel's foot: {band:?}");
+    // follower: the ▾ is there, and pressing it opens no list
+    u.view.is_master = false;
+    u.time_passes();
+    let caret = u.loop_menu();
+    u.click(caret);
+    assert!(u.find_all("Longest Clip").is_empty());
+    assert!(u.take().is_empty());
+    let restart = u.find_all("Restart All from the Top (R)");
+    for at in restart { u.click(at); }
+    assert!(u.take().is_empty());
+}
+
+/// 回帰項目 148 (Mac #446): the Screens heading is a band like Audio's: a bold "Screens" with what it covers, the
+/// large eye on its left and the all-screens full-screen button on its right, both only with two or more Screens.
+#[test]
+fn the_screens_heading_is_a_band_like_audio() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    u.ctx.memory_mut(|m| *m = Default::default());
+    u.time_passes();
+    let cap = u.find("Whole (all of this seat's Screens)");
+    let title = u.find_all("Screens").into_iter().find(|p| p.y < cap.y && cap.y - p.y < 30.0).expect("the band's bold title over its caption");
+    assert_eq!(full_marks(&u).len(), 1, "one Screen: only its row's mark");
+    let mut two = u.view.outputs[0].clone();
+    (two.id, two.name, two.display) = ("o2".into(), "Wall".into(), 1);
+    u.view.outputs.push(two);
+    u.time_passes();
+    let marks = full_marks(&u);
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x > 250.0 && p.y > 450.0).min_by(|a, b| a.y.total_cmp(&b.y)).unwrap();
+    assert!((eye.y - title.y).abs() < 20.0 && eye.x < title.x, "the eye left of the title: {eye:?} {title:?}");
+    assert!((marks[0].y - title.y).abs() < 20.0 && marks[0].x > title.x + 100.0, "the full-screen button at the right: {marks:?}");
 }
