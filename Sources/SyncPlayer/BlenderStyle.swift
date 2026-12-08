@@ -300,7 +300,9 @@ struct CheckLabelToggleStyle: ToggleStyle {
 struct VerticalTabs<T: Hashable>: View {
     let items: [(T, String)]
     @Binding var selection: T
-    static var width: CGFloat { 64 }
+    /// A narrow strip: the words are turned 90° (read from the bottom up, like Blender's sidebar tabs; Akira 2026-12-08).
+    static var width: CGFloat { 24 }
+    static var tabLength: CGFloat { 64 }
     var body: some View {
         VStack(spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.offset) { _, it in
@@ -309,8 +311,10 @@ struct VerticalTabs<T: Hashable>: View {
                     Text(it.1)
                         .font(.system(size: 12, weight: on ? .semibold : .regular))
                         .lineLimit(1)
+                        .fixedSize()
+                        .rotationEffect(.degrees(-90))
                         .foregroundColor(on ? Color(nsColor: UIColors.selectText) : Color.primary)
-                        .frame(width: VerticalTabs<T>.width, height: 26)
+                        .frame(width: VerticalTabs<T>.width, height: VerticalTabs<T>.tabLength)
                         .background(RoundedRectangle(cornerRadius: 5).fill(on ? Color(nsColor: UIColors.select) : Color.clear))
                         .contentShape(RoundedRectangle(cornerRadius: 5))
                 }
