@@ -639,6 +639,9 @@ final class AppModel: ObservableObject {
             for k in ["ui.hideLeft", "ui.hideRight", "ui.hideStatus"] { UserDefaults.standard.set(false, forKey: k) }
             self?.layoutStore.reset()
         })
+        view.addItem(MenuAction.item(L("欄を最大化／戻す", "Maximize / Restore Area"), key: "\r") { [weak self] in
+            self?.layoutStore.toggleMaximized()
+        })
         view.addItem(.separator())
         let map = MenuAction.item("Seat Map", key: "m") { [weak self] in self?.showSeatMapWindow() }
         map.keyEquivalentModifierMask = [.command, .shift]

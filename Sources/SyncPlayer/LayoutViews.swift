@@ -6,8 +6,8 @@ struct LayoutRoot: View {
     @ObservedObject var model: AppModel
     @ObservedObject var store: LayoutStore
     let status: StatusModel
-    /// What the panels keep while another tab is shown.
-    @State private var state = PanelState()
+    /// What the panels keep while another tab is shown. A second copy of a panel has its own.
+    @State private var states: [Int: PanelState] = [:]
     // The side columns and the panel under the preview can be hidden (⌘0, ⌥⌘0, ⇧⌘Y or the top bar; kept per Mac).
     @AppStorage("ui.hideLeft") private var hideLeft = false
     @AppStorage("ui.hideRight") private var hideRight = false
@@ -24,7 +24,7 @@ struct LayoutRoot: View {
                     if let area = layout.area(at: a.path), !a.hidden || keepsWhileHidden(area) {
                         place(a.rect) {
                             AreaHolder(model: model, store: store, status: status, path: a.path, area: area,
-                                       strip: a.strip, state: $state)
+                                       strip: a.strip, state: state(copy(of: a.path, in: layout)))
                         }
                         .opacity(a.hidden ? 0 : 1)
                         .allowsHitTesting(!a.hidden)
@@ -34,10 +34,19 @@ struct LayoutRoot: View {
                 ForEach(drawn.handles, id: \.path) { h in
                     place(h.rect) { SplitHandle(store: store, handle: h) }
                 }
+                ForEach(drawn.areas.filter { !$0.hidden && $0.strip == nil }, id: \.path) { a in
+                    ForEach(LayoutCorner.allCases, id: \.self) { c in
+                        CornerGrip(store: store, path: a.path, corner: c)
+                            .offset(x: CGFloat(c.isLeft ? a.rect.x : a.rect.x + a.rect.width) - (c.isLeft ? 0 : CornerGrip.side),
+                                    y: CGFloat(c.isTop ? a.rect.y : a.rect.y + a.rect.height) - (c.isTop ? 0 : CornerGrip.side))
+                    }
+                }
+                if let c = store.corner { cornerPreview(c, drawn) }
                 if let d = store.drag {
                     if let t = d.target, let r = drawn.areas.first(where: { $0.path == t })?.rect {
-                        place(r) {
+                        place(d.zone.part(of: r)) {
                             RoundedRectangle(cornerRadius: 6).stroke(Color(nsColor: UIColors.select), lineWidth: 3)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: UIColors.select).opacity(d.zone == .tab ? 0 : 0.25)))
                         }
                         .allowsHitTesting(false)
                     }
@@ -65,7 +74,7 @@ struct LayoutRoot: View {
         // A button under the preview: show where the same thing is set (Akira 2026-11-26).
         .onChange(of: model.inspectorReveal) { r in
             switch r.place {
-            case "warp": show(.properties); propTab = 0; state.folds.warp = true
+            case "warp": show(.properties); propTab = 0; state(0).wrappedValue.folds.warp = true
             case "thisMac": show(.setup); UserDefaults.standard.set(true, forKey: "ui.fold.thisMac")
             default: return
             }
@@ -73,7 +82,48 @@ struct LayoutRoot: View {
         // Editing corners or the mesh: show where it is controlled.
         .onChange(of: model.editMode) { m in
             guard m != .none else { return }
-            show(.properties); propTab = 0; state.folds.warp = true
+            show(.properties); propTab = 0; state(0).wrappedValue.folds.warp = true
+        }
+    }
+
+    private func state(_ copy: Int) -> Binding<PanelState> {
+        Binding(get: { states[copy] ?? PanelState() }, set: { states[copy] = $0 })
+    }
+
+    /// 0 for the first area showing its panel, 1 for the next one, and so on.
+    private func copy(of path: String, in layout: PanelLayout) -> Int {
+        guard let mine = layout.area(at: path) else { return 0 }
+        var n = 0
+        for (p, a) in layout.root.areas() {
+            if p == path { break }
+            if a.tabs[a.active] == mine.tabs[mine.active] { n += 1 }
+        }
+        return n
+    }
+
+    /// While a corner is dragged: the line where the area would divide, a dark cover on the area that would
+    /// go, or frames on the two that would change places.
+    @ViewBuilder private func cornerPreview(_ action: CornerAction, _ drawn: DrawnLayout) -> some View {
+        let rects = Dictionary(drawn.areas.map { ($0.path, $0.rect) }, uniquingKeysWith: { a, _ in a })
+        let blue = Color(nsColor: UIColors.select)
+        switch action {
+        case .split(let path, let axis, let share, let newFirst):
+            if let r = rects[path] {
+                let at = newFirst ? share : 1 - share
+                place(axis == .h ? LayoutRect(x: r.x + r.width * at - 1.5, y: r.y, width: 3, height: r.height)
+                                 : LayoutRect(x: r.x, y: r.y + r.height * at - 1.5, width: r.width, height: 3)) { blue }
+                    .allowsHitTesting(false)
+            }
+        case .join(_, let remove):
+            if let r = rects[remove] {
+                place(r) { RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.6)) }.allowsHitTesting(false)
+            }
+        case .swap(let a, let b):
+            ForEach([a, b], id: \.self) { p in
+                if let r = rects[p] {
+                    place(r) { RoundedRectangle(cornerRadius: 6).stroke(blue, lineWidth: 3) }.allowsHitTesting(false)
+                }
+            }
         }
     }
 
@@ -84,6 +134,9 @@ struct LayoutRoot: View {
     }
 
     private func hidden(_ layout: PanelLayout) -> Set<String> {
+        if let max = store.maximized, layout.area(at: max) != nil {
+            return Set(layout.root.areas().map(\.path).filter { $0 != max })
+        }
         var out = Set<String>()
         if hideLeft { out.formUnion(layout.areas(on: .left)) }
         if hideRight { out.formUnion(layout.areas(on: .right)) }
@@ -98,6 +151,7 @@ struct LayoutRoot: View {
 
     /// Brings the panel to the front: its tab shown, its area opened and not hidden.
     private func show(_ kind: PanelKind) {
+        store.maximized = nil
         store.activate(kind)
         guard let layout = store.layout, let at = layout.find(kind) else { return }
         store.change { $0.setCollapsed(at.path, false) }
@@ -118,6 +172,12 @@ struct AreaHolder: View {
     @Binding var state: PanelState
 
     var body: some View {
+        content.onHover { inside in
+            if inside { store.hovered = path } else if store.hovered == path { store.hovered = nil }
+        }
+    }
+
+    @ViewBuilder private var content: some View {
         if let strip {
             Button { store.change { $0.setCollapsed(path, false) } } label: {
                 Image(systemName: strip == .h ? "chevron.left.chevron.right" : "chevron.up.chevron.down")
@@ -171,8 +231,9 @@ struct AreaView: View {
         switch kind {
         case .preview:
             VStack(alignment: .leading, spacing: 4) {
-                if area.tabs.count > 1 { tabs(spread: false) }
+                if area.tabs.count > 1 { tabRow(spread: false) }
                 HStack(spacing: 6) {
+                    if area.tabs.count == 1 { AreaMenu(store: store, path: path, area: area).frame(height: 13) }
                     Text(model.previewTitle).font(.caption).foregroundColor(.secondary)
                     SeatTag(model: model)
                 }
@@ -187,7 +248,7 @@ struct AreaView: View {
             // themselves), so the wheel moves the whole area.
             ScrollView {
                 VStack(alignment: .leading, spacing: 6) {
-                    tabs(spread: true)
+                    tabRow(spread: true)
                         .padding(.bottom, 2)
                         .help(L("Footage（全素材の置き場）: \(model.show.clips.count) 本。再生の配置と編集は Layers", "Footage (all movies): \(model.show.clips.count) clips. What plays, and editing, is in Layers"))
                     panelView(kind, context)
@@ -197,7 +258,7 @@ struct AreaView: View {
             .scrollIndicators(.hidden)   // a scroller that appeared once a Layer was picked narrowed the whole column and cut the names (Akira 2026-12-07); the wheel still scrolls
         case .properties, .setup, .guide, .slice:
             VStack(alignment: .leading, spacing: 0) {
-                tabs(spread: true)
+                tabRow(spread: true)
                     .padding(10)
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -214,7 +275,7 @@ struct AreaView: View {
         case .screens, .seatMap, .audio, .debug:
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    tabs(spread: false)
+                    tabRow(spread: false)
                     if kind == .debug { DebugLegend() }
                     Spacer(minLength: 4)
                     if kind == .debug { DebugTools(model: model, status: status) }
@@ -231,6 +292,14 @@ struct AreaView: View {
         }
     }
 
+    /// The panel menu at the left, then the tabs.
+    private func tabRow(spread: Bool) -> some View {
+        HStack(spacing: 4) {
+            AreaMenu(store: store, path: path, area: area)
+            tabs(spread: spread)
+        }
+    }
+
     private func tabs(spread: Bool) -> some View {
         let missing = model.show.clips.contains(where: { model.clipBroken($0.id) })
         let titles = area.tabs.map { Self.title($0) + ($0 == .footage && missing ? " ⚠︎" : "") }
@@ -240,26 +309,147 @@ struct AreaView: View {
             spread: spread,
             onMove: { from, to in store.change { $0.moveTab(from: path, tab: from, to: path, index: to) } },
             onAway: { tab, point, ended in away(tab, titles[tab], point, ended) })
-        .contextMenu {
-            if !area.tabs.contains(.preview) {
-                Button(L("この欄をたたむ", "Collapse This Area")) { store.change { $0.setCollapsed(path, true) } }
-            }
-            Button(L("配置を初期に戻す", "Reset Layout")) { store.reset() }
-        }
+        .contextMenu { AreaCommands(store: store, path: path, area: area) }
     }
 
-    /// A tab dragged out of its bar: shown at the pointer, dropped as a tab of the area under it.
+    /// A tab dragged out of its bar: shown at the pointer, dropped as a tab of the area under it, or into a new
+    /// half of it when dropped near an edge.
     private func away(_ tab: Int, _ title: String, _ point: CGPoint?, _ ended: Bool) {
         guard let point else { store.drag = nil; return }
-        let under = store.area(x: Double(point.x), y: Double(point.y))
-        let target = under == path ? nil : under
+        let x = Double(point.x), y = Double(point.y)
+        var target = store.area(x: x, y: y)
+        var zone = DropZone.tab
+        if let t = target, let r = store.areaRects.first(where: { $0.path == t })?.rect { zone = DropZone.at(x: x, y: y, in: r) }
+        if let t = target, store.layout?.dropping(from: path, tab: tab, to: t, zone: zone) == nil { target = nil }
         guard ended else {
-            store.drag = (title, Double(point.x), Double(point.y), target)
+            store.drag = (title, x, y, target, zone)
             return
         }
         store.drag = nil
-        guard let target, let into = store.layout?.area(at: target) else { return }
-        store.change { $0.moveTab(from: path, tab: tab, to: target, index: into.tabs.count) }
+        guard let target else { return }
+        store.change { $0.dropping(from: path, tab: tab, to: target, zone: zone) }
+    }
+}
+
+extension PanelKind {
+    var symbol: String {
+        switch self {
+        case .preview: return "play.rectangle"
+        case .layers: return "square.3.layers.3d"
+        case .screens: return "display.2"
+        case .footage: return "film"
+        case .properties: return "slider.horizontal.3"
+        case .slice: return "scissors"
+        case .seatMap: return "square.grid.3x3"
+        case .audio: return "speaker.wave.2"
+        case .debug: return "ladybug"
+        case .setup: return "gearshape"
+        case .guide: return "questionmark.circle"
+        }
+    }
+}
+
+/// The small icon at the top left of an area: which panel it shows, and what can be done with the area.
+struct AreaMenu: View {
+    let store: LayoutStore
+    let path: String
+    let area: LayoutArea
+
+    var body: some View {
+        let kind = area.tabs[min(max(area.active, 0), area.tabs.count - 1)]
+        Menu {
+            ForEach(PanelKind.allCases.filter { $0 != .preview }) { k in
+                Button { store.change { $0.showing(k, at: path) } } label: {
+                    Label(AreaView.title(k), systemImage: k.symbol)
+                }
+            }
+            Divider()
+            AreaCommands(store: store, path: path, area: area)
+        } label: {
+            Image(systemName: kind.symbol)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .tint(Color.primary)   // the accent colour on the light surface is too faint
+        .frame(width: 20)
+        .help(L("この欄に出すパネルを選ぶ（いま: \(AreaView.title(kind))）", "Choose the panel of this area (now: \(AreaView.title(kind)))"))
+    }
+}
+
+/// What can be done with an area, as menu items.
+struct AreaCommands: View {
+    let store: LayoutStore
+    let path: String
+    let area: LayoutArea
+
+    var body: some View {
+        Menu(L("タブを足す", "Add Tab")) {
+            ForEach(PanelKind.allCases.filter { $0 != .preview && !area.tabs.contains($0) }) { k in
+                Button { store.change { $0.adding(k, to: path) } } label: { Label(AreaView.title(k), systemImage: k.symbol) }
+            }
+        }
+        Button(L("左右に分ける", "Split Left / Right")) { divide(.h) }
+        Button(L("上下に分ける", "Split Top / Bottom")) { divide(.v) }
+        Button(store.maximized == nil ? L("この欄を最大化（⌘↩）", "Maximize This Area (⌘↩)") : L("元に戻す（⌘↩）", "Restore (⌘↩)")) {
+            store.toggleMaximized(path)
+        }
+        if !area.tabs.contains(.preview) {
+            Button(L("この欄をたたむ", "Collapse This Area")) { store.change { $0.setCollapsed(path, true) } }
+            Button(L("この欄を閉じる", "Close This Area")) { store.change { $0.close(path) } }
+        }
+        Divider()
+        Button(L("配置を初期に戻す", "Reset Layout")) { store.reset() }
+    }
+
+    private func divide(_ axis: LayoutAxis) {
+        let kind = area.tabs[min(max(area.active, 0), area.tabs.count - 1)].copied
+        store.change { $0.root.areas().count < PanelLayout.mostAreas ? $0.dividing(path, axis: axis, share: 0.5, newFirst: false, kind: kind) : nil }
+    }
+}
+
+/// The corner of an area. Drag into the area: it divides. Drag into the other half of its split: that one
+/// goes. With ⌘: the two change places.
+struct CornerGrip: View {
+    static let side: CGFloat = 10
+    let store: LayoutStore
+    let path: String
+    let corner: LayoutCorner
+    @State private var hover = false
+
+    var body: some View {
+        Path { p in
+            // A small triangle in the corner, shown under the pointer.
+            let s = Self.side
+            let tip = CGPoint(x: corner.isLeft ? 0 : s, y: corner.isTop ? 0 : s)
+            p.move(to: tip)
+            p.addLine(to: CGPoint(x: corner.isLeft ? s : 0, y: tip.y))
+            p.addLine(to: CGPoint(x: tip.x, y: corner.isTop ? s : 0))
+            p.closeSubpath()
+        }
+        .fill(Color(nsColor: UIColors.select).opacity(hover ? 1 : 0))
+        .frame(width: Self.side, height: Self.side)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onContinuousHover { phase in if case .active = phase { NSCursor.crosshair.set() } }
+        .background(CursorArea(cursor: .crosshair).allowsHitTesting(false))
+        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("layout"))
+            .onChanged { g in store.corner = action(g) }
+            .onEnded { g in
+                let a = action(g)
+                store.corner = nil
+                if let a { store.change { $0.applying(a) } }
+                cursorAfterDrag()
+            })
+        .help(L("角をドラッグ: 中へ = 分割、隣へ = 結合、⌘ + ドラッグ = 入れ替え", "Drag the corner: inward = split, into the neighbour = join, ⌘-drag = swap"))
+    }
+
+    private func action(_ g: DragGesture.Value) -> CornerAction? {
+        guard store.maximized == nil else { return nil }
+        store.adopt()
+        return store.layout?.cornerAction(from: path, corner: corner,
+                                          start: (Double(g.startLocation.x), Double(g.startLocation.y)),
+                                          point: (Double(g.location.x), Double(g.location.y)),
+                                          swapping: NSEvent.modifierFlags.contains(.command), areas: store.areaRects)
     }
 }
 

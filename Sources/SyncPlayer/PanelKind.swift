@@ -25,6 +25,7 @@ struct PanelContext {
     case .seatMap: SeatMapView(model: context.model, embedded: true)
     case .audio: AudioPanel(model: context.model)
     case .debug: DebugPanel(model: context.model)
-    case .preview, .slice: EmptyView()   // not split out yet
+    case .slice: SlicePanel(model: context.model)
+    case .preview: EmptyView()   // drawn by the area itself (LayoutViews.swift)
     }
 }

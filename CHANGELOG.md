@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Split, join and swap areas (Mac):** drag an area's corner inward to split it, into the other half to join, ⌘-drag to swap; drop a tab on an edge to split; the icon at the top left of an area chooses its panel (Slice can be a panel of its own); ⌘↩ makes the area under the pointer fill the window. / 欄の分割・結合・入れ替え: 欄の角を中へドラッグで分割、隣へドラッグで結合、⌘ + ドラッグで入れ替え。タブを欄の端に落とすと分割。欄の左上のアイコンで出すパネルを選ぶ（Slice も単独のパネルに）。⌘↩ でポインタの下の欄を最大化。
 - **Panels can be rearranged (Mac):** drag a tab to another area, drag any divider, right-click a tab to collapse an area, View ▸ Reset Layout to go back. The first screen looks as before, with this Mac's column widths and tab order; side columns now widen and narrow with the window, and no longer have a maximum width. / パネルを動かせるように: タブを別の欄へドラッグして移動、境目をドラッグ、タブの右クリックで欄をたたむ、View ▸ 配置を初期に戻す。最初の画面は今までと同じで、この Mac の欄の幅とタブの順を引き継ぐ。左右の欄は窓の大きさに合わせて広がり縮むようになり、幅の上限はなくなった。
 - **Layout geometry (not visible yet):** the calculation of where each area and divider of a movable layout is drawn, shared by Mac and Windows. / 動かせる配置の、各 Area と境目の位置を出す計算を追加（Mac・Windows 共通。画面の見た目はまだ変わらない、#458）。
 - **Properties tabs are turned 90° (Mac):** the Layer / Screen words are rotated (read bottom-up, like Blender's sidebar tabs) in a narrow 24 pt strip, so the panel gets about 40 pt more width (Akira 2026-12-08).

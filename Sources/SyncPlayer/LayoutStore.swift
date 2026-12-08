@@ -6,8 +6,14 @@ final class LayoutStore: ObservableObject {
 
     /// nil until the window has told its size the first time on this Mac.
     @Published private(set) var layout: PanelLayout?
-    /// A tab being dragged to another area: its name, where the pointer is, and the area it would drop into.
-    @Published var drag: (title: String, x: Double, y: Double, target: String?)?
+    /// A tab being dragged to another area: its name, where the pointer is, and where it would drop.
+    @Published var drag: (title: String, x: Double, y: Double, target: String?, zone: DropZone)?
+    /// What letting go of the corner being dragged would do.
+    @Published var corner: CornerAction?
+    /// One area filling the window for a while (⌘↩); not kept.
+    @Published var maximized: String?
+    /// The area under the pointer (what ⌘↩ makes bigger).
+    var hovered: String?
     /// Where the areas are on screen now (for the drop target).
     var areaRects: [DrawnArea] = []
     /// The size of the space the layout is drawn in.
@@ -34,6 +40,8 @@ final class LayoutStore: ObservableObject {
 
     func set(_ new: PanelLayout?) {
         guard let new, new != layout else { return }
+        // A maximized area is found by its path: any change of the tree's shape ends the maximizing.
+        if let layout, layout.root.areas().map(\.path) != new.root.areas().map(\.path) { maximized = nil }
         layout = new
         defaults.set(new.json(), forKey: Self.key)
     }
@@ -49,8 +57,16 @@ final class LayoutStore: ObservableObject {
         change { l in l.find(kind).flatMap { l.activate($0.path, tab: $0.tab) } }
     }
 
+    /// ⌘↩: the area under the pointer fills the window, or everything comes back.
+    func toggleMaximized(_ path: String? = nil) {
+        if maximized != nil { maximized = nil; return }
+        guard let p = path ?? hovered ?? layout?.find(.preview)?.path, layout?.area(at: p) != nil else { return }
+        maximized = p
+    }
+
     /// Back to the first-day window.
     func reset() {
+        maximized = nil
         set(.fitted(width: size.width, height: size.height, left: 250, right: 380, bottom: 170))
     }
 
