@@ -167,7 +167,14 @@ final class AppModel: ObservableObject {
     @Published var previewGrid = UserDefaults.standard.bool(forKey: "previewGrid") { didSet { UserDefaults.standard.set(previewGrid, forKey: "previewGrid"); redrawOverlays() } }
     /// Spacing as a percent of the Screen's width.
     @Published var gridPercent = (UserDefaults.standard.object(forKey: "previewGridPercent") as? Double) ?? 10 {
-        didSet { gridPercent = min(50, max(1, gridPercent)); UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays() }
+        didSet {
+            // Held inside 1…50 %. Assigning to itself in didSet only stops after one round for a plain stored
+            // property; for a @Published one the setter runs didSet again every time, without end (the app
+            // closed when a value was picked in the grid pulldown, Akira 2026-12-07). So assign only when it differs.
+            let c = min(50, max(1, gridPercent))
+            if c != gridPercent { gridPercent = c; return }
+            UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays()
+        }
     }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
@@ -2075,6 +2082,8 @@ final class AppModel: ObservableObject {
     var copiedLayers: Set<String> = []
     /// The Layers list was the last list clicked (so ⌘C / ⌘V mean layers there, and text elsewhere).
     var layerListActive = false
+    /// The last list clicked was the Screens list (⌘A there picks every Screen).
+    var screenListActive = false
     /// ⌘C in Footage copies the picked movies; ⌘V in Layers then adds each as a new layer (Adobe: copy from the project, paste into the timeline).
     var copiedClips: Set<String> = []
     var copiedClipsLast = false
@@ -2119,6 +2128,7 @@ final class AppModel: ObservableObject {
     /// row, ⇧ picks the rows between the last clicked and this one. `order` is the list's order.
     /// One click reaches here from the row and from its name; the second call is ignored.
     func clickLayerRow(_ id: String, order: [String]) {
+        screenListActive = false
         guard let r = Self.click(id, focus: selectedLayer, picks: layerPicks, order: order, last: &lastRowClick) else { return }
         rowClicking = true; defer { rowClicking = false }
         selectedLayerFolder = nil
@@ -2141,13 +2151,32 @@ final class AppModel: ObservableObject {
     }
     /// A click on a Screen row: ⌘ adds / removes it, ⇧ picks the range, a plain click picks it alone (and leaves no Layer selected).
     func clickScreenRow(_ id: String) {
+        screenListActive = true
         let order = viewSeatOutputs.map(\.id)
         guard let r = Self.click(id, focus: selectedOutput, picks: outputPicks, order: order, last: &lastRowClick) else { return }
         let changed = r.focus != selectedOutput
         if changed { selectedOutput = r.focus; deselectLayers() }
         outputPicks = r.picks
     }
+    /// ⌘A in the Screens list: every Screen of the shown seat is picked.
+    func selectAllScreens() {
+        let ids = viewSeatOutputs.map(\.id)
+        guard !ids.isEmpty else { return }
+        screenListActive = true
+        let f = selectedOutput.flatMap { ids.contains($0) ? $0 : nil } ?? ids[0]
+        if selectedOutput != f { selectedOutput = f }
+        outputPicks = ids.count > 1 ? Set(ids) : []
+    }
+    /// Drag a box over the Screens list: the rows it touches are picked (⇧ / ⌘ keep the ones already picked).
+    func pickScreens(_ hit: [String]) {
+        screenListActive = true
+        let ordered = viewSeatOutputs.map(\.id).filter { hit.contains($0) }
+        guard let f = ordered.first else { return }
+        if selectedOutput != f { selectedOutput = f; deselectLayers() }
+        outputPicks = ordered.count > 1 ? Set(ordered) : []
+    }
     func clickClipRow(_ id: String) {
+        screenListActive = false
         guard let r = Self.click(id, focus: selectedClip, picks: clipPicks, order: clipsInListOrder.map(\.id), last: &lastRowClick) else { return }
         selectedClip = r.focus; clipPicks = r.picks
     }
@@ -2879,7 +2908,7 @@ final class AppModel: ObservableObject {
     /// File ▸ New Show: an empty show (no footage). The open one is kept as a copy in backups/.
     func newShow() {
         guard confirm(L("新規ショーを作りますか？", "Make a new show?"),
-                      L("Footage も Layer もない、空のショーになります。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers. The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
+                      L("Footage も Layer もない、空のショーになり、Sync は No-Sync に戻ります（保存した合言葉は残ります）。いまのショーは控えを保存します（保存したファイルは変わりません）。この操作は ⌘Z で戻せません。", "An empty show: no Footage, no layers, and Sync goes back to No-Sync (the saved passphrase stays). The current show is kept as a copy (a saved file is not touched). ⌘Z cannot bring it back."),
                       ok: L("新規ショー", "New Show"), cancelIsDefault: true) else { return }
         saveNow()
         backUpShow(tag: "before-new")
@@ -2887,7 +2916,10 @@ final class AppModel: ObservableObject {
         detachShowFile(forget: true)
         applyShow(Show.make(paths: []))
         saveNow()
-        notify(L("新規ショーを作りました", "Made a new show"))
+        // A new show starts as No-Sync (Akira 12/8). The saved passphrase is kept, so Sync can be turned on again in Sync Settings.
+        let wasSync = syncEnabled || syncWanted
+        if wasSync { setSyncEnabled(false) }
+        notify(wasSync ? L("新規ショーを作りました（Sync は No-Sync に戻しました）", "Made a new show (Sync is back to No-Sync)") : L("新規ショーを作りました", "Made a new show"))
     }
 
     func applyShow(_ s: Show) {
@@ -3460,6 +3492,11 @@ final class AppModel: ObservableObject {
         pv.overlay.marqueeEnd = { [weak self] in self?.marqueeBase = nil; self?.marqueeHits = nil }
         pv.overlay.multiMenu = { [weak self] p in self?.makeMultiLayerMenu(at: p) }
         pv.overlay.pickedBoxes = { [weak self] in self?.pickedLayerBoxes() ?? [] }
+        pv.overlay.groupBegin = { [weak self] in self?.groupBegin() }
+        pv.overlay.groupMoveBy = { [weak self] dx, dy in self?.groupMove(dx, dy) }
+        pv.overlay.groupScaleBy = { [weak self] f, o in self?.groupScale(f, about: o) }
+        pv.overlay.groupTurnBy = { [weak self] d, c in self?.groupTurn(d, about: c) }
+        pv.overlay.groupEnd = { [weak self] in self?.groupEnd() }
         // A press on the preview: Delete (or fn+Delete) then removes the selected layer, asking first by default
         // (the same question as in the Layers list, with its "Don't ask again" and the Settings switch) (Akira 2026-12-07).
         pv.overlay.pressed = { [weak self] in
@@ -3569,6 +3606,70 @@ final class AppModel: ObservableObject {
         if marqueeHits == ids { return }   // not on every mouse move
         marqueeHits = ids
         applyPicks(ids)
+    }
+
+    // MARK: group transform of several picked layers (Akira 2026-12-07)
+
+    /// The picked layers' settings when the drag began; every step is computed from these, so the result does not drift.
+    private var groupStart: [String: DisplaySettings]?
+
+    func groupBegin() {
+        guard layerPicks.count > 1, let o = selectedOutputConfig else { return }
+        AppModel.undoHold = true; AppModel.undoHoldUsed = false   // the whole drag is one undo step
+        groupStart = Dictionary(uniqueKeysWithValues: o.layers.filter { layerPicks.contains($0.id) }.map { ($0.id, $0.look) })
+    }
+    func groupEnd() { groupStart = nil; AppModel.undoHold = false }
+
+    /// Where a layer's middle is on the Screen (normalized): its own middle plus its position.
+    static func layerMiddle(_ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> SIMD2<Double> {
+        let P = Warp.place(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        return P.c + P.pos
+    }
+    /// The settings that move a layer by (dx, dy) of the Screen.
+    static func groupMoved(_ s: DisplaySettings, dx: Double, dy: Double) -> DisplaySettings {
+        var t = s; t.posX += dx; t.posY += dy; return t
+    }
+    /// The settings that scale the layer by `f` about the point `o` (its middle goes to o + f (middle - o)).
+    static func groupScaled(_ s: DisplaySettings, f: Double, about o: SIMD2<Double>, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
+        let m = layerMiddle(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let m2 = o + (m - o) * f
+        var t = s
+        t.posX += m2.x - m.x; t.posY += m2.y - m.y
+        t.scale = max(0.01, s.scale * f)
+        return t
+    }
+    /// The settings that turn the layer by `deg` (counter-clockwise) about the point `c`; the turn is made in pixels,
+    /// so x is multiplied by the Screen's aspect first.
+    static func groupTurned(_ s: DisplaySettings, deg: Double, about c: SIMD2<Double>, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
+        let m = layerMiddle(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let a = viewAspect > 0 ? viewAspect : 16.0 / 9.0
+        let th = deg * .pi / 180
+        let vx = (m.x - c.x) * a, vy = m.y - c.y
+        let m2 = SIMD2(c.x + (vx * cos(th) - vy * sin(th)) / a, c.y + vx * sin(th) + vy * cos(th))
+        var t = s
+        t.posX += m2.x - m.x; t.posY += m2.y - m.y
+        t.rotation = s.rotation + deg
+        return t
+    }
+
+    private func groupApply(_ f: (DisplaySettings, Double, Double) -> DisplaySettings) {
+        guard let start = groupStart, let oi = selectedOutputConfig.flatMap({ o in editOutputs.firstIndex { $0.id == o.id } }) else { return }
+        let va = selectedOutputAspect
+        var outs = editOutputs
+        for k in outs[oi].layers.indices {
+            let l = outs[oi].layers[k]
+            guard let s0 = start[l.id] else { continue }
+            outs[oi].layers[k].look = f(s0, va, layerAspect(l))
+        }
+        editOutputs = outs
+        redrawOverlays()
+    }
+    func groupMove(_ dx: Double, _ dy: Double) { groupApply { s, _, _ in AppModel.groupMoved(s, dx: dx, dy: dy) } }
+    func groupScale(_ f: Double, about o: SIMD2<Double>) {
+        groupApply { s, va, v in AppModel.groupScaled(s, f: f, about: o, viewAspect: va, videoAspect: v) }
+    }
+    func groupTurn(_ deg: Double, about c: SIMD2<Double>) {
+        groupApply { s, va, v in AppModel.groupTurned(s, deg: deg, about: c, viewAspect: va, videoAspect: v) }
     }
 
     /// The boxes of the picked layers (only while several are picked: one layer has its frame).

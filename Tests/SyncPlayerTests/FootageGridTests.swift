@@ -50,3 +50,55 @@ final class LayerThumbsTests: XCTestCase {
         XCTAssertEqual(d.bool(forKey: "ui.layers.thumb"), false)
     }
 }
+
+final class GroupTransformTests: XCTestCase {
+    private func mid(_ s: DisplaySettings) -> SIMD2<Double> { AppModel.layerMiddle(s, viewAspect: 16.0 / 9.0, videoAspect: 16.0 / 9.0) }
+    func testMoveAddsToPosition() {
+        let t = AppModel.groupMoved(DisplaySettings(), dx: 0.1, dy: -0.2)
+        XCTAssertEqual(t.posX, 0.1, accuracy: 1e-9); XCTAssertEqual(t.posY, -0.2, accuracy: 1e-9)
+    }
+    func testScaleAboutPointMovesMiddleAwayFromIt() {
+        var s = DisplaySettings(); s.posX = 0.1
+        let o = SIMD2(0.0, 0.0)
+        let m0 = mid(s)
+        let t = AppModel.groupScaled(s, f: 2, about: o, viewAspect: 16.0 / 9.0, videoAspect: 16.0 / 9.0)
+        let m1 = mid(t)
+        XCTAssertEqual(t.scale, s.scale * 2, accuracy: 1e-9)
+        XCTAssertEqual(m1.x - o.x, (m0.x - o.x) * 2, accuracy: 1e-6)
+        XCTAssertEqual(m1.y - o.y, (m0.y - o.y) * 2, accuracy: 1e-6)
+    }
+    func testTurnKeepsDistanceAndAddsAngle() {
+        var s = DisplaySettings(); s.posX = 0.2; s.rotation = 10
+        let a = 16.0 / 9.0, c = SIMD2(0.0, 0.0)
+        let m0 = mid(s)
+        let t = AppModel.groupTurned(s, deg: 90, about: c, viewAspect: a, videoAspect: a)
+        let m1 = mid(t)
+        XCTAssertEqual(t.rotation, 100, accuracy: 1e-9)
+        XCTAssertEqual(hypot((m1.x - c.x) * a, m1.y - c.y), hypot((m0.x - c.x) * a, m0.y - c.y), accuracy: 1e-6)
+    }
+}
+
+/// The grid pulldown closed the app: a @Published property that assigns itself in didSet never stopped.
+final class GridPercentCrashTests: XCTestCase {
+    func testEveryPulldownValueAndOutOfRangeValueIsHeld() {
+        let d = UserDefaults.standard
+        let old = d.object(forKey: "previewGridPercent")
+        defer { if let old { d.set(old, forKey: "previewGridPercent") } else { d.removeObject(forKey: "previewGridPercent") } }
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        for v in GridPercentField.choices { m.gridPercent = v; XCTAssertEqual(m.gridPercent, v) }
+        m.gridPercent = 999; XCTAssertEqual(m.gridPercent, 50)
+        m.gridPercent = -3; XCTAssertEqual(m.gridPercent, 1)
+        m.gridPercent = 12.5; XCTAssertEqual(d.double(forKey: "previewGridPercent"), 12.5)
+    }
+}
+
+final class LayerThumbSizeTests: XCTestCase {
+    func testRangeIsHeldAndRowsGrowWithSize() {
+        XCTAssertEqual(LayerThumbs.clamp(2), 16); XCTAssertEqual(LayerThumbs.clamp(500), 64)
+        XCTAssertEqual(LayerThumbs.width(32), 32 * 16 / 9, accuracy: 1e-9)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 24), 32)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 64), 72)
+        XCTAssertEqual(LayerThumbs.rowHeight(true, size: 16), 28, "never shorter than a plain row")
+        XCTAssertEqual(LayerThumbs.rowHeight(false, size: 64), 28)
+    }
+}

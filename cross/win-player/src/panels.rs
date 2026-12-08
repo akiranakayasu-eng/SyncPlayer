@@ -256,6 +256,8 @@ pub enum Action {
     PressFrame(usize, crate::editing::FrameGrab, f64, f64, (f64, f64)),
     /// 「Screen に対して均等配置（縦横比を保つ）」 of these layers (Mac #379).
     Spread(Vec<String>, crate::editing::Spread),
+    /// A press on the frame around several picked layers (Mac #435): which ones, how it is taken, where.
+    PressGroup(Vec<String>, crate::editing::GroupGrab, f64, f64),
     ReleaseLayer,
     /// The preview's Cut paths (Mac #167): the mode on or off; a press on a point, handle or line
     /// (Shift: picks several); the held one dragged to (x, y) (fractions, y up); let go; Delete.
@@ -309,6 +311,10 @@ pub struct Prefs {
     /// (Mac #424; kept per PC).
     pub footage_icons: bool,
     pub icon_size: f32,
+    /// A small first-frame picture before each Layers row's name (Mac #429; shown at first, kept per PC).
+    pub layer_thumbs: bool,
+    /// Their height, 16 to 64 pt (24 at first; Mac #438).
+    pub layer_thumb_size: f32,
     /// The preview's grid ('), its spacing in % of the Screen's width (1 to 50, 10 at first), and snapping (;) to the
     /// grid and to the other layers and the Screen (Mac #379). Preview only; kept per PC.
     pub preview_grid: bool,
@@ -398,6 +404,9 @@ pub const CLIP_H_AUTO: f32 = 100.0;
 /// The Footage icons' width (Mac #424): 56 to 200 pt, 96 at first and on a double click of the slider.
 pub const ICON_SIZE: (f32, f32) = (56.0, 200.0);
 pub const ICON_SIZE_AUTO: f32 = 96.0;
+/// The Layers rows' pictures: their height's range and first value (Mac #438).
+pub const LAYER_THUMB_SIZE: (f32, f32) = (16.0, 64.0);
+pub const LAYER_THUMB_AUTO: f32 = 24.0;
 
 /// The Footage preview's own player (Mac #380 ClipPlayback): apart from the show, whose time it does
 /// not move. Sound is off unless switched on.
@@ -451,6 +460,10 @@ pub struct Edit {
     menu_layer: Option<String>,
     /// Screens picked with Ctrl / Shift (Mac #423); their right-click menu acts on all of them.
     pub screen_picks: Picked,
+    /// A box dragged from the empty part under the Screens rows (Mac #434), and whether the Screens list was pressed
+    /// last (Ctrl+A then picks every Screen).
+    screens_band: Option<Band>,
+    screens_keys: bool,
     /// A box being dragged from the empty part of Layers or Footage (Mac #192): what was picked before it
     /// (kept with Shift or Ctrl), while the drag goes on.
     band_base: Option<Band>,
@@ -784,6 +797,10 @@ pub fn draw(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Ac
                 (e.layer, e.layer_picks, e.chosen_folder) = (all.focus.clone(), all, None);
             }
             Some(List::Footage) => { let all = Picked::all(e.clip.as_deref(), &clip_order(v, e)); (e.clip, e.clip_picks) = (all.focus.clone(), all); }
+            // the Screens list pressed last (Mac #434): every Screen of this seat
+            None if e.screens_keys && v.view_seat.is_none() && v.outputs.len() > 1 => {
+                e.screen_picks = Picked { focus: v.shown().map(|o| o.id.clone()), picks: v.outputs.iter().map(|o| o.id.clone()).collect() };
+            }
             _ => {}
         }
     }
@@ -841,7 +858,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
-            if let Some(d) = v.editing.as_ref().filter(|_| !cut_took) { points(ui, d, at, rect, &r, e, out); }
+            // several picked: their group's frame instead of the one layer's (Mac #435)
+            if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
             else if !v.hand {
                 // Mac #152: a right click chooses the layer under the pointer and opens its menu; on one of
@@ -880,7 +898,12 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                             let hit = box_at(v, q);
                             let on = |c: &(f32, f32)| egui::pos2(at.left() + c.0 * at.width(), at.bottom() - c.1 * at.height());
                             let turn_zone = v.editing.as_ref().is_some_and(|d| d.points.iter().take(4).any(|c| on(c).distance(o) < 40.0));
-                            if add || (hit.is_none() && !turn_zone) {
+                            // several picked: their frame moves, scales or turns them all (Mac #435)
+                            let group = if add { None } else { group_box(v, e).and_then(|u| group_grab(u, at, o)) };
+                            if let Some(grab) = group {
+                                out.push(Action::PressGroup(picked_now(e), grab, q.0, q.1));
+                                e.gesturing = true;
+                            } else if add || (hit.is_none() && !turn_zone) {
                                 // a rectangle from empty space (with Shift / Ctrl on a layer the click toggles it, nothing to drag)
                                 if hit.is_none() { e.marquee = Some(Marquee { from: o, add, base: if add { picked_now(e) } else { vec![] }, hits: vec![] }); }
                             } else {
@@ -1309,8 +1332,40 @@ fn dashed_rect(painter: &egui::Painter, r: egui::Rect, ink: Color32) {
 }
 
 /// The picked layers' boxes while several are picked (one layer has its frame instead).
+/// The frame around the picked layers when several are (Mac #435): [left, bottom, right, top] as fractions, y up.
+fn group_box(v: &View, e: &Edit) -> Option<[f32; 4]> {
+    if !e.many_layers() { return None; }
+    let b: Vec<[f32; 4]> = v.boxes.iter().filter(|(id, _)| e.layer_picks.picks.contains(id)).map(|(_, c)| quad_box(c)).collect();
+    if b.len() < 2 { return None; }
+    Some(b.iter().skip(1).fold(b[0], |u, q| [u[0].min(q[0]), u[1].min(q[1]), u[2].max(q[2]), u[3].max(q[3])]))
+}
+
+/// What a press at `o` on the group's frame `u` does (Mac #435): within 10 px of a corner it scales (the opposite
+/// corner stays), just outside a corner (to 36 px) it turns about the middle, inside it moves; elsewhere nothing.
+fn group_grab(u: [f32; 4], at: egui::Rect, o: egui::Pos2) -> Option<crate::editing::GroupGrab> {
+    use crate::editing::GroupGrab;
+    let corners = [(u[0], u[1]), (u[2], u[1]), (u[2], u[3]), (u[0], u[3])];
+    let on = |c: (f32, f32)| egui::pos2(at.left() + c.0 * at.width(), at.bottom() - c.1 * at.height());
+    let (k, d) = corners.iter().enumerate().map(|(k, c)| (k, on(*c).distance(o))).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let frame = egui::Rect::from_two_pos(on(corners[0]), on(corners[2]));
+    let f = |c: (f32, f32)| (c.0 as f64, c.1 as f64);
+    if d < 10.0 { return Some(GroupGrab::Scale(f(corners[(k + 2) % 4]))); }
+    if !frame.contains(o) && d < 36.0 { return Some(GroupGrab::Turn(f(((u[0] + u[2]) / 2.0, (u[1] + u[3]) / 2.0)))); }
+    frame.contains(o).then_some(GroupGrab::Move)
+}
+
 fn picked_boxes(painter: &egui::Painter, v: &View, at: egui::Rect, e: &Edit, ink: Color32) {
     if !e.many_layers() { return; }
+    // their frame, with a white square at each corner (Mac #435)
+    if let Some(u) = group_box(v, e) {
+        let r = egui::Rect::from_min_max(egui::pos2(at.left() + u[0] * at.width(), at.bottom() - u[3] * at.height()), egui::pos2(at.left() + u[2] * at.width(), at.bottom() - u[1] * at.height()));
+        painter.rect_stroke(r, 0.0, egui::Stroke::new(3.0, Color32::from_black_alpha(90)), egui::StrokeKind::Middle);
+        painter.rect_stroke(r, 0.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Middle);
+        for c in [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom()] {
+            let sq = egui::Rect::from_center_size(c, egui::vec2(7.0, 7.0));
+            painter.rect(sq, 0.0, Color32::WHITE, egui::Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Middle);
+        }
+    }
     for (id, c) in &v.boxes {
         if !e.layer_picks.picks.contains(id) { continue; }
         let b = quad_box(c);
@@ -2396,6 +2451,11 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
     let order: Vec<String> = v.outputs.iter().map(|o| o.id.clone()).collect();
     e.screen_picks.picks.retain(|id| order.contains(id));
     if other { e.screen_picks = Picked::default(); }
+    // Ctrl+A belongs to this list once it is pressed, until a press elsewhere (Mac #434)
+    if let Some(at) = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten()) {
+        if !egui::Popup::is_any_open(ui.ctx()) { e.screens_keys = ui.clip_rect().contains(at) && !other; }
+    }
+    let mut rows: Vec<(egui::Rect, String)> = vec![];
     for (k, o) in v.outputs.iter().enumerate() {
         let renaming = e.renaming.as_ref().map(|r| r.0 == o.id).unwrap_or(false);
         let here = chosen.as_ref() == Some(&o.id);
@@ -2431,6 +2491,7 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
         if let Some(name) = typed {
             if name.trim() != o.name && !name.trim().is_empty() { out.push(Action::Edit(Change::RenameScreen { screen: o.id.clone(), name })); }
         }
+        rows.push((r.rect, o.id.clone()));
         let at = r.interact_pointer_pos().or_else(|| r.hover_pos());
         let on_full = at.is_some_and(|at| full_at.contains(at));
         if !other {
@@ -2565,6 +2626,15 @@ fn screen_list(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &
             }
         }
     });
+    // the empty part under the rows: a click picks none, a drag is a box that picks the rows it touches; Shift / Ctrl
+    // keep the ones picked before (Mac #434)
+    let (_, below) = ui.allocate_exact_size(egui::vec2(ui.available_width(), (ui.clip_rect().bottom() - ui.cursor().top()).max(END_STRIP)), egui::Sense::click_and_drag());
+    if below.clicked() { e.screen_picks = Picked::default(); }
+    let now: HashSet<String> = if e.screen_picks.picks.is_empty() { chosen.iter().cloned().collect() } else { e.screen_picks.picks.clone() };
+    if let Some(hit) = band(ui, t, &below, &rows, &mut e.screens_band, now) {
+        let picks: HashSet<String> = order.iter().filter(|id| hit.contains(*id)).cloned().collect();
+        e.screen_picks = Picked { focus: chosen.clone(), picks };
+    }
 }
 
 /// The right-click menu of several picked Screens (Mac #423): each item acts on all of them.
@@ -2793,7 +2863,7 @@ fn clear_show_button(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut V
     }
 }
 
-fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+fn layer_buttons(ui: &mut Ui, v: &View, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
     let Some(o) = v.shown() else { return };
     let picked: Vec<String> = if e.layer_picks.picks.is_empty() { e.chosen_layer(v).map(|l| l.id.clone()).into_iter().collect() } else { e.layer_picks.picks.iter().cloned().collect() };
     let chosen = e.chosen_layer(v).map(|l| (l.id.clone(), l.number, l.clip_id.clone()));
@@ -2825,6 +2895,21 @@ fn layer_buttons(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<A
         }
         if tool(ui, I_DOWN, !back, l(p, "選んだレイヤーを奥へ", "Send the chosen layer backward")) {
             if let Some(c) = &chosen { out.push(Action::Edit(Change::MoveLayer { layer: c.0.clone(), by: -1 })); }
+        }
+        ui.add_space(6.0);
+        // the rows' small pictures on / off (Mac #429)
+        let tip = if p.layer_thumbs { l(p, "行の小さな絵（最初のコマ）を隠す", "Hide the rows' small pictures (first frames)") } else { l(p, "行に小さな絵（最初のコマ）を出す", "Show a small picture (first frame) in each row") };
+        let on = p.layer_thumbs;
+        let text = if on { icon(I_IMAGE, 14.0).color(ui.visuals().selection.bg_fill) } else { icon(I_IMAGE, 14.0) };
+        if ui.add(egui::Button::new(text).frame(on).min_size(egui::vec2(21.0, 20.0))).on_hover_text(tip).clicked() { p.layer_thumbs = !on; }
+        // and their size beside it (Mac #438): the rows grow with them
+        if p.layer_thumbs {
+            let mut size = p.layer_thumb_size;
+            ui.spacing_mut().slider_width = 64.0;
+            let r = ui.add(egui::Slider::new(&mut size, LAYER_THUMB_SIZE.0..=LAYER_THUMB_SIZE.1).show_value(false))
+                .on_hover_text(l(p, "行の絵の大きさ（ダブルクリックで元に戻す）", "Row picture size (double-click to reset)"));
+            if r.double_clicked() { size = LAYER_THUMB_AUTO; }
+            p.layer_thumb_size = size.clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1);
         }
     });
 }
@@ -2960,6 +3045,8 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         let glyph = icon(if sound_on { I_SPEAKER } else { I_MUTE }, 13.0);
                         speaker = ui.add(egui::Label::new(if sound_on { glyph } else { glyph.color(weak(ui)) }).selectable(false)).rect.expand(2.0);
                         if inside { ui.add_space(14.0); }
+                        // the movie's first frame, 24 high, before the name (Mac #429); not read while playing
+                        if p.layer_thumbs { layer_thumb(ui, v, &layer.clip_id, p.layer_thumb_size); }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                             length_text(ui, layer.length, column, v.loop_clip.as_ref() == Some(&layer.clip_id), p.japanese);
                             if layer.opacity < 1.0 { ui.label(RichText::new(format!("{:.0}%", layer.opacity * 100.0)).small()); }
@@ -3205,6 +3292,8 @@ fn clip_pressed(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 
 const I_LIST: &str = "\u{e2f2}";
 const I_ICONS: &str = "\u{e464}";
+/// Phosphor "image": the Layers rows' pictures switch (Mac #429)
+const I_IMAGE: &str = "\u{e2ca}";
 
 /// Over the Footage: list or icons (Mac #424); with icons also their size and the order.
 fn footage_view_bar(ui: &mut Ui, p: &mut Prefs, t: &Theme, e: &mut Edit) {
@@ -3232,6 +3321,23 @@ fn footage_view_bar(ui: &mut Ui, p: &mut Prefs, t: &Theme, e: &mut Edit) {
 }
 
 /// The Footage as a grid of first-frame icons (Mac #424): picking, dragging, the menu and Delete as in the list.
+/// A Layers row's small picture: the first frame of its movie in a 16:9 box, 24 high at first (Mac #429, #438).
+fn layer_thumb(ui: &mut Ui, v: &View, clip: &str, high: f32) {
+    let (room, _) = ui.allocate_exact_size(layer_thumb_box(high), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(room, 2.0, Color32::BLACK);
+    match v.thumbs.get(clip) {
+        Some((tex, [w, h])) if *w > 0.0 && *h > 0.0 => {
+            let k = (room.width() / w).min(room.height() / h);
+            let at = egui::Rect::from_center_size(room.center(), egui::vec2(w * k, h * k));
+            painter.image(*tex, at, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
+        }
+        _ => { painter.text(room.center(), egui::Align2::CENTER_CENTER, I_FILM, egui::FontId::proportional(11.0), Color32::from_gray(140)); }
+    }
+}
+/// A row picture's box: 16:9, `high` tall (Mac #438).
+pub fn layer_thumb_box(high: f32) -> egui::Vec2 { let h = high.clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1); egui::vec2((h * 16.0 / 9.0).round(), h) }
+
 fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out: &mut Vec<Action>, order: &[String], rects: &mut Vec<(egui::Rect, String)>) {
     let side = p.icon_size;
     let (pic_h, label_h, gap) = (side * 9.0 / 16.0, 16.0, 6.0);

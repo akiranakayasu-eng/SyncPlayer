@@ -354,6 +354,9 @@ pub enum Change {
     /// 「Screen に対して均等配置」(Mac #379): each layer gets these corners (BL, BR, TR, TL) with its place, size,
     /// turn and mesh set back; one undo step.
     Spread { layers: Vec<(String, [f64; 8])> },
+    /// Several picked layers moved, scaled or turned together in the preview (Mac #435): each layer's position,
+    /// size and turn. `drag` names the drag, so one drag is one undo step.
+    Group { drag: u64, layers: Vec<(String, f64, f64, f64, f64)> },
     Grid { layer: String, on: bool },
     /// The mesh follows the Cut's outline, or not (its points' moves start again).
     MeshFit { layer: String, on: bool },
@@ -616,6 +619,13 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             if !x.is_finite() || !y.is_finite() || !scale.is_finite() { return Err("not a number".into()); }
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"]) = (json!(x.clamp(-4.0, 4.0)), json!(y.clamp(-4.0, 4.0)), json!(scale.clamp(0.01, 20.0)));
+        }
+        Change::Group { layers, .. } => {
+            if layers.iter().any(|(_, x, y, s, r)| ![x, y, s, r].iter().all(|v| v.is_finite())) { return Err("not a number".into()); }
+            for (layer, x, y, scale, rotation) in layers {
+                let look = look_mut(doc, layer).ok_or_else(gone)?;
+                (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(x.clamp(-4.0, 4.0)), json!(y.clamp(-4.0, 4.0)), json!(scale.clamp(0.01, 20.0)), json!(rotation));
+            }
         }
         Change::Spread { layers } => {
             if layers.iter().any(|(_, c)| c.iter().any(|v| !v.is_finite())) { return Err("not a number".into()); }
@@ -1080,6 +1090,7 @@ pub fn step_name(c: &Change) -> String {
         Change::MeshTan { layer, tan } if !tan.is_empty() => format!("meshtan {layer}"),
         Change::Position { layer, .. } => format!("position {layer}"),
         Change::Place { layer, .. } => format!("place {layer}"),
+        Change::Group { drag, .. } => format!("group {drag}"),
         // a drag of a Cut's points or sliders is one step
         Change::SetCut { cut, .. } => format!("cut {}", cut.id),
         Change::Blend { screen, edge, .. } => format!("{edge:?} {screen}"),

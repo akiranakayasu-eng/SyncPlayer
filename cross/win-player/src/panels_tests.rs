@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170 };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -2963,4 +2963,113 @@ fn footage_shows_as_icons() {
     let list = u.find("\u{e2f2}");
     u.click(list);
     assert!(!u.prefs.footage_icons);
+}
+
+/// Mac #429: each Layers row shows its movie's first frame (a 16:9 box 24 high) before the name; the picture
+/// button under the list hides them and shows them again.
+#[test]
+fn layers_rows_show_a_small_picture_with_a_switch() {
+    fn boxes(u: &Ui2, high: f32) -> Vec<Pos2> {
+        fn walk(s: &Shape, size: egui::Vec2, out: &mut Vec<Pos2>) {
+            match s {
+                Shape::Rect(r) if (r.rect.size() - size).length() < 0.1 && r.fill == Color32::BLACK => out.push(r.rect.center()),
+                Shape::Vec(v) => for s in v { walk(s, size, out) },
+                _ => {}
+            }
+        }
+        let mut out = vec![];
+        for c in &u.shapes { walk(&c.shape, crate::panels::layer_thumb_box(high), &mut out); }
+        out.retain(|p| p.x < 250.0);
+        out
+    }
+    let mut u = Ui2::new();
+    u.time_passes();
+    assert!(boxes(&u, 24.0).is_empty(), "off: no pictures");
+    u.prefs.layer_thumbs = true;
+    u.time_passes();
+    let shown = boxes(&u, 24.0);
+    assert_eq!(shown.len(), 3, "one picture a row");
+    let name = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).expect("the row's name");
+    assert!(shown.iter().any(|b| (b.y - name.y).abs() < 8.0 && b.x < name.x), "the picture is before the name");
+    // Mac #438: their size, 16 to 64 high; the rows grow with them
+    let first = u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    let last = u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap();
+    u.prefs.layer_thumb_size = 48.0;
+    u.time_passes();
+    assert_eq!(boxes(&u, 48.0).len(), 3, "larger pictures");
+    let (first2, last2) = (u.find_all("bravo.mp4").into_iter().find(|p| p.x < 250.0).unwrap(), u.find_all("charlie.mp4").into_iter().find(|p| p.x < 250.0).unwrap());
+    assert!(last2.y - first2.y > last.y - first.y + 20.0, "taller rows");
+    let switch = u.find_all("\u{e2ca}").into_iter().find(|p| p.x < 250.0).expect("the pictures switch");
+    u.click(switch);
+    u.time_passes();
+    assert!(!u.prefs.layer_thumbs, "the switch turns them off");
+    assert!(boxes(&u, 48.0).is_empty());
+}
+
+/// Mac #434: a box dragged from the empty part under the Screens rows picks the rows it touches; a click there picks
+/// none; Ctrl+A with the Screens list pressed last picks every Screen.
+#[test]
+fn screens_are_picked_with_a_box_and_ctrl_a() {
+    let mut u = Ui2::new();
+    (u.height, u.prefs.status_height) = (900.0, 420);
+    for (id, name) in [("o2", "Wall"), ("o3", "Floor")] {
+        let mut s = u.view.outputs[0].clone();
+        (s.id, s.name) = (id.into(), name.into());
+        u.view.outputs.push(s);
+    }
+    u.time_passes();
+    let wall = below(&u, "2  Wall");
+    let floor = below(&u, "3  Floor");
+    let plus = u.find_all(I_PLUS).into_iter().filter(|p| p.x > 250.0 && p.x < 900.0 && p.y > floor.y).min_by(|a, b| a.y.total_cmp(&b.y)).expect("the Screens' + under the rows");
+    let empty = pos2(wall.x, plus.y + 30.0);
+    u.drag(empty, pos2(wall.x + 10.0, wall.y));
+    let mut picked: Vec<String> = u.edit.screen_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["o2", "o3"], "the box picks the rows it touches");
+    assert!(!u.take().iter().any(|a| matches!(a, Action::SelectScreen(_))), "the chosen Screen stays");
+    u.click(empty);
+    assert!(u.edit.screen_picks.picks.is_empty(), "a click there picks none");
+    u.edit.select_all_wanted = true;
+    u.time_passes();
+    let mut picked: Vec<String> = u.edit.screen_picks.picks.iter().cloned().collect();
+    picked.sort();
+    assert_eq!(picked, ["o1", "o2", "o3"], "Ctrl+A picks every Screen");
+}
+
+/// Mac #435: with several layers picked, their frame takes the press: inside moves them all, a corner scales them
+/// about the opposite corner, just outside a corner turns them about the middle.
+#[test]
+fn several_picked_layers_move_scale_and_turn_together() {
+    use crate::editing::GroupGrab;
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::default(), [960.0, 540.0]));
+    let quad = |x0: f32, y0: f32, x1: f32, y1: f32| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    u.view.boxes = vec![("l1".into(), quad(0.1, 0.6, 0.3, 0.9)), ("l2".into(), quad(0.4, 0.5, 0.6, 0.8))];
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let at = u.edit.preview_picture.expect("a picture");
+    let on = |q: (f32, f32)| pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    u.drag(on((0.05, 0.95)), on((0.65, 0.45)));
+    assert_eq!(u.edit.layer_picks.picks.len(), 2);
+    let grabs = |u: &mut Ui2| -> Vec<(Vec<String>, GroupGrab)> { u.take().into_iter().filter_map(|a| match a { Action::PressGroup(mut ids, g, ..) => { ids.sort(); Some((ids, g)) } _ => None }).collect() };
+    u.take();
+    // inside the frame, between the two layers: a move of both
+    u.time_passes();
+    u.drag(on((0.35, 0.7)), on((0.4, 0.6)));
+    assert_eq!(grabs(&mut u), [(vec!["l1".to_string(), "l2".to_string()], GroupGrab::Move)]);
+    // the top-right corner (0.6, 0.9): a scale about the bottom-left one (0.1, 0.5)
+    u.time_passes();
+    u.drag(on((0.6, 0.9)), on((0.7, 0.95)));
+    match grabs(&mut u).as_slice() {
+        [(_, GroupGrab::Scale(o))] => assert!((o.0 - 0.1).abs() < 1e-4 && (o.1 - 0.5).abs() < 1e-4, "{o:?}"),
+        g => panic!("{g:?}"),
+    }
+    // just outside the bottom-right corner: a turn about the middle (0.35, 0.7)
+    u.time_passes();
+    let corner = on((0.6, 0.5));
+    u.drag(corner + egui::vec2(18.0, 14.0), corner + egui::vec2(30.0, 40.0));
+    match grabs(&mut u).as_slice() {
+        [(_, GroupGrab::Turn(c))] => assert!((c.0 - 0.35).abs() < 1e-4 && (c.1 - 0.7).abs() < 1e-4, "{c:?}"),
+        g => panic!("{g:?}"),
+    }
 }

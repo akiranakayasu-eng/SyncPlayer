@@ -995,6 +995,22 @@ final class PracticeShowTests: XCTestCase {
         m.selectedOutput = "ob"
         XCTAssertTrue(m.outputPicks.isEmpty, "choosing another Screen drops the picks")
     }
+
+    /// ⌘A and the dragged box pick Screens (Akira 2026-12-07).
+    func testScreensSelectAllAndBoxPick() {
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        s.seats[0].outputs = ["oa", "ob", "oc"].map { id in var o = OutputConfig(name: id); o.id = id; return o }
+        m.show = s
+        m.selectedOutput = "ob"
+        m.selectAllScreens()
+        XCTAssertEqual(m.pickedOutputs, ["oa", "ob", "oc"])
+        XCTAssertEqual(m.selectedOutput, "ob", "the focus stays where it was")
+        m.pickScreens(["oc", "ob"])
+        XCTAssertEqual(m.pickedOutputs, ["ob", "oc"], "box picks, in list order")
+        m.pickScreens(["oa"])
+        XCTAssertEqual(m.pickedOutputs, ["oa"])
+    }
 }
 
 final class SampleFootageTests: XCTestCase {
