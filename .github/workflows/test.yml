@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 0   # tags: check-docs compares the newest release tag with the CHANGELOG
       - run: python3 tools/check-docs.py
       - run: sh ios/check-shared.sh
-      - run: sudo apt-get install -y ffmpeg
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: sh tools/check-sample-formats.sh   # samples/ movies stay 4:2:0 H.264 (older Intel Macs cannot play 4:4:4)
       - run: python3 -m unittest tools/test_make_sync_test.py tools/test_hap_ffmpeg.py
       - run: python3 -m unittest discover -s box -p 'test_*.py'   # the Pi box tests, incl. docs/design/sync-vectors.json
@@ -96,3 +96,13 @@ jobs:
       - name: cargo test (cross/proto)
         working-directory: cross/proto
         run: cargo test --release
+
+  # The Rust core must also build for the web (docs/core/migration-order.md, stage 1).
+  proto-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - name: cargo build for WebAssembly (cross/proto)
+        working-directory: cross/proto
+        run: cargo build --release --lib --target wasm32-unknown-unknown --features getrandom/js   # the browser has no OS random source: getrandom takes it from JS
