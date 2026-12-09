@@ -963,6 +963,31 @@ class NetworkTests(unittest.TestCase):
             reader.running = False
 
 
+class FollowerSilenceTests(unittest.TestCase):
+    """An older master is taken only after the followed one was silent for more than 5 s (docs/core G-12)."""
+
+    def setUp(self):
+        isolated_ports(self)
+
+    def beacon(self, mid, since):
+        return sb.encode({"k": "b", "mid": mid, "since": since,
+                          "s": {"epoch": 1, "playing": False, "anchorHost": 0.0, "anchorMedia": 0.0}})
+
+    def test_silence_limit_is_five_seconds(self):
+        f = sb.Follower(sb.Reader(), sb.Timeline(), file_label="a.mp4", broadcast="127.0.0.1")
+        try:
+            f._on_beacon(self.beacon("m1", 10.0), ("10.0.0.1", 47800), 100.0)
+            self.assertEqual(f.master_id, "m1")
+            f._on_beacon(self.beacon("m2", 5.0), ("10.0.0.2", 47800), 104.9)   # 4.9 s of silence: stay
+            self.assertEqual(f.master_id, "m1")
+            f._on_beacon(self.beacon("m2", 5.0), ("10.0.0.2", 47800), 105.0)   # exactly 5 s: stay
+            self.assertEqual(f.master_id, "m1")
+            f._on_beacon(self.beacon("m2", 5.0), ("10.0.0.2", 47800), 105.1)   # 5.1 s: take the older master
+            self.assertEqual(f.master_id, "m2")
+        finally:
+            f.stop()
+
+
 class ReportTests(unittest.TestCase):
     """What a box tells the master about itself (so a Mac's Setup list and Seat Map can show it)."""
 

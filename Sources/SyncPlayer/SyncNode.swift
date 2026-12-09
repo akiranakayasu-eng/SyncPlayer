@@ -181,8 +181,11 @@ final class SyncNode {
         return duration
     }
 
-    private func phase(_ t: Double) -> Double {
-        let p = period
+    private func phase(_ t: Double) -> Double { SyncNode.wrap(t, period: period) }
+
+    /// A time wrapped into one loop of `p` seconds (never negative; `p` <= 0 leaves it as it is).
+    /// A pure function, so docs/design/sync-vectors.json can test it (docs/core/core-spec.md 3.3).
+    static func wrap(_ t: Double, period p: Double) -> Double {
         guard p > 0 else { return t }
         let r = t.truncatingRemainder(dividingBy: p)
         return r < 0 ? r + p : r

@@ -22,7 +22,9 @@ final class ClockSync {
         if samples.count > 120 { samples.removeFirst(samples.count - 120) }
         // Average the offsets of the 5 shortest round trips. Taking only the single best one
         // made the offset step by 3–8 ms over a relayed internet link whenever it aged out.
-        let best = samples.sorted { $0.rtt < $1.rtt }.prefix(5)
+        // Equal round trips: the earlier arrival first (explicit, so it does not depend on the sort being stable;
+        // docs/core/core-spec.md 3.1, docs/design/sync-vectors.json).
+        let best = samples.enumerated().sorted { ($0.element.rtt, $0.offset) < ($1.element.rtt, $1.offset) }.prefix(5).map(\.element)
         offset = best.map(\.offset).reduce(0, +) / Double(best.count)
         self.rtt = best.first?.rtt ?? 0
     }
