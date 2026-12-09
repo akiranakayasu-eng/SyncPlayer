@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Footage Info shows the color format (Mac):** the Codec row now adds chroma subsampling and bit depth for H.264 / HEVC (e.g. H.264 · 4:2:0 8-bit), so a movie older Macs cannot decode (4:4:4, 10-bit) is visible before it fails (Akira 2026-12-09).
 - **Pi box follower (box):** another (older) master is taken only after the followed one was silent for more than 5 s, as on Mac and Windows (before: 1 s). / Pi の箱のフォロワー: 追従中のマスターが 5 秒を超えて黙ったときだけ別のマスターに替える（Mac・Windows と同じ。以前は 1 秒）。
 - **Pi box: right-channel volume (`volumeR`, `--volume-r`):** the box's mpv can play the right channel at its own volume (config `volumeR` or `--volume-r`; absent = same as the left), as Mac Audio's L / R volumes (#483). Separate L / R outputs are not done on the box. Not heard on a real box. 箱の mpv が右チャンネルだけ別の音量で鳴らせる（実機では未確認、左右別の出力先は未対応）。
 - **Windows: separate L / R volume and outputs (as Mac #483 #484):** in Audio, the link beside a movie's volume splits it into L and R sliders, and the speakers beside its output send L and R to two outputs (one stream per output, the left on one, the right on the other). Saved as the Mac's `volumeR` / `deviceR`. Two real output devices not yet checked. / Windows: Audio の左右別の音量と出力先（Mac #483 #484 と同じ。2 台の機器での実機確認はまだ）。
@@ -39,6 +40,8 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
 - **Footage icon view (Mac):** two icons above the Footage list switch between the list and thumbnails (first frame of each movie, in a grid). A slider sets the thumbnail size (56–200 pt, double-click resets) and a menu sorts by name or length. Selecting (click, ⌘ / ⇧ click, a box from the empty part), dragging to Layers or the Preview, the right-click menu and Delete work as in the list. Nothing new is read while the show plays. Kept per Mac. ← → between thumbnails are not done yet (Akira 2026-12-07).
+- **Footage says why a movie can't play (Mac):** when this Mac cannot decode a video (e.g. H.264 4:4:4 / 10-bit on an older Intel Mac), the Footage row reads "format not playable on this Mac", Info shows the reason, and the warning help explains converting to 4:2:0 H.264 (Akira 2026-12-09).
+- **Sample movies runway06–10 re-encoded to 4:2:0 (all platforms):** they were H.264 4:4:4 (yuv444p), which the hardware decoder of older Intel Macs (e.g. MacBook Pro 2017) cannot play, so half of the sample show showed nothing there. Now H.264 Main yuv420p like runway01–05; picture and sound are unchanged in length and content (Akira 2026-12-09).
 - **Loop menu lists Layer movies only (Mac):** the arrow beside the time fields ("Longest Clip" and the movies the loop can follow) now offers only the movies that sit on a Layer of the Seat, not all of Footage (Akira 2026-12-07).
 - **Full screen button leaves the Preview bar (Mac):** full screen is a setting of each Screen, so it stays in the Screens rows only (Akira 2026-12-07: it sat next to the Slice scissors and did not work well there). The F key still switches the selected Screen.
 - **Preview bar (Mac):** the grid spacing is now a pulldown (2 / 5 / 10 / 12.5 / 20 / 25 / 50 %) in the same size and look as the zoom beside it; the zoom's label no longer disappears in green while its list is open.
@@ -270,6 +273,9 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **Footage の Info に色の形式を出す（Mac）:** 「形式」の行に、H.264・HEVC の色の間引き（4:2:0 / 4:2:2 / 4:4:4）とビット数を足した（例: H.264 · 4:2:0 8-bit）。古い Mac で再生できない映像を、開く前に見分けられる（Akira さん 2026-12-09）。 / Footage Info's Codec row now includes chroma subsampling and bit depth for H.264 / HEVC.
+- **映像が再生できない理由を出す（Mac）:** この Mac が復号できない映像（古い Intel Mac での H.264 4:4:4・10 ビットなど）は、Footage の行に「この Mac では再生できない形式」と出し、Info の「状態」に理由、警告のヘルプに 4:2:0 の H.264 へ変換する手順を出す（Akira さん 2026-12-09）。 / Footage names the reason a movie can't play on this Mac.
+- **サンプル映像 runway06〜10 を 4:2:0 に作り直した（全 OS）:** 4:4:4（yuv444p）の H.264 で、古い Intel Mac（MacBook Pro 2017 など）のハードウェアデコーダーでは再生できず、サンプルショーの半分が出なかった。runway01〜05 と同じ H.264 Main・yuv420p にした（長さ・絵・音は同じ）（Akira さん 2026-12-09）。 / runway06–10 re-encoded from H.264 4:4:4 to 4:2:0.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
@@ -292,6 +298,10 @@ For exhibitions with many Macs.
 
 - **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
 - **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
+
+## v0.5.4（2026-12-08）
+
+Preview の複数選択と変形、Footage のアイコン表示、Screens・Audio・Layers の整理。詳しくは [Releases の v0.5.4](https://github.com/akiranakayasu-eng/SyncPlayer/releases/tag/v0.5.4)。それ以降の変更は上の「未リリース」の節。 / v0.5.4: multi-select and transform in the Preview, the Footage icon view, tidier Screens, Audio and Layers. Details in the Releases page; later changes are in the "Unreleased" sections above.
 
 ## v0.5.3（2026-12-07）
 

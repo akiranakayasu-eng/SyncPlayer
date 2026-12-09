@@ -4,7 +4,7 @@
 #   The version is in the file name so a download says which one it is (Akira 2026-11-26).
 #   UNIVERSAL=1 tools/make-app.sh dist   builds for both Apple silicon and Intel (for releases)
 #   VERSION=0.3.0 sets the version shown in Finder and the window titles. Without it (PR builds):
-#   the newest released version in CHANGELOG.md plus "-dev", e.g. 0.3.4-dev; the commit follows it.
+#   the next patch after the newest release in CHANGELOG.md plus "-dev" (after v0.5.4: 0.5.5-dev); the commit follows it.
 set -e
 OUT=${1:-build}
 if [ -n "$UNIVERSAL" ]; then
@@ -16,7 +16,9 @@ else
 fi
 VER=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
 LAST=$(grep -m1 '^## v[0-9]' "$(dirname "$0")/../CHANGELOG.md" 2>/dev/null | sed 's/^## v\([0-9.]*\).*/\1/')
-SHORT=${VERSION:-${LAST:-0.3}-dev}
+# PR / test builds are "<next patch>-dev": the build after release v0.5.4 says 0.5.5-dev (not 0.5.4-dev).
+NEXT=$(echo "${LAST:-0.3.0}" | awk -F. '{ printf "%s.%s.%d", $1, $2, $3 + 1 }')
+SHORT=${VERSION:-$NEXT-dev}
 if [ -n "$VERSION" ]; then NAME="SyncPlayer $SHORT"; else NAME="SyncPlayer $SHORT $VER"; fi
 APP="$OUT/$NAME.app"
 rm -rf "$OUT"/SyncPlayer*.app

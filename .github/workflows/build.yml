@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      # No VERSION: the title says "<last release>-dev (commit)" (tools/make-app.sh).
+      # No VERSION: the title says "<next patch>-dev (commit)" (tools/make-app.sh).
       - name: Build universal app
         run: |
           UNIVERSAL=1 sh tools/make-app.sh dist
