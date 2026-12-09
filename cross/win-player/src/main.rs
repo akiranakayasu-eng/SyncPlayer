@@ -221,12 +221,23 @@ fn taken_over(hold: Option<&Schedule>, followed: Option<&Schedule>, offset: Opti
 /// Text in composed form (NFC).
 pub(crate) fn composed(s: &str) -> String { unicode_normalization::UnicodeNormalization::nfc(s).collect() }
 
+/// This PC's own SyncPlayer folder, %APPDATA%\SyncPlayer (settings, passphrase, backups, received shows…).
+/// The only place that reads APPDATA. Under `cargo test` it is a fresh folder in the temp folder instead, so tests
+/// never read or change the real settings of the PC they run on (NAKA-MOUSE builds and tests next to the resident
+/// app; Mac #481 did the same for XCTest). The test `only_app_folder_reads_appdata` keeps it so.
+pub(crate) fn app_folder() -> Option<std::path::PathBuf> {
+    if cfg!(test) { return Some(std::env::temp_dir().join(format!("syncplayer-test-{}", std::process::id()))); }
+    std::env::var_os("APPDATA").map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+        .map(|b| b.join("SyncPlayer"))
+}
+
 /// Where the log files go: the folder the player was started from, unless that is inside Windows'
 /// own folder (a start at login), then %APPDATA%\SyncPlayer.
 pub(crate) fn log_folder() -> std::path::PathBuf {
     let here = std::env::current_dir().unwrap_or_default();
     let windows = std::env::var("WINDIR").unwrap_or("C:\\Windows".into());
-    let appdata = std::env::var_os("APPDATA").map(|a| std::path::PathBuf::from(a).join("SyncPlayer"));
+    let appdata = app_folder();
     let folder = pick_log_folder(&here, &windows, appdata);
     let _ = std::fs::create_dir_all(&folder);
     folder
@@ -240,6 +251,22 @@ fn pick_log_folder(here: &std::path::Path, windows: &str, appdata: Option<std::p
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Tests use a temp folder, never this PC's own %APPDATA%\SyncPlayer, and only app_folder reads APPDATA.
+    #[test]
+    fn only_app_folder_reads_appdata() {
+        let f = app_folder().expect("a folder");
+        assert!(f.starts_with(std::env::temp_dir()), "{f:?}");
+        assert!(crate::storage::standard().starts_with(std::env::temp_dir()));
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let needle = ["var_os(\"", "APPDATA\")"].concat();
+        let mut found = vec![];
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let text = std::fs::read_to_string(entry.path()).unwrap_or_default();
+            found.extend(std::iter::repeat_n(entry.file_name().to_string_lossy().to_string(), text.matches(&needle).count()));
+        }
+        assert_eq!(found, vec!["main.rs".to_string()], "read APPDATA through app_folder()");
+    }
 
     /// Mac #206: sound only from a movie on the seat's layers.
     #[test]

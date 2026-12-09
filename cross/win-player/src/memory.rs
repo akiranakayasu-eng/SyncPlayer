@@ -4,9 +4,7 @@ use serde_json::{json, Value};
 use std::path::PathBuf;
 
 fn file() -> Option<PathBuf> {
-    let base = std::env::var_os("APPDATA").map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("SyncPlayer").join("win-player.json"))
+    Some(crate::app_folder()?.join("win-player.json"))
 }
 
 fn load() -> Value {
