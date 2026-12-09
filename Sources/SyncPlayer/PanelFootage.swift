@@ -158,7 +158,7 @@ struct FootagePanel: View, SidebarListSizing {
     @ViewBuilder private func clipRow(_ c: Clip, inFolder: Bool) -> some View {
                         HStack(spacing: 4) {
                             if model.clipBroken(c.id) {
-                                Text(L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor((model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) ? Color(nsColor: UIColors.selectText) : Color.red)
+                                Text(model.clipUndecodable(c.id) ? L("⚠︎ この Mac では再生できない形式", "⚠︎ format not playable on this Mac") : L("⚠︎ 開けない", "⚠︎ can't open")).font(.caption).foregroundColor((model.clipPicks.isEmpty ? model.selectedClip == c.id : model.clipPicks.contains(c.id)) ? Color(nsColor: UIColors.selectText) : Color.red)
                                     .warningHelp("can't open")
                             }
                             Text(c.name).lineLimit(1).truncationMode(.middle)
