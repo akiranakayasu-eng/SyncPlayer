@@ -116,7 +116,7 @@ final class ChannelVolumeTests: XCTestCase {
     func testApplyScalesEachChannel() {
         var l: [Float] = [1, 1, 1, 1], r: [Float] = [1, 1, 1, 1]
         l.withUnsafeMutableBytes { lp in r.withUnsafeMutableBytes { rp in
-            let list = UnsafeMutableAudioBufferListPointer(AudioBufferList.allocate(maximumBuffers: 2))
+            let list = AudioBufferList.allocate(maximumBuffers: 2)
             defer { free(list.unsafeMutablePointer) }
             list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 16, mData: lp.baseAddress)
             list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 16, mData: rp.baseAddress)
