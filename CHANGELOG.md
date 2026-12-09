@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Windows workspaces, fixes from the first real check (NAKA-MOUSE 2026-12-09):** the big Seat Map of the Seats workspace was empty (its data was made only for the old bottom tab); a divider drag in the locked Show workspace now says it is locked; "▸" in notices no longer shows as a box (Segoe UI Symbol added as a fallback font). / Windows のワークスペース、実機確認での直し: 配置の大きい Seat Map が空だった件、本番（ロック中）で境目を引くと知らせを出す、知らせの「▸」が □ になる件。
 - **Windows: the status words win over the workspace icons:** where the six icons and the status words ("Waiting for the master…") do not both fit, the icons fold into one menu so the words stay whole (NAKA-MOUSE 2026-12-09, 0.4.4 showed only the dot). / Windows: 上の帯でアイコンと状態の文が並ばない幅では、アイコンを 1 つのメニューにまとめ、状態の文を全部出す。
 - **Pi box clock sync (box):** samples with the same round trip are now taken in arrival order, as on Mac and Windows (before: the smaller offset first). / Pi の箱の時計合わせ: rtt が同じ標本は届いた順に採る（Mac・Windows と同じ。以前は offset が小さい方が先）。
 - **Workspaces (Mac):** six ready layouts (Import, Edit, Slice, Adjust, Seats, Show) as icons in the top bar and in View ▸ Workspace; ⌘1–⌘6, ⌥⌘← / ⌥⌘→. Save, rename, duplicate, delete, reset, lock, export and import. Show is locked against accidental moves. Edit is the window you had. Hidden columns (⌘0, ⌥⌘0, ⇧⌘Y) are remembered per workspace. / ワークスペース: 取り込み・編集・Slice・調整・配置・本番の 6 つを上の帯のアイコンと View ▸ ワークスペースから切り替え（⌘1〜⌘6、⌥⌘←／→）。保存・名前変更・複製・削除・既定に戻す・ロック・書き出し／読み込み。本番は誤って動かさないようロック。編集はいままでの窓。隠した欄はワークスペースごとに覚える。

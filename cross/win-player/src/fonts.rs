@@ -34,6 +34,12 @@ pub fn japanese_font() -> Option<Vec<u8>> {
     ["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"].iter().find_map(|f| std::fs::read(format!("{dir}{f}")).ok())
 }
 
+/// Windows' Segoe UI Symbol (arrows and triangles such as ▸, which Yu Gothic and egui's fonts lack).
+pub fn symbol_font() -> Option<Vec<u8>> {
+    let dir = std::env::var("WINDIR").unwrap_or("C:\\Windows".into()) + "\\Fonts\\";
+    std::fs::read(format!("{dir}seguisym.ttf")).ok()
+}
+
 pub fn definitions(o: Offsets, japanese: Option<Vec<u8>>) -> FontDefinitions {
     let mut fonts = FontDefinitions::default();
     for (name, y) in [("Ubuntu-Light", o.latin), ("Hack", o.mono)] {
@@ -57,6 +63,13 @@ pub fn definitions(o: Offsets, japanese: Option<Vec<u8>>) -> FontDefinitions {
     icons.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(FontFamily::Name(ICONS.into()), icons);
     fonts.families.entry(FontFamily::Proportional).or_default().push("phosphor-inline".into());
+    // Windows' symbol font last (after Phosphor, whose private-use icons it also has), for marks the others lack (NAKA-MOUSE 2026-12-09: "▸" in a notice was a box)
+    if let Some(bytes) = symbol_font() {
+        for (name, family, y) in [("sym", FontFamily::Proportional, o.japanese), ("sym-mono", FontFamily::Monospace, o.japanese_mono)] {
+            fonts.font_data.insert(name.into(), with_offset(FontData::from_owned(bytes.clone()), y));
+            fonts.families.entry(family).or_default().push(name.into());
+        }
+    }
     fonts
 }
 

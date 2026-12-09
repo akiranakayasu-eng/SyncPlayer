@@ -44,7 +44,7 @@ pub fn load_prefs() -> Prefs {
     let b = |k: &str, d: bool| v.get(k).and_then(|x| x.as_bool()).unwrap_or(d);
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0).min(2) as u8;
     Prefs { japanese: b("japanese", windows_is_japanese()), preview_bg: n("previewBg"), theme: n("theme"), hide_left: b("hideLeft", false),
-        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), prop_tab: n("propTab").min(1), bottom_tab: n("bottomTab").min(2), clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+        hide_status: b("hideStatus", false), hide_right: b("hideRight", false), left_tab: n("leftTab").min(1), right_tab: n("rightTab"), prop_tab: n("propTab").min(1), bottom_tab: n("bottomTab").min(2), seat_map_shown: false, clip_tab: n("clipDetailTab"), tab_order: v.get("tabOrder").and_then(|x| x.as_str()).unwrap_or("").to_string(),
         footage_icons: b("footageIcons", false), layer_thumbs: b("layerThumbs", true), layer_thumb_size: v.get("layerThumbSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(LAYER_THUMB_SIZE.0, LAYER_THUMB_SIZE.1)).unwrap_or(LAYER_THUMB_AUTO), icon_size: v.get("footageIconSize").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(ICON_SIZE.0, ICON_SIZE.1)).unwrap_or(ICON_SIZE_AUTO),
         clip_height: v.get("clipPreviewH").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(CLIP_H.0, CLIP_H.1)).unwrap_or(CLIP_H_AUTO),
         preview_grid: b("previewGrid", false), grid_percent: v.get("previewGridPercent").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(1.0, 50.0)).unwrap_or(10.0),
@@ -255,7 +255,7 @@ impl App {
             status: self.status_lines(now, &peers), busy: self.picking.is_some(), serial: self.serial, still: None, thumbs: Default::default(), cut_still: None, clip_live: None, replace_still: None, editing: self.preview_drawing(), boxes: self.layer_boxes(), guides: self.guides.clone(), cut_overlay: self.cut_overlay(), cut_path_on: self.cut_path_on,
             audio_on: self.sound_on, sounds: self.sound_views(),
             pc_name: self.args.name.clone(), version: crate::VERSION.into(), opens_at_login: self.opens_at_login, recent: crate::recent::menu(&self.path, crate::store::backups_folder().as_deref()), show_info: self.info_shown_now(),
-            map: (self.prefs.bottom_tab == 1 && !self.prefs.hide_status).then(|| self.map_view()),
+            map: (self.prefs.seat_map_shown || (self.prefs.bottom_tab == 1 && !self.prefs.hide_status)).then(|| self.map_view()),
             peers: crate::seatmap::peer_rows(&peers, &self.seat_name, self.seats.len() > 1, crate::VERSION, self.prefs.japanese),
             seat_rows: crate::seats::rows(&self.doc, &peers.iter().filter_map(|p| Some((p.name.clone(), p.seat.clone()?))).collect::<Vec<_>>(), self.prefs.japanese),
             choose_seat: self.choose_seat,
