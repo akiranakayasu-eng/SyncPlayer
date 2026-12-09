@@ -39,6 +39,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 - **Layers rows show a small thumbnail (Mac):** the first frame of the Layer's movie (24 pt tall) sits before the name; rows are 32 pt tall with it. The picture icon under the list (next to the front / back arrows) hides it and packs the rows back to 28 pt. Kept per Mac; nothing new is read while the show plays (Akira 2026-12-07).
 - **Layer / Screen are vertical tabs (Mac):** inside Properties the two are stacked in a column at the left of their content, instead of a row on top (Akira 2026-12-07).
 - **Footage icon view (Mac):** two icons above the Footage list switch between the list and thumbnails (first frame of each movie, in a grid). A slider sets the thumbnail size (56–200 pt, double-click resets) and a menu sorts by name or length. Selecting (click, ⌘ / ⇧ click, a box from the empty part), dragging to Layers or the Preview, the right-click menu and Delete work as in the list. Nothing new is read while the show plays. Kept per Mac. ← → between thumbnails are not done yet (Akira 2026-12-07).
+- **Sample movies runway06–10 re-encoded to 4:2:0 (all platforms):** they were H.264 4:4:4 (yuv444p), which the hardware decoder of older Intel Macs (e.g. MacBook Pro 2017) cannot play, so half of the sample show showed nothing there. Now H.264 Main yuv420p like runway01–05; picture and sound are unchanged in length and content (Akira 2026-12-09).
 - **Loop menu lists Layer movies only (Mac):** the arrow beside the time fields ("Longest Clip" and the movies the loop can follow) now offers only the movies that sit on a Layer of the Seat, not all of Footage (Akira 2026-12-07).
 - **Full screen button leaves the Preview bar (Mac):** full screen is a setting of each Screen, so it stays in the Screens rows only (Akira 2026-12-07: it sat next to the Slice scissors and did not work well there). The F key still switches the selected Screen.
 - **Preview bar (Mac):** the grid spacing is now a pulldown (2 / 5 / 10 / 12.5 / 20 / 25 / 50 %) in the same size and look as the zoom beside it; the zoom's label no longer disappears in green while its list is open.
@@ -270,6 +271,7 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **サンプル映像 runway06〜10 を 4:2:0 に作り直した（全 OS）:** 4:4:4（yuv444p）の H.264 で、古い Intel Mac（MacBook Pro 2017 など）のハードウェアデコーダーでは再生できず、サンプルショーの半分が出なかった。runway01〜05 と同じ H.264 Main・yuv420p にした（長さ・絵・音は同じ）（Akira さん 2026-12-09）。 / runway06–10 re-encoded from H.264 4:4:4 to 4:2:0.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
 - **No-Sync の Seat Map（Mac）:** No-Sync のとき、この Mac の行に王冠と「Master」を出さず、役は「No-Sync」と出す。 / In No-Sync this Mac's Seat Map row shows no crown and no "Master"; the Role cell reads No-Sync.
 
