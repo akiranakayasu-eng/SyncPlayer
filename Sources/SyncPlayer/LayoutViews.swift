@@ -20,7 +20,10 @@ struct LayoutRoot: View {
             let layout = store.current(width: Double(geo.size.width), height: Double(geo.size.height))
             let drawn = layout.drawn(width: Double(geo.size.width), height: Double(geo.size.height), hidden: hidden(layout))
             ZStack(alignment: .topLeading) {
-                ForEach(drawn.areas, id: \.path) { a in
+                // Views are known by what they show, not by where they are, so a panel that both workspaces have
+                // is moved, not built again (building holds the main thread, and the screens wait).
+                ForEach(layout.slots(drawn.areas), id: \.key) { slot in
+                    let a = slot.drawn
                     if let area = layout.area(at: a.path), !a.hidden || keepsWhileHidden(area) {
                         place(a.rect) {
                             AreaHolder(model: model, store: store, status: status, path: a.path, area: area,
@@ -28,7 +31,6 @@ struct LayoutRoot: View {
                         }
                         .opacity(a.hidden ? 0 : 1)
                         .allowsHitTesting(!a.hidden)
-                        .id(area.tabs.contains(.preview) ? "preview" : (store.workspaces?.current ?? "") + "/" + a.path)
                     }
                 }
                 ForEach(drawn.handles, id: \.path) { h in
