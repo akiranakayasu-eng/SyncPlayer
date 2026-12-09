@@ -93,7 +93,7 @@ impl App {
         let seat = self.other.as_ref().map(|o| o.seat_name.as_str()).unwrap_or(self.seat_name.as_str());
         crate::edit::seat_sounds(&self.doc, seat).into_iter().map(|r| crate::panels::SoundView {
             name: self.clip_views.iter().find(|(c, _)| c == &r.clip).map(|(_, v)| v.name.clone()).unwrap_or(r.clip.clone()),
-            on: !r.muted, volume: r.volume, device: r.device, clip: r.clip }).collect()
+            on: !r.muted, volume: r.volume, device: r.device, volume_r: r.volume_r, device_r: r.device_r, clip: r.clip }).collect()
     }
 
     pub fn notify(&mut self, text: String) {
@@ -216,7 +216,9 @@ impl App {
             }
         }
         for (id, sound) in self.voices.iter().filter(|_| self.sound_on) {
-            let name = self.clip_views.iter().find(|(c, _)| c == id).map(|(_, v)| v.name.clone()).unwrap_or(id.clone());
+            // a movie's right channel on its own output says so (Mac #484)
+            let (clip, side) = match id.strip_suffix(crate::RIGHT_VOICE) { Some(c) => (c, " (R)"), None => (id.as_str(), "") };
+            let name = self.clip_views.iter().find(|(c, _)| c == clip).map(|(_, v)| v.name.clone()).unwrap_or(clip.to_string()) + side;
             if let Some(p) = &sound.problem {
                 add(format!("{name}: {}", self.problem_words(p)), 3, None);
             } else if let Some(m) = sound.meter() {
@@ -437,6 +439,10 @@ impl App {
                 self.change(Change::Sound { seat, clip, on, volume, device });
                 // a movie switched on is heard only with this PC's sound on: that is switched on too (Mac #402)
                 if mine && on == Some(true) && !self.sound_on { self.sound_on = true; self.next_status = 0.0; }
+            }
+            Action::SoundSides { clip, volume_r, device_r } => {
+                let seat = self.other.as_ref().map(|o| o.seat_name.clone()).unwrap_or(self.seat_name.clone());
+                self.change(Change::SoundSides { seat, clip, volume_r, device_r });
             }
             Action::ClearCounts => { for c in &mut self.clips { c.resyncs = 0; } self.loops = 0; }
             Action::Notice(t) => self.notify(t),

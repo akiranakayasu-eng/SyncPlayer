@@ -221,6 +221,9 @@ fn taken_over(hold: Option<&Schedule>, followed: Option<&Schedule>, offset: Opti
 /// Text in composed form (NFC).
 pub(crate) fn composed(s: &str) -> String { unicode_normalization::UnicodeNormalization::nfc(s).collect() }
 
+/// The key of a movie's second voice, the right channel on its own output (Mac #484).
+pub(crate) const RIGHT_VOICE: &str = "\u{1f}R";
+
 /// This PC's own SyncPlayer folder, %APPDATA%\SyncPlayer (settings, passphrase, backups, received shows…).
 /// The only place that reads APPDATA. Under `cargo test` it is a fresh folder in the temp folder instead, so tests
 /// never read or change the real settings of the PC they run on (NAKA-MOUSE builds and tests next to the resident
@@ -1127,13 +1130,21 @@ impl App {
         let rows = edit::seat_sounds(&self.doc, &self.seat_name);
         let wanted: Vec<(Source, edit::SeatSound)> = self.audio.iter().filter_map(|a| rows.iter().find(|r| r.clip == a.id && !r.muted).map(|r| (a.clone(), r.clone())))
             .filter(|_| self.sound_on).collect();
-        self.voices.retain(|(id, _)| wanted.iter().any(|(a, _)| &a.id == id));
+        // L and R on two outputs (Mac #484): the movie's first voice plays the left only, a second one the right only
+        let parts: Vec<(String, &Source, f64, Option<f64>, Option<String>)> = wanted.iter().flat_map(|(a, r)| {
+            match audio::split_outputs(r.device.as_deref(), r.device_r.as_deref()) {
+                Some((left, right)) => vec![(a.id.clone(), a, r.volume, Some(0.0), left),
+                    (format!("{}{RIGHT_VOICE}", a.id), a, 0.0, Some(r.volume_r.unwrap_or(r.volume)), right)],
+                None => vec![(a.id.clone(), a, r.volume, r.volume_r, r.device.clone())],
+            }
+        }).collect();
+        self.voices.retain(|(id, _)| parts.iter().any(|(key, ..)| key == id));
         let mut news = vec![];
-        for (a, r) in &wanted {
-            if !self.voices.iter().any(|(id, _)| id == &a.id) { self.voices.push((a.id.clone(), audio::Sound::new(true, self.start))); }
-            let Some((_, v)) = self.voices.iter_mut().find(|(id, _)| id == &a.id) else { continue };
+        for (key, a, volume, volume_r, device) in parts {
+            if !self.voices.iter().any(|(id, _)| id == &key) { self.voices.push((key.clone(), audio::Sound::new(true, self.start))); }
+            let Some((_, v)) = self.voices.iter_mut().find(|(id, _)| id == &key) else { continue };
             let feed = sched.map(|s| audio::Feed { schedule: s.clone(), offset, span: s.cycle.filter(|c| *c > 0.0).unwrap_or(a.len) }).filter(|f| f.span > 0.0);
-            v.set_output(r.volume, r.device.clone());
+            v.set_output(volume, volume_r, device);
             if let Some(p) = v.tick(a.path.as_deref(), feed, now) { news.push(p); }
         }
         // the Footage preview's own sound, apart from the seat's switch (it is asked for in the preview)
@@ -1141,7 +1152,7 @@ impl App {
             Some((path, s)) => {
                 let device = rows.first().and_then(|r| r.device.clone());
                 let v = self.preview_voice.get_or_insert_with(|| audio::Sound::new(true, self.start));
-                v.set_output(1.0, device);
+                v.set_output(1.0, None, device);
                 let feed = audio::Feed { schedule: s.clone(), offset: 0.0, span: 1.0e9 };
                 if let Some(p) = v.tick(Some(path.as_path()), Some(feed), now) { news.push(p); }
             }
