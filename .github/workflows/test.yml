@@ -80,6 +80,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # tags: check-docs compares the newest release tag with the CHANGELOG
       - run: python3 tools/check-docs.py
       - run: sh ios/check-shared.sh
       - run: sudo apt-get install -y ffmpeg

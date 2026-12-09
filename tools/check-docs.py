@@ -41,6 +41,17 @@ if not rel: bad("D-1", "CHANGELOG has no released version heading")
 elif not gv: bad("D-1", "guide has no 「対象の版」 line")
 elif gv.group(1) != rel[0]: bad("D-1", f"guide is for v{gv.group(1)} but the newest release in CHANGELOG is v{rel[0]}")
 
+# D-1b The CHANGELOG's newest release heading is the newest release tag (so test builds say the right "-dev" version).
+import subprocess
+try:
+    tags = subprocess.run(["git", "tag", "-l", "v[0-9]*.[0-9]*.[0-9]*"], cwd=root, capture_output=True, text=True, check=True).stdout.split()
+except Exception:
+    tags = []
+if tags and rel:
+    newest = max((tuple(int(x) for x in t[1:].split(".")) for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)), default=None)
+    if newest and newest > tuple(int(x) for x in rel[0].split(".")):
+        bad("D-1b", "release tag v%d.%d.%d exists but CHANGELOG's newest release heading is v%s: add the heading, the guide's 対象の版, and bump" % (*newest, rel[0]))
+
 # D-2 Every key the code handles is in the guide's key table (section 9).
 keys_sec = section(guide, r"9\. キー")
 table = "\n".join(l for l in keys_sec.splitlines() if l.startswith("|"))
