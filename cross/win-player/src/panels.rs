@@ -1806,7 +1806,11 @@ fn top_row(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             clear_show_button(ui, v, p, e, out);
         ui.separator();
         // the workspaces (Mac WorkspaceTabs, docs/design/ui-layout-design-v0.md 2.4)
-        ui.scope(|ui| workspace_tabs(ui, p, e, out));
+        // the headline at the right keeps its whole words: the icons fold into one menu first (NAKA-MOUSE 2026-12-09,
+        // 0.4.4 showed only the dot for "Waiting for the master" beside six icons)
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let words = ui.painter().layout_no_wrap(v.headline.clone(), font, t.text).size().x;
+        ui.scope(|ui| workspace_tabs(ui, p, e, out, RIGHT_ITEMS + words));
         ui.separator();
         // Seats are added and switched in the Seat Map (the tab under the preview, or Ctrl+Shift+M).
         // The buttons at the right end first, so a narrow window cuts the headline, not them.
@@ -3923,7 +3927,12 @@ fn workspace_dialog(ui: &mut Ui, p: &mut Prefs, e: &mut Edit) {
 
 /// The workspaces as icons in the top bar (Mac WorkspaceTabs): the shown one highlighted, the names in the
 /// tooltips, the right-click menu acting on the one pressed.
-fn workspace_tabs(ui: &mut Ui, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>) {
+/// About how wide the top bar's right end is without the headline: version, three column switches, the role or
+/// No-Sync button, the seat button and the dot.
+const RIGHT_ITEMS: f32 = 460.0;
+
+/// `room`: the width wanted at the right of the icons (the right end and the headline).
+fn workspace_tabs(ui: &mut Ui, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action>, room: f32) {
     use crate::menu::WsCmd;
     let (list, current) = match workspace_set(p) {
         Some(s) => (s.list().to_vec(), s.current().to_string()),
@@ -3932,7 +3941,7 @@ fn workspace_tabs(ui: &mut Ui, p: &mut Prefs, e: &mut Edit, out: &mut Vec<Action
     let mut chosen: Vec<WsCmd> = vec![];
     ui.spacing_mut().item_spacing.x = 2.0;
     // a narrow window: one menu with the shown one's icon (the Mac's ViewThatFits)
-    if ui.available_width() < 26.0 * list.len() as f32 + 600.0 {
+    if ui.available_width() < 26.0 * list.len() as f32 + room.max(600.0) {
         let now = list.iter().find(|w| w.id == current).map(|w| workspace_icon(&w.icon)).unwrap_or(I_SQUARES);
         ui.menu_button(icon(now, 15.0), |ui| {
             for w in &list {

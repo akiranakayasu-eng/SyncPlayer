@@ -2691,6 +2691,19 @@ fn the_top_bar_cuts_no_words() {
     assert!(!u.find_all("Sync Settings").is_empty());
 }
 
+/// NAKA-MOUSE 2026-12-09 (0.4.4): beside the six workspace icons the "Waiting for the master" words became the dot
+/// alone. The icons fold into one menu first, so the headline stays whole where both cannot fit.
+#[test]
+fn the_headline_wins_over_the_workspace_icons() {
+    let mut u = Ui2::new();
+    let waiting = "Waiting for the master ・ open SyncPlayer on the master";
+    u.view.headline = waiting.into();
+    u.width = 1150.0;
+    u.time_passes();
+    assert!(u.uncut(waiting), "the whole words beside the folded icons");
+    assert!(u.uncut(&crate::version_label()), "the version is whole");
+}
+
 /// Mac (Akira 2026-12-07): no "Current / Loop" caption over the two times; they are drawn larger (17 pt).
 #[test]
 fn the_two_times_have_no_caption_and_are_large() {
