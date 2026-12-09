@@ -293,6 +293,10 @@ For exhibitions with many Macs.
 - **素材のプレビュー:** Size のスライダーをやめ、絵の下の線をドラッグして高さを変える。再生は、再生／停止のボタン・シークのスライダー・「いま / 長さ」の表示（AVKit の帯をやめた）、同じ行に音とフォルダの印。
 - **練習用のショーを Runway の映像に:** 「練習用の映像で始める」「練習用のショーを開く」は、アプリに入れた Runway の映像 4 本（4 秒・854×480）を 2×2 に並べ、4 枚目に丸いマスクをかけて開く。映像を作る処理はなくした。Mac どうしのずれを比べるときは、サンプルの zip にある番号入りの試験用の映像を使う。
 
+## v0.5.4（2026-12-08）
+
+Preview の複数選択と変形、Footage のアイコン表示、Screens・Audio・Layers の整理。詳しくは [Releases の v0.5.4](https://github.com/akiranakayasu-eng/SyncPlayer/releases/tag/v0.5.4)。それ以降の変更は上の「未リリース」の節。 / v0.5.4: multi-select and transform in the Preview, the Footage icon view, tidier Screens, Audio and Layers. Details in the Releases page; later changes are in the "Unreleased" sections above.
+
 ## v0.5.3（2026-12-07）
 
 - **合言葉が読めないとき**（Mac）: 理由を画面とログに出し、許可を出し直さない保存にする。**各 Mac で 1 回だけ**「Sync 設定 ▸ 合言葉を入れる…」で入れ直す。**Footage をプレビューへドラッグでレイヤー追加**、**Delete で選んだレイヤーを消す（確認つき）**、Duration 右そろえ、再生ボタンの図の中心合わせ。Windows 0.4.2: 同じドロップ・Delete・右そろえ・ダークメニュー・図の中心合わせ。詳しい項目は上の English の v0.5.3 を参照。
