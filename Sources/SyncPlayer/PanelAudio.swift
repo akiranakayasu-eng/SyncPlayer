@@ -85,10 +85,29 @@ struct AudioSoundsList: View {
                 .frame(width: 70, alignment: .leading)
                 .help(L("この映像を使っている Screen", "The Screens that use this movie"))
             Group {
-                Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
-                    .frame(width: 90)
-                    .help(L("この音の音量", "Volume of this sound"))
-                Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
+                if s.splitVolume {
+                    Text("L").font(.caption2.bold()).foregroundColor(.secondary)
+                    Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
+                        .frame(width: 52)
+                        .help(L("左（L）の音量", "Left (L) volume"))
+                    Text("R").font(.caption2.bold()).foregroundColor(.secondary)
+                    Slider(value: Binding(get: { s.levelR }, set: { v in edit(c.id) { $0.volumeR = v } }), in: 0...1)
+                        .frame(width: 52)
+                        .help(L("右（R）の音量", "Right (R) volume"))
+                    Text("\(Int((s.level * 100).rounded()))/\(Int((s.levelR * 100).rounded()))%").font(.caption2.monospacedDigit())
+                        .frame(width: 50, alignment: .trailing)
+                } else {
+                    Slider(value: Binding(get: { s.level }, set: { v in edit(c.id) { $0.volume = v } }), in: 0...1)
+                        .frame(width: 90)
+                        .help(L("この音の音量（左右同じ）", "Volume of this sound (both channels)"))
+                    Text("\(Int((s.level * 100).rounded()))%").font(.caption.monospacedDigit()).frame(width: 38, alignment: .trailing)
+                }
+                Button { edit(c.id) { $0.volumeR = $0.splitVolume ? nil : $0.level } } label: {
+                    Image(systemName: s.splitVolume ? "link.badge.plus" : "link").frame(width: 16)
+                }
+                .buttonStyle(BlenderButtonStyle())
+                .help(s.splitVolume ? L("左右の音量を 1 本にそろえる（L の値に）", "Join L and R into one volume (the L value)")
+                                    : L("左右（L / R）の音量を別々にする", "Set the L and R volumes separately"))
                 Menu {
                     Button { edit(c.id) { $0.device = nil } } label: {
                         Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")

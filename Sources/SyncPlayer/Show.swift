@@ -238,14 +238,24 @@ struct Seat: Codable, Equatable, Identifiable {
 /// CoreAudio unique ID on the machine, nil = the system's default) and mute.
 struct SeatSound: Codable, Equatable, Identifiable {
     var clip: String
+    /// Volume, and the output device, of the left channel (of both channels while volumeR / deviceR are nil).
     var volume: Double?
     var device: String?
     var muted: Bool?
+    /// The right channel's own volume and output device (added 0.5.5; Akira 2026-12-09). nil = the same as the left.
+    /// An older version does not know them and plays both channels with `volume` / `device`.
+    var volumeR: Double?
+    var deviceR: String?
     var id: String { clip }
     var level: Double { volume ?? 1 }
+    /// The right channel's volume (the left's when it has none of its own).
+    var levelR: Double { volumeR ?? level }
+    /// The right channel has its own volume (the L / R link is open).
+    var splitVolume: Bool { volumeR != nil }
 
-    init(clip: String, volume: Double? = nil, device: String? = nil, muted: Bool? = nil) {
+    init(clip: String, volume: Double? = nil, device: String? = nil, muted: Bool? = nil, volumeR: Double? = nil, deviceR: String? = nil) {
         self.clip = clip; self.volume = volume; self.device = device; self.muted = muted
+        self.volumeR = volumeR; self.deviceR = deviceR
     }
 
     /// A saved list made safe: no empty movie ids, one row per movie (the first wins), volumes inside 0...1.
@@ -253,7 +263,9 @@ struct SeatSound: Codable, Equatable, Identifiable {
         var seen = Set<String>(), out: [SeatSound] = []
         for var s in list where !s.clip.isEmpty && seen.insert(s.clip).inserted {
             s.volume = s.volume.map { min(1, max(0, $0)) }
+            s.volumeR = s.volumeR.map { min(1, max(0, $0)) }
             if s.device?.isEmpty == true { s.device = nil }
+            if s.deviceR?.isEmpty == true { s.deviceR = nil }
             if s.muted == false { s.muted = nil }
             out.append(s)
         }
