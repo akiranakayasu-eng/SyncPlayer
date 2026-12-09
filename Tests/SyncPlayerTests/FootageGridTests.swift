@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 @testable import SyncPlayer
 
 final class FootageGridTests: XCTestCase {
@@ -100,5 +101,35 @@ final class LayerThumbSizeTests: XCTestCase {
         XCTAssertEqual(LayerThumbs.rowHeight(true, size: 40), 48)
         XCTAssertEqual(LayerThumbs.rowHeight(true, size: 16), 28, "never shorter than a plain row")
         XCTAssertEqual(LayerThumbs.rowHeight(false, size: 64), 28)
+    }
+}
+
+final class ChannelVolumeTests: XCTestCase {
+    func testSplitKeepsLouderChannelAtOne() {
+        let a = ChannelGain.split(left: 0.5, right: 1)
+        XCTAssertEqual(a.left, 0.5, accuracy: 1e-6); XCTAssertEqual(a.right, 1, accuracy: 1e-6)
+        let b = ChannelGain.split(left: 0.2, right: 0.1)
+        XCTAssertEqual(b.left, 1, accuracy: 1e-6); XCTAssertEqual(b.right, 0.5, accuracy: 1e-6)
+        let z = ChannelGain.split(left: 0, right: 0)
+        XCTAssertEqual(z.left, 1); XCTAssertEqual(z.right, 1)
+    }
+    func testApplyScalesEachChannel() {
+        var l: [Float] = [1, 1, 1, 1], r: [Float] = [1, 1, 1, 1]
+        l.withUnsafeMutableBytes { lp in r.withUnsafeMutableBytes { rp in
+            let list = AudioBufferList.allocate(maximumBuffers: 2)
+            defer { free(list.unsafeMutablePointer) }
+            list[0] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 16, mData: lp.baseAddress)
+            list[1] = AudioBuffer(mNumberChannels: 1, mDataByteSize: 16, mData: rp.baseAddress)
+            ChannelGain.apply(list, frames: 4, left: 0.5, right: 0.25, interleaved: false)
+        } }
+        XCTAssertEqual(l, [0.5, 0.5, 0.5, 0.5]); XCTAssertEqual(r, [0.25, 0.25, 0.25, 0.25])
+    }
+    func testSeatSoundKeepsRightVolumeAndReadsOldFiles() throws {
+        let s = SeatSound(clip: "a", volume: 0.8, volumeR: 0.3, deviceR: "usb")
+        let back = try JSONDecoder().decode(SeatSound.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(back, s); XCTAssertTrue(back.splitVolume); XCTAssertEqual(back.levelR, 0.3)
+        let old = try JSONDecoder().decode(SeatSound.self, from: Data(#"{"clip":"a","volume":0.4}"#.utf8))
+        XCTAssertFalse(old.splitVolume); XCTAssertEqual(old.levelR, 0.4)
+        XCTAssertEqual(SeatSound.cleaned([SeatSound(clip: "a", volumeR: 5)])[0].volumeR, 1)
     }
 }

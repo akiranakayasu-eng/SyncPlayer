@@ -95,7 +95,7 @@ final class Transport {
         for (id, n) in nodes {
             if on, let s = list.first(where: { $0.clip == id }), s.muted != true {
                 n.setMuted(false)
-                n.setOutput(volume: s.level, deviceUID: AudioDevices.resolve(s.device))
+                n.setOutput(volume: s.level, volumeR: s.volumeR, deviceUID: AudioDevices.resolve(s.device))
             } else {
                 n.setMuted(true)
             }

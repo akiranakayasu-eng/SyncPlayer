@@ -261,10 +261,34 @@ final class SyncNode {
     }
 
     /// Volume (0...1) and output device (CoreAudio unique ID; nil = system default) of this clip's sound.
-    func setOutput(volume: Double, deviceUID: String?) {
+    /// `volumeR` is the right channel's own volume (nil = the same as the left): the players' volume is the louder
+    /// of the two and a small tap on each item scales the quieter channel (Akira 2026-12-09).
+    func setOutput(volume: Double, volumeR: Double? = nil, deviceUID: String?) {
+        let l = min(1, max(0, volume)), r = min(1, max(0, volumeR ?? volume))
+        let top = max(l, r)
+        let g = ChannelGain.split(left: l, right: r)
+        channelGain.left = g.left; channelGain.right = g.right
+        wantChannelGain = wantChannelGain || abs(l - r) > 0.0005
         for p in players {
-            p.volume = Float(min(1, max(0, volume)))
+            p.volume = Float(top)
             if p.audioOutputDeviceUniqueID != deviceUID { p.audioOutputDeviceUniqueID = deviceUID }
+        }
+        if wantChannelGain { installChannelGain() }
+    }
+
+    /// Left / right factors read by the audio taps (one box for both players of this clip).
+    private let channelGain = ChannelGain.Box()
+    private var wantChannelGain = false
+    private var gainItems = Set<ObjectIdentifier>()
+
+    /// Put the tap on each item whose audio track is known; the rest wait for the next call (applyAudio runs it again).
+    private func installChannelGain() {
+        for it in items where !gainItems.contains(ObjectIdentifier(it)) {
+            guard it.status == .readyToPlay,
+                  let track = it.tracks.first(where: { $0.assetTrack?.mediaType == .audio })?.assetTrack else { continue }
+            guard let mix = ChannelGain.mix(for: track, box: channelGain) else { continue }
+            it.audioMix = mix
+            gainItems.insert(ObjectIdentifier(it))
         }
     }
 
@@ -281,6 +305,7 @@ final class SyncNode {
         // Tracks can still be empty right after ready: try again on the next tick then.
         guard items.allSatisfy({ !$0.tracks.isEmpty }) else { return }
         audioApplied = true
+        if wantChannelGain { installChannelGain() }
         for it in items {
             for t in it.tracks where t.assetTrack?.mediaType == .audio && t.isEnabled == muted {
                 t.isEnabled = !muted
