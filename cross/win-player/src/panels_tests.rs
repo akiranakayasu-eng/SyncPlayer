@@ -362,7 +362,7 @@ fn the_seat_map_is_asked_for_in_setup() {
     assert_eq!(u.take(), vec![Action::SeatMap]);
 }
 
-fn sound(clip: &str, name: &str, on: bool) -> SoundView { SoundView { clip: clip.into(), name: name.into(), on, volume: 1.0, device: None } }
+fn sound(clip: &str, name: &str, on: bool) -> SoundView { SoundView { clip: clip.into(), name: name.into(), on, volume: 1.0, device: None, volume_r: None, device_r: None } }
 
 /// The icons `glyph` under the preview, top first.
 fn below_all(u: &Ui2, glyph: &str) -> Vec<Pos2> {
@@ -396,6 +396,34 @@ fn the_speaker_and_the_sounds_of_the_layers() {
     let on = below_all(&u, I_SPEAKER);
     u.click(on[0]);
     assert_eq!(u.take(), vec![Action::SetAudio(false)]);
+}
+
+/// Mac #483 #484: beside a movie's volume, the link opens L and R as two sliders; beside its output, the speakers
+/// send L and R to two outputs (the right starts on the left's device, or the system's output).
+#[test]
+fn a_sound_can_have_left_and_right_apart() {
+    let mut u = Ui2::new();
+    u.prefs.bottom_tab = 3;
+    u.view.audio_on = true;
+    u.time_passes();
+    let bravo = below(&u, "bravo.mp4");
+    let on_row = |u: &Ui2, glyph: &str| u.find_all(glyph).into_iter().find(|p| (p.y - bravo.y).abs() < 14.0).unwrap_or_else(|| panic!("no {glyph} on bravo's row"));
+    let link = on_row(&u, I_LINK);
+    u.click(link);
+    assert_eq!(u.take(), vec![Action::SoundSides { clip: "c1".into(), volume_r: Some(Some(1.0)), device_r: None }]);
+    let speakers = on_row(&u, I_SPEAKERS);
+    u.click(speakers);
+    assert_eq!(u.take(), vec![Action::SoundSides { clip: "c1".into(), volume_r: None, device_r: Some(Some("system-default".into())) }]);
+    // apart: L and R twice (volume and output), the broken link joins them again
+    u.view.sounds[0].volume_r = Some(0.5);
+    u.view.sounds[0].device_r = Some("system-default".into());
+    u.time_passes();
+    let bravo = below(&u, "bravo.mp4");
+    let count = |u: &Ui2, w: &str| u.find_all(w).into_iter().filter(|p| (p.y - bravo.y).abs() < 14.0).count();
+    assert_eq!((count(&u, "L"), count(&u, "R")), (2, 2));
+    let joined = u.find_all(I_LINK_BREAK).into_iter().find(|p| (p.y - bravo.y).abs() < 14.0).expect("the broken link");
+    u.click(joined);
+    assert_eq!(u.take(), vec![Action::SoundSides { clip: "c1".into(), volume_r: Some(None), device_r: None }]);
 }
 
 /// Mac #402: each Layers row has a speaker next to its eye, the same state as its movie's row in Audio.

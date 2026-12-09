@@ -245,7 +245,7 @@ impl App {
         // read the show again: a movie that was missing is there, a replaced one starts at the schedule
         for a in &self.audio {
             if a.path.as_deref().map(|p| done.iter().any(|n| same_file_name(p, n))).unwrap_or(false) {
-                if let Some((_, v)) = self.voices.iter_mut().find(|(id, _)| id == &a.id) { v.forget(); }
+                for (_, v) in self.voices.iter_mut().filter(|(id, _)| id == &a.id || id.strip_suffix(crate::RIGHT_VOICE) == Some(a.id.as_str())) { v.forget(); }
             }
         }
         let seat = self.seat_name.clone();

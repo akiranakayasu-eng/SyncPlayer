@@ -21,7 +21,9 @@ use std::collections::{HashMap, HashSet};
 pub struct StatusLine { pub text: String, pub level: u8, pub fix: Option<String> }
 /// One movie's sound on the shown seat, as the Audio tab and the Layers' speaker show it.
 #[derive(Clone, Debug, PartialEq)]
-pub struct SoundView { pub clip: String, pub name: String, pub on: bool, pub volume: f64, pub device: Option<String> }
+pub struct SoundView { pub clip: String, pub name: String, pub on: bool, pub volume: f64, pub device: Option<String>,
+    /// The right channel's own volume and output (None = the left's; Mac #483 #484).
+    pub volume_r: Option<f64>, pub device_r: Option<String> }
 
 #[derive(Clone)]
 pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
@@ -178,6 +180,9 @@ pub enum Action {
     SetAudio(bool),
     /// One movie's sound on the shown seat: on/off, volume, output (Some(None) = the system's default).
     Sound { clip: String, on: Option<bool>, volume: Option<f64>, device: Option<Option<String>> },
+    /// One movie's right channel apart on the shown seat (Mac #483 #484): its volume (Some(None) = the left's) and
+    /// output (Some(None) = the left's; audio::SYSTEM_OUTPUT = the system's output).
+    SoundSides { clip: String, volume_r: Option<Option<f64>>, device_r: Option<Option<String>> },
     /// Choose a Screen; the chosen one full screen or not (F).
     SelectScreen(String),
     SetFull(bool),
@@ -681,6 +686,10 @@ const I_NEW_SHOW: &str = "\u{e236}";
 const I_CLEAR_SHOW: &str = "\u{e21e}"; // eraser, as on the Mac (#222)
 const I_MUTE: &str = "\u{e45a}";
 const I_SPEAKER: &str = "\u{e44a}";
+/// L and R joined / apart (Phosphor link, link-break) and their outputs (speaker-hifi).
+const I_LINK: &str = "\u{e2e2}";
+const I_LINK_BREAK: &str = "\u{e2e4}";
+const I_SPEAKERS: &str = "\u{ea08}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
@@ -1915,7 +1924,7 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
         return;
     }
     // one line for each movie: its switch, its whole name (wrapped when long), volume and output
-    let name_w = (ui.available_width() - 20.0 - 110.0 - 170.0 - 3.0 * 12.0).max(110.0);
+    let name_w = (ui.available_width() - 20.0 - 140.0 - 190.0 - 3.0 * 12.0).max(110.0);
     ui.add_space(4.0);
     egui::Grid::new("sounds").num_columns(4).spacing([12.0, 6.0]).show(ui, |ui| {
         for s in &v.sounds {
@@ -1933,28 +1942,80 @@ fn audio_tab(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, out: &mut Vec<Action>)
                 let using: Vec<&str> = v.outputs.iter().filter(|o| o.layers.iter().any(|l| l.clip_id == s.clip)).map(|o| o.name.as_str()).collect();
                 if !using.is_empty() { ui.add(egui::Label::new(RichText::new(join_screen_names(&using)).small().color(weak(ui))).selectable(false)); }
             });
+            // volume: one slider, or L and R apart, and the link between them (Mac #483)
             ui.add_enabled_ui(v.audio_on && s.on, |ui| {
-                let mut vol = s.volume as f32;
-                ui.spacing_mut().slider_width = 110.0;
-                if ui.add(egui::Slider::new(&mut vol, 0.0..=1.0).show_value(false)).on_hover_text(l(p, "この映像の音量", "This movie's volume")).changed() {
-                    out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: Some(vol as f64), device: None });
-                }
-            });
-            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
-                let system = l(p, "システムの出力", "System output");
-                let cur = s.device.clone().unwrap_or_else(|| system.to_string());
-                egui::ComboBox::from_id_salt(("audio device", &s.clip)).width(170.0).selected_text(cur).show_ui(ui, |ui| {
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    if ui.selectable_label(s.device.is_none(), system).clicked() && s.device.is_some() {
-                        out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(None) });
-                    }
-                    // the outputs are asked for only when the list opens (asking Windows every frame is slow)
-                    for n in &crate::audio::output_names() {
-                        if ui.selectable_label(s.device.as_deref() == Some(n.as_str()), n.as_str()).clicked() && s.device.as_deref() != Some(n.as_str()) {
-                            out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(Some(n.clone())) });
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let slider = |ui: &mut Ui, now: f64, w: f32, tip: &str| -> Option<f64> {
+                        let mut x = now as f32;
+                        ui.spacing_mut().slider_width = w;
+                        ui.add(egui::Slider::new(&mut x, 0.0..=1.0).show_value(false)).on_hover_text(tip).changed().then_some(x as f64)
+                    };
+                    match s.volume_r {
+                        Some(right) => {
+                            ui.label(RichText::new("L").small().strong().color(weak(ui)));
+                            if let Some(x) = slider(ui, s.volume, 44.0, l(p, "左（L）の音量", "Left (L) volume")) {
+                                out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: Some(x), device: None });
+                            }
+                            ui.label(RichText::new("R").small().strong().color(weak(ui)));
+                            if let Some(x) = slider(ui, right, 44.0, l(p, "右（R）の音量", "Right (R) volume")) {
+                                out.push(Action::SoundSides { clip: s.clip.clone(), volume_r: Some(Some(x)), device_r: None });
+                            }
                         }
+                        None => if let Some(x) = slider(ui, s.volume, 110.0, l(p, "この映像の音量（左右同じ）", "This movie's volume (both channels)")) {
+                            out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: Some(x), device: None });
+                        },
                     }
-                }).response.on_hover_text(l(p, "この映像の音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this movie's sound goes (speakers, HDMI, Bluetooth...)"));
+                    let split = s.volume_r.is_some();
+                    let tip = if split { l(p, "左右の音量を 1 本にそろえる（L の値に）", "Join L and R into one volume (the L value)") }
+                        else { l(p, "左右（L / R）の音量を別々にする", "Set the L and R volumes separately") };
+                    if ui.add(egui::Button::selectable(split, icon(if split { I_LINK_BREAK } else { I_LINK }, 14.0))).on_hover_text(tip).clicked() {
+                        out.push(Action::SoundSides { clip: s.clip.clone(), volume_r: Some((!split).then_some(s.volume)), device_r: None });
+                    }
+                });
+            });
+            // output: one menu, or L and R to two outputs (Mac #484)
+            ui.add_enabled_ui(v.audio_on && s.on, |ui| {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let system = l(p, "システムの出力", "System output");
+                    // `current` None = the system's output; `pick(None)` chooses it
+                    let menu = |ui: &mut Ui, salt: &str, current: Option<&str>, w: f32, tip: &str| -> Option<Option<String>> {
+                        let mut picked = None;
+                        egui::ComboBox::from_id_salt(("audio device", salt, &s.clip)).width(w).selected_text(current.unwrap_or(system)).show_ui(ui, |ui| {
+                            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                            if ui.selectable_label(current.is_none(), system).clicked() && current.is_some() { picked = Some(None); }
+                            // the outputs are asked for only when the list opens (asking Windows every frame is slow)
+                            for n in &crate::audio::output_names() {
+                                if ui.selectable_label(current == Some(n.as_str()), n.as_str()).clicked() && current != Some(n.as_str()) { picked = Some(Some(n.clone())); }
+                            }
+                        }).response.on_hover_text(tip);
+                        picked
+                    };
+                    match &s.device_r {
+                        Some(right) => {
+                            ui.label(RichText::new("L").small().strong().color(weak(ui)));
+                            if let Some(d) = menu(ui, "L", s.device.as_deref(), 74.0, l(p, "左（L）の出力先", "Where the left (L) channel plays")) {
+                                out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(d) });
+                            }
+                            ui.label(RichText::new("R").small().strong().color(weak(ui)));
+                            let now = Some(right.as_str()).filter(|r| *r != crate::audio::SYSTEM_OUTPUT);
+                            if let Some(d) = menu(ui, "R", now, 74.0, l(p, "右（R）の出力先", "Where the right (R) channel plays")) {
+                                out.push(Action::SoundSides { clip: s.clip.clone(), volume_r: None, device_r: Some(Some(d.unwrap_or(crate::audio::SYSTEM_OUTPUT.into()))) });
+                            }
+                        }
+                        None => if let Some(d) = menu(ui, "", s.device.as_deref(), 150.0, l(p, "この映像の音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this movie's sound goes (speakers, HDMI, Bluetooth...)")) {
+                            out.push(Action::Sound { clip: s.clip.clone(), on: None, volume: None, device: Some(d) });
+                        },
+                    }
+                    let split = s.device_r.is_some();
+                    let tip = if split { l(p, "左右を 1 つの出力先にそろえる（L の出力先に）", "Join L and R on one output (the L device)") }
+                        else { l(p, "左右（L / R）を別々の出力先にする", "Send L and R to different outputs") };
+                    if ui.add(egui::Button::selectable(split, icon(I_SPEAKERS, 14.0))).on_hover_text(tip).clicked() {
+                        let right = (!split).then(|| s.device.clone().unwrap_or(crate::audio::SYSTEM_OUTPUT.into()));
+                        out.push(Action::SoundSides { clip: s.clip.clone(), volume_r: None, device_r: Some(right) });
+                    }
+                });
             });
             ui.end_row();
         }

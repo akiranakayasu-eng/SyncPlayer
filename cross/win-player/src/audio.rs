@@ -113,8 +113,9 @@ struct Shared {
     error_ms: AtomicU32,
     delay_ms: AtomicU32,
     jumps: AtomicU32,
-    /// f32 bits: this seat's volume, 0...1.
+    /// f32 bits: the left and the right channel's volume, 0...1 (Mac #483: L and R apart).
     volume: AtomicU32,
+    volume_r: AtomicU32,
     /// The stream cannot go on (the output device was taken away or another became the default).
     lost: AtomicBool,
 }
@@ -148,12 +149,16 @@ impl Sound {
         let shared = Arc::new(Shared::default());
         shared.error_ms.store(f32::NAN.to_bits(), Ordering::Relaxed);
         shared.volume.store(1.0f32.to_bits(), Ordering::Relaxed);
+        shared.volume_r.store(1.0f32.to_bits(), Ordering::Relaxed);
         Sound { on, start, shared, stream: None, retry_at: 0.0, have: None, pcm: None, loading: None, problem: None, device: None }
     }
 
-    /// The seat's volume (0...1) and output device (by name). A new device reopens the stream.
-    pub fn set_output(&mut self, volume: f64, device: Option<String>) {
-        self.shared.volume.store((volume.clamp(0.0, 1.0) as f32).to_bits(), Ordering::Relaxed);
+    /// The volume of the left channel and of the right (None = the left's), 0...1, and the output device (by name).
+    /// A new device reopens the stream.
+    pub fn set_output(&mut self, volume: f64, volume_r: Option<f64>, device: Option<String>) {
+        let (l, r) = gains(volume, volume_r);
+        self.shared.volume.store(l.to_bits(), Ordering::Relaxed);
+        self.shared.volume_r.store(r.to_bits(), Ordering::Relaxed);
         if device != self.device { self.device = device; self.stream = None; self.retry_at = 0.0; self.have = None; }
     }
 
@@ -213,6 +218,26 @@ impl Sound {
     }
 }
 
+/// The gains of the left and the right channel: the right has the left's while it has none of its own (Mac
+/// SeatSound.levelR).
+pub fn gains(volume: f64, volume_r: Option<f64>) -> (f32, f32) {
+    let l = volume.clamp(0.0, 1.0);
+    (l as f32, volume_r.map(|r| r.clamp(0.0, 1.0)).unwrap_or(l) as f32)
+}
+
+/// The right channel's own output, as the show names it: "system-default" is the system's output even when the left
+/// has a device (Mac SeatSound.systemOutput).
+pub const SYSTEM_OUTPUT: &str = "system-default";
+
+/// Where L and R play when they go to different outputs (Mac Transport, #484): Some((left's device, right's device),
+/// None = the system's output), else None (one stream plays both). `device_r` None = the same as the left.
+pub fn split_outputs(device: Option<&str>, device_r: Option<&str>) -> Option<(Option<String>, Option<String>)> {
+    let named = |d: Option<&str>| d.filter(|d| !d.is_empty() && *d != SYSTEM_OUTPUT).map(String::from);
+    let right = device_r?;
+    let (l, r) = (named(device), named(Some(right)));
+    (l != r).then_some((l, r))
+}
+
 fn device_name(d: &cpal::Device) -> Option<String> {
     d.description().ok().map(|d| d.name().to_string())
 }
@@ -259,8 +284,8 @@ fn build<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal::
             if pcm.rate == rate {
                 let want = feed.wanted(now + delay);
                 mixer.fill(&mut block, pcm, want, feed.span);
-                let vol = f32::from_bits(shared.volume.load(Ordering::Relaxed));
-                if vol < 1.0 { for f in block.iter_mut() { *f = (f.0 * vol, f.1 * vol); } }
+                let (gl, gr) = (f32::from_bits(shared.volume.load(Ordering::Relaxed)), f32::from_bits(shared.volume_r.load(Ordering::Relaxed)));
+                if gl < 1.0 || gr < 1.0 { for f in block.iter_mut() { *f = (f.0 * gl, f.1 * gr); } }
                 sounding = want.is_some();
             }
         }
@@ -281,6 +306,22 @@ fn build<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: cpal::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Mac #483 / #484: L and R have their own volumes, and may go to two outputs.
+    #[test]
+    fn left_and_right_have_their_own_volume_and_output() {
+        assert_eq!(gains(0.5, Some(1.0)), (0.5, 1.0));
+        assert_eq!(gains(0.5, None), (0.5, 0.5), "no right volume: the left's");
+        assert_eq!(gains(1.7, Some(-1.0)), (1.0, 0.0));
+        // one stream while the right has no output of its own, or the same one
+        assert_eq!(split_outputs(Some("HDMI"), None), None);
+        assert_eq!(split_outputs(Some("HDMI"), Some("HDMI")), None);
+        assert_eq!(split_outputs(None, Some(SYSTEM_OUTPUT)), None);
+        // two: the left on its device, the right on another or on the system's output
+        assert_eq!(split_outputs(Some("HDMI"), Some("USB")), Some((Some("HDMI".into()), Some("USB".into()))));
+        assert_eq!(split_outputs(Some("HDMI"), Some(SYSTEM_OUTPUT)), Some((Some("HDMI".into()), None)));
+        assert_eq!(split_outputs(None, Some("USB")), Some((None, Some("USB".into()))));
+    }
     const RATE: u32 = 48_000;
 
     /// Sample k of the left channel holds k (so what is read says where it was read from).
