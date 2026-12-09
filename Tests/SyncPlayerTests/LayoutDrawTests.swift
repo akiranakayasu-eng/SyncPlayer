@@ -184,4 +184,17 @@ final class LayoutDrawTests: XCTestCase {
         store.reset()
         XCTAssertEqual(store.layout?.area(at: "a")?.tabs, [.layers, .footage])
     }
+
+    /// Workspaces that share a panel share its view's name, and reordering tabs keeps it (no rebuilding).
+    func testAreaNamesFollowTheirPanels() {
+        func names(_ root: LayoutNode) -> [String] {
+            let l = PanelLayout(root: root)
+            return l.slots(l.drawn(width: 1200, height: 800).areas).map(\.key).sorted()
+        }
+        let one = LayoutNode.split(axis: .h, ratio: 0.5, a: .area(LayoutArea(tabs: [.layers, .footage], active: 0)), b: .area(LayoutArea(tabs: [.preview], active: 0)))
+        let two = LayoutNode.split(axis: .h, ratio: 0.3, a: .area(LayoutArea(tabs: [.preview], active: 0)), b: .area(LayoutArea(tabs: [.footage, .layers], active: 1)))
+        XCTAssertEqual(names(one), names(two))
+        let twice = LayoutNode.split(axis: .v, ratio: 0.5, a: .area(LayoutArea(tabs: [.debug], active: 0)), b: .area(LayoutArea(tabs: [.debug], active: 0)))
+        XCTAssertEqual(Set(names(twice)).count, 2)
+    }
 }

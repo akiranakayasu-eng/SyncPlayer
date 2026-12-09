@@ -20,16 +20,19 @@ struct DebugTools: View {
     @AppStorage("ui.debugWrap") private var debugWrap = true
 
     var body: some View {
-        Button { debugWrap.toggle() } label: { Image(systemName: "text.alignleft") }
-            .buttonStyle(BlenderButtonStyle(selected: debugWrap)).font(.caption)
-            .help(debugWrap ? L("折り返し中: 長い行を複数行で全部見せる。押すと 1 行に省略（…）", "Wrapping: long lines show in full over several rows. Click for one line with …")
-                            : L("1 行に省略中（…）: 全文は行にポインタを乗せるか選択。押すと折り返す", "One line with …: hover or select a row for the full text. Click to wrap"))
-        Button { StatusText.copyAll(status) } label: { Image(systemName: "doc.on.doc") }
-            .buttonStyle(BlenderButtonStyle()).font(.caption)
-            .help(L("Debug の全文をコピー（報告に貼れる）", "Copy the whole Debug text (to paste in a report)"))
-        Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
-            .buttonStyle(BlenderButtonStyle()).font(.caption)
-            .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+        // One row wherever it is put: in a column (a narrow area) loose buttons stacked into three rows.
+        HStack(spacing: 6) {
+            Button { debugWrap.toggle() } label: { Image(systemName: "text.alignleft") }
+                .buttonStyle(BlenderButtonStyle(selected: debugWrap)).font(.caption)
+                .help(debugWrap ? L("折り返し中: 長い行を複数行で全部見せる。押すと 1 行に省略（…）", "Wrapping: long lines show in full over several rows. Click for one line with …")
+                                : L("1 行に省略中（…）: 全文は行にポインタを乗せるか選択。押すと折り返す", "One line with …: hover or select a row for the full text. Click to wrap"))
+            Button { StatusText.copyAll(status) } label: { Image(systemName: "doc.on.doc") }
+                .buttonStyle(BlenderButtonStyle()).font(.caption)
+                .help(L("Debug の全文をコピー（報告に貼れる）", "Copy the whole Debug text (to paste in a report)"))
+            Button { model.clearCounts() } label: { Label(L("数を 0 に", "Clear"), systemImage: "eraser") }
+                .buttonStyle(BlenderButtonStyle()).font(.caption)
+                .help(L("jumps・loops・dropped の数を 0 に戻す（再生には影響しない）。この画面は今の状態を毎回描き直すので、たまるのはこの数だけ", "Set jumps, loops and dropped back to 0 (playback is not affected). The rest is redrawn from the current state, so only these counts add up"))
+        }
     }
 }
 

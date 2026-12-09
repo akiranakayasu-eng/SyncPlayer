@@ -92,6 +92,20 @@ extension PanelLayout {
         return moveTab(from: path, tab: tab, to: path, index: tab)
     }
 
+    /// A name for each drawn area that stays the same in another layout holding the same panels: the preview's,
+    /// or that of the area's panel that comes first in PanelKind's own order, so reordering tabs keeps it
+    /// (with a number when two areas get the same name).
+    func slots(_ areas: [DrawnArea]) -> [(key: String, drawn: DrawnArea)] {
+        var seen: [String: Int] = [:]
+        return areas.map { a in
+            let tabs = area(at: a.path)?.tabs ?? []
+            let name = tabs.contains(.preview) ? "preview" : PanelKind.allCases.first(where: tabs.contains)?.rawValue ?? a.path
+            let n = seen[name, default: 0]
+            seen[name] = n + 1
+            return ("\(name)#\(n)", a)
+        }
+    }
+
     /// The area at `path` is replaced (the same panels in another order, or another one shown).
     func replacingArea(_ path: String, with area: LayoutArea) -> PanelLayout? {
         guard self.area(at: path) != nil else { return nil }
