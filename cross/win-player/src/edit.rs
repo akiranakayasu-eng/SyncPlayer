@@ -381,6 +381,9 @@ pub enum Change {
     /// One movie's sound on this seat (Show.swift SeatSound, Mac #402): on/off, volume, output (Some(None) = the
     /// system's default). Only a movie on the seat's layers has a sound; a row is made when first set.
     Sound { seat: String, clip: String, on: Option<bool>, volume: Option<f64>, device: Option<Option<String>> },
+    /// One movie's right channel apart (Mac #483 #484): its own volume (Some(None) = back to the left's) and output
+    /// (Some(None) = the same as the left; audio::SYSTEM_OUTPUT = the system's output).
+    SoundSides { seat: String, clip: String, volume_r: Option<Option<f64>>, device_r: Option<Option<String>> },
     /// New movies (paths as they go into the file), into Footage only: no layer is made (Mac #299, Akira 2026-12-06).
     AddClips { paths: Vec<String> },
     ReplaceClip { clip: String, path: String },
