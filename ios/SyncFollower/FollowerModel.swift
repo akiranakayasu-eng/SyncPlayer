@@ -6,7 +6,7 @@ import UIKit
 /// button, 0.3.0), opens a .syncshow from Documents, is one seat of it (chosen and remembered per show), and
 /// plays that seat's first Screen: its layers (order, visible, opacity) and sound. No warp / crop / mask / blend yet.
 final class FollowerModel: ObservableObject {
-    static let version = "0.3.0-ios"
+    static let version = "0.4.0-ios"
 
     /// What the shared Master needs from this player: the seat's clips and the schedule it plays by.
     final class Clock: MasterClock {
