@@ -1746,5 +1746,22 @@ class SeatTests(unittest.TestCase):
         self.assertEqual(f.show, ("127.0.0.1", 47802, "r1", 10))
 
 
+
+class ChannelFilterTest(unittest.TestCase):
+    """Mac Audio's separate L / R volumes (#483) for the box's mpv."""
+
+    def test_equal_or_missing_right_volume_adds_nothing(self):
+        self.assertEqual(sb.channel_filter(0.7, None), [])
+        self.assertEqual(sb.channel_filter(0.7, 0.7), [])
+
+    def test_the_quieter_channel_is_scaled_against_the_louder(self):
+        self.assertEqual(sb.channel_filter(0.5, 1.0), ["--af=lavfi=[pan=stereo|c0=0.5000*c0|c1=1.0000*c1]"])
+        self.assertEqual(sb.channel_filter(0.2, 0.1), ["--af=lavfi=[pan=stereo|c0=1.0000*c0|c1=0.5000*c1]"])
+        self.assertEqual(sb.channel_filter(0.0, 1.0), ["--af=lavfi=[pan=stereo|c0=0.0000*c0|c1=1.0000*c1]"])
+
+    def test_values_are_held_inside_zero_to_one(self):
+        self.assertEqual(sb.channel_filter(2.0, 0.5), ["--af=lavfi=[pan=stereo|c0=1.0000*c0|c1=0.5000*c1]"])
+
+
 if __name__ == "__main__":
     unittest.main()
