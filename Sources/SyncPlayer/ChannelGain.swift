@@ -59,11 +59,20 @@ enum ChannelGain {
                 guard b.isFloat32, b.channels >= 2 else { return }   // mono or odd formats pass through unchanged
                 ChannelGain.apply(UnsafeMutableAudioBufferListPointer(list), frames: Int(framesOut.pointee), left: b.left, right: b.right, interleaved: b.interleaved)
             })
+        #if compiler(>=6.3)
+        var tapRef: MTAudioProcessingTap?
+        #else
         var tapRef: Unmanaged<MTAudioProcessingTap>?
+        #endif
         guard MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tapRef) == noErr,
-              let tap = tapRef else { return nil }
+              let created = tapRef else { return nil }
+        #if compiler(>=6.3)
+        let tap = created
+        #else
+        let tap = created.takeRetainedValue()
+        #endif
         let params = AVMutableAudioMixInputParameters(track: track)
-        params.audioTapProcessor = tap.takeRetainedValue()
+        params.audioTapProcessor = tap
         let mix = AVMutableAudioMix()
         mix.inputParameters = [params]
         return mix
