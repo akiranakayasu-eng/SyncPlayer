@@ -14,7 +14,7 @@ final class Transport {
     private var counted: [SyncNode] { nodes.filter { !extra.contains($0.key) }.map(\.value) }
 
     var schedule: Schedule? {
-        didSet { for n in nodes.values { n.schedule = schedule } }
+        didSet { for n in nodes.values { n.schedule = schedule }; for n in shadows.values { n.schedule = schedule } }
     }
     /// master clock - local clock, nil while unknown. Every node asks this.
     var clockOffset: () -> Double? = { 0 }
@@ -25,6 +25,7 @@ final class Transport {
         extra = Set(all.map(\.id)).subtracting(clips.map(\.id))
         let want = Dictionary(all.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a })
         for (id, n) in nodes where want[id] != paths[id] {
+            shadows[id]?.stop(); shadows[id] = nil; shadowPaths[id] = nil
             n.stop()
             nodes[id] = nil; frames[id] = nil; paths[id] = nil
         }
@@ -42,6 +43,7 @@ final class Transport {
     /// Drop the nodes that play these files, so the next setClips opens them again (a file that was missing or replaced).
     func reload(paths wanted: Set<String>) {
         for (id, n) in nodes where wanted.contains(self.paths[id] ?? "") {
+            shadows[id]?.stop(); shadows[id] = nil; shadowPaths[id] = nil
             n.stop()
             nodes[id] = nil; frames[id] = nil; self.paths[id] = nil
         }
@@ -60,7 +62,34 @@ final class Transport {
     }
     var ready: Bool { nodes.values.contains { $0.ready } }
 
-    func tick() { for n in nodes.values { n.tick() } }
+    func tick() { for n in nodes.values { n.tick() }; for n in shadows.values { n.tick() } }
+
+    /// For a sound whose right channel has its own output device: a second, audio-only node of the same movie that
+    /// plays only the right channel on that device; the first plays only the left (Akira 2026-12-09). Keyed by clip id.
+    private var shadows: [String: SyncNode] = [:]
+    private var shadowPaths: [String: String] = [:]
+    var shadowCount: Int { shadows.count }
+
+    private func shadow(for id: String) -> SyncNode? {
+        if let n = shadows[id], shadowPaths[id] == paths[id] { return n }
+        shadows[id]?.stop(); shadows[id] = nil
+        guard let path = paths[id] else { return nil }
+        let n = SyncNode(url: URL(fileURLWithPath: path), muted: true)
+        n.audioOnly = true
+        n.clockOffset = { [weak self] in self?.clockOffset() }
+        n.schedule = schedule
+        shadows[id] = n; shadowPaths[id] = path
+        return n
+    }
+    private func dropShadows(except keep: Set<String>) {
+        for (id, n) in shadows where !keep.contains(id) { n.stop(); shadows[id] = nil; shadowPaths[id] = nil }
+    }
+
+    /// Whether a sound plays its two channels on two different devices (the resolved IDs differ).
+    static func splitsOutput(_ s: SeatSound) -> Bool {
+        guard s.deviceR != nil else { return false }
+        return AudioDevices.resolve(s.deviceR) != AudioDevices.resolve(s.device)
+    }
 
     /// Timeline position (not wrapped) at a local host time.
     func timeline(atLocal h: Double) -> Double? {
@@ -92,18 +121,29 @@ final class Transport {
 
     /// Several sounds at once: each listed movie plays with its own volume and output (when `on` and not muted); the rest are silent.
     func setSounds(_ list: [SeatSound], on: Bool) {
+        var shadowed = Set<String>()
         for (id, n) in nodes {
             if on, let s = list.first(where: { $0.clip == id }), s.muted != true {
                 n.setMuted(false)
-                n.setOutput(volume: s.level, volumeR: s.volumeR, deviceUID: AudioDevices.resolve(s.device))
+                if Transport.splitsOutput(s), let sh = shadow(for: id) {
+                    // Two outputs: this node plays the left channel only, the shadow the right channel only.
+                    n.setOutput(volume: s.level, volumeR: 0, deviceUID: AudioDevices.resolve(s.device))
+                    sh.setMuted(false)
+                    sh.setOutput(volume: 0, volumeR: s.levelR, deviceUID: AudioDevices.resolve(s.deviceR))
+                    shadowed.insert(id)
+                } else {
+                    n.setOutput(volume: s.level, volumeR: s.volumeR, deviceUID: AudioDevices.resolve(s.device))
+                }
             } else {
                 n.setMuted(true)
             }
         }
+        dropShadows(except: shadowed)
     }
 
     func stopAll() {
         for n in nodes.values { n.stop() }
+        for n in shadows.values { n.stop() }
     }
 
     /// Largest current error among the clips that are playing (s).

@@ -247,6 +247,9 @@ struct SeatSound: Codable, Equatable, Identifiable {
     var volumeR: Double?
     var deviceR: String?
     var id: String { clip }
+    /// deviceR for "the system's output" when the left has a device of its own (nil would mean "same as the left").
+    /// No Mac has a device with this ID, so it resolves to the default output.
+    static let systemOutput = "system-default"
     var level: Double { volume ?? 1 }
     /// The right channel's volume (the left's when it has none of its own).
     var levelR: Double { volumeR ?? level }

@@ -68,6 +68,26 @@ struct AudioSoundsList: View {
         }
     }
 
+    /// A pulldown of the output devices; nil = the system's output.
+    private func deviceMenu(current: String?, width: CGFloat, help: String, pick: @escaping (String?) -> Void) -> some View {
+        Menu {
+            Button { pick(nil) } label: {
+                Label(L("システムの出力", "System output"), systemImage: current == nil ? "checkmark" : "speaker")
+            }
+            Divider()
+            ForEach(devices) { d in
+                Button { pick(d.id) } label: {
+                    Label(d.name, systemImage: current == d.id ? "checkmark" : "speaker")
+                }
+            }
+        } label: {
+            Label(deviceName(current), systemImage: "hifispeaker").lineLimit(1)
+        }
+        .menuStyle(.borderlessButton)
+        .frame(width: width)
+        .help(help)
+    }
+
     private func row(_ cur: SeatSound?, clip c: Clip) -> some View {
         let s = cur ?? SeatSound(clip: c.id)
         let on = cur != nil && cur?.muted != true
@@ -108,22 +128,20 @@ struct AudioSoundsList: View {
                 .buttonStyle(BlenderButtonStyle())
                 .help(s.splitVolume ? L("左右の音量を 1 本にそろえる（L の値に）", "Join L and R into one volume (the L value)")
                                     : L("左右（L / R）の音量を別々にする", "Set the L and R volumes separately"))
-                Menu {
-                    Button { edit(c.id) { $0.device = nil } } label: {
-                        Label(L("システムの出力", "System output"), systemImage: s.device == nil ? "checkmark" : "speaker")
-                    }
-                    Divider()
-                    ForEach(devices) { d in
-                        Button { edit(c.id) { $0.device = d.id } } label: {
-                            Label(d.name, systemImage: s.device == d.id ? "checkmark" : "speaker")
-                        }
-                    }
-                } label: {
-                    Label(deviceName(s.device), systemImage: "hifispeaker").lineLimit(1)
+                if s.deviceR != nil {
+                    Text("L").font(.caption2.bold()).foregroundColor(.secondary)
+                    deviceMenu(current: s.device, width: 74, help: L("左（L）の出力先", "Where the left (L) channel plays")) { u in edit(c.id) { $0.device = u } }
+                    Text("R").font(.caption2.bold()).foregroundColor(.secondary)
+                    deviceMenu(current: s.deviceR == SeatSound.systemOutput ? nil : s.deviceR, width: 74, help: L("右（R）の出力先", "Where the right (R) channel plays")) { u in edit(c.id) { $0.deviceR = u ?? SeatSound.systemOutput } }
+                } else {
+                    deviceMenu(current: s.device, width: 120, help: L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)")) { u in edit(c.id) { $0.device = u } }
                 }
-                .menuStyle(.borderlessButton)
-                .frame(width: 120)
-                .help(L("この音の出力先（スピーカー・HDMI・Bluetooth など）", "Where this sound plays (speakers, HDMI, Bluetooth...)"))
+                Button { edit(c.id) { $0.deviceR = ($0.deviceR == nil) ? ($0.device ?? SeatSound.systemOutput) : nil } } label: {
+                    Image(systemName: s.deviceR != nil ? "hifispeaker.2.fill" : "hifispeaker.2").frame(width: 16)
+                }
+                .buttonStyle(BlenderButtonStyle())
+                .help(s.deviceR != nil ? L("左右を 1 つの出力先にそろえる（L の出力先に）", "Join L and R on one output (the L device)")
+                                       : L("左右（L / R）を別々の出力先にする", "Send L and R to different outputs"))
             }
             .disabled(cur == nil)
             .opacity(cur == nil ? 0.45 : 1)
