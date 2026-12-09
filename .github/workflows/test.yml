@@ -102,4 +102,4 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - name: cargo build for WebAssembly (cross/proto)
         working-directory: cross/proto
-        run: cargo build --release --lib --target wasm32-unknown-unknown
+        run: cargo build --release --lib --target wasm32-unknown-unknown --features getrandom/js   # the browser has no OS random source: getrandom takes it from JS
