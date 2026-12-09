@@ -54,13 +54,6 @@ pub fn definitions(o: Offsets, japanese: Option<Vec<u8>>) -> FontDefinitions {
             fonts.families.entry(family).or_default().push(name.into());
         }
     }
-    // Windows' symbol font last, for marks the others lack (NAKA-MOUSE 2026-12-09: "▸" in a notice was a box)
-    if let Some(bytes) = symbol_font() {
-        for (name, family, y) in [("sym", FontFamily::Proportional, o.japanese), ("sym-mono", FontFamily::Monospace, o.japanese_mono)] {
-            fonts.font_data.insert(name.into(), with_offset(FontData::from_owned(bytes.clone()), y));
-            fonts.families.entry(family).or_default().push(name.into());
-        }
-    }
     // Phosphor icons (MIT, assets/PHOSPHOR-LICENSE.txt): the family ICONS, and a fallback for icon
     // characters inside ordinary text.
     let phosphor = || FontData::from_static(include_bytes!("../assets/Phosphor.ttf"));
@@ -70,6 +63,13 @@ pub fn definitions(o: Offsets, japanese: Option<Vec<u8>>) -> FontDefinitions {
     icons.extend(fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default());
     fonts.families.insert(FontFamily::Name(ICONS.into()), icons);
     fonts.families.entry(FontFamily::Proportional).or_default().push("phosphor-inline".into());
+    // Windows' symbol font last (after Phosphor, whose private-use icons it also has), for marks the others lack (NAKA-MOUSE 2026-12-09: "▸" in a notice was a box)
+    if let Some(bytes) = symbol_font() {
+        for (name, family, y) in [("sym", FontFamily::Proportional, o.japanese), ("sym-mono", FontFamily::Monospace, o.japanese_mono)] {
+            fonts.font_data.insert(name.into(), with_offset(FontData::from_owned(bytes.clone()), y));
+            fonts.families.entry(family).or_default().push(name.into());
+        }
+    }
     fonts
 }
 
