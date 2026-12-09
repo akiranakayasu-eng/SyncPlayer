@@ -12,9 +12,7 @@ enum Relaunch {
     static let defaultsKey = "relaunch.wanted"
     static let interval = 20
 
-    static var supportDir: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/SyncPlayer", isDirectory: true)
-    }
+    static var supportDir: URL { ShowStore.standardBase }
     static var markerURL: URL { supportDir.appendingPathComponent("clean-quit") }
     static var plistURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/LaunchAgents/\(label).plist")
@@ -55,6 +53,7 @@ enum Relaunch {
     /// version, so it is written again at every launch while the switch is on.
     @discardableResult
     static func apply(_ on: Bool, appPath: String = Bundle.main.bundlePath) -> Bool {
+        if ShowStore.isolated != nil { return false }   // a test or a data-folder run never touches this Mac's LaunchAgent
         let fm = FileManager.default
         let uid = getuid()
         func launchctl(_ args: [String]) {

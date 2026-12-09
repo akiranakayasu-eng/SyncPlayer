@@ -20,8 +20,14 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          # The tests must not touch this Mac's own data folder: a sentinel show is put there and checked after.
+          REAL="$HOME/Library/Application Support/SyncPlayer"
+          mkdir -p "$REAL"
+          echo '{"sentinel":"real-show"}' > "$REAL/current.syncshow"
+          echo keep > "$REAL/clean-quit"
           SCENES_B64="${SCENES_B64:-}" SCENES_OUT="$PWD/scenes-out" CENTRE_STRICT=1 CENTRE_OUT="$PWD/icon-centre-out" swift test 2>&1 | tee test.log
           grep "CENTRE " test.log > icon-centre.txt || true
+          grep -q '"sentinel":"real-show"' "$REAL/current.syncshow" && [ -e "$REAL/clean-quit" ] || { echo "::error::swift test changed the real data folder ($REAL)"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

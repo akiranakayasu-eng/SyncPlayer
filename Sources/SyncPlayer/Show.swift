@@ -670,14 +670,36 @@ struct Show: Codable, Equatable {
 enum ShowStore {
     /// Where the app keeps its own files: the folder chosen in File ▸ Storage Location, else the standard one.
     static var base: URL {
-        resolveBase(custom: UserDefaults.standard.string(forKey: dataFolderKey), standard: standardBase)
+        if let t = isolated { return t }
+        return resolveBase(custom: UserDefaults.standard.string(forKey: dataFolderKey), standard: standardBase)
     }
     static var standardBase: URL {
+        if let t = isolated { return t }
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SyncPlayer", isDirectory: true)
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }
+
+    // MARK: a folder of its own for tests (2026-12-09: a test run replaced the real current.syncshow)
+
+    /// While XCTest runs, or when SYNCPLAYER_DATA_DIR names a folder, the app's files (the show, backups, the
+    /// reopen marker, practice movies) live there and never in ~/Library/Application Support/SyncPlayer or the
+    /// folder chosen in File ▸ Storage Location. Tests get a new folder in the temporary directory per run.
+    static let isolated: URL? = {
+        let env = ProcessInfo.processInfo.environment
+        let fm = FileManager.default
+        if let d = env["SYNCPLAYER_DATA_DIR"], !d.isEmpty {
+            let u = URL(fileURLWithPath: (d as NSString).expandingTildeInPath, isDirectory: true)
+            try? fm.createDirectory(at: u, withIntermediateDirectories: true)
+            return u
+        }
+        guard env["XCTestConfigurationFilePath"] != nil || env["XCTestBundlePath"] != nil || NSClassFromString("XCTestCase") != nil
+        else { return nil }
+        let u = fm.temporaryDirectory.appendingPathComponent("SyncPlayer-test-\(ProcessInfo.processInfo.processIdentifier)", isDirectory: true)
+        try? fm.createDirectory(at: u, withIntermediateDirectories: true)
+        return u
+    }()
 
     // MARK: the chosen storage folder (kept per Mac)
 
