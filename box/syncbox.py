@@ -665,6 +665,9 @@ class Follower:
     """Listens for the master's beacon, measures the clock, takes on the schedule."""
 
     PRESENCE_EVERY = 2.0
+    # How long the followed master may be silent before an older one is taken: 5 s like the Mac app
+    # (docs/protocol.md; 1 s let a slow relayed link flip followers to a stopped master nearby).
+    SWITCH_SILENCE = 5.0
 
     def __init__(self, reader: Reader, timeline: Timeline, *, file_label: str,
                  provisional_offset: Optional[float] = None,
@@ -731,7 +734,7 @@ class Follower:
             self.highest_since = max(self.highest_since, since)
             if mid != self.master_id:
                 newer = since > self.master_since
-                silent = now - self.last_beacon > 1.0
+                silent = now - self.last_beacon > self.SWITCH_SILENCE
                 if not (self.master_id is None or newer or silent):
                     return
                 cur_s, cur_off, _ = self.timeline.snapshot()

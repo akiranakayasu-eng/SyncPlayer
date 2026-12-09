@@ -16,7 +16,7 @@
 | `docs/design/layout-geometry-vectors.json` | あり | Swift `LayoutGeometryTests`、Rust `layout_geometry.rs` | 窓の大きさから各エリアの矩形を返す（数値） |
 | `docs/design/layout-fuzz-digest.txt` | 1 行 | Swift `LayoutFuzzTests`、Rust `layout_fuzz.rs` | 種つきの乱数で作った操作の列を両方で回し、結果の要約（hash）が同じかを見る。**期待値を人が書かなくてよい**代わりに、片方の間違いが両方に入る（同じ乱数の使い方をする）ことは見えない |
 | `docs/design/sync2-vectors.json` | あり | Swift `Sp2Tests`、Rust `sp2_vectors.rs`、Python `test_sp2.py`（iOS はコピー） | 暗号の鍵・UDP の中身。項目ごとに名前を付けた固定値 |
-| `docs/design/sync-vectors.json` | 20 件（今回） | Rust `sync_vectors.rs`、Python `test_sync_vectors.py`。**Swift は未**（Issue） | 下の形 |
+| `docs/design/sync-vectors.json` | 20 件（今回） | Rust `sync_vectors.rs`、Python `test_sync_vectors.py`、Swift `SyncVectorTests` | 下の形 |
 
 ### 2. 形（version 1）
 
@@ -52,10 +52,10 @@
 
 | # | ファイル（予定） | 中身 | 入力 → 出力 | 通す実装 | 状態 |
 |---|---|---|---|---|---|
-| 1 | `sync-vectors.json` | 時計・時間線・クリップ内の位置 | 標本の列 → offset・rtt・ready／予定と時刻 → 位置 | Rust・Python・Swift | **済（Swift は Issue）** |
-| 2 | `follower-vectors.json` | 追従するマスターの選び方 | 出来事の列（ビーコン〔mid・since・予定〕、pong、時刻）→ 従うマスター・採った予定・出す ping の id | Rust（済）・Swift（Issue）。箱は G-13 で段階 5 まで不可 | **済（11 件）** |
+| 1 | `sync-vectors.json` | 時計・時間線・クリップ内の位置 | 標本の列 → offset・rtt・ready／予定と時刻 → 位置 | Rust・Python・Swift | **済（3 言語）** |
+| 2 | `follower-vectors.json` | 追従するマスターの選び方 | 出来事の列（ビーコン〔mid・since・予定〕、pong、時刻）→ 従うマスター・採った予定・出す ping の id | Rust（済）。Swift は G-14、箱は G-13 で、核の `Follower` に替わるまで不可 | **済（11 件）** |
 | 3 | `master-vectors.json` | マスターの予定 | 操作の列（play・pause・jump・ループ設定・最長クリップの変化）→ 予定（epoch・anchor・cycle） | Swift・Rust・Python | 未 |
-| 4 | `message-vectors.json` | メッセージの読み書き | JSON 文字列 → 読んだ項目／書き戻した JSON（`null` なし、知らない項目の扱い）。`protocol.md` の表の全項目 | Rust（済）・Swift（Issue）。箱は辞書のまま扱うので対象外 | **済（16 件。G-5 は #467）** |
+| 4 | `message-vectors.json` | メッセージの読み書き | JSON 文字列 → 読んだ項目／書き戻した JSON（`null` なし、知らない項目の扱い）。`protocol.md` の表の全項目 | Rust・Swift（済）。箱は辞書のまま扱うので対象外 | **済（16 件。G-5 は #467）** |
 | 5 | `show-vectors.json` | ショーの読み込み・正規化・移行 | ショーの JSON（version 1・2・3、旧 `cutID`、重なった id、無いフォルダ、ループの値）→ 正規化したショー＋直した所の記録 | 全部（Win・iOS・Pi は読む部分だけ） | 未（G-2〜G-4 を見つける） |
 | 6 | `slice-vectors.json` | Slice の見える範囲 | Slice ＋ 判定点の列 → 内外（真偽）。折れ線にした点数と許容差。`invert`・開いた経路・複数経路・ベジェ | Swift・Rust（iOS はコピー） | 未（G-6 を見つける） |
 | 7 | `meshfit-vectors.json`・`warp-vectors.json` | メッシュ合わせ・変形の式 | Slice と格子の大きさ → 格子点／点 → 出力位置（許容差 1e-6） | Swift・Rust | 未 |
@@ -84,7 +84,7 @@
 | `docs/design/layout-geometry-vectors.json` | yes | Swift `LayoutGeometryTests`, Rust `layout_geometry.rs` | rectangles of every area for a window size (numbers) |
 | `docs/design/layout-fuzz-digest.txt` | 1 line | Swift `LayoutFuzzTests`, Rust `layout_fuzz.rs` | a seeded random operation sequence run on both, comparing a digest. **No hand-written expectation**, but a mistake shared by both (same random use) stays invisible |
 | `docs/design/sync2-vectors.json` | yes | Swift `Sp2Tests`, Rust `sp2_vectors.rs`, Python `test_sp2.py` (iOS is a copy) | keys and UDP bodies; named fixed values |
-| `docs/design/sync-vectors.json` | 20 (this change) | Rust `sync_vectors.rs`, Python `test_sync_vectors.py`; **Swift not yet** (Issue) | the form below |
+| `docs/design/sync-vectors.json` | 20 (this change) | Rust `sync_vectors.rs`, Python `test_sync_vectors.py`, Swift `SyncVectorTests` | the form below |
 
 ### 2. The form (version 1)
 
