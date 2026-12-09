@@ -2814,7 +2814,9 @@ final class AppModel: ObservableObject {
                     i.fps = Double((try? await v.load(.nominalFrameRate)) ?? 0)
                     if let ok = try? await v.load(.isDecodable), !ok { i.undecodable = true }
                     if let f = (try? await v.load(.formatDescriptions))?.first {
-                        i.codec = Self.codecName(CMFormatDescriptionGetMediaSubType(f))
+                        let name = Self.codecName(CMFormatDescriptionGetMediaSubType(f))
+                        let detail = Self.formatDetail(f)
+                        i.codec = detail.isEmpty ? name : name + " · " + detail
                     }
                 }
                 i.audio = !((try? await asset.loadTracks(withMediaType: .audio)) ?? []).isEmpty
@@ -2826,6 +2828,31 @@ final class AppModel: ObservableObject {
             }
         }
         return nil
+    }
+
+    /// Chroma subsampling and bit depth read from the file's own codec record (avcC / hvcC), e.g. "4:2:0 8-bit".
+    /// Shown in the footage info so a movie that older Macs cannot decode (4:4:4, 10-bit) is visible before it fails.
+    private static func formatDetail(_ f: CMFormatDescription) -> String {
+        let t = CMFormatDescriptionGetMediaSubType(f)
+        guard let ext = CMFormatDescriptionGetExtensions(f) as? [String: Any],
+              let atoms = ext["SampleDescriptionExtensionAtoms"] as? [String: Any] else { return "" }
+        let chroma = [0: "4:0:0", 1: "4:2:0", 2: "4:2:2", 3: "4:4:4"]
+        if t == kCMVideoCodecType_H264, let d = atoms["avcC"] as? Data, d.count >= 4 {
+            let b = [UInt8](d)
+            switch Int(b[1]) {   // profile_idc
+            case 66, 77, 88, 100: return "4:2:0 8-bit"
+            case 110: return "4:2:0 10-bit"
+            case 122: return "4:2:2 10-bit"
+            case 244, 44: return "4:4:4"
+            default: return ""
+            }
+        }
+        if t == kCMVideoCodecType_HEVC, let d = atoms["hvcC"] as? Data, d.count >= 19 {
+            let b = [UInt8](d)
+            let c = chroma[Int(b[16] & 3)] ?? ""
+            return c.isEmpty ? "" : "\(c) \(Int(b[17] & 7) + 8)-bit"
+        }
+        return ""
     }
 
     private static func codecName(_ t: FourCharCode) -> String {
