@@ -5,11 +5,8 @@ use std::path::PathBuf;
 use syncplayer_proto::sp2;
 
 fn file() -> Option<PathBuf> {
-    // tests never read or write this PC's own passphrase (on NAKA-MOUSE a kept one changed what the Sync window shows)
-    if cfg!(test) { return Some(std::env::temp_dir().join(format!("syncplayer-test-{}", std::process::id())).join("passphrase.bin")); }
-    let base = std::env::var_os("APPDATA").map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
-    Some(base.join("SyncPlayer").join("passphrase.bin"))
+    // tests never read or write this PC's own passphrase (app_folder is a temp folder under cargo test)
+    Some(crate::app_folder()?.join("passphrase.bin"))
 }
 
 /// True when `s` is 10 letters or digits after removing hyphens and spaces (the Mac's isValid).

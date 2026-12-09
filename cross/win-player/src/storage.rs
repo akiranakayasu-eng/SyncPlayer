@@ -9,7 +9,7 @@ pub const ITEMS: &[&str] = &["backups", "backup copies", "received", "footage", 
 
 /// %APPDATA%\SyncPlayer (else the log folder).
 pub fn standard() -> PathBuf {
-    std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("SyncPlayer")).unwrap_or_else(crate::log_folder)
+    crate::app_folder().unwrap_or_else(crate::log_folder)
 }
 
 /// The folder in use: the chosen one while it is there, else the standard one.
