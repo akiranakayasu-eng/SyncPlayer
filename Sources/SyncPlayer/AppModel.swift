@@ -2772,10 +2772,17 @@ final class AppModel: ObservableObject {
         var width = 0, height = 0
         var fps = 0.0, seconds = 0.0
         var codec = "", audio = false, bytes: Int64 = 0
+        /// AVFoundation says this Mac cannot decode the video track (e.g. H.264 4:4:4 or 10-bit on an older
+        /// Intel Mac, whose hardware decoder lacks it). The file is fine; the format is not playable here.
+        var undecodable = false
         /// One property a line, name and value (Akira 2026-11-26: "改行してわかりやすく").
         var rows: [(String, String)] {
             if width == 0 && seconds == 0 { return [(L("状態", "Status"), L("読めない（形式かファイルを確かめる）", "Can't read (check the format or file)"))] }
             var p: [(String, String)] = []
+            if undecodable {
+                p.append((L("状態", "Status"), L("この Mac では再生できない形式（古い Mac は 4:4:4・10 ビットの H.264 などを復号できない）。4:2:0 の H.264 に変換する",
+                                               "This Mac can't decode this format (older Macs can't decode H.264 4:4:4 or 10-bit). Convert it to 4:2:0 H.264")))
+            }
             if width > 0 { p.append((L("大きさ", "Size"), "\(width) × \(height)")) }
             // 29.97 and 23.976 as they are (not rounded to 30 / 24, check 43).
             if fps > 0 {
@@ -2805,6 +2812,7 @@ final class AppModel: ObservableObject {
                 if let v = try? await asset.loadTracks(withMediaType: .video).first {
                     if let sz = try? await v.load(.naturalSize) { i.width = Int(sz.width); i.height = Int(sz.height) }
                     i.fps = Double((try? await v.load(.nominalFrameRate)) ?? 0)
+                    if let ok = try? await v.load(.isDecodable), !ok { i.undecodable = true }
                     if let f = (try? await v.load(.formatDescriptions))?.first {
                         i.codec = Self.codecName(CMFormatDescriptionGetMediaSubType(f))
                     }
@@ -2844,7 +2852,13 @@ final class AppModel: ObservableObject {
     /// The movie cannot be opened (missing file or failed to load).
     func clipBroken(_ id: String) -> Bool {
         guard let n = transport.orderedNodes.first(where: { $0.id == id })?.node else { return false }
-        return n.failed || missingFiles().contains(n.url.path)
+        return n.failed || missingFiles().contains(n.url.path) || clipUndecodable(id)
+    }
+
+    /// The file exists but this Mac cannot decode its video (known once the footage info has been read).
+    func clipUndecodable(_ id: String) -> Bool {
+        guard let c = show.clip(id) else { return false }
+        return clipInfos[c.path]?.undecodable ?? false
     }
 
     func clipName(_ id: String) -> String { show.clip(id)?.name ?? L("（なし）", "(none)") }

@@ -38,8 +38,9 @@ enum WarningKind {
              L("元のファイルを選ぶ", "Pick the original file")])
         case .clipCantOpen: return (L("映像が開けない", "A clip can't be opened"),
             L("ファイルはありますが、この Mac で開けません（壊れている、形式が合わない、など）。", "The file exists but this Mac can't open it (damaged, or an unsupported format)."),
-            [L("左の Footage タブで ⚠︎ の行を右クリックして「差し替え」を選ぶ", "In Footage, right-click the ⚠︎ row and choose Replace Footage"),
-             L("別のファイル（H.264 の mp4 / mov など）を選ぶ", "Pick another file (for example H.264 mp4 / mov)")])
+            [L("Footage で ⚠︎ の行を選び、下の Info の「状態」を読む（「この Mac では再生できない形式」なら、4:4:4・10 ビットなどを古い Mac が復号できない）", "In Footage, select the ⚠︎ row and read Status in Info (\"not playable on this Mac\" means e.g. 4:4:4 or 10-bit that an older Mac can't decode)"),
+             L("その映像を 4:2:0 の H.264 mp4 に変換する（例: ffmpeg -i 元.mp4 -pix_fmt yuv420p -c:a copy 新.mp4）", "Convert it to 4:2:0 H.264 mp4 (e.g. ffmpeg -i in.mp4 -pix_fmt yuv420p -c:a copy out.mp4)"),
+             L("行を右クリックして「差し替え」で、変換したファイルを選ぶ", "Right-click the row, choose Replace Footage and pick the converted file")])
         case .loading: return (L("読み込み中", "Still loading"),
             L("映像を読み込んでいる途中です。大きい映像では少し待ちます。", "A clip is still loading. Large clips take a while."),
             [L("そのまま 10〜30 秒待つ", "Wait 10–30 seconds"),
