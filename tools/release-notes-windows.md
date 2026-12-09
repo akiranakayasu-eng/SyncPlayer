@@ -13,7 +13,7 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません。
 - **ワークスペースの管理**: いまの配置を新しいワークスペースとして保存・名前を変える・複製・削除・既定に戻す・すべて初期に戻す・ロック。本番は最初からロックされ、誤って動かしません。書き出した JSON は Mac 版でも読めます。
 - **Properties のタブ**: Layer / Screen の文字を 90° 回した細い帯（24pt）にして、Properties が広くなりました。
 
-**実機で見たもの**: このリリースの変更はまだ自動の試験（CI、試験 283 件）だけで確かめています。
+**実機で見たもの**: Windows 11 のノート PC で、6 つのワークスペースの切り替え（キーとメニュー）、本番のロック、角を引いての分割と既定に戻す、Ctrl+Enter を画面で確かめました。そこで見つかった 3 点（配置の Seat Map が空、ロック中に境目を引いても知らせが出ない、知らせの「▸」が □ になる）と、上の帯の状態の文がアイコンに押し出される件を直してあります（直した後は自動の試験で確認）。
 
 **確かめ方**: zip の SHA256 を、このリリースの `.sha256` と照らし合わせてください（PowerShell: `Get-FileHash .\SyncPlayer-0.4.4-Windows.zip`）。
 
@@ -32,7 +32,7 @@ It does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or earlier.
 - **Managing workspaces:** save the current layout as a new workspace, rename, duplicate, delete, reset, reset all, lock. Show starts locked so it is not moved by accident. Exported JSON can be read by the Mac version too.
 - **Properties tabs:** the Layer / Screen words are turned 90° in a narrow 24 pt strip, so Properties gets wider.
 
-**Seen on a real PC:** the changes in this release are so far checked only by the automated tests (CI, 283 tests).
+**Seen on a real PC:** on a Windows 11 laptop we checked switching the six workspaces (keys and menu), the locked Show, splitting by a corner and resetting, and Ctrl+Enter. The three things found there (an empty Seat Map in Seats, no notice when a divider is dragged while locked, "▸" drawn as a box) and the status words pushed out of the top bar by the icons are fixed (the fixes checked by the automated tests).
 
 **Checking the download:** compare the zip's SHA256 with this release's `.sha256` file (PowerShell: `Get-FileHash .\SyncPlayer-0.4.4-Windows.zip`).
 
