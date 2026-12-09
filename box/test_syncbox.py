@@ -1730,6 +1730,21 @@ class SeatTests(unittest.TestCase):
         self.assertEqual(sb.seat_movie(sb.fetch_show(("127.0.0.1", port, rev, len(body))), "A"), "a.mp4")
         self.assertIsNone(sb.fetch_show(("127.0.0.1", port, "0" * 16, len(body))))
 
+    def test_the_followed_master_keeps_the_box_for_five_silent_seconds(self):
+        """G-12: another (older) master is taken only after 5 s of silence, as on Mac and in Rust."""
+        isolated_ports(self)
+        f = sb.Follower(sb.Reader(), sb.Timeline(), file_label="a.mp4")
+        self.addCleanup(f.stop)
+        def beacon(mid, since, at):
+            msg = {"k": "b", "mid": mid, "since": since, "s": sb.Schedule(1, False, 0.0, 0.0, 20.0).to_json()}
+            f._on_beacon(sb.encode(msg), ("127.0.0.1", sb.BEACON_PORT), at)
+        self.assertEqual(sb.SWITCH_SILENCE, 5.0)
+        beacon("new", 2.0, 100.0)
+        beacon("old", 1.0, 104.9)                                          # 4.9 s of silence: stays
+        self.assertEqual(f.master_id, "new")
+        beacon("old", 1.0, 105.1)                                          # 5.1 s: the other master
+        self.assertEqual(f.master_id, "old")
+
     def test_the_follower_reads_its_seat_and_the_show_from_the_beacon(self):
         isolated_ports(self)
         reader = sb.Reader()

@@ -661,6 +661,11 @@ class Master:
         self._set(Schedule(cur.epoch + 1, cur.playing, host_now() + 0.3, t, cur.cycle))
 
 
+# How long the followed master may stay silent before another master is taken (G-12, as Mac and Rust since
+# 2026-12-01: after 1 s, a slow relayed link let a stopped master nearby take over).
+SWITCH_SILENCE = 5.0
+
+
 class Follower:
     """Listens for the master's beacon, measures the clock, takes on the schedule."""
 
@@ -731,7 +736,7 @@ class Follower:
             self.highest_since = max(self.highest_since, since)
             if mid != self.master_id:
                 newer = since > self.master_since
-                silent = now - self.last_beacon > 1.0
+                silent = now - self.last_beacon > SWITCH_SILENCE
                 if not (self.master_id is None or newer or silent):
                     return
                 cur_s, cur_off, _ = self.timeline.snapshot()
