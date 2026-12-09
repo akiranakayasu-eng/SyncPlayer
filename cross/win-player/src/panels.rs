@@ -308,6 +308,8 @@ pub struct Prefs {
     pub prop_tab: u8,
     /// The tab under the preview: 0 = Screens, 1 = Seat Map, 2 = Debug.
     pub bottom_tab: u8,
+    /// A Seat Map is in sight in the layout now (set each frame, not kept): the map's data is made only then.
+    pub seat_map_shown: bool,
     /// The order of each tab row after dragging, "key:2,0,1;key2:…" (see `tabs`).
     pub tab_order: String,
     /// The tab of a movie's details: 0 = Preview, 1 = Info (the Mac's clipDetailTab).
@@ -4116,9 +4118,16 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
         }
     }
     // the dividers: drag to change the two areas beside one (the others keep their size)
-    for h in d.handles.iter().filter(|h| h.draggable && !locked) {
+    let locked_words = l(p, "このワークスペースはロック中です（表示 > ワークスペース > 配置をロック で外せます）", "This workspace is locked (View > Workspace > Lock Layout unlocks it)");
+    for h in d.handles.iter().filter(|h| h.draggable) {
         let rect = at(&h.rect).expand(3.0);
         let r = ui.interact(rect, ui.id().with(("divider", &h.path)), egui::Sense::drag());
+        // locked: the divider stays, and says why (NAKA-MOUSE 2026-12-09: a drag in Show did nothing, with no word)
+        if locked {
+            if r.hovered() || r.dragged() { ui.ctx().set_cursor_icon(egui::CursorIcon::NotAllowed); }
+            if r.drag_started() { out.push(Action::Notice(locked_words.into())); }
+            continue;
+        }
         let along = |pos: egui::Pos2| if h.axis == syncplayer_proto::layout::Axis::H { pos.x } else { pos.y };
         if r.hovered() || r.dragged() {
             ui.ctx().set_cursor_icon(if h.axis == syncplayer_proto::layout::Axis::H { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
@@ -4140,7 +4149,7 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
     if let Some(n) = next {
         if locked && !ws::moves_nothing(&lay, &n) {
             if ui.ctx().current_pass_index() == 0 {
-                out.push(Action::Notice(l(p, "このワークスペースはロック中です（表示 ▸ ワークスペース ▸ 配置をロック で外せます）", "This workspace is locked (View ▸ Workspace ▸ Lock Layout unlocks it)").into()));
+                out.push(Action::Notice(locked_words.into()));
             }
         } else {
             keep_layout(p, &n, size);
@@ -4155,6 +4164,9 @@ fn layout_area(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, ou
         }
     }
     e.seen_tabs = Some((p.left_tab, p.right_tab, p.bottom_tab));
+    // the Seat Map's data is made only while one is in sight, wherever it is (NAKA-MOUSE 2026-12-09: the big Seat
+    // Map of the Seats workspace was empty, because Screens beside it set the old bottom tab number)
+    p.seat_map_shown = ld::kind_shown(&lay, PanelKind::SeatMap, &hidden_now);
 }
 
 /// An area's row of tabs: a press shows one; a drag along the row changes the order, onto another area moves the

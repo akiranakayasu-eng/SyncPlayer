@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, seat_map_shown: false, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -3314,6 +3314,14 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     u.time_passes();
     assert!(u.prefs.hide_left, "Slice's hidden column again");
     u.prefs.hide_left = false;
+    // Seats (Ctrl+5): its big Seat Map has the map's data, though Screens is beside it (NAKA-MOUSE 2026-12-09: empty)
+    menu::choose(Cmd::Workspace(WsCmd::Index(4)));
+    u.time_passes();
+    assert_eq!(workspace_set(&u.prefs).unwrap().current(), "seats");
+    assert!(u.prefs.seat_map_shown, "a Seat Map is in sight");
+    u.prefs.bottom_tab = 0;
+    u.time_passes();
+    assert!(u.prefs.seat_map_shown, "whatever the old bottom tab number");
     // the Show icon in the top bar (projector screen): locked, so a divider drag changes nothing
     let show = u.find(I_SHOW_WS);
     u.click(show);
@@ -3324,8 +3332,13 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     let before = u.prefs.workspaces.clone();
     let preview = u.edit.area_rects.iter().find(|(p, _)| p == "a").map(|(_, r)| *r).expect("the preview area");
     let at = egui::pos2(preview.right() + 2.0, preview.center().y);
+    u.take();
     u.drag(at, at + egui::vec2(-80.0, 0.0));
     assert_eq!(u.prefs.workspaces, before, "a locked workspace keeps its layout");
+    // ... and says why (NAKA-MOUSE 2026-12-09: a divider drag in Show said nothing), with no "▸" the fonts may lack
+    let said: Vec<_> = u.take().into_iter().filter(|a| matches!(a, Action::Notice(w) if w.starts_with("This workspace is locked"))).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(!format!("{said:?}").contains('▸'));
     // unlocked from the menu: the same drag moves the divider
     menu::choose(Cmd::Workspace(WsCmd::Lock));
     u.time_passes();
