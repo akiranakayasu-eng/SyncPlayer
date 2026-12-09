@@ -29,7 +29,7 @@ Schedule `s`: `epoch` (int, bumps on every play/pause/jump), `playing`, `anchorH
 `rtt = (t4 − t1) − (t3 − t2)`, `offset = ((t2 − t1) + (t3 − t4)) / 2` with t4 = follower receive time. Drop samples with rtt < 0 or ≥ 0.5 s. Keep the last 120 samples; offset = mean of the offsets of the 5 shortest-rtt samples. Ready after 8 samples. Ping every 0.1 s until 40 samples, then every 0.5 s. A pong whose `id` is not above the id at the time this master was adopted belongs to an earlier master: drop it.
 
 ## Following a master
-- Follow the master with the largest `since` (ties: larger `mid`). Switch to a different `mid` only if it is newer, or the current one has been silent for 5 s (1 s until 2026-12-01: a 1 s gap on a relayed link made followers flip to a stopped master nearby).
+- Follow the master with the largest `since`. Switch to a different `mid` only if its `since` is greater than the current one's, or the current one has been silent for more than 5 s (a master with an equal `since` is not followed; the larger-`mid` tie-break is only for a master deciding whether to step down) (1 s until 2026-12-01: a 1 s gap on a relayed link made followers flip to a stopped master nearby).
 - On switching: reset the clock samples, remember the current ping id as the generation start. Keep playing the old schedule until the new clock is ready, then adopt the beacon's schedule.
 - Adopt a new schedule only when it differs from the current one.
 

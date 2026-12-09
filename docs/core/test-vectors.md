@@ -53,9 +53,9 @@
 | # | ファイル（予定） | 中身 | 入力 → 出力 | 通す実装 | 状態 |
 |---|---|---|---|---|---|
 | 1 | `sync-vectors.json` | 時計・時間線・クリップ内の位置 | 標本の列 → offset・rtt・ready／予定と時刻 → 位置 | Rust・Python・Swift | **済（Swift は Issue）** |
-| 2 | `follower-vectors.json` | 追従するマスターの選び方 | 出来事の列（ビーコン〔mid・since・予定〕、pong、時刻）→ 従うマスター・採った予定・出す ping の id | 全部 | 未 |
+| 2 | `follower-vectors.json` | 追従するマスターの選び方 | 出来事の列（ビーコン〔mid・since・予定〕、pong、時刻）→ 従うマスター・採った予定・出す ping の id | Rust（済）・Swift（Issue）。箱は G-13 で段階 5 まで不可 | **済（11 件）** |
 | 3 | `master-vectors.json` | マスターの予定 | 操作の列（play・pause・jump・ループ設定・最長クリップの変化）→ 予定（epoch・anchor・cycle） | Swift・Rust・Python | 未 |
-| 4 | `message-vectors.json` | メッセージの読み書き | JSON 文字列 → 読んだ項目／書き戻した JSON（`null` なし、知らない項目の扱い）。`protocol.md` の表の全項目 | 全部 | 未（G-5 を見つける） |
+| 4 | `message-vectors.json` | メッセージの読み書き | JSON 文字列 → 読んだ項目／書き戻した JSON（`null` なし、知らない項目の扱い）。`protocol.md` の表の全項目 | Rust（済）・Swift（Issue）。箱は辞書のまま扱うので対象外 | **済（16 件。G-5 は #467）** |
 | 5 | `show-vectors.json` | ショーの読み込み・正規化・移行 | ショーの JSON（version 1・2・3、旧 `cutID`、重なった id、無いフォルダ、ループの値）→ 正規化したショー＋直した所の記録 | 全部（Win・iOS・Pi は読む部分だけ） | 未（G-2〜G-4 を見つける） |
 | 6 | `slice-vectors.json` | Slice の見える範囲 | Slice ＋ 判定点の列 → 内外（真偽）。折れ線にした点数と許容差。`invert`・開いた経路・複数経路・ベジェ | Swift・Rust（iOS はコピー） | 未（G-6 を見つける） |
 | 7 | `meshfit-vectors.json`・`warp-vectors.json` | メッシュ合わせ・変形の式 | Slice と格子の大きさ → 格子点／点 → 出力位置（許容差 1e-6） | Swift・Rust | 未 |

@@ -137,7 +137,7 @@ class ClockSync:
         self.samples.append((rtt, off))
         if len(self.samples) > 120:
             del self.samples[: len(self.samples) - 120]
-        best = sorted(self.samples)[:5]
+        best = sorted(self.samples, key=lambda s: s[0])[:5]  # equal rtt: earlier arrival first (docs/core G-1)
         self.offset = sum(o for _, o in best) / len(best)
         self.rtt = best[0][0]
 

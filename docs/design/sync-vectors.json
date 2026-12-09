@@ -340,9 +340,6 @@
     "ready": false,
     "offset": 5.0,
     "rtt": 0.02
-   },
-   "knownGaps": {
-    "box": "G-1"
    }
   },
   {

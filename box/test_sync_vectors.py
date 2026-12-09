@@ -1,8 +1,6 @@
 """docs/design/sync-vectors.json (docs/core/core-spec.md section 3), the same file cross/proto/tests/sync_vectors.rs runs.
 
-Known gap (docs/core/gap-analysis.md G-1): ClockSync.add here sorts the samples as tuples, so two samples with the
-same round trip are ordered by offset, not by arrival. The case marked knownGaps.box in the vectors differs; it is skipped
-until the Issue "box: ClockSync tie order" is done (then remove the mark)."""
+A case marked knownGaps.box in the vectors is skipped here (docs/core/gap-analysis.md); none is marked now (G-1 fixed)."""
 import json, os, sys, unittest
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import syncbox

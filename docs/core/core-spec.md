@@ -94,7 +94,7 @@ Look     = 位置・拡大・回転・四隅・メッシュ・切り取り・ぼ
 
 **3.4 再同期の判定**: 平滑した誤差が 4 ms を超える、または 1 回の誤差が 40 ms を超えたら、予約し直す（seek）。
 
-**3.5 追従するマスターの選び方（Follower）**: `since` が最大のマスターに従う（同じなら `mid` が大きい方）。別の `mid` へ替えるのは、それが新しいとき、または今のマスターのビーコンが 5 秒途絶えたとき。替えたら時計の標本を捨て、いまの ping の `id` を世代の始まりとして覚える（それ以下の `id` の pong は古いマスターのものとして捨てる）。新しい時計が ready になるまで古い予定で再生を続け、ready 後にビーコンの予定を採る。予定は前と違うときだけ採る。入力 = ビーコン・pong・現在時刻、出力 = 「どのマスターに従うか／時計／採った予定／出す ping」。
+**3.5 追従するマスターの選び方（Follower）**: `since` が最大のマスターに従う。別の `mid` へ替えるのは、その `since` が**今のものより大きい**とき、または今のマスターのビーコンが **5 秒を超えて**途絶えたとき（ちょうど 5 秒は途絶えと数えない）。`since` が同じで `mid` が違うマスターには替えない（フォロワーは `mid` の大小で決めない。`mid` の大小で決めるのはマスターが身を引くときだけ: `since` が大きい方、同じなら `mid` が大きい方が残る。Swift・Rust・Python で確認、G-11）。共通の試験データ: [../design/follower-vectors.json](../design/follower-vectors.json)（11 件）。替えたら時計の標本を捨て、いまの ping の `id` を世代の始まりとして覚える（それ以下の `id` の pong は古いマスターのものとして捨てる）。新しい時計が ready になるまで古い予定で再生を続け、ready 後にビーコンの予定を採る。予定は前と違うときだけ採る。入力 = ビーコン・pong・現在時刻、出力 = 「どのマスターに従うか／時計／採った予定／出す ping」。
 
 **3.6 マスターの予定の操作**: `play` は `epoch + 1`、`playing = true`、`anchorHost = now + 0.3`、`anchorMedia = いまの位置`。`pause` は `epoch + 1`、止める。`jump` は `anchorMedia` を替えて `epoch + 1`。共通ループ `cycle` は、`loopTogether` と `loopLength`（0 = 自動）と、全機の最長クリップから決める。`cycle` が前と 0.0005 秒以内なら更新しない。更新で予定を張り直すときの `anchorHost` は、再生中なら `now + 0.3`、止まっていれば `now`。最短は 0.5 秒（`minLoop`）。
 
@@ -102,7 +102,7 @@ Look     = 位置・拡大・回転・四隅・メッシュ・切り取り・ぼ
 
 正本は [../protocol.md](../protocol.md)（メッセージ表、`/show`・`/footage`・`/devices` の HTTP、`h` と Bonjour の存在の知らせ、`ss`・`sa`・`se` など）。核に入れる規則:
 
-1. **メッセージ**: 1 データグラム = JSON 1 個（UTF-8）。`k` が `b`（ビーコン）、`p`（ping）、`q`（pong）、`h`（存在）。知らない項目・知らない `k` は無視。無い項目は書かない（`null` を書かない）。
+1. **メッセージ**: 1 データグラム = JSON 1 個（UTF-8）。共通の試験データ: [../design/message-vectors.json](../design/message-vectors.json)（16 件。型の違う項目が 1 つでもあるとメッセージ全体を読まない、`null` は無い扱い、など）。`k` が `b`（ビーコン）、`p`（ping）、`q`（pong）、`h`（存在）。知らない項目・知らない `k` は無視。無い項目は書かない（`null` を書かない）。
 2. **ショーの配布**: ビーコンの `sh = {id, rev, size, port}`。`rev` は配る本文の SHA-256 の先頭 16 桁（小文字の 16 進）。受け手は `rev` が替わったときだけ（1 秒に 1 回まで、失敗は 2 秒後）取り、`size` と hash を確かめてから使う。配る本文は、素材と mask のパスをファイル名だけにしたもの。
 3. **素材の配布**: `GET /footage` の一覧（name・size・sha256。sha256 は計算中なら無い）、`Range`、`.part` に落として検査してから本名に替える、1 度に 1 ファイル、という手順を状態機械にする。
 4. **機器の一覧**: `GET /devices` の JSON（`master` の行が先頭）。
@@ -210,7 +210,7 @@ The reference implementation is `Sources/SyncPlayer/Show.swift` (Mac). The JSON 
 
 **3.4 Resync test**: re-schedule (seek) when the smoothed error exceeds 4 ms or a single error exceeds 40 ms.
 
-**3.5 Which master to follow (Follower).** Follow the master with the largest `since` (tie: larger `mid`). Switch to another `mid` only if it is newer, or the current master's beacon has been silent for 5 s. On switching: drop the clock samples, remember the current ping `id` as the generation start (pongs with an `id` at or below it belong to the old master and are dropped). Keep playing the old schedule until the new clock is ready, then adopt the beacon's schedule, only when it differs from the current one. Input: beacons, pongs, current time. Output: which master, the clock, the adopted schedule, the ping to send.
+**3.5 Which master to follow (Follower).** Follow the master with the largest `since`. Switch to another `mid` only if its `since` is **greater than the current one's**, or the current master's beacon has been silent for **more than 5 s** (exactly 5 s does not count). A different master with an equal `since` is not followed: a follower never breaks ties by `mid`; only a master stepping down does (larger `since` stays, tie: larger `mid`). Verified in Swift, Rust and Python (G-11). Shared test data: [../design/follower-vectors.json](../design/follower-vectors.json) (11 cases). On switching: drop the clock samples, remember the current ping `id` as the generation start (pongs with an `id` at or below it belong to the old master and are dropped). Keep playing the old schedule until the new clock is ready, then adopt the beacon's schedule, only when it differs from the current one. Input: beacons, pongs, current time. Output: which master, the clock, the adopted schedule, the ping to send.
 
 **3.6 The master's schedule operations.** `play`: `epoch + 1`, `playing = true`, `anchorHost = now + 0.3`, `anchorMedia = current position`. `pause`: `epoch + 1`, stop. `jump`: set `anchorMedia`, `epoch + 1`. The common loop `cycle` follows from `loopTogether`, `loopLength` (0 = automatic) and the longest clip of all machines; it is not updated when it moves by 0.0005 s or less; when an update re-anchors the schedule, `anchorHost` is `now + 0.3` while playing and `now` while paused; the minimum is 0.5 s (`minLoop`).
 
@@ -218,7 +218,7 @@ The reference implementation is `Sources/SyncPlayer/Show.swift` (Mac). The JSON 
 
 [../protocol.md](../protocol.md) is the reference (message table, HTTP `/show`, `/footage`, `/devices`, presence `h` and Bonjour, `ss`, `sa`, `se`…). The rules the core owns:
 
-1. **Messages**: one datagram = one JSON object (UTF-8); `k` is `b` (beacon), `p` (ping), `q` (pong) or `h` (presence). Unknown fields and unknown `k` are ignored; absent fields are omitted (never `null`).
+1. **Messages**: one datagram = one JSON object (UTF-8); shared test data: [../design/message-vectors.json](../design/message-vectors.json) (16 cases: one field of the wrong type makes the whole message unreadable, `null` counts as absent, and so on); `k` is `b` (beacon), `p` (ping), `q` (pong) or `h` (presence). Unknown fields and unknown `k` are ignored; absent fields are omitted (never `null`).
 2. **Show hand-over**: beacon `sh = {id, rev, size, port}`; `rev` = first 16 lower-case hex digits of the SHA-256 of the served body. The receiver fetches only when `rev` changes (at most once a second, retry after 2 s), checks `size` and hash, then uses it. The served body has movie and mask paths cut to file names.
 3. **Footage hand-over**: the `GET /footage` list (name, size, sha256; sha256 absent while computing), `Range`, download to `.part`, verify, rename, one file at a time: a state machine.
 4. **Device list**: `GET /devices` JSON, master row first.
