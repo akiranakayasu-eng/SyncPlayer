@@ -133,3 +133,16 @@ final class ChannelVolumeTests: XCTestCase {
         XCTAssertEqual(SeatSound.cleaned([SeatSound(clip: "a", volumeR: 5)])[0].volumeR, 1)
     }
 }
+
+final class ChannelOutputTests: XCTestCase {
+    func testOnlyDifferentResolvedDevicesSplit() {
+        XCTAssertFalse(Transport.splitsOutput(SeatSound(clip: "a")))
+        XCTAssertFalse(Transport.splitsOutput(SeatSound(clip: "a", deviceR: SeatSound.systemOutput)), "system on both sides is one output")
+        XCTAssertFalse(Transport.splitsOutput(SeatSound(clip: "a", device: "gone", deviceR: "alsoGone")), "devices this Mac lacks both fall back to the system output")
+    }
+    func testSystemOutputMarkerSurvivesCleaning() {
+        let c = SeatSound.cleaned([SeatSound(clip: "a", deviceR: SeatSound.systemOutput)])
+        XCTAssertEqual(c[0].deviceR, SeatSound.systemOutput)
+        XCTAssertNil(AudioDevices.resolve(SeatSound.systemOutput))
+    }
+}

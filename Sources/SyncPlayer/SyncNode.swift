@@ -61,6 +61,9 @@ final class SyncNode {
     /// stops and the main thread reading currentTime deadlocked inside MediaToolbox (Pro, 2026-11-25).
     private(set) var muted: Bool
     private var audioApplied = false
+    /// A node that only plays one channel of a sound on a second output device (Audio's L / R outputs): its picture
+    /// tracks are switched off so the movie is not decoded twice.
+    var audioOnly = false
     /// Item timebases, taken once when ready (reading item.timebase each tick is avoidable).
     private var timebases: [CMTimebase?] = []
     /// A player to pause a little after a loop handover (local host time), so the audible clip's
@@ -305,6 +308,9 @@ final class SyncNode {
         // Tracks can still be empty right after ready: try again on the next tick then.
         guard items.allSatisfy({ !$0.tracks.isEmpty }) else { return }
         audioApplied = true
+        if audioOnly {
+            for it in items { for t in it.tracks where t.assetTrack?.mediaType == .video && t.isEnabled { t.isEnabled = false } }
+        }
         if wantChannelGain { installChannelGain() }
         for it in items {
             for t in it.tracks where t.assetTrack?.mediaType == .audio && t.isEnabled == muted {
