@@ -62,7 +62,7 @@ Raspberry Pi を、SyncPlayer の Mac といっしょに同期再生する「箱
 | `loop` | マスターのとき、共通のループの長さを秒で決める（0 は自動: 全台で一番長い映像） |
 | `ownLoop` | マスターのとき、true にすると映像ごとに自分の長さでループ |
 | `audio` | 映像の音を出す（標準 false） |
-| `volume` / `audioDevice` | 音量（0.0〜1.0）と mpv の音の出力先（実機では未確認） |
+| `volume` / `volumeR` / `audioDevice` | 音量（0.0〜1.0）、右チャンネルだけの音量（省略 = 左と同じ。Mac Audio の L / R 別音量、実機では未確認）、mpv の音の出力先（実機では未確認）。左右を別々の出力先へ送ることは、この箱では未対応 |
 | `broadcast` / `to` | マスターのとき、知らせを送る先（ブロードキャストが通らない LAN では `to` に相手の番地を並べる） |
 | `log` | 1 秒ごとにずれ・速さ・往復時間を出す（`journalctl -u syncbox -f` で見る） |
 | `seam` | mpv 自身のループの継ぎ目の補正（標準 true。繰り返しリストで再生しないときだけ使う） |
@@ -256,7 +256,7 @@ The table is for a Pi 5. A Pi 4 takes a 5.1V 3A USB-C supply (official 15W) and 
 | `loop` | As master, the common loop length in seconds (0 = automatic: the longest movie of all machines) |
 | `ownLoop` | As master, true makes each movie loop at its own length |
 | `audio` | Play the movie's sound (default false) |
-| `volume` / `audioDevice` | Volume (0.0 to 1.0) and mpv audio device (not yet verified on hardware) |
+| `volume` / `volumeR` / `audioDevice` | Volume (0.0 to 1.0), the right channel's own volume (absent = same as the left; Mac Audio's L / R volumes; not verified on hardware), and the mpv audio device (not verified on hardware). Sending L and R to different outputs is not supported on this box |
 | `broadcast` / `to` | As master, where to send the messages (on a LAN where broadcast does not pass, list the other machines in `to`) |
 | `log` | Print offset, speed and round-trip time every second (see with `journalctl -u syncbox -f`) |
 | `seam` | Correction at the loop seam of mpv's own loop (default true; used only when the movie is not played as a repeated list) |

@@ -864,12 +864,25 @@ class Follower:
 
 # ---------------------------------------------------------------- mpv
 
+def channel_filter(vol_l: float, vol_r: Optional[float]) -> list:
+    """mpv args that give the left and right channels their own volume (Mac Audio L / R, #483), or [] when the
+    two are equal (then `--volume` alone does it). `--volume` carries the louder channel; the quieter one is scaled."""
+    l = max(0.0, min(1.0, vol_l))
+    r = l if vol_r is None else max(0.0, min(1.0, vol_r))
+    if abs(l - r) < 0.0005:
+        return []
+    top = max(l, r)
+    gl, gr = (l / top, r / top) if top > 0 else (1.0, 1.0)
+    return [f"--af=lavfi=[pan=stereo|c0={gl:.4f}*c0|c1={gr:.4f}*c1]"]
+
+
 class Mpv:
     """mpv driven over its JSON IPC socket."""
 
     def __init__(self, movie: str, *, mpv_args: list[str], audio: bool, loop_file: bool,
                  binary: str = "mpv", playlist: Optional[list] = None,
-                 volume: float = 1.0, audio_device: Optional[str] = None) -> None:
+                 volume: float = 1.0, audio_device: Optional[str] = None,
+                 volume_r: Optional[float] = None) -> None:
         self.dir = tempfile.mkdtemp(prefix="syncbox-")
         self.path = os.path.join(self.dir, "mpv.sock")
         # A playlist (a sequence of movies): mpv goes on to the next one by itself, having opened it
@@ -885,7 +898,9 @@ class Mpv:
         if not audio:
             args.append("--no-audio")
         else:
-            args.append(f"--volume={max(0.0, min(1.0, volume)) * 100:.0f}")
+            top = volume if volume_r is None else max(volume, volume_r)
+            args.append(f"--volume={max(0.0, min(1.0, top)) * 100:.0f}")
+            args += channel_filter(volume, volume_r)
             if audio_device:
                 args.append(f"--audio-device={audio_device}")
         if playlist:
@@ -2143,7 +2158,7 @@ def open_gapless(o: dict, movie: str, directory: str) -> Optional[tuple]:
         # (hundreds of MB for a movie of a few seconds), so the cache is kept small.
         mpv = Mpv(listing, mpv_args=["--demuxer-lavf-o-append=safe=0", "--demuxer-max-bytes=64MiB",
                                      "--demuxer-max-back-bytes=32MiB"] + o["mpvArgs"], audio=o["audio"],
-                  loop_file=True, binary=o["mpv"], volume=o["volume"], audio_device=o["audioDevice"])
+                  loop_file=True, binary=o["mpv"], volume=o["volume"], audio_device=o["audioDevice"], volume_r=o["volumeR"])
         player = GaplessPlayer(mpv, movie, listing, length, repeats, video_end=probe_video_end(movie))
         for _ in range(100):
             if player.duration() > 0:
@@ -2211,6 +2226,7 @@ def parse_args(argv=None):
                    "without a stop between them (the common loop is the sum of their lengths)")
     p.add_argument("--audio", action="store_true", help="play the movie's sound")
     p.add_argument("--volume", type=float, default=None, help="sound volume 0..1 (default 1)")
+    p.add_argument("--volume-r", type=float, default=None, help="right channel volume 0..1 (default: the same as --volume)")
     p.add_argument("--audio-device", default=None,
                    help="mpv audio device, e.g. alsa/plughw:CARD=vc4hdmi0 or bluez/... (see: mpv --audio-device=help)")
     p.add_argument("--log", action="store_true", help="print error, speed and clock once a second")
@@ -2259,6 +2275,7 @@ def merged(args, cfg: dict) -> dict:
         "audio": bool(args.audio or cfg.get("audio", False)),
         "volume": max(0.0, min(1.0, float(args.volume if args.volume is not None else cfg.get("volume", 1.0)))),
         "audioDevice": args.audio_device or cfg.get("audioDevice") or None,
+        "volumeR": (lambda v: None if v is None else max(0.0, min(1.0, float(v))))(args.volume_r if args.volume_r is not None else cfg.get("volumeR")),
         "log": bool(args.log or cfg.get("log", False)),
         "mpv": pick("mpv", args.mpv, "mpv"),
         "mpvArgs": pick("mpvArgs", args.mpv_arg, []),
@@ -2350,7 +2367,7 @@ def main(argv=None) -> int:
     else:
         mpv = Mpv(movie, mpv_args=o["mpvArgs"], audio=o["audio"],
                   loop_file=True, binary=o["mpv"], playlist=seq or None,
-                  volume=o["volume"], audio_device=o["audioDevice"])
+                  volume=o["volume"], audio_device=o["audioDevice"], volume_r=o["volumeR"])
         if seq:
             durs = [probe_duration(x) for x in seq]
             if not all(durs):
