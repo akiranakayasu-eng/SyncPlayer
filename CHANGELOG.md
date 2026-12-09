@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Footage Info shows the color format (Mac):** the Codec row now adds chroma subsampling and bit depth for H.264 / HEVC (e.g. H.264 · 4:2:0 8-bit), so a movie older Macs cannot decode (4:4:4, 10-bit) is visible before it fails (Akira 2026-12-09).
 - **Pi box follower (box):** another (older) master is taken only after the followed one was silent for more than 5 s, as on Mac and Windows (before: 1 s). / Pi の箱のフォロワー: 追従中のマスターが 5 秒を超えて黙ったときだけ別のマスターに替える（Mac・Windows と同じ。以前は 1 秒）。
 - **Pi box: right-channel volume (`volumeR`, `--volume-r`):** the box's mpv can play the right channel at its own volume (config `volumeR` or `--volume-r`; absent = same as the left), as Mac Audio's L / R volumes (#483). Separate L / R outputs are not done on the box. Not heard on a real box. 箱の mpv が右チャンネルだけ別の音量で鳴らせる（実機では未確認、左右別の出力先は未対応）。
 - **Windows: separate L / R volume and outputs (as Mac #483 #484):** in Audio, the link beside a movie's volume splits it into L and R sliders, and the speakers beside its output send L and R to two outputs (one stream per output, the left on one, the right on the other). Saved as the Mac's `volumeR` / `deviceR`. Two real output devices not yet checked. / Windows: Audio の左右別の音量と出力先（Mac #483 #484 と同じ。2 台の機器での実機確認はまだ）。
@@ -272,6 +273,7 @@ For exhibitions with many Macs.
 
 ## 未公開
 
+- **Footage の Info に色の形式を出す（Mac）:** 「形式」の行に、H.264・HEVC の色の間引き（4:2:0 / 4:2:2 / 4:4:4）とビット数を足した（例: H.264 · 4:2:0 8-bit）。古い Mac で再生できない映像を、開く前に見分けられる（Akira さん 2026-12-09）。 / Footage Info's Codec row now includes chroma subsampling and bit depth for H.264 / HEVC.
 - **映像が再生できない理由を出す（Mac）:** この Mac が復号できない映像（古い Intel Mac での H.264 4:4:4・10 ビットなど）は、Footage の行に「この Mac では再生できない形式」と出し、Info の「状態」に理由、警告のヘルプに 4:2:0 の H.264 へ変換する手順を出す（Akira さん 2026-12-09）。 / Footage names the reason a movie can't play on this Mac.
 - **サンプル映像 runway06〜10 を 4:2:0 に作り直した（全 OS）:** 4:4:4（yuv444p）の H.264 で、古い Intel Mac（MacBook Pro 2017 など）のハードウェアデコーダーでは再生できず、サンプルショーの半分が出なかった。runway01〜05 と同じ H.264 Main・yuv420p にした（長さ・絵・音は同じ）（Akira さん 2026-12-09）。 / runway06–10 re-encoded from H.264 4:4:4 to 4:2:0.
 - **「4 分割などに並べる」ボタンを外した（Mac）:** Layers 一覧の下の田の字のボタン。16:9 のプロジェクターで横が細くなったため（Akira さん 2026-12-07）。 / The Layers list's Tile button is removed.
