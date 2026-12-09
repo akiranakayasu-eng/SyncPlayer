@@ -85,6 +85,7 @@ jobs:
       - run: python3 tools/check-docs.py
       - run: sh ios/check-shared.sh
       - run: sudo apt-get install -y ffmpeg
+      - run: sh tools/check-sample-formats.sh   # samples/ movies stay 4:2:0 H.264 (older Intel Macs cannot play 4:4:4)
       - run: python3 -m unittest tools/test_make_sync_test.py tools/test_hap_ffmpeg.py
       - run: python3 -m unittest discover -s box -p 'test_*.py'   # the Pi box tests, incl. docs/design/sync-vectors.json
 
