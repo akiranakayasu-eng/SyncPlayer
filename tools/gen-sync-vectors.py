@@ -53,7 +53,6 @@ cl("only the five shortest round trips are averaged",
 cl("equal round trips: the earlier arrival wins the fifth place",
    [sample(7.0, 0.01), sample(6.0, 0.01), sample(5.0, 0.01), sample(4.0, 0.01),
     sample(3.0, 0.01), sample(2.0, 0.01), sample(1.0, 0.01)])
-cases[-1]["knownGaps"] = {"box": "G-1"}  # docs/core/gap-analysis.md; the box sorts equal round trips by offset
 # 130 samples: the first 10 have the best round trip but age out of the last 120
 many = [sample(7.0, 0.001, i * 0.5) for i in range(10)] + [sample(7.5, 0.02 + (i % 7) * 0.001, 10 + i * 0.5) for i in range(120)]
 cl("only the last 120 samples are kept", many)

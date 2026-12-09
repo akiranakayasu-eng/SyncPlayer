@@ -130,3 +130,22 @@ fn ping_carries_device_kind() {
     assert_eq!(p.os.as_deref(), Some(syncplayer_proto::follower::OS_KIND));
     assert!(Message::decode(&p.encode()).unwrap().os.is_some());
 }
+
+#[test]
+fn one_screen_and_seat_request_fields_round_trip() {
+    // docs/protocol.md "One-screen devices" and the Seat Map requests (G-5 of docs/core/gap-analysis.md).
+    let text = r#"{"k":"p","id":3,"screens":1,"scr":"s2","lk":["l1","c1"],"rq":["n1","add","A","B"],"mv":["Mac-2","B"],"future":"x"}"#;
+    let m = Message::decode(text.as_bytes()).unwrap();
+    assert_eq!(m.screens, Some(1));
+    assert_eq!(m.scr.as_deref(), Some("s2"));
+    assert_eq!(m.lk, Some(vec!["l1".to_string(), "c1".to_string()]));
+    assert_eq!(m.rq.as_ref().map(|v| v.len()), Some(4));
+    assert_eq!(m.mv, Some(vec!["Mac-2".to_string(), "B".to_string()]));
+    let back: serde_json::Value = serde_json::from_slice(&m.encode()).unwrap();
+    assert_eq!(back["screens"], 1);
+    assert!(back.get("future").is_none());
+    let b = Message::decode(br#"{"k":"b","ss":{"Pi-1":"s2"}}"#).unwrap();
+    assert_eq!(b.ss.as_ref().and_then(|x| x.get("Pi-1")).map(String::as_str), Some("s2"));
+    let none = serde_json::to_string(&Message::new("p")).unwrap();
+    for k in ["screens", "ss", "rq", "mv", "scr", "lk"] { assert!(!none.contains(k), "{k} must not be written when absent"); }
+}

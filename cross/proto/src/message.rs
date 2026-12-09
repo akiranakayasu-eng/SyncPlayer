@@ -73,6 +73,24 @@ pub struct Message {
     /// machine of that seat selects that screen too (Mac #190, 2026-12-05).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub se: Option<Vec<String>>,
+    /// Ping / presence: how many screens the machine plays; 1 = a one-screen device (Pi box, iOS) (2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screens: Option<i64>,
+    /// Beacon: the screen a one-screen machine plays (machine name -> screen id) (2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ss: Option<std::collections::BTreeMap<String, String>>,
+    /// Ping: `[nonce, op, seat name, argument]`, a follower asks the master to change the show's seats/screens (2026-12-06).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rq: Option<Vec<String>>,
+    /// Ping: `[machine name, seat name]`, a follower asks the master to move a machine to a seat (2026-12-06).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mv: Option<Vec<String>>,
+    /// Ping: the screen id a one-screen machine plays now (2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scr: Option<String>,
+    /// Ping: `[layer id, clip id]` the user picked on a one-screen device (2026-12-05).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lk: Option<Vec<String>>,
 }
 
 impl Message {
