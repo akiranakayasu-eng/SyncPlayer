@@ -93,3 +93,13 @@ jobs:
       - name: cargo test (cross/proto)
         working-directory: cross/proto
         run: cargo test --release
+
+  # The Rust core must also build for the web (docs/core/migration-order.md, stage 1).
+  proto-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add wasm32-unknown-unknown
+      - name: cargo build for WebAssembly (cross/proto)
+        working-directory: cross/proto
+        run: cargo build --release --lib --target wasm32-unknown-unknown
