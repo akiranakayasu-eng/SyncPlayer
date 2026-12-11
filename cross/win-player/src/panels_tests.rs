@@ -1054,9 +1054,9 @@ fn layers_show_no_number_column() {
     // the whole row chooses, the place where the number was too (between the eye and the name)
     u.time_passes();
     let row = in_list(&u, "alpha.mp4");
-    // past the eye and the speaker (Mac #402), which have presses of their own
-    let speaker = u.find_all(I_MUTE).into_iter().chain(u.find_all(I_SPEAKER)).find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the speaker");
-    u.click(pos2(speaker.x + 12.0, row.y));
+    // past the eye, the speaker (Mac #402) and the lock (Mac #389), which have presses of their own
+    let lock = u.find_all(I_LOCK_OPEN).into_iter().find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the lock");
+    u.click(pos2(lock.x + 12.0, row.y));
     u.time_passes();
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
