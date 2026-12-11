@@ -96,6 +96,9 @@ final class EditOverlay: NSView {
     private var pointOrigin: SIMD2<Double>?
     private var reverseSnap = false   // ⌃ held: the opposite of the switches, for this drag
 
+    /// Which composition guides are shown: a centre cross, thirds, the safe-area frames (Preview only; #383).
+    var overlayGuides: () -> (centre: Bool, thirds: Bool, safe: Bool) = { (false, false, false) }
+
     private static let snapPx = 6.0
     /// The shift (normalized) that puts one of `vals` on a target within a few pixels, and the guide
     /// to draw (an object target; grid lines are already on screen). Nil when nothing is near.
@@ -116,6 +119,7 @@ final class EditOverlay: NSView {
         }
         if snapObjects() != reverseSnap {
             for t in [0.0, 0.5, 1.0] { offer(t, guide: true) }
+            if overlayGuides().thirds { for t in OverlayGuides.thirds { offer(t, guide: true) } }
             for r in otherBoxes() {
                 let lo = Double(horizontal ? r.minX : r.minY), hi = Double(horizontal ? r.maxX : r.maxY)
                 for t in [lo, (lo + hi) / 2, hi] { offer(t, guide: true) }
@@ -735,6 +739,7 @@ final class EditOverlay: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if gridOn() { drawGrid() }
+        drawOverlayGuides()
         if showLabels() { drawLabels() }
         defer { drawGuides(); drawPickedAndMarquee() }
         guard mode != .none, let s = settings() else { return }
@@ -807,6 +812,40 @@ final class EditOverlay: NSView {
                 ring.lineWidth = 2
                 ring.stroke()
             }
+        }
+    }
+
+    /// The composition guides (#383), in the selection colour with a dark line under them so they read on any picture.
+    private func drawOverlayGuides() {
+        let g = overlayGuides()
+        guard g.centre || g.thirds || g.safe, bounds.width > 0, bounds.height > 0 else { return }
+        let w = bounds.width, h = bounds.height
+        func stroke(_ path: NSBezierPath, dash: Bool = false) {
+            NSColor.black.withAlphaComponent(0.35).setStroke(); path.lineWidth = 3; path.stroke()
+            UIColors.select.withAlphaComponent(0.9).setStroke(); path.lineWidth = 1
+            if dash { path.setLineDash([4, 3], count: 2, phase: 0) }
+            path.stroke()
+        }
+        if g.thirds {
+            let path = NSBezierPath()
+            for t in OverlayGuides.thirds {
+                path.move(to: NSPoint(x: w * CGFloat(t), y: 0)); path.line(to: NSPoint(x: w * CGFloat(t), y: h))
+                path.move(to: NSPoint(x: 0, y: h * CGFloat(t))); path.line(to: NSPoint(x: w, y: h * CGFloat(t)))
+            }
+            stroke(path)
+        }
+        if g.safe {
+            for p in [OverlayGuides.actionSafe, OverlayGuides.titleSafe] {
+                let f = OverlayGuides.safeFrame(percent: p)
+                stroke(NSBezierPath(rect: NSRect(x: f.minX * w, y: f.minY * h, width: f.width * w, height: f.height * h)), dash: true)
+            }
+        }
+        if g.centre {
+            let c = NSPoint(x: w / 2, y: h / 2), r: CGFloat = 12
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: c.x - r, y: c.y)); path.line(to: NSPoint(x: c.x + r, y: c.y))
+            path.move(to: NSPoint(x: c.x, y: c.y - r)); path.line(to: NSPoint(x: c.x, y: c.y + r))
+            stroke(path)
         }
     }
 

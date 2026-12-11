@@ -179,6 +179,10 @@ final class AppModel: ObservableObject {
             UserDefaults.standard.set(gridPercent, forKey: "previewGridPercent"); redrawOverlays()
         }
     }
+    /// Composition guides on the Preview (Akira 2026-12-07): the centre cross, rule of thirds, safe areas. Preview only; kept per Mac.
+    @Published var guideCentre = UserDefaults.standard.bool(forKey: "ui.guide.centre") { didSet { UserDefaults.standard.set(guideCentre, forKey: "ui.guide.centre"); redrawOverlays() } }
+    @Published var guideThirds = UserDefaults.standard.bool(forKey: "ui.guide.thirds") { didSet { UserDefaults.standard.set(guideThirds, forKey: "ui.guide.thirds"); redrawOverlays() } }
+    @Published var guideSafe = UserDefaults.standard.bool(forKey: "ui.guide.safe") { didSet { UserDefaults.standard.set(guideSafe, forKey: "ui.guide.safe"); redrawOverlays() } }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
     /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
@@ -1753,6 +1757,7 @@ final class AppModel: ObservableObject {
             ov.alwaysTransform = true
             ov.gridOn = { [weak self] in self?.previewGrid ?? false }
             ov.gridStep = { [weak self] in (self?.gridPercent ?? 10) / 100 }
+            ov.overlayGuides = { [weak self] in (self?.guideCentre ?? false, self?.guideThirds ?? false, self?.guideSafe ?? false) }
             ov.snapGrid = { [weak self] in self?.snapToGrid ?? false }
             ov.snapObjects = { [weak self] in self?.snapToObjects ?? false }
             ov.otherBoxes = { [weak self] in
