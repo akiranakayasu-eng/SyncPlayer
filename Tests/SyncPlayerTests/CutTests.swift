@@ -1029,3 +1029,22 @@ final class SampleFootageTests: XCTestCase {
         XCTAssertEqual(m.show.clips.count, names.count, "a second press adds nothing (the same file once)")
     }
 }
+
+/// #384 Arrow-key nudge: whole Screen pixels.
+final class NudgeTests: XCTestCase {
+    func testOnePixelAndTenPixels() {
+        let s = DisplaySettings()
+        let size = CGSize(width: 1920, height: 1080)
+        let a = AppModel.nudged(s, dxPx: 1, dyPx: 0, size: size)
+        XCTAssertEqual(a.posX - s.posX, 1.0 / 1920, accuracy: 1e-12)
+        XCTAssertEqual(a.posY, s.posY, accuracy: 1e-12)
+        let b = AppModel.nudged(s, dxPx: 0, dyPx: 10, size: size)
+        XCTAssertEqual(b.posY - s.posY, 10.0 / 1080, accuracy: 1e-12)
+        let back = AppModel.nudged(a, dxPx: -1, dyPx: 0, size: size)
+        XCTAssertEqual(back.posX, s.posX, accuracy: 1e-12)
+    }
+    func testNoSizeChangesNothing() {
+        let s = DisplaySettings()
+        XCTAssertEqual(AppModel.nudged(s, dxPx: 5, dyPx: 5, size: .zero), s)
+    }
+}
