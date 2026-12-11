@@ -107,6 +107,11 @@ pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
         cmd(l(p, "ロック(&K)", "Loc&k"), "Ctrl+L", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Lock { all: false }))),
         cmd(l(p, "すべてのロックを外す", "Unlock All"), "Ctrl+Alt+L", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Lock { all: true }))),
         Item::Sep,
+        cmd(l(p, "最前面へ", "Bring to Front"), "Ctrl+Shift+]", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Order { front: true, edge: true }))),
+        cmd(l(p, "前面へ", "Bring Forward"), "Ctrl+]", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Order { front: true, edge: false }))),
+        cmd(l(p, "背面へ", "Send Backward"), "Ctrl+[", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Order { front: false, edge: false }))),
+        cmd(l(p, "最背面へ", "Send to Back"), "Ctrl+Shift+[", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Order { front: false, edge: true }))),
+        Item::Sep,
         cmd(l(p, "すべて選択(&A)", "Select &All"), "Ctrl+A", true, Cmd::Act(Action::SelectAll)),
         cmd(l(p, "選択を解除(&N)", "Select &None"), "Esc", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Clear))),
     ];

@@ -3423,3 +3423,32 @@ fn a_locked_layer_is_not_deleted_and_its_row_lock_unlocks_it() {
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::Lock { layers: vec!["l1".into()], locked: false }]);
 }
+
+/// Mac #394: Alt-click on an eye shows only that layer; again, what was shown comes back. Mac #385: Ctrl+] / Ctrl+Shift+[.
+#[test]
+fn alt_on_an_eye_shows_one_layer_and_the_order_keys_move_the_picked() {
+    let mut u = Ui2::new();
+    // the eye of the second row (alpha, id l2)
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x < 250.0).nth(1).unwrap();
+    u.modifiers = Modifiers::ALT;
+    u.click(eye);
+    u.modifiers = Modifiers::NONE;
+    assert_eq!(edits(&u.take()), vec![Change::Visibility { layers: vec![("l1".into(), false), ("l3".into(), false)] }]);
+    for l in u.view.outputs[0].layers.iter_mut() { l.visible = l.id == "l2"; }
+    u.time_passes();
+    u.modifiers = Modifiers::ALT;
+    u.click(eye);
+    u.modifiers = Modifiers::NONE;
+    let back = edits(&u.take());
+    assert!(matches!(back.as_slice(), [Change::Visibility { layers }] if layers.len() == 2 && layers.iter().all(|x| x.1)), "{back:?}");
+    // the order keys take the chosen layer
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.edit.list_cmds.push(ListCmd::Order { front: true, edge: false });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::StepLayers { layers: vec!["l1".into()], by: 1 }]);
+    u.edit.list_cmds.push(ListCmd::Order { front: false, edge: true });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::SendLayers { layers: vec!["l1".into()], front: false }]);
+}

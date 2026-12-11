@@ -470,6 +470,7 @@ impl App {
             Action::ChoosePoint(k) => self.choose_point(k),
             Action::MeshOp(op) => self.mesh_op(op),
             Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
+            Action::CopyForDrag => self.copy_for_drag(),
             Action::DragLayer(x, y, shift, ctrl) => self.drag_layer((x, y), shift, ctrl),
             Action::PressFrame(k, grab, x, y, tol) => self.press_frame(k, grab, (x, y), tol),
             Action::Spread(ids, kind) => self.spread(ids, kind),

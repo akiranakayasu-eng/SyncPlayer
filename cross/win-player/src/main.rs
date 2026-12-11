@@ -1436,6 +1436,11 @@ impl App {
                 "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
                 // Ctrl+L locks the picked layers, Ctrl+Alt+L unlocks all (Mac ⌘L / ⌥⌘L, #389)
                 "l" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Lock { all: self.alt }); },
+                // Ctrl+] / Ctrl+[ one step to the front / back, Ctrl+Shift+] / [ to the very front / back (Mac ⌘] ⌘[, #385)
+                k @ ("]" | "}" | "[" | "{") => {
+                    let front = k == "]" || k == "}";
+                    if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Order { front, edge: self.shift }); }
+                }
                 // Ctrl+Y redoes; Ctrl+Shift+Y (below) hides the status bar, as before
                 "y" if !self.shift => self.undo(true),
                 "m" if !repeat && self.shift => self.want_seat_map = true,
@@ -1564,6 +1569,15 @@ impl App {
                 // Delete and Backspace take the row pressed last, only typed in this window.
                 if matches!(event.logical_key, Key::Named(NamedKey::Delete) | Key::Named(NamedKey::Backspace)) && !self.ctrl {
                     if !event.repeat { if let Some(c) = &mut self.control { c.delete_row(); } }
+                    return;
+                }
+                // After a click in the preview, the arrows move the picked layers by 1 pixel of the Screen (Shift: 10; Mac #384).
+                let arrow = match &event.logical_key {
+                    Key::Named(NamedKey::ArrowLeft) => (-1.0, 0.0), Key::Named(NamedKey::ArrowRight) => (1.0, 0.0),
+                    Key::Named(NamedKey::ArrowUp) => (0.0, 1.0), Key::Named(NamedKey::ArrowDown) => (0.0, -1.0), _ => (0.0, 0.0),
+                };
+                if arrow != (0.0, 0.0) && !self.ctrl && self.edit_mode == handles::Mode::None && self.control.as_ref().is_some_and(|c| c.preview_keys()) {
+                    self.nudge_layers(arrow.0, arrow.1);
                     return;
                 }
                 // After a layer or footage row was pressed, ↑ ↓ move through that list (Shift: the picked range grows).

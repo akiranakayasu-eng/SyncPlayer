@@ -295,6 +295,13 @@ pub enum Change {
     /// Loop together, its length (0 = the longest clip) and the clip it follows.
     Loop { together: bool, length: f64, clip: Option<String> },
     Visible { layer: String, on: bool },
+    /// Ctrl+] / Ctrl+[ (Mac #385): each of `layers` one step to the front (`by` 1) or the back (-1), keeping their
+    /// order; one at an edge stays, and a picked block stays together there. Folders as the arrows (MoveLayer).
+    StepLayers { layers: Vec<String>, by: i32 },
+    /// Ctrl+Shift+] / Ctrl+Shift+[ (Mac #385): `layers` to the very front / back of their Screen, out of any folder, their order kept.
+    SendLayers { layers: Vec<String>, front: bool },
+    /// Alt-click on an eye (Mac #394, After Effects' Solo): each layer's visibility at once, as one step.
+    Visibility { layers: Vec<(String, bool)> },
     /// Lock / unlock layers in the Preview (Mac #389): `locked` is written only when true.
     Lock { layers: Vec<String>, locked: bool },
     Number { layer: String, field: Field, value: f64 },
@@ -503,6 +510,52 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             }
         }
         Change::Visible { layer, on } => layer_mut(doc, layer).ok_or_else(gone)?["visible"] = json!(on),
+        Change::StepLayers { layers, by } => {
+            let by = by.signum();
+            // the picked layers of the first one's Screen, in the file's order (back first)
+            let mine = |doc: &mut Value| -> Option<Vec<String>> {
+                for s in list_mut(doc, "seats") {
+                    for o in list_mut(s, "outputs") {
+                        let a = list_mut(o, "layers");
+                        if a.iter().any(|l| layers.first().is_some_and(|f| text(l, "id") == f)) {
+                            return Some(a.iter().map(|l| text(l, "id").to_string()).collect());
+                        }
+                    }
+                }
+                None
+            };
+            let all = mine(doc).ok_or_else(gone)?;
+            let picked: Vec<String> = all.iter().filter(|id| layers.contains(id)).cloned().collect();
+            if by == 0 { return Ok(()); }
+            let walk: Vec<String> = if by > 0 { picked.iter().rev().cloned().collect() } else { picked.clone() };
+            for id in walk {
+                let now = mine(doc).unwrap_or_default();
+                let Some(k) = now.iter().position(|x| *x == id) else { continue };
+                let j = k as i64 + by as i64;
+                // blocked by another picked layer: the block stays together
+                if j >= 0 && (j as usize) < now.len() && picked.contains(&now[j as usize]) { continue; }
+                // at an edge (or a folder's edge) it stays
+                let _ = apply(doc, &Change::MoveLayer { layer: id, by });
+            }
+        }
+        Change::SendLayers { layers, front } => {
+            let mut found = false;
+            'all: for s in list_mut(doc, "seats") {
+                for o in list_mut(s, "outputs") {
+                    let a = list_mut(o, "layers");
+                    if !a.iter().any(|l| layers.iter().any(|x| x == text(l, "id"))) { continue; }
+                    let (mut moving, rest): (Vec<Value>, Vec<Value>) = a.drain(..).partition(|l| layers.iter().any(|x| x == text(l, "id")));
+                    for m in &mut moving { if let Some(m) = m.as_object_mut() { m.remove("folder"); } }
+                    *a = if *front { rest.into_iter().chain(moving).collect() } else { moving.into_iter().chain(rest).collect() };
+                    found = true;
+                    break 'all;
+                }
+            }
+            if !found { return Err(gone()); }
+        }
+        Change::Visibility { layers } => {
+            for (layer, on) in layers { layer_mut(doc, layer).ok_or_else(gone)?["visible"] = json!(on); }
+        }
         Change::Lock { layers, locked } => {
             for layer in layers {
                 let o = layer_mut(doc, layer).ok_or_else(gone)?.as_object_mut().ok_or_else(gone)?;
@@ -1344,6 +1397,24 @@ mod tests {
         assert!(fit(&d).iter().step_by(2).all(|u| *u <= 0.5 + 1e-9) && fit(&d)[6] > 0.49);
         apply(&mut d, &Change::RemoveCut { layer: "l1".into(), cut: "k".into() }).unwrap();
         assert!(fit(&d).is_empty());
+    }
+    #[test]
+    fn the_order_keys_step_and_send_the_picked_layers() {
+        // Mac #385: one step keeps the picked ones in order and together; to the front / back takes them out of folders.
+        let ids = |d: &Value| d["seats"][0]["outputs"][0]["layers"].as_array().unwrap().iter().map(|l| text(l, "id").to_string()).collect::<Vec<_>>();
+        let mut d = json!({ "clips": [ { "id": "c", "path": "a.mp4" } ], "seats": [ { "name": "A", "outputs": [ { "id": "o", "name": "S",
+            "layers": [ { "id": "a", "clipID": "c" }, { "id": "b", "clipID": "c" }, { "id": "c", "clipID": "c" }, { "id": "d", "clipID": "c", "folder": "f" } ] } ] } ] });
+        apply(&mut d, &Change::StepLayers { layers: vec!["a".into(), "b".into()], by: 1 }).unwrap();
+        assert_eq!(ids(&d), ["c", "a", "b", "d"]);
+        apply(&mut d, &Change::StepLayers { layers: vec!["c".into(), "a".into()], by: -1 }).unwrap();
+        assert_eq!(ids(&d), ["c", "a", "b", "d"], "at the back edge the block stays");
+        apply(&mut d, &Change::SendLayers { layers: vec!["d".into(), "c".into()], front: false }).unwrap();
+        assert_eq!(ids(&d), ["c", "d", "a", "b"]);
+        assert!(d["seats"][0]["outputs"][0]["layers"][1].get("folder").is_none(), "out of its folder");
+        apply(&mut d, &Change::SendLayers { layers: vec!["c".into()], front: true }).unwrap();
+        assert_eq!(ids(&d), ["d", "a", "b", "c"]);
+        apply(&mut d, &Change::Visibility { layers: vec![("a".into(), false), ("b".into(), false)] }).unwrap();
+        assert!(d["seats"][0]["outputs"][0]["layers"][1]["visible"] == json!(false) && d["seats"][0]["outputs"][0]["layers"][0].get("visible").is_none());
     }
     #[test]
     fn a_lock_is_written_only_while_on_and_a_reset_drops_the_pivot() {

@@ -263,6 +263,9 @@ pub enum Action {
     /// The preview, editing: a left drag begins on the picture at (x, y) (fractions, y up); the
     /// third number is 40 pixels as a fraction of the picture's height; true = scale (⇧ or ⌥ on a point).
     PressLayer(f64, f64, f64, bool),
+    /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): the layer is copied (in front, chosen) and
+    /// the copy moves; the original stays.
+    CopyForDrag,
     /// The pointer is at (x, y) while that drag goes on; shift held.
     /// The pointer while a layer drag goes on: where, Shift (one axis), Ctrl (the snapping the other way; Mac #379).
     DragLayer(f64, f64, bool, bool),
@@ -474,6 +477,11 @@ impl ClipPlay {
 
 #[derive(Default)]
 pub struct Edit {
+    /// After a click in the preview (not while points are edited) the arrows nudge the picked layers (Mac #384);
+    /// a press anywhere else ends it.
+    pub preview_keys: bool,
+    /// Alt-click on an eye (Mac #394): the Screen, the layer shown alone, and what was visible before.
+    pub solo: Option<(String, String, Vec<(String, bool)>)>,
     /// The Footage preview's player (Mac #380).
     pub clip_play: ClipPlay,
     /// A rectangle being dragged from empty space in the preview (Mac #379).
@@ -598,7 +606,9 @@ enum List { Layers, Footage, Folder, CutPoints, PreviewCut }
 pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename,
     /// Ctrl+L: lock the picked layers (unlock them when every one is locked); `all` (Ctrl+Alt+L): unlock every
     /// layer of the Screen (Mac #389). Whichever list was pressed last.
-    Lock { all: bool } }
+    Lock { all: bool },
+    /// Ctrl+] / Ctrl+[ one step to the front / back, with Shift to the very front / back (Mac #385), the picked layers.
+    Order { front: bool, edge: bool } }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
@@ -898,6 +908,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
+            // a click here: the arrows nudge the picked layers (Mac #384); a press anywhere else ends that
+            if ui.input(|i| i.pointer.any_pressed()) { e.preview_keys = r.hovered() && !v.hand && v.editing.as_ref().map_or(true, |d| d.always); }
             // several picked: their group's frame instead of the one layer's (Mac #435)
             if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
@@ -948,6 +960,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                                 if hit.is_none() { e.marquee = Some(Marquee { from: o, add, base: if add { picked_now(e) } else { vec![] }, hits: vec![] }); }
                             } else {
                                 out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
+                                if ui.input(|i| i.modifiers.alt) && hit.is_some() { out.push(Action::CopyForDrag); }
                                 if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                                 e.gesturing = true;
                             }
@@ -2943,6 +2956,12 @@ fn list_cmd(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cmd: ListC
             if let Some(next) = next { (e.clip, e.clip_picks) = (next.focus.clone(), next); }
         }
         ListCmd::Duplicate if layers => { let ids = picked_layers(v, e); if !ids.is_empty() { duplicate_layers(e, out, ids); } }
+        ListCmd::Order { front, edge } => {
+            let ids = picked_layers(v, e);
+            if !ids.is_empty() {
+                out.push(Action::Edit(if edge { Change::SendLayers { layers: ids, front } } else { Change::StepLayers { layers: ids, by: if front { 1 } else { -1 } } }));
+            }
+        }
         ListCmd::Lock { all } => if let Some(o) = v.shown() {
             let (ids, locked) = if all {
                 (o.layers.iter().filter(|l| l.locked).map(|l| l.id.clone()).collect::<Vec<_>>(), false)
@@ -3262,7 +3281,18 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
-                    if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
+                    if r.clicked() && on_eye && ui.input(|i| i.modifiers.alt) {
+                        // Alt: only this layer is shown; Alt-click on it again brings back what was shown (Mac #394)
+                        if let Some(change) = solo_change(o, e, &layer.id) {
+                            if v.playing {
+                                crate::settings::ask(p, e, out, crate::settings::Question { kind: None,
+                                    title: l(p, "このレイヤーだけを見せますか？", "Show only this layer?").into(),
+                                    detail: l(p, "再生中です。ほかのレイヤーは Screen から消えます（もう一度 Alt で目を押すと元に戻ります）。", "It is playing. The other layers disappear from the Screens (Alt-click the eye again to bring them back).").into(),
+                                    ok: l(p, "見せる", "Show Only This").into(), then: Action::Edit(change), never_again: false, cancel_first: false });
+                            } else { out.push(Action::Edit(change)); }
+                        }
+                    }
+                    else if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
                     else if r.clicked() && on_speaker { out.push(Action::Sound { clip: layer.clip_id.clone(), on: Some(!sound_on), volume: None, device: None }); }
                     else if r.clicked() && on_lock { out.push(Action::Edit(Change::Lock { layers: vec![layer.id.clone()], locked: !layer.locked })); }
                     else if r.clicked() {
@@ -3554,6 +3584,24 @@ fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         ui.add_space(gap);
     }
     ground
+}
+
+/// Alt-click on `id`'s eye (Mac #394): only it is shown (what was shown is remembered), or, while it is shown alone
+/// after such a click, what was shown before comes back (layers added since stay as they are).
+fn solo_change(o: &OutputView, e: &mut Edit, id: &str) -> Option<Change> {
+    let alone = o.layers.iter().all(|l| l.visible == (l.id == id));
+    let back = match &e.solo { Some((s, l, before)) if *s == o.id && l == id && alone => Some(before.clone()), _ => None };
+    let set: Vec<(String, bool)> = match back {
+        Some(before) => {
+            e.solo = None;
+            before.into_iter().filter(|(l, on)| o.layers.iter().any(|x| &x.id == l && x.visible != *on)).collect()
+        }
+        None => {
+            if !alone { e.solo = Some((o.id.clone(), id.to_string(), o.layers.iter().map(|l| (l.id.clone(), l.visible)).collect())); }
+            o.layers.iter().filter(|l| l.visible != (l.id == id)).map(|l| (l.id.clone(), l.id == id)).collect()
+        }
+    };
+    (!set.is_empty()).then_some(Change::Visibility { layers: set })
 }
 
 fn picked_layers(v: &View, e: &Edit) -> Vec<String> {

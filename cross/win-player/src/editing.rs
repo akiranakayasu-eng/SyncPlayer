@@ -423,6 +423,22 @@ impl App {
         self.move_point(self.handle, (dx * px / size.width.max(1.0), dy * px / size.height.max(1.0)));
     }
 
+    /// Arrows after a click in the preview (Mac #384): the picked layers (else the chosen one) move by whole pixels of
+    /// the Screen's display (Shift: 10); keys in quick succession are one undo step. Locked layers stay (Mac #389).
+    pub fn nudge_layers(&mut self, dx: f64, dy: f64) {
+        let Some(c) = &self.control else { return };
+        let ids = c.nudge_targets();
+        let size = self.screen_window().and_then(|w| w.current_monitor()).map(|m| m.size()).filter(|s| s.width > 0 && s.height > 0)
+            .map(|s| (s.width as f64, s.height as f64)).unwrap_or((1920.0, 1080.0));
+        let px = if self.shift { 10.0 } else { 1.0 };
+        let Some(screen) = self.chosen_screen() else { return };
+        let layers: Vec<(String, f64, f64, f64, f64)> = screen.looks.iter().filter(|x| ids.contains(&x.0) && !self.is_locked(&x.0))
+            .map(|(id, _, look, _)| (id.clone(), look.pos_x + dx * px / size.0, look.pos_y + dy * px / size.1, look.scale, look.rotation)).collect();
+        if layers.is_empty() { return; }
+        // one name for every nudge: quick keys merge into one undo step
+        self.change(Change::Group { drag: u64::MAX, layers });
+    }
+
     pub fn next_point(&mut self, step: i64) {
         let Some(d) = self.preview_drawing() else { return };
         let n = d.points.len() as i64;
@@ -494,6 +510,18 @@ impl App {
             }
             None => self.pick_layer(at),
         }
+    }
+
+    /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): a copy of the layer (just in front, chosen)
+    /// is the one that moves; the original stays where it was. Not for a locked layer (Mac #389).
+    pub fn copy_for_drag(&mut self) {
+        if !matches!(self.gesture, Some(Gesture::Move { .. })) { return; }
+        let Some((id, _, _)) = self.chosen_layer() else { return };
+        if self.is_locked(&id) { return; }
+        let copy = crate::edit::new_id();
+        self.change(Change::DuplicateLayer { layer: id, id: copy.clone() });
+        if let Some(c) = &mut self.control { c.choose_layer(copy); }
+        self.dirty = true;
     }
 
     /// A move of the chosen layer from `at` (its position now is where the snapping measures from).
