@@ -233,7 +233,7 @@ img{max-width:100%;border-radius:6px;background:#000;display:block}
 table{width:100%;border-collapse:collapse}th{font-size:12px;font-weight:400;color:var(--sub);text-align:left}
 td,th{padding:4px 8px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 </style></head><body><main>
-<div class="card"><h1 id="name">SyncBox</h1><p style="margin:8px 0 0"><span id="state">読み込み中</span></p></div>
+<div class="card"><h1 id="name">SyncBox</h1><p id="ver" style="margin:4px 0 0;font-size:12px;color:#888"></p><p style="margin:8px 0 0"><span id="state">読み込み中</span></p></div>
 <div class="card"><h2>同期</h2><div class="grid" id="sync"></div></div>
 <div class="card"><h2>ずれ（ならした値、ms）の直近 3 分</h2><canvas id="graph" width="1600" height="300"></canvas>
 <p class="note">緑の帯は ±4 ms（SyncBox が速さで直し始める幅）。数字は SyncBox が測った値で、画面に出た時刻そのものではありません。</p></div>
@@ -301,7 +301,7 @@ async function update(){
     const r = await fetch('status.json', {signal: AbortSignal.timeout(4000)});
     if (!r.ok) throw new Error(r.status);
     const s = await r.json();
-    $('name').textContent = 'SyncBox ' + s.name; document.title = s.name + ' の状態';
+    $('name').textContent = 'SyncBox ' + s.name; $('ver').textContent = s.version ? 'v' + s.version : ''; document.title = s.name + ' の状態';
     const [cls, label] = state(s); $('state').className = cls; $('state').textContent = label;
     const follower = s.role === 'follower';
     fill($('sync'), [

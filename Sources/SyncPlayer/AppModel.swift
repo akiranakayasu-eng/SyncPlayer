@@ -350,6 +350,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "⌘C  ⌘V", what: L("Layers で選んだレイヤーを複製（元の手前に重ねる）", "In Layers: copy the picked layers (stacked in front of the originals)")),
+            KeyItem(key: "⌘]  ⌘[", what: L("選んだレイヤーを 1 つ手前へ／奥へ（⇧ で最前面／最背面）", "Bring the picked layers forward / backward (⇧ for front / back)")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
             KeyItem(key: "D", what: L("次のディスプレイへ", "Next display")),
@@ -1708,6 +1709,8 @@ final class AppModel: ObservableObject {
         add("複製", "Duplicate") { self.duplicateLayer() }
         add("手前へ", "Bring Forward") { self.moveLayer(1) }
         add("奥へ", "Send Backward") { self.moveLayer(-1) }
+        add("最前面へ", "Bring to Front") { self.orderLayers(toFront: true) }
+        add("最背面へ", "Send to Back") { self.orderLayers(toFront: false) }
         menu.addItem(.separator())
         add("レイヤーを消す…（Footage の映像は残る）", "Delete Layer… (the Footage clip stays)") { self.layerPicks = []; self.removeLayer() }
     }
@@ -2291,6 +2294,19 @@ final class AppModel: ObservableObject {
             return
         }
         if cfg != editOutputs[i.o] { editOutputs[i.o] = cfg }
+    }
+
+    /// The layers the order keys act on: the picked ones, else the selected one.
+    var orderTargets: Set<String> { layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks }
+
+    /// ⌘] / ⌘[ (one step) and ⇧⌘] / ⇧⌘[ (front / back) on the picked layers.
+    func orderLayers(step d: Int? = nil, toFront: Bool? = nil) {
+        guard let o = editOutputIndex else { return }
+        let ids = orderTargets
+        guard !ids.isEmpty else { return }
+        var cfg = editOutputs[o]
+        if let d { cfg.stepLayers(ids, by: d) } else if let toFront { cfg.sendLayers(ids, toFront: toFront) }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
     }
 
     /// Drag in the layer list. The list shows the layers front first (reversed), so the offsets
