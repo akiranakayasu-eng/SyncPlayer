@@ -60,6 +60,12 @@ pub struct ClipView { pub folder: Option<String>, pub id: String, pub name: Stri
     pub cut_uses: Vec<usize> }
 
 pub struct View {
+    /// The crop frame of the chosen layer (C; Mac #391): on, and its eight handles (fractions of the Screen, y up:
+    /// BL, BR, TR, TL, bottom, right, top, left).
+    pub crop_on: bool,
+    pub crop_frame: Option<[(f32, f32); 8]>,
+    /// Where the chosen layer turns and scales about (Mac #392), on the Screen; dragged to move it.
+    pub pivot: Option<(f32, f32)>,
     pub seats: Vec<String>,
     pub seat_index: usize,
     pub headline: String,
@@ -266,6 +272,14 @@ pub enum Action {
     /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): the layer is copied (in front, chosen) and
     /// the copy moves; the original stays.
     CopyForDrag,
+    /// The crop frame's handle pressed / dragged to (x, y; Shift keeps the shape, Alt from the middle) (Mac #391).
+    CropPress(usize),
+    CropDrag(f64, f64, bool, bool),
+    /// The pivot dragged to (x, y), or put back in the middle (Mac #392).
+    PivotDrag(f64, f64),
+    PivotReset,
+    /// The crop frame on the preview on / off (C).
+    ToggleCrop,
     /// Fit / Fill / Centre of the chosen layer (Mac #386).
     PlaceLayer(crate::warp::PlaceAction),
     /// Flip the chosen layer left-right (true) or top-bottom (Mac #387).
@@ -496,6 +510,9 @@ pub struct Edit {
     pub preview_keys: bool,
     /// A guide line held (vertical?, index), and one whose value is being typed (vertical?, index, the text) (Mac #382).
     pub guide_drag: Option<(bool, usize)>,
+    /// The crop handle held (Mac #391), and the pivot held (Mac #392).
+    pub crop_held: Option<usize>,
+    pub pivot_held: bool,
     pub guide_typing: Option<(bool, usize, String)>,
     /// Alt-click on an eye (Mac #394): the Screen, the layer shown alone, and what was visible before.
     pub solo: Option<(String, String, Vec<(String, bool)>)>,
@@ -741,6 +758,8 @@ const I_FIT: &str = "\u{e09e}";
 const I_GUIDES: &str = "\u{e746}";
 /// The preview bar's rulers (Mac #382): ruler.
 const I_RULER: &str = "\u{e6b8}";
+/// Properties' crop frame switch (Mac #391): crop.
+const I_CROP: &str = "\u{e1d4}";
 const I_FILL: &str = "\u{e0a6}";
 const I_CENTRE: &str = "\u{e1d6}";
 const I_FLIP_H: &str = "\u{ed6a}";
@@ -942,12 +961,14 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
+            // the crop frame (C) or the pivot of the chosen layer (Mac #391 #392)
+            let crop_took = !cut_took && !v.hand && crop_and_pivot(ui, v, e, at, &r, out);
             // the rulers and their guide lines (Ctrl+R; Mac #382) take presses on them first
-            let guide_took = !cut_took && rulers_and_guides(ui, v, p, t, e, at, rect, &r, (v.screen_px as f64, (v.screen_px * h / w) as f64));
+            let guide_took = !cut_took && rulers_and_guides(ui, v, p, t, e, at, rect, &r, (v.screen_px as f64, (v.screen_px * h / w) as f64), crop_took) || crop_took;
             // a click here: the arrows nudge the picked layers (Mac #384); a press anywhere else ends that
             if ui.input(|i| i.pointer.any_pressed()) { e.preview_keys = r.hovered() && !v.hand && v.editing.as_ref().map_or(true, |d| d.always); }
             // several picked: their group's frame instead of the one layer's (Mac #435)
-            if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
+            if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !crop_took && !(v.crop_on && v.crop_frame.is_some()) && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
             else if !v.hand {
                 // Mac #152: a right click chooses the layer under the pointer and opens its menu; on one of
@@ -1544,6 +1565,58 @@ fn composition_guides(painter: &egui::Painter, at: egui::Rect, room: egui::Rect,
     }
 }
 
+/// The crop frame (C; Mac #391): white, eight square handles, a drag on one sets the crop (Shift keeps the shape, Alt from
+/// the middle); the transform frame is not shown meanwhile. Else the pivot of the chosen layer (Mac #392): a small cross in
+/// a ring, dragged to move it (the picture stays), double-clicked to put it back in the middle. True while one is held.
+fn crop_and_pivot(ui: &mut Ui, v: &View, e: &mut Edit, at: egui::Rect, r: &egui::Response, out: &mut Vec<Action>) -> bool {
+    let on = |q: (f32, f32)| egui::pos2(at.left() + q.0 * at.width(), at.bottom() - q.1 * at.height());
+    let painter = ui.painter().with_clip_rect(r.rect);
+    let (origin, down, mods) = ui.input(|i| (i.pointer.press_origin(), i.pointer.primary_down(), i.modifiers));
+    if !down { (e.crop_held, e.pivot_held) = (None, false); }
+    let pos = r.interact_pointer_pos();
+    if v.crop_on {
+        let Some(f) = v.crop_frame else { return false };
+        let pts = f.map(on);
+        for k in 0..4 {
+            let (a, b) = (pts[k], pts[(k + 1) % 4]);
+            painter.line_segment([a, b], egui::Stroke::new(3.0, Color32::from_black_alpha(120)));
+            painter.line_segment([a, b], egui::Stroke::new(1.0, Color32::WHITE));
+        }
+        for q in pts {
+            let sq = egui::Rect::from_center_size(q, egui::vec2(7.0, 7.0));
+            painter.rect_filled(sq, 0.0, Color32::WHITE);
+            painter.rect_stroke(sq, 0.0, egui::Stroke::new(1.0, Color32::BLACK), egui::StrokeKind::Outside);
+        }
+        let near = |q: egui::Pos2| pts.iter().enumerate().map(|(k, p)| (k, p.distance(q))).filter(|x| x.1 < 8.0).min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0);
+        if r.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(k) = origin.and_then(near) { e.crop_held = Some(k); out.push(Action::CropPress(k)); }
+        }
+        if e.crop_held.is_some() && r.dragged() {
+            if let Some(q) = pos { let f = crate::zoom::fraction(at, q); out.push(Action::CropDrag(f.0, f.1, mods.shift, mods.alt)); }
+        }
+        if let Some(q) = r.hover_pos() { if near(q).is_some() { ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair); } }
+        return e.crop_held.is_some() || origin.and_then(near).is_some();
+    }
+    let frame = v.editing.as_ref().is_some_and(|d| d.always) && !e.many_layers();
+    let Some(pv) = v.pivot.filter(|_| frame) else { return false };
+    let c = on(pv);
+    painter.circle_stroke(c, 4.5, egui::Stroke::new(3.0, Color32::from_black_alpha(120)));
+    painter.circle_stroke(c, 4.5, egui::Stroke::new(1.0, Color32::WHITE));
+    for (a, b) in [(egui::vec2(-8.0, 0.0), egui::vec2(8.0, 0.0)), (egui::vec2(0.0, -8.0), egui::vec2(0.0, 8.0))] {
+        painter.line_segment([c + a, c + b], egui::Stroke::new(1.0, Color32::WHITE));
+    }
+    let close = |q: egui::Pos2| q.distance(c) < 7.0;
+    if r.double_clicked() && pos.is_some_and(close) { out.push(Action::PivotReset); return true; }
+    if r.drag_started_by(egui::PointerButton::Primary) && origin.is_some_and(close) { e.pivot_held = true; }
+    if e.pivot_held {
+        if r.dragged() { if let Some(q) = pos { let f = crate::zoom::fraction(at, q); out.push(Action::PivotDrag(f.0, f.1)); } }
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Move);
+        return true;
+    }
+    if r.hover_pos().is_some_and(close) { ui.ctx().set_cursor_icon(egui::CursorIcon::Move); }
+    false
+}
+
 /// The rulers' width along the top and left of the seen picture (Mac #382).
 const RULER: f32 = 16.0;
 
@@ -1551,7 +1624,7 @@ const RULER: f32 = 16.0;
 /// % or px; Mac #393), and the guide lines of this Screen (Mac #382): a drag from the left ruler pulls a vertical guide,
 /// from the top ruler a horizontal one; a guide is dragged to move it, back onto its ruler (or off the picture) to remove
 /// it; a double click types its value. True while a guide takes the pointer (the layers are not pressed then).
-fn rulers_and_guides(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, at: egui::Rect, room: egui::Rect, r: &egui::Response, px: (f64, f64)) -> bool {
+fn rulers_and_guides(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, at: egui::Rect, room: egui::Rect, r: &egui::Response, px: (f64, f64), busy: bool) -> bool {
     use crate::guides;
     let Some(o) = v.shown() else { return false };
     if !p.rulers || at.width() < 1.0 || at.height() < 1.0 { (e.guide_drag, e.guide_typing) = (None, None); return false; }
@@ -1567,7 +1640,7 @@ fn rulers_and_guides(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Ed
     let aspect = (at.width() / at.height()) as f64;
     let mut took = false;
     // a drag begun on a ruler pulls a new line; begun on a line moves it
-    if r.drag_started_by(egui::PointerButton::Primary) && !v.hand {
+    if r.drag_started_by(egui::PointerButton::Primary) && !v.hand && !busy {
         if let Some(from) = ui.input(|i| i.pointer.press_origin()) {
             if left.contains(from) { e.guide_drag = Some((true, g.add(true, fx(from.x)))); }
             else if top.contains(from) { e.guide_drag = Some((false, g.add(false, fy(from.y)))); }
@@ -1575,7 +1648,7 @@ fn rulers_and_guides(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Ed
         }
     }
     // a double click on a line: type its value
-    if r.double_clicked() && !v.hand {
+    if r.double_clicked() && !v.hand && !busy {
         if let Some((vert, k)) = r.interact_pointer_pos().and_then(|q| g.hit(fx(q.x), fy(q.y), tol, aspect)) {
             let now = if vert { g.v[k] } else { g.h[k] };
             e.guide_typing = Some((vert, k, guides::text(guides::value(now, p.unit, !vert, px), p.unit)));
@@ -4883,6 +4956,8 @@ fn layer_properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, o
             });
         });
         section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
+            // the crop frame on the preview (C; Mac #391)
+            if ui.add(egui::Button::selectable(v.crop_on, format!("{}  {}", icon(I_CROP, 13.0).text(), l(p, "プレビューに切り抜き枠（C）", "Crop frame on the preview (C)")))).clicked() { out.push(Action::ToggleCrop); }
             let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
             for (k, (field, name)) in sides.into_iter().enumerate() {
                 number(ui, t, p, out, &layer.id, field, name, layer.crop[k] * 100.0, 0.0..=50.0, 0.0, 0.2, 1, " %", 100.0);
