@@ -69,4 +69,25 @@ extension OutputConfig {
         rest.insert(contentsOf: block, at: at)
         layers = Array(rest.reversed())
     }
+
+    /// ⌘] / ⌘[ : each of `ids` one step toward the front (d = +1) or the back (d = -1), the picked layers keeping
+    /// their order. A layer at an edge stays, and the picked block stays together at the edge.
+    mutating func stepLayers(_ ids: Set<String>, by d: Int) {
+        let order = layers.map(\.id).filter { ids.contains($0) }
+        for id in (d > 0 ? order.reversed() : order) {
+            guard let i = layers.firstIndex(where: { $0.id == id }) else { continue }
+            let j = i + d
+            if layers.indices.contains(j), ids.contains(layers[j].id) { continue }   // blocked by another picked layer
+            stepLayer(at: i, by: d)
+        }
+    }
+
+    /// ⇧⌘] / ⇧⌘[ : `ids` to the very front (toFront) or the very back, out of any folder, keeping their order.
+    mutating func sendLayers(_ ids: Set<String>, toFront: Bool) {
+        let moving = layers.filter { ids.contains($0.id) }
+        guard !moving.isEmpty else { return }
+        let rest = layers.filter { !ids.contains($0.id) }
+        layers = toFront ? rest + moving : moving + rest
+        setFolder(ids, to: nil)
+    }
 }
