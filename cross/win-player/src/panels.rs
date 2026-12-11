@@ -345,6 +345,11 @@ pub struct Prefs {
     pub grid_percent: f32,
     pub snap_grid: bool,
     pub snap_objects: bool,
+    /// Composition guides on the preview (Mac #383): the centre cross, thirds (snapped to as well), the safe areas.
+    /// Preview only; kept per PC.
+    pub guide_centre: bool,
+    pub guide_thirds: bool,
+    pub guide_safe: bool,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
     pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
@@ -724,6 +729,8 @@ const I_SCISSORS: &str = "\u{eae0}";
 /// Properties' Fit / Fill / Centre and flips (Mac #386 #387): arrows-in-simple, arrows-out-simple (the preview bar's
 /// whole-view button is arrows-out), crosshair, flip-horizontal, flip-vertical.
 const I_FIT: &str = "\u{e09e}";
+/// The preview bar's composition guides (Mac #383): selection-all.
+const I_GUIDES: &str = "\u{e746}";
 const I_FILL: &str = "\u{e0a6}";
 const I_CENTRE: &str = "\u{e1d6}";
 const I_FLIP_H: &str = "\u{ed6a}";
@@ -920,6 +927,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             e.preview_px = (e.zoom.level.map(|_| at.width() * f.ppp).unwrap_or(0.0)) as u32;
             crate::marks::labels(&painter, at, &v.labels);
             if p.preview_grid { preview_grid(&painter, at, rect, p.grid_percent); }
+            composition_guides(&painter, at, rect, p, t);
             let held = e.point.is_some();
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
@@ -1071,6 +1079,15 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if drawn_icon(ui, t, p.preview_grid, l(p, "プレビューの格子（'）。Screen には出ない", "Preview grid ('). Not shown on the Screens"), grid_glyph) { p.preview_grid = !p.preview_grid; }
         if p.preview_grid { grid_percent_menu(ui, p); }
         if drawn_icon(ui, t, p.snap_grid, l(p, "格子に吸着（;）。ドラッグ中に Ctrl を押すと逆", "Snap to the grid (;). Hold Ctrl while dragging for the opposite"), magnet_glyph) { p.snap_grid = !p.snap_grid; }
+        // the composition guides (Mac #383): one icon, a small menu with a switch for each
+        let any = p.guide_centre || p.guide_thirds || p.guide_safe;
+        ui.menu_button(if any { icon(I_GUIDES, 14.0).color(t.select) } else { icon(I_GUIDES, 14.0) }, |ui| {
+            let words = [l(p, "中央の十字", "Centre cross"), l(p, "三分割（吸着の対象にもなる）", "Thirds (snapped to as well)"),
+                l(p, "セーフエリア（アクション 93 %・タイトル 90 %）", "Safe areas (action 93 %, title 90 %)")];
+            ui.checkbox(&mut p.guide_centre, words[0]);
+            ui.checkbox(&mut p.guide_thirds, words[1]);
+            ui.checkbox(&mut p.guide_safe, words[2]);
+        }).response.on_hover_text(l(p, "ガイド: 中央の十字・三分割・セーフエリア（プレビューだけ。Screen には出ない）", "Guides: centre cross, thirds, safe areas (preview only, not on the Screens)"));
         if drawn_icon(ui, t, p.snap_objects, l(p, "ほかのレイヤーと Screen の端・中心に吸着（スマートガイド）。Ctrl で逆", "Snap to other layers and the Screen's edges and middles (smart guides). Ctrl for the opposite"), guide_glyph) { p.snap_objects = !p.snap_objects; }
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
@@ -1457,6 +1474,47 @@ fn preview_grid(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, perce
     let mid = egui::Stroke::new(1.0, Color32::from_white_alpha(128));
     painter.line_segment([egui::pos2(at.center().x, at.top()), egui::pos2(at.center().x, at.bottom())], mid);
     painter.line_segment([egui::pos2(at.left(), at.center().y), egui::pos2(at.right(), at.center().y)], mid);
+}
+
+/// Rule-of-thirds lines and the safe areas (action 93 %, title 90 %) of the composition guides (Mac #383).
+pub const THIRDS: [f64; 2] = [1.0 / 3.0, 2.0 / 3.0];
+pub const SAFE: [f32; 2] = [0.93, 0.90];
+
+/// The composition guides (Mac #383), in the selection colour over a dark line so they read on any picture. Preview only.
+fn composition_guides(painter: &egui::Painter, at: egui::Rect, room: egui::Rect, p: &Prefs, t: &Theme) {
+    if !(p.guide_centre || p.guide_thirds || p.guide_safe) { return; }
+    let painter = painter.with_clip_rect(at.intersect(room));
+    let under = egui::Stroke::new(3.0, Color32::from_black_alpha(90));
+    let ink = egui::Stroke::new(1.0, t.select.gamma_multiply(0.9));
+    let line = |a: egui::Pos2, b: egui::Pos2| { painter.line_segment([a, b], under); painter.line_segment([a, b], ink); };
+    if p.guide_thirds {
+        for f in THIRDS {
+            let (x, y) = (at.left() + at.width() * f as f32, at.bottom() - at.height() * f as f32);
+            line(egui::pos2(x, at.top()), egui::pos2(x, at.bottom()));
+            line(egui::pos2(at.left(), y), egui::pos2(at.right(), y));
+        }
+    }
+    if p.guide_safe {
+        for s in SAFE {
+            let r = egui::Rect::from_center_size(at.center(), at.size() * s);
+            painter.rect_stroke(r, 0.0, under, egui::StrokeKind::Middle);
+            // dashed: short runs along each side
+            let c = [r.left_bottom(), r.right_bottom(), r.right_top(), r.left_top(), r.left_bottom()];
+            for w in c.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                let n = ((b - a).length() / 7.0).floor().max(1.0) as usize;
+                for k in (0..n).step_by(2) {
+                    let (s0, s1) = (k as f32 / n as f32, ((k + 1) as f32 / n as f32).min(1.0));
+                    painter.line_segment([a + (b - a) * s0, a + (b - a) * s1], ink);
+                }
+            }
+        }
+    }
+    if p.guide_centre {
+        let c = at.center();
+        line(egui::pos2(c.x - 12.0, c.y), egui::pos2(c.x + 12.0, c.y));
+        line(egui::pos2(c.x, c.y - 12.0), egui::pos2(c.x, c.y + 12.0));
+    }
 }
 
 /// The smart guides: a thin magenta line where a drag has snapped to another layer or the Screen.

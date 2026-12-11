@@ -581,7 +581,12 @@ impl App {
         let rev = self.snap_rev;
         let step = (self.prefs.grid_percent as f64 / 100.0).max(0.002) * if across { 1.0 } else { self.view_aspect() };
         let grid = (self.prefs.preview_grid && self.prefs.snap_grid != rev).then_some(step);
-        let spans = (self.prefs.snap_objects != rev).then(|| self.other_spans(chosen, across));
+        let spans = (self.prefs.snap_objects != rev).then(|| {
+            let mut s = self.other_spans(chosen, across);
+            // the thirds of the composition guides while they are shown (Mac #383)
+            if self.prefs.guide_thirds { s.extend(crate::panels::THIRDS.map(|t| (t, t))); }
+            s
+        });
         editing_snap(vals, if across { self.snap_tol.0 } else { self.snap_tol.1 }, grid, spans.as_deref())
     }
 

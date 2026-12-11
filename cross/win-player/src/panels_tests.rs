@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, bottom_tab: 0, seat_map_shown: false, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, guide_centre: false, guide_thirds: false, guide_safe: false, bottom_tab: 0, seat_map_shown: false, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -3451,4 +3451,17 @@ fn alt_on_an_eye_shows_one_layer_and_the_order_keys_move_the_picked() {
     u.edit.list_cmds.push(ListCmd::Order { front: false, edge: true });
     u.frame(vec![]);
     assert_eq!(edits(&u.take()), vec![Change::SendLayers { layers: vec!["l1".into()], front: false }]);
+}
+
+/// Mac #383: the preview bar's guides icon opens switches for the centre cross, thirds and safe areas (kept per PC).
+#[test]
+fn the_guides_menu_switches_the_composition_guides() {
+    let mut u = Ui2::new();
+    let at = u.find("\u{e746}");
+    u.click(at);
+    u.time_passes();
+    let thirds = u.find("Thirds (snapped to as well)");
+    u.click(thirds);
+    u.time_passes();
+    assert!(u.prefs.guide_thirds && !u.prefs.guide_centre && !u.prefs.guide_safe);
 }
