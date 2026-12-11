@@ -108,6 +108,8 @@ final class EditOverlay: NSView {
     var setGuideLines: ((Guides) -> Void)?
     /// Double-click on a guide: ask for its value (a fraction in, a fraction out; nil = cancelled).
     var askGuideValue: ((Double, Bool) -> Double?)?
+    /// The number shown at a ruler tick for a fraction of the Screen's width / height, in the chosen unit (nil: percent).
+    var rulerLabel: ((Double, Bool) -> String)?
     private static let rulerWidth: CGFloat = 16
     private func inTopRuler(_ p: NSPoint) -> Bool { rulersOn() && p.y >= bounds.height - Self.rulerWidth && p.x >= Self.rulerWidth }
     private func inLeftRuler(_ p: NSPoint) -> Bool { rulersOn() && p.x <= Self.rulerWidth && p.y <= bounds.height - Self.rulerWidth }
@@ -937,9 +939,10 @@ final class EditOverlay: NSView {
             ticks.move(to: NSPoint(x: x, y: h)); ticks.line(to: NSPoint(x: x, y: h - len))
             ticks.move(to: NSPoint(x: 0, y: y)); ticks.line(to: NSPoint(x: len, y: y))
             if long, k < 20, k > 0 {
-                let label = "\(k * 5)" as NSString
-                label.draw(at: NSPoint(x: x + 2, y: h - r + 1), withAttributes: attrs)
-                label.draw(at: NSPoint(x: 1, y: y + 1), withAttributes: attrs)
+                let lx = (rulerLabel?(Double(t), false) ?? "\(k * 5)") as NSString
+                let ly = (rulerLabel?(Double(t), true) ?? "\(k * 5)") as NSString
+                lx.draw(at: NSPoint(x: x + 2, y: h - r + 1), withAttributes: attrs)
+                ly.draw(at: NSPoint(x: 1, y: y + 1), withAttributes: attrs)
             }
         }
         NSColor.white.withAlphaComponent(0.6).setStroke(); ticks.lineWidth = 1; ticks.stroke()

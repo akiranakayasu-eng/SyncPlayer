@@ -183,6 +183,23 @@ final class AppModel: ObservableObject {
     @Published var guideCentre = UserDefaults.standard.bool(forKey: "ui.guide.centre") { didSet { UserDefaults.standard.set(guideCentre, forKey: "ui.guide.centre"); redrawOverlays() } }
     @Published var guideThirds = UserDefaults.standard.bool(forKey: "ui.guide.thirds") { didSet { UserDefaults.standard.set(guideThirds, forKey: "ui.guide.thirds"); redrawOverlays() } }
     @Published var guideSafe = UserDefaults.standard.bool(forKey: "ui.guide.safe") { didSet { UserDefaults.standard.set(guideSafe, forKey: "ui.guide.safe"); redrawOverlays() } }
+    /// The unit the rulers, guide values and the grid spacing are shown in (% / px / mm; #393). Kept per Mac.
+    @Published var previewUnit: PreviewUnit = PreviewUnit(rawValue: UserDefaults.standard.string(forKey: "ui.unit") ?? "") ?? .percent {
+        didSet { UserDefaults.standard.set(previewUnit.rawValue, forKey: "ui.unit"); redrawOverlays() }
+    }
+    /// The selected Screen in px, and in mm when its display reports a size.
+    var selectedOutputExtent: ScreenExtent {
+        let px = selectedOutputPixels
+        var e = ScreenExtent(widthPx: Double(px.width), heightPx: Double(px.height))
+        if let o = selectedOutputConfig, NSScreen.screens.indices.contains(o.screen),
+           let n = NSScreen.screens[o.screen].deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+            let mm = CGDisplayScreenSize(CGDirectDisplayID(n.uint32Value))
+            if mm.width > 0, mm.height > 0 { e.widthMM = Double(mm.width); e.heightMM = Double(mm.height) }
+        }
+        return e
+    }
+    /// The unit really shown: mm falls back to % when the display has no size.
+    var shownUnit: PreviewUnit { selectedOutputExtent.has(previewUnit) ? previewUnit : .percent }
     /// Rulers (⌘R) and the guide lines pulled out of them: Preview only, kept per Mac; the guides per Screen (not in the show).
     @Published var rulersOn = UserDefaults.standard.bool(forKey: "ui.rulers") { didSet { UserDefaults.standard.set(rulersOn, forKey: "ui.rulers"); redrawOverlays() } }
     var currentGuides: Guides { selectedOutput.map { Guides.load($0) } ?? Guides() }
@@ -191,13 +208,14 @@ final class AppModel: ObservableObject {
         Guides.save(g, for: id)
         redrawOverlays()
     }
-    /// Double-click on a guide: its value in percent of the Screen's width / height, typed like the other numbers.
+    /// Double-click on a guide: its value in the shown unit (% / px / mm of the Screen's width / height), typed like the other numbers.
     func askGuideValue(_ current: Double, _ vertical: Bool) -> Double? {
+        let ext = selectedOutputExtent, u = shownUnit
         let a = NSAlert()
-        a.messageText = vertical ? L("縦のガイドの位置（Screen の幅に対する %）", "Vertical guide position (% of the Screen's width)")
-                                 : L("横のガイドの位置（Screen の高さに対する %）", "Horizontal guide position (% of the Screen's height)")
+        a.messageText = vertical ? L("縦のガイドの位置（Screen の幅に対する \(u.symbol)）", "Vertical guide position (\(u.symbol) of the Screen's width)")
+                                 : L("横のガイドの位置（Screen の高さに対する \(u.symbol)）", "Horizontal guide position (\(u.symbol) of the Screen's height)")
         let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
-        f.stringValue = Guides.percentText(current)
+        f.stringValue = ext.value(current, u, vertical: vertical).map { ScreenExtent.text($0, u) } ?? Guides.percentText(current)
         a.accessoryView = f
         a.addButton(withTitle: L("決める", "Set"))
         a.addButton(withTitle: L("やめる", "Cancel"))
@@ -206,7 +224,9 @@ final class AppModel: ObservableObject {
         defer { panelOpen = false; refreshLevels() }
         NSApp.activate(ignoringOtherApps: true)
         guard a.runModal() == .alertFirstButtonReturn else { return nil }
-        return Guides.fraction(fromPercent: f.stringValue)
+        if u == .percent { return Guides.fraction(fromPercent: f.stringValue) }
+        let t = f.stringValue.replacingOccurrences(of: u.symbol, with: "").trimmingCharacters(in: .whitespaces)
+        return Double(t).flatMap { ext.fraction($0, u, vertical: vertical) }.map { Guides.clamp($0) }
     }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
@@ -1800,6 +1820,11 @@ final class AppModel: ObservableObject {
             ov.gridOn = { [weak self] in self?.previewGrid ?? false }
             ov.gridStep = { [weak self] in (self?.gridPercent ?? 10) / 100 }
             ov.rulersOn = { [weak self] in self?.rulersOn ?? false }
+            ov.rulerLabel = { [weak self] f, vertical in
+                guard let self else { return "" }
+                let ext = self.selectedOutputExtent, u = self.shownUnit
+                return ext.value(f, u, vertical: vertical).map { ScreenExtent.text($0, u) } ?? ""
+            }
             ov.guideLines = { [weak self] in self?.currentGuides ?? Guides() }
             ov.setGuideLines = { [weak self] g in self?.setCurrentGuides(g) }
             ov.askGuideValue = { [weak self] cur, vertical in self?.askGuideValue(cur, vertical) }
