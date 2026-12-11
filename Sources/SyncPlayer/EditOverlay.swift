@@ -57,6 +57,8 @@ final class EditOverlay: NSView {
         case groupScale(anchor: NSPoint, dist0: Double)
         case groupTurn(last: Double, total: Double)
         case pan
+        /// A guide being pulled out of a ruler (a vertical guide from the left ruler, a horizontal one from the top ruler) or moved.
+        case guide(vertical: Bool, index: Int)
     }
     private var gesture: Gesture?
 
@@ -96,6 +98,15 @@ final class EditOverlay: NSView {
     private var pointOrigin: SIMD2<Double>?
     private var reverseSnap = false   // ⌃ held: the opposite of the switches, for this drag
 
+    /// Rulers (top and left, 0–100 % of the Screen) and the guide lines pulled out of them (#382). Preview only.
+    var rulersOn: () -> Bool = { false }
+    var guideLines: () -> Guides = { Guides() }
+    var setGuideLines: ((Guides) -> Void)?
+    /// Double-click on a guide: ask for its value (a fraction in, a fraction out; nil = cancelled).
+    var askGuideValue: ((Double, Bool) -> Double?)?
+    private static let rulerWidth: CGFloat = 16
+    private func inTopRuler(_ p: NSPoint) -> Bool { rulersOn() && p.y >= bounds.height - Self.rulerWidth && p.x >= Self.rulerWidth }
+    private func inLeftRuler(_ p: NSPoint) -> Bool { rulersOn() && p.x <= Self.rulerWidth && p.y <= bounds.height - Self.rulerWidth }
     /// Which composition guides are shown: a centre cross, thirds, the safe-area frames (Preview only; #383).
     var overlayGuides: () -> (centre: Bool, thirds: Bool, safe: Bool) = { (false, false, false) }
 
@@ -120,6 +131,7 @@ final class EditOverlay: NSView {
         if snapObjects() != reverseSnap {
             for t in [0.0, 0.5, 1.0] { offer(t, guide: true) }
             if overlayGuides().thirds { for t in OverlayGuides.thirds { offer(t, guide: true) } }
+            if rulersOn() { for t in (horizontal ? guideLines().v : guideLines().h) { offer(t, guide: false) } }   // the guide lines are already on screen
             for r in otherBoxes() {
                 let lo = Double(horizontal ? r.minX : r.minY), hi = Double(horizontal ? r.maxX : r.maxY)
                 for t in [lo, (lo + hi) / 2, hi] { offer(t, guide: true) }
@@ -475,6 +487,7 @@ final class EditOverlay: NSView {
         moveOrigin = nil; pointOrigin = nil
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
+        if beginGuideGesture(p, e) { return }
         // Several layers picked: their frame. A corner scales (the opposite one stays), just outside a corner turns,
         // inside moves the group; ⇧ / ⌘ keep adding to the picked ones.
         if !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), groupBegin != nil, let U = groupBox, let n = norm(p) {
@@ -697,6 +710,14 @@ final class EditOverlay: NSView {
             onChange?(s)
             needsDisplay = true
         }
+        case .guide(let vertical, let index):
+            var g = guideLines()
+            let x = vertical ? Double(p.x / bounds.width) : Double(p.y / bounds.height)
+            g.move(vertical: vertical, index: index, to: x)
+            setGuideLines?(g)
+            (vertical ? NSCursor.resizeLeftRight : NSCursor.resizeUpDown).set()
+            needsDisplay = true
+        }
     }
 
     /// The wheel button held down is the hand tool for as long as it is held (Akira 2026-12-03).
@@ -722,6 +743,16 @@ final class EditOverlay: NSView {
         // like a click anywhere else on empty space (it was a dead zone before; Akira 2026-12-03).
         if case .rotate? = gesture, !dragged, let n = norm(downPoint) { pick?(n) }
         if case .marquee? = gesture { marqueeRect = nil; marqueeEnd?(); needsDisplay = true }
+        if case .guide(let vertical, let index)? = gesture {
+            // Dropped back on its ruler: the guide is removed.
+            let p = convert(e.locationInWindow, from: nil)
+            let outside = p.x < 0 || p.x > bounds.width || p.y < 0 || p.y > bounds.height
+            let onRuler = vertical ? inLeftRuler(p) : inTopRuler(p)
+            if onRuler || outside {
+                var g = guideLines(); g.remove(vertical: vertical, index: index); setGuideLines?(g)
+            }
+            needsDisplay = true
+        }
         switch gesture {
         case .groupMove?, .groupScale?, .groupTurn?:
             groupEnd?()
@@ -740,6 +771,8 @@ final class EditOverlay: NSView {
     override func draw(_ dirtyRect: NSRect) {
         if gridOn() { drawGrid() }
         drawOverlayGuides()
+        drawGuideLines()
+        drawRulers()
         if showLabels() { drawLabels() }
         defer { drawGuides(); drawPickedAndMarquee() }
         guard mode != .none, let s = settings() else { return }
@@ -813,6 +846,77 @@ final class EditOverlay: NSView {
                 ring.stroke()
             }
         }
+    }
+
+    /// A press on a ruler pulls a new guide out of it; a press on a guide moves it (double-click types its value).
+    /// True when the press was taken by a guide.
+    private func beginGuideGesture(_ p: NSPoint, _ e: NSEvent) -> Bool {
+        guard rulersOn(), bounds.width > 0, bounds.height > 0, !handTool() else { return false }
+        var g = guideLines()
+        if inLeftRuler(p) {            // from the left ruler: a vertical guide
+            g.add(vertical: true, at: Double(p.x / bounds.width)); setGuideLines?(g)
+            gesture = .guide(vertical: true, index: g.v.count - 1); needsDisplay = true; return true
+        }
+        if inTopRuler(p) {             // from the top ruler: a horizontal guide
+            g.add(vertical: false, at: Double(p.y / bounds.height)); setGuideLines?(g)
+            gesture = .guide(vertical: false, index: g.h.count - 1); needsDisplay = true; return true
+        }
+        if p.x <= Self.rulerWidth || p.y >= bounds.height - Self.rulerWidth { return false }
+        let tx = 4 / Double(bounds.width), ty = 4 / Double(bounds.height)
+        let vi = Guides.nearest(g.v, to: Double(p.x / bounds.width), tol: tx)
+        let hi = Guides.nearest(g.h, to: Double(p.y / bounds.height), tol: ty)
+        // The nearer one on screen when both lines pass under the pointer.
+        var hit: (vertical: Bool, index: Int)?
+        if let i = vi, let j = hi {
+            let dv = abs(g.v[i] - Double(p.x / bounds.width)) * Double(bounds.width), dh = abs(g.h[j] - Double(p.y / bounds.height)) * Double(bounds.height)
+            hit = dv <= dh ? (true, i) : (false, j)
+        } else if let i = vi { hit = (true, i) } else if let j = hi { hit = (false, j) }
+        guard let h = hit else { return false }
+        if e.clickCount >= 2 {
+            let cur = h.vertical ? g.v[h.index] : g.h[h.index]
+            if let x = askGuideValue?(cur, h.vertical) { g.move(vertical: h.vertical, index: h.index, to: x); setGuideLines?(g) }
+            needsDisplay = true
+            return true
+        }
+        gesture = .guide(vertical: h.vertical, index: h.index)
+        return true
+    }
+
+    /// The guide lines: thin, in the selection colour with a dark edge, over the picture.
+    private func drawGuideLines() {
+        guard rulersOn() else { return }
+        let g = guideLines()
+        guard !g.isEmpty else { return }
+        let path = NSBezierPath()
+        for x in g.v { path.move(to: NSPoint(x: bounds.width * CGFloat(x), y: 0)); path.line(to: NSPoint(x: bounds.width * CGFloat(x), y: bounds.height)) }
+        for y in g.h { path.move(to: NSPoint(x: 0, y: bounds.height * CGFloat(y))); path.line(to: NSPoint(x: bounds.width, y: bounds.height * CGFloat(y))) }
+        NSColor.black.withAlphaComponent(0.35).setStroke(); path.lineWidth = 3; path.stroke()
+        UIColors.select.setStroke(); path.lineWidth = 1; path.stroke()
+    }
+
+    /// The rulers along the top and left edge: a tick every 5 % (long every 10 %, with the number), 0–100 % of the Screen.
+    private func drawRulers() {
+        guard rulersOn(), bounds.width > 0, bounds.height > 0 else { return }
+        let r = Self.rulerWidth, w = bounds.width, h = bounds.height
+        NSColor.black.withAlphaComponent(0.7).setFill()
+        NSRect(x: 0, y: h - r, width: w, height: r).fill()
+        NSRect(x: 0, y: 0, width: r, height: h - r).fill()
+        let font = NSFont.systemFont(ofSize: 7)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white.withAlphaComponent(0.85)]
+        let ticks = NSBezierPath()
+        for k in 0...20 {
+            let t = CGFloat(k) / 20, long = k % 2 == 0
+            let x = w * t, y = h * t
+            let len: CGFloat = long ? r * 0.55 : r * 0.3
+            ticks.move(to: NSPoint(x: x, y: h)); ticks.line(to: NSPoint(x: x, y: h - len))
+            ticks.move(to: NSPoint(x: 0, y: y)); ticks.line(to: NSPoint(x: len, y: y))
+            if long, k < 20, k > 0 {
+                let label = "\(k * 5)" as NSString
+                label.draw(at: NSPoint(x: x + 2, y: h - r + 1), withAttributes: attrs)
+                label.draw(at: NSPoint(x: 1, y: y + 1), withAttributes: attrs)
+            }
+        }
+        NSColor.white.withAlphaComponent(0.6).setStroke(); ticks.lineWidth = 1; ticks.stroke()
     }
 
     /// The composition guides (#383), in the selection colour with a dark line under them so they read on any picture.

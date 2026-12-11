@@ -1071,6 +1071,9 @@ struct PreviewBar: View {
                 model.previewGrid.toggle()
             }
             if model.previewGrid { GridPercentField(model: model) }
+            BarIcon("ruler", on: model.rulersOn, L("定規とガイド線（⌘R）。定規からドラッグでガイド、定規へ戻すと消える、ダブルクリックで数値。Screen には出ない", "Rulers and guide lines (⌘R). Drag from a ruler for a guide, drag it back to remove, double-click to type a value. Not shown on the Screens")) {
+                model.rulersOn.toggle()
+            }
             GuideOverlayButton(model: model)
             BarIcon("scope", on: model.snapToGrid, L("格子に吸着（;）。ドラッグ中に ⌃ を押すと逆", "Snap to the grid (;). Hold ⌃ while dragging for the opposite")) {
                 model.snapToGrid.toggle()
