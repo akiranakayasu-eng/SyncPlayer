@@ -512,6 +512,20 @@ impl App {
         }
     }
 
+    /// Fit / Fill / Centre of the chosen layer (Mac #386): its place and size, one step.
+    pub fn place_layer(&mut self, a: crate::warp::PlaceAction) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        let t = crate::warp::fitted(&look, a, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        if t != look { self.change(Change::Place { layer: id, x: t.pos_x, y: t.pos_y, scale: t.scale }); }
+    }
+
+    /// Flip the chosen layer (Mac #387): its corners swapped; again = back.
+    pub fn flip_layer(&mut self, horizontal: bool) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        let c = crate::warp::flipped(&look, horizontal, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        self.change(Change::Corners { layer: id, corners: Some(c) });
+    }
+
     /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): a copy of the layer (just in front, chosen)
     /// is the one that moves; the original stays where it was. Not for a locked layer (Mac #389).
     pub fn copy_for_drag(&mut self) {

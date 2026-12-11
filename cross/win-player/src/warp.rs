@@ -168,6 +168,46 @@ pub fn mesh_offset(s: &Look, m: &[f64], u: f64, v: f64) -> (f64, f64) {
     (out[0], out[1])
 }
 
+/// Fit / Fill / Centre of one layer (Mac #386, LayerFit.swift).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PlaceAction { Fit, Fill, Centre }
+
+/// The box (width, height, middle; fractions of the Screen) around where the four corners land.
+pub fn placed_box(s: &Look, view: f64, video: f64) -> Option<(f64, f64, (f64, f64))> {
+    let q = corners(s, view, video);
+    let p = Place::new(s, &q, view);
+    let pts: Vec<(f64, f64)> = (0..4).map(|k| p.map((q[k * 2], q[k * 2 + 1]))).collect();
+    let (x0, x1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, c| (a.0.min(c.0), a.1.max(c.0)));
+    let (y0, y1) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |a, c| (a.0.min(c.1), a.1.max(c.1)));
+    (x1.is_finite() && y1.is_finite()).then(|| (x1 - x0, y1 - y0, ((x0 + x1) / 2.0, (y0 + y1) / 2.0)))
+}
+
+/// Fit: the largest size that fits inside the Screen; Fill: the smallest that covers it (nothing is cut); Centre: the
+/// middle on the Screen's middle, size as it is. Fit and Fill also centre. Corners, mesh and rotation are kept (Mac #386).
+pub fn fitted(s: &Look, a: PlaceAction, view: f64, video: f64) -> Look {
+    let mut t = s.clone();
+    (t.pos_x, t.pos_y) = (0.0, 0.0);
+    if a != PlaceAction::Centre {
+        let mut u = t.clone();
+        u.scale = 1.0;
+        let Some((w, h, _)) = placed_box(&u, view, video).filter(|b| b.0 > 1e-9 && b.1 > 1e-9) else { return s.clone() };
+        let f = if a == PlaceAction::Fit { (1.0 / w).min(1.0 / h) } else { (1.0 / w).max(1.0 / h) };
+        t.scale = f.max(0.01);
+    }
+    let Some((_, _, mid)) = placed_box(&t, view, video) else { return s.clone() };
+    (t.pos_x, t.pos_y) = (0.5 - mid.0, 0.5 - mid.1);
+    t
+}
+
+/// Flip left-right or top-bottom by swapping the corners (BL, BR, TR, TL); again = back (Mac #387).
+pub fn flipped(s: &Look, horizontal: bool, view: f64, video: f64) -> [f64; 8] {
+    let q = corners(s, view, video);
+    let order = if horizontal { [1, 0, 3, 2] } else { [3, 2, 1, 0] };
+    let mut out = [0.0; 8];
+    for (k, i) in order.into_iter().enumerate() { (out[k * 2], out[k * 2 + 1]) = (q[i * 2], q[i * 2 + 1]); }
+    out
+}
+
 /// Position, scale and rotation of the whole layer (turns about the pivot, else the middle of the four corners;
 /// position is a fraction of the Screen's width / height).
 pub struct Place { c: (f64, f64), pos: (f64, f64), a: f64, cs: f64, sn: f64, sc: f64 }
@@ -364,6 +404,27 @@ mod tests {
             let p = h.map(*u, *v);
             assert!((p.0 - q[k * 2]).abs() < 1e-9 && (p.1 - q[k * 2 + 1]).abs() < 1e-9);
         }
+    }
+    #[test]
+    fn fit_fill_centre_and_flip() {
+        // Mac #386 #387: a 2:1 movie on a 16:9 Screen. Fit: as wide as the Screen; Fill: as tall; both centred.
+        let (view, video) = (16.0 / 9.0, 2.0);
+        let mut s = Look::default();
+        s.pos_x = 0.2; s.scale = 0.3;
+        let fit = fitted(&s, PlaceAction::Fit, view, video);
+        let (w, h, m) = placed_box(&fit, view, video).unwrap();
+        assert!((w - 1.0).abs() < 1e-9 && h < 1.0 && (m.0 - 0.5).abs() < 1e-9 && (m.1 - 0.5).abs() < 1e-9, "{w} {h} {m:?}");
+        let fill = fitted(&s, PlaceAction::Fill, view, video);
+        let (w, h, _) = placed_box(&fill, view, video).unwrap();
+        assert!((h - 1.0).abs() < 1e-9 && w > 1.0, "{w} {h}");
+        let c = fitted(&s, PlaceAction::Centre, view, video);
+        assert!((c.scale - 0.3).abs() < 1e-12 && (placed_box(&c, view, video).unwrap().2 .0 - 0.5).abs() < 1e-9);
+        let f = flipped(&s, true, view, video);
+        let q = corners(&s, view, video);
+        assert_eq!((f[0], f[2]), (q[2], q[0]));
+        let mut t = s.clone();
+        t.corners = Some(f);
+        assert_eq!(flipped(&t, true, view, video), q, "again = back");
     }
     #[test]
     fn a_pivot_on_a_corner_keeps_that_corner_still() {

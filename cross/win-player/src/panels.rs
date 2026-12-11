@@ -266,6 +266,10 @@ pub enum Action {
     /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): the layer is copied (in front, chosen) and
     /// the copy moves; the original stays.
     CopyForDrag,
+    /// Fit / Fill / Centre of the chosen layer (Mac #386).
+    PlaceLayer(crate::warp::PlaceAction),
+    /// Flip the chosen layer left-right (true) or top-bottom (Mac #387).
+    FlipLayer(bool),
     /// The pointer is at (x, y) while that drag goes on; shift held.
     /// The pointer while a layer drag goes on: where, Shift (one axis), Ctrl (the snapping the other way; Mac #379).
     DragLayer(f64, f64, bool, bool),
@@ -712,6 +716,12 @@ const I_LOCK_OPEN: &str = "\u{e306}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
+/// Properties' Fit / Fill / Centre and flips (Mac #386 #387): arrows-in, arrows-out, crosshair, flip-horizontal, flip-vertical.
+const I_FIT: &str = "\u{e09a}";
+const I_FILL: &str = "\u{e0a2}";
+const I_CENTRE: &str = "\u{e1d6}";
+const I_FLIP_H: &str = "\u{ed6a}";
+const I_FLIP_V: &str = "\u{ed6c}";
 const I_PENCIL: &str = "\u{e3b4}";
 const I_BACK_TO: &str = "\u{e08a}";
 const I_WRAP: &str = "\u{e484}";
@@ -4648,6 +4658,20 @@ fn layer_properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, o
                 .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Slice 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Slice editor's \"View %\""));
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
+            // Fit / Fill / Centre and the two flips (Mac #386 #387)
+            ui.horizontal(|ui| {
+                let buttons: [(&str, &str, Action); 5] = [
+                    (I_FIT, l(p, "Fit: Screen に収まる最大の大きさにして中央へ", "Fit: the largest size that fits the Screen, centred"), Action::PlaceLayer(crate::warp::PlaceAction::Fit)),
+                    (I_FILL, l(p, "Fill: Screen を埋める大きさにして中央へ（はみ出しは切らない）", "Fill: size that covers the Screen, centred (nothing is cut)"), Action::PlaceLayer(crate::warp::PlaceAction::Fill)),
+                    (I_CENTRE, l(p, "Centre: 中心を Screen の中心へ（大きさはそのまま）", "Centre: the layer's middle on the Screen's middle (size unchanged)"), Action::PlaceLayer(crate::warp::PlaceAction::Centre)),
+                    (I_FLIP_H, l(p, "左右を反転（もう一度押すと戻る）", "Flip left-right (again to undo)"), Action::FlipLayer(true)),
+                    (I_FLIP_V, l(p, "上下を反転（もう一度押すと戻る）", "Flip top-bottom (again to undo)"), Action::FlipLayer(false)),
+                ];
+                for (k, (glyph, tip, act)) in buttons.into_iter().enumerate() {
+                    if k == 3 { ui.separator(); }
+                    if ui.button(icon(glyph, 15.0)).on_hover_text(tip).clicked() { out.push(act); }
+                }
+            });
         });
         section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
             let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];
