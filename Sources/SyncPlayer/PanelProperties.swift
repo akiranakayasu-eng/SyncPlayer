@@ -85,6 +85,20 @@ struct PropertiesPanel: View {
         }
     }
 
+    /// Fit / Fill / Centre and the two flips of the selected layer (icons; one layer at a time).
+    private var placeButtons: some View {
+        HStack(spacing: 4) {
+            IconButton("arrow.down.right.and.arrow.up.left", L("Fit: Screen に収まる最大の大きさにして中央へ", "Fit: the largest size that fits the Screen, centred")) { model.placeSelectedLayer(.fit) }
+            IconButton("arrow.up.left.and.arrow.down.right", L("Fill: Screen を埋める大きさにして中央へ（はみ出しは切らない）", "Fill: size that covers the Screen, centred (nothing is cut)")) { model.placeSelectedLayer(.fill) }
+            IconButton("scope", L("Centre: 中心を Screen の中心へ（大きさはそのまま）", "Centre: the layer's middle on the Screen's middle (size unchanged)")) { model.placeSelectedLayer(.centre) }
+            Divider().frame(height: 14)
+            IconButton("arrow.left.and.right.righttriangle.left.righttriangle.right", L("左右を反転（もう一度押すと戻る）", "Flip left-right (again to undo)")) { model.flipSelectedLayer(horizontal: true) }
+            IconButton("arrow.up.and.down.righttriangle.up.righttriangle.down", L("上下を反転（もう一度押すと戻る）", "Flip top-bottom (again to undo)")) { model.flipSelectedLayer(horizontal: false) }
+            Spacer()
+        }
+        .disabled(model.selectedLayerIndex == nil)
+    }
+
     @ViewBuilder private var layerSection: some View {
         SelectedLayerHeader(model: model)
         Picker(L("映像", "Source"), selection: model.layerBinding(\.clipID, "")) {
@@ -113,6 +127,7 @@ struct PropertiesPanel: View {
                 SliderRow(label: L("大きさ", "Scale"), value: model.lookBinding(\.scale, 1), range: 0.1...4, defaultValue: 1, unit: ValueText.percent,
                           help: L("レイヤーを四隅の真ん中を中心に大きく・小さく（Screen に映る大きさが変わる）。Slice の編集窓の「表示 ％」は編集窓の見え方だけで、これとは別", "Scales the layer about the middle of its corners (changes its size on the Screens). The Slice editor's \"View %\" only changes how that window is viewed and is separate from this"))
                 SliderRow(label: L("回転", "Rotation"), value: model.lookBinding(\.rotation, 0), range: -180...180, defaultValue: 0, unit: ValueText.degrees)
+                placeButtons
                 Button(L("位置・大きさ・回転を戻す（0）", "Reset Transform (0)")) {
                     guard var s = model.selectedLook else { return }
                     s.resetTransform(); model.updateLook(s)

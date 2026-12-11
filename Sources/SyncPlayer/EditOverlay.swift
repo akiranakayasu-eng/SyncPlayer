@@ -25,6 +25,8 @@ final class EditOverlay: NSView {
     var pick: ((SIMD2<Double>) -> Void)?
     /// Told after every press on the preview (and what it picked).
     var pressed: (() -> Void)?
+    /// ⌥ held when a move drag starts: leave a copy where the layer was and move the copy (Illustrator; #390).
+    var duplicateForDrag: (() -> Void)?
     /// Moves the picture in the preview (preview only). A left drag does it only with the hand tool
     /// (Akira 2026-12-02); otherwise a left drag moves, turns or scales the selected layer.
     var panBy: ((CGFloat, CGFloat) -> Void)?
@@ -670,6 +672,8 @@ final class EditOverlay: NSView {
             if let sh = snapShift([want.y], horizontal: false) { want.y += sh.shift; if let g = sh.guide { guideY = [g] } }
             move(k, by: want - hs[k])
         case .move:
+            // ⌥ at the start of the drag: the copy (in front, selected) is the one that moves; the original stays.
+            if moveOrigin == nil, e.modifierFlags.contains(.option), let dup = duplicateForDrag { dup(); NSCursor.dragCopy.set() }
             guard var s = settings() else { return }
             if moveOrigin == nil { moveOrigin = SIMD2(s.posX, s.posY) }
             var dx = Double(p.x - downPoint.x) / Double(bounds.width), dy = Double(p.y - downPoint.y) / Double(bounds.height)
