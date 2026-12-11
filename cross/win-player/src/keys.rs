@@ -33,6 +33,8 @@ pub const GROUPS: &[Group] = &[
         ("P", "手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: a left drag moves the preview (preview only)"),
         ("'  ;", "プレビューの格子を出す／消す（'）、吸着の入／切（;）。ドラッグ中 Ctrl で逆（プレビューだけ）", "Preview grid on/off ('), snapping on/off (;). Hold Ctrl while dragging for the opposite (preview only)"),
         ("Shift + Z", "プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer"),
+        ("C", "プレビューに切り抜き枠（辺・角をドラッグで切り取る。Shift で縦横比、Alt で中心から）", "Crop frame on the preview (drag a side or corner; Shift keeps the shape, Alt from the middle)"),
+        ("Ctrl + R", "プレビューの定規とガイド線（定規からドラッグでガイド、定規へ戻すと消える、ダブルクリックで数値）", "Preview rulers and guide lines (drag from a ruler for a guide, back onto it to remove, double-click to type)"),
         ("H  ?", "キー一覧（Screen に）", "Key list (on the screens)"),
         ("F", "全画面", "Full screen"),
         ("D", "次のディスプレイへ", "Next display"),

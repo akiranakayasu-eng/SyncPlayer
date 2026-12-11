@@ -49,6 +49,9 @@ pub fn load_prefs() -> Prefs {
         clip_height: v.get("clipPreviewH").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(CLIP_H.0, CLIP_H.1)).unwrap_or(CLIP_H_AUTO),
         preview_grid: b("previewGrid", false), grid_percent: v.get("previewGridPercent").and_then(|x| x.as_f64()).map(|x| (x as f32).clamp(1.0, 50.0)).unwrap_or(10.0),
         snap_grid: b("snapToGrid", true), snap_objects: b("snapToObjects", true),
+        guide_centre: b("guideCentre", false), guide_thirds: b("guideThirds", false), guide_safe: b("guideSafe", false),
+        rulers: b("rulers", false), unit: v.get("previewUnit").and_then(|x| x.as_u64()).unwrap_or(0).min(1) as u8,
+        guides: v.get("guides").and_then(|g| g.as_object()).map(|m| m.iter().map(|(k, g)| (k.clone(), crate::guides::Guides::from_json(g))).filter(|(_, g)| !g.is_empty()).collect()).unwrap_or_default(),
         seat_list: b("seatList", false), seat_tab: n("seatTab").min(1), debug_wrap: b("debugWrap", true),
         seat_cols: crate::cols::read(&v["seatCols"]),
         duration_col: ["durationW", "layerDurationW", "clipDurationW"].iter().find_map(|k| v[*k].as_f64()).unwrap_or(0.0).clamp(0.0, 600.0) as f32,
@@ -68,7 +71,8 @@ pub fn load_prefs() -> Prefs {
 
 pub fn save_prefs(p: &Prefs) {
     memory::save_ui_prefs(serde_json::json!({ "japanese": p.japanese, "previewBg": p.preview_bg, "theme": p.theme, "hideLeft": p.hide_left,
-        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "clipPreviewH": p.clip_height, "footageIcons": p.footage_icons, "layerThumbs": p.layer_thumbs, "layerThumbSize": p.layer_thumb_size, "footageIconSize": p.icon_size, "previewGrid": p.preview_grid, "previewGridPercent": p.grid_percent, "snapToGrid": p.snap_grid, "snapToObjects": p.snap_objects, "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
+        "hideStatus": p.hide_status, "hideRight": p.hide_right, "leftTab": p.left_tab, "rightTab": p.right_tab, "propTab": p.prop_tab, "bottomTab": p.bottom_tab, "clipDetailTab": p.clip_tab, "tabOrder": p.tab_order, "clipPreviewH": p.clip_height, "footageIcons": p.footage_icons, "layerThumbs": p.layer_thumbs, "layerThumbSize": p.layer_thumb_size, "footageIconSize": p.icon_size, "previewGrid": p.preview_grid, "previewGridPercent": p.grid_percent, "snapToGrid": p.snap_grid, "snapToObjects": p.snap_objects, "guideCentre": p.guide_centre, "guideThirds": p.guide_thirds, "guideSafe": p.guide_safe, "rulers": p.rulers, "previewUnit": p.unit,
+        "guides": p.guides.iter().map(|(k, g)| (k.clone(), g.to_json())).collect::<serde_json::Map<String, serde_json::Value>>(), "seatList": p.seat_list, "seatTab": p.seat_tab, "seatCols": p.seat_cols.to_vec(), "durationW": p.duration_col, "macsCols": p.peer_cols.to_vec(), "debugWrap": p.debug_wrap, "restAfter": p.rest_after, "skips": p.skips, "exhibitMaster": p.exhibit_master, "sync": p.sync, "hideControl": p.hide_control, "showSelection": p.show_selection, "learned": p.learned,
         "infoHidden": p.info_hidden, "infoOnFull": p.info_on_full, "folded": p.folded, "leftWidth": p.left_width, "statusHeight": p.status_height, "layout": p.layout, "workspaces": p.workspaces }));
 }
 
@@ -263,6 +267,7 @@ impl App {
             choose_seat: self.choose_seat,
             view_seat: self.other.as_ref().map(|o| (o.seat_id.clone(), o.seat_name.clone())),
             show_ident: self.show_ident, show_labels: self.show_labels, chosen_box: self.chosen_box().0, grid: self.chosen_box().1,
+            crop_on: self.crop_key, crop_frame: self.crop_frame(), pivot: self.pivot_point(),
             screen_px: self.chosen_screen().and_then(|s| self.displays.get(s.display).or_else(|| self.displays.first())).map(|d| d.w as f32).unwrap_or(1920.0), hand: self.hand,
             labels: if self.show_labels { self.chosen_screen().map(|s| self.layer_labels(&s.id, self.view_aspect())).unwrap_or_default() } else { vec![] },
             checks: self.checks.clone(),
@@ -471,6 +476,11 @@ impl App {
             Action::MeshOp(op) => self.mesh_op(op),
             Action::PressLayer(x, y, reach, scale) => self.press_layer((x, y), reach, scale),
             Action::CopyForDrag => self.copy_for_drag(),
+            Action::CropPress(k) => self.crop_press(k),
+            Action::CropDrag(x, y, shift, alt) => self.crop_drag((x, y), shift, alt),
+            Action::PivotDrag(x, y) => self.pivot_drag((x, y)),
+            Action::PivotReset => self.pivot_reset(),
+            Action::ToggleCrop => { self.crop_key = !self.crop_key; self.crop_hold = None; self.dirty = true; }
             Action::PlaceLayer(a) => self.place_layer(a),
             Action::FlipLayer(h) => self.flip_layer(h),
             Action::DragLayer(x, y, shift, ctrl) => self.drag_layer((x, y), shift, ctrl),

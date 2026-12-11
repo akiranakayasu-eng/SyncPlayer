@@ -302,6 +302,11 @@ pub enum Change {
     SendLayers { layers: Vec<String>, front: bool },
     /// Alt-click on an eye (Mac #394, After Effects' Solo): each layer's visibility at once, as one step.
     Visibility { layers: Vec<(String, bool)> },
+    /// The crop frame dragged on the preview (Mac #391): left, right, top, bottom as fractions of the picture.
+    Crop { layer: String, sides: [f64; 4] },
+    /// The pivot dragged on the preview (Mac #392): its picture place (None = the middle) and the position that keeps
+    /// the picture where it was.
+    Pivot { layer: String, pivot: Option<(f64, f64)>, x: f64, y: f64 },
     /// Lock / unlock layers in the Preview (Mac #389): `locked` is written only when true.
     Lock { layers: Vec<String>, locked: bool },
     Number { layer: String, field: Field, value: f64 },
@@ -555,6 +560,17 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         }
         Change::Visibility { layers } => {
             for (layer, on) in layers { layer_mut(doc, layer).ok_or_else(gone)?["visible"] = json!(on); }
+        }
+        Change::Crop { layer, sides } => {
+            if sides.iter().any(|v| !v.is_finite()) { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            for (k, key) in ["cropL", "cropR", "cropT", "cropB"].into_iter().enumerate() { look[key] = json!(sides[k].clamp(0.0, 0.5)); }
+        }
+        Change::Pivot { layer, pivot, x, y } => {
+            if !x.is_finite() || !y.is_finite() || pivot.is_some_and(|p| !p.0.is_finite() || !p.1.is_finite()) { return Err("not a number".into()); }
+            let look = look_mut(doc, layer).ok_or_else(gone)?;
+            match pivot { Some((u, v)) => look["pivot"] = json!([u, v]), None => { look.as_object_mut().map(|o| o.remove("pivot")); } }
+            (look["posX"], look["posY"]) = (json!(x.clamp(-4.0, 4.0)), json!(y.clamp(-4.0, 4.0)));
         }
         Change::Lock { layers, locked } => {
             for layer in layers {
@@ -1168,6 +1184,8 @@ pub fn step_name(c: &Change) -> String {
         Change::MeshTan { layer, tan } if !tan.is_empty() => format!("meshtan {layer}"),
         Change::Position { layer, .. } => format!("position {layer}"),
         Change::Place { layer, .. } => format!("place {layer}"),
+        Change::Crop { layer, .. } => format!("crop {layer}"),
+        Change::Pivot { layer, .. } => format!("pivot {layer}"),
         Change::Group { drag, .. } => format!("group {drag}"),
         // a drag of a Cut's points or sliders is one step
         Change::SetCut { cut, .. } => format!("cut {}", cut.id),

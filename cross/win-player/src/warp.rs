@@ -39,6 +39,55 @@ impl Homography {
         let w = self.g * u + self.h * v + 1.0;
         ((self.a * u + self.b * v + self.c) / w, (self.d * u + self.e * v + self.f) / w)
     }
+    /// The picture place (u, v) a point of the quad comes from (the inverse; None when the quad is degenerate).
+    pub fn unmap(&self, x: f64, y: f64) -> Option<(f64, f64)> {
+        // the matrix [a b c; d e f; g h 1] inverted by its adjugate
+        let (a, b, c, d, e, f, g, h) = (self.a, self.b, self.c, self.d, self.e, self.f, self.g, self.h);
+        let (ia, ib, ic) = (e - f * h, c * h - b, b * f - c * e);
+        let (id, ie, i_f) = (f * g - d, a - c * g, c * d - a * f);
+        let (ig, ih, ii) = (d * h - e * g, b * g - a * h, a * e - b * d);
+        let w = ig * x + ih * y + ii;
+        if w.abs() < 1e-12 { return None; }
+        Some(((ia * x + ib * y + ic) / w, (id * x + ie * y + i_f) / w))
+    }
+}
+
+/// The picture place (u, v; 0…1 across the movie, v up) under a point `at` of the Screen (Mac `pictureUV`; the mesh is
+/// left out), for dragging the crop frame and the pivot.
+pub fn picture_uv(s: &Look, view: f64, video: f64, at: (f64, f64)) -> Option<(f64, f64)> {
+    let q = corners(s, view, video);
+    Homography::new(&q).unmap_place(&Place::new(s, &q, view), at)
+}
+
+impl Homography {
+    fn unmap_place(&self, p: &Place, at: (f64, f64)) -> Option<(f64, f64)> { let b = p.unmap(at); self.unmap(b.0, b.1) }
+}
+
+/// Where a picture place (u, v) lands on the Screen (the mesh left out).
+pub fn screen_of(s: &Look, view: f64, video: f64, uv: (f64, f64)) -> (f64, f64) {
+    let q = corners(s, view, video);
+    Place::new(s, &q, view).map(Homography::new(&q).map(uv.0, uv.1))
+}
+
+/// The pivot put at picture place `uv` (None = back to the middle of the corners) without the picture moving: the position
+/// makes up for the pivot's move (Mac #392 `withPivot`). The pivot stays within -1…2 of the picture.
+pub fn with_pivot(s: &Look, uv: Option<(f64, f64)>, view: f64, video: f64) -> Look {
+    let q = corners(s, view, video);
+    let mut t = s.clone();
+    t.pivot = uv.map(|(u, v)| (u.clamp(-1.0, 2.0), v.clamp(-1.0, 2.0)));
+    if t.pivot == s.pivot { return t; }
+    let (p0, p1) = (Place::new(s, &q, view), Place::new(&t, &q, view));
+    let back = p1.turn((p1.c.0 - p0.c.0, p1.c.1 - p0.c.1));
+    let d = (p0.c.0 - p1.c.0 + back.0, p0.c.1 - p1.c.1 + back.1);
+    (t.pos_x, t.pos_y) = (s.pos_x + d.0, s.pos_y + d.1);
+    t
+}
+
+/// The point scale and rotation turn about, on the Screen (the pivot, else the middle of the corners, then moved).
+pub fn pivot_on_screen(s: &Look, view: f64, video: f64) -> (f64, f64) {
+    let q = corners(s, view, video);
+    let p = Place::new(s, &q, view);
+    (p.c.0 + p.pos.0, p.c.1 + p.pos.1)
 }
 
 fn catmull(p0: f64, p1: f64, p2: f64, p3: f64, t: f64) -> f64 {
@@ -236,6 +285,11 @@ impl Place {
         let (x, y) = (d.0 * self.a / self.sc, d.1 / self.sc);
         ((x * self.cs + y * self.sn) / self.a, -x * self.sn + y * self.cs)
     }
+    /// The other way: a point of the Screen back to before the move, turn and scale.
+    pub fn unmap(&self, p: (f64, f64)) -> (f64, f64) {
+        let d = self.unturn((p.0 - self.pos.0 - self.c.0, p.1 - self.pos.1 - self.c.1));
+        (self.c.0 + d.0, self.c.1 + d.1)
+    }
     pub fn map(&self, p: (f64, f64)) -> (f64, f64) {
         let (x, y) = ((p.0 - self.c.0) * self.a, p.1 - self.c.1);
         let tx = (x * self.cs - y * self.sn) * self.sc / self.a;
@@ -425,6 +479,30 @@ mod tests {
         let mut t = s.clone();
         t.corners = Some(f);
         assert_eq!(flipped(&t, true, view, video), q, "again = back");
+    }
+    #[test]
+    fn the_picture_place_goes_both_ways_and_a_moved_pivot_keeps_the_picture() {
+        // Mac PivotTests: moving the pivot leaves every corner where it was; picture_uv undoes screen_of.
+        let mut s = Look::default();
+        s.corners = Some([0.1, 0.2, 0.9, 0.1, 0.8, 0.9, 0.2, 0.7]);
+        s.rotation = 30.0; s.scale = 0.7; s.pos_x = 0.05;
+        let (view, video) = (16.0 / 9.0, 16.0 / 9.0);
+        for uv in [(0.0, 0.0), (0.3, 0.8), (1.0, 1.0)] {
+            let at = screen_of(&s, view, video, uv);
+            let back = picture_uv(&s, view, video, at).unwrap();
+            assert!((back.0 - uv.0).abs() < 1e-9 && (back.1 - uv.1).abs() < 1e-9, "{uv:?} {back:?}");
+        }
+        let t = with_pivot(&s, Some((0.2, 0.3)), view, video);
+        assert_eq!(t.pivot, Some((0.2, 0.3)));
+        for uv in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+            let (a, b) = (screen_of(&s, view, video, uv), screen_of(&t, view, video, uv));
+            assert!((a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9, "{a:?} {b:?}");
+        }
+        let p = pivot_on_screen(&t, view, video);
+        let want = screen_of(&t, view, video, (0.2, 0.3));
+        assert!((p.0 - want.0).abs() < 1e-9 && (p.1 - want.1).abs() < 1e-9);
+        let back = with_pivot(&t, None, view, video);
+        assert!(back.pivot.is_none() && (back.pos_x - s.pos_x).abs() < 1e-9 && (back.pos_y - s.pos_y).abs() < 1e-9);
     }
     #[test]
     fn a_pivot_on_a_corner_keeps_that_corner_still() {

@@ -31,8 +31,11 @@
 //! Log: follow-log.csv, one line per second, in the folder it was started from (started by Windows
 //! at login, from inside the Windows folder: in %APPDATA%\SyncPlayer).
 #![windows_subsystem = "windows"]
+#![recursion_limit = "256"]
 
 mod audio;
+mod guides;
+mod crop;
 mod passphrase;
 mod menu;
 mod winmenu;
@@ -425,6 +428,9 @@ struct App {
     anchor: usize,
     /// The hand tool (P): a left drag in the preview pans it; without it, a drag edits the layer (E).
     hand: bool,
+    /// The crop frame on the preview (C; Mac #391), and the handle held with the crop when it was taken.
+    crop_key: bool,
+    crop_hold: Option<(usize, crate::crop::Sides)>,
     /// What a left drag on the preview's picture is doing while editing (move, turn, scale).
     gesture: Option<editing::Gesture>,
     /// The frame around several picked layers held in the preview (Mac #435), and how many such drags there were.
@@ -748,7 +754,7 @@ impl App {
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
-            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, gesture: None, group: None, group_drags: 0, snap_tol: (0.0, 0.0), snap_rev: false, guides: (vec![], vec![]), cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
+            status: vec![], next_status: 0.0, info_off_for_start: args.exhibit, last_click: None, shift: false, args, loop_clip, serial, edit_mode: Default::default(), handle: 0, handle_drag: None, anchor: 0, hand: false, crop_key: false, crop_hold: None, gesture: None, group: None, group_drags: 0, snap_tol: (0.0, 0.0), snap_rev: false, guides: (vec![], vec![]), cut_path_on: false, cut_picks: Default::default(), cut_drag: None, pointer: (0.0, 0.0),
         };
         app.note_seat_chosen();
         app.follow_loop_clip();
@@ -1436,6 +1442,8 @@ impl App {
                 "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
                 // Ctrl+L locks the picked layers, Ctrl+Alt+L unlocks all (Mac ⌘L / ⌥⌘L, #389)
                 "l" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Lock { all: self.alt }); },
+                // Ctrl+R: the preview's rulers and guide lines (Mac ⌘R, #382)
+                "r" if !repeat => { self.prefs.rulers = !self.prefs.rulers; control::save_prefs(&self.prefs); if let Some(c) = &mut self.control { c.wake(); } }
                 // Ctrl+] / Ctrl+[ one step to the front / back, Ctrl+Shift+] / [ to the very front / back (Mac ⌘] ⌘[, #385)
                 k @ ("]" | "}" | "[" | "{") => {
                     let front = k == "]" || k == "}";
@@ -1474,6 +1482,8 @@ impl App {
             Key::Character(c) if c.eq_ignore_ascii_case("w") && !repeat => self.set_edit_mode(handles::Mode::Bezier),   // one mesh mode with handles
             Key::Character(c) if c.eq_ignore_ascii_case("b") && !repeat => self.set_edit_mode(handles::Mode::Bezier),
             Key::Character(c) if c.eq_ignore_ascii_case("p") && !repeat => self.toggle_hand(),
+            // C: the crop frame on the preview (Mac #391)
+            Key::Character(c) if c.eq_ignore_ascii_case("c") && !repeat => { self.crop_key = !self.crop_key; self.crop_hold = None; self.dirty = true; }
             Key::Character(c) if c.eq_ignore_ascii_case("v") && !repeat => self.select_tool(),
             Key::Named(NamedKey::Tab) if self.edit_mode != handles::Mode::None => self.next_point(if self.shift { -1 } else { 1 }),
             Key::Named(NamedKey::ArrowLeft) if self.edit_mode != handles::Mode::None => self.nudge(-1.0, 0.0),

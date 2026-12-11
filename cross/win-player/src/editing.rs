@@ -512,6 +512,55 @@ impl App {
         }
     }
 
+    /// The chosen layer's crop handles on the Screen (Mac #391), while one unlocked layer is chosen.
+    pub fn crop_frame(&self) -> Option<[(f32, f32); 8]> {
+        let (id, look, video) = self.chosen_layer()?;
+        if self.is_locked(&id) { return None; }
+        let video = if video > 0.0 { video } else { 16.0 / 9.0 };
+        let sides = crate::crop::Sides { l: look.crop_l, r: look.crop_r, t: look.crop_t, b: look.crop_b };
+        Some(crate::crop::handles(sides).map(|uv| { let p = crate::warp::screen_of(&look, self.view_aspect(), video, uv); (p.0 as f32, p.1 as f32) }))
+    }
+
+    /// Where the chosen layer turns and scales about, on the Screen (Mac #392).
+    pub fn pivot_point(&self) -> Option<(f32, f32)> {
+        let (id, look, video) = self.chosen_layer()?;
+        if self.is_locked(&id) { return None; }
+        let p = crate::warp::pivot_on_screen(&look, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        Some((p.0 as f32, p.1 as f32))
+    }
+
+    pub fn crop_press(&mut self, k: usize) {
+        self.crop_hold = self.chosen_layer().map(|(_, l, _)| (k, crate::crop::Sides { l: l.crop_l, r: l.crop_r, t: l.crop_t, b: l.crop_b }));
+    }
+
+    /// The crop handle held dragged to `at` (Mac #391): Shift keeps the shown part's shape, Alt crops from the middle.
+    pub fn crop_drag(&mut self, at: (f64, f64), shift: bool, alt: bool) {
+        let (Some((k, start)), Some((id, look, video))) = (self.crop_hold, self.chosen_layer()) else { return };
+        if self.is_locked(&id) { return; }
+        let video = if video > 0.0 { video } else { 16.0 / 9.0 };
+        let Some(uv) = crate::warp::picture_uv(&look, self.view_aspect(), video, at) else { return };
+        let s = crate::crop::apply(k, uv, start, shift, alt, video);
+        if (s.l, s.r, s.t, s.b) != (look.crop_l, look.crop_r, look.crop_t, look.crop_b) { self.change(Change::Crop { layer: id, sides: [s.l, s.r, s.t, s.b] }); }
+    }
+
+    /// The pivot dragged to `at` on the Screen (Mac #392): the picture does not move.
+    pub fn pivot_drag(&mut self, at: (f64, f64)) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        if self.is_locked(&id) { return; }
+        let (view, video) = (self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        let Some(uv) = crate::warp::picture_uv(&look, view, video, at) else { return };
+        let t = crate::warp::with_pivot(&look, Some(uv), view, video);
+        if t != look { self.change(Change::Pivot { layer: id, pivot: t.pivot, x: t.pos_x, y: t.pos_y }); }
+    }
+
+    /// Double-click on the pivot: back to the middle (the picture does not move).
+    pub fn pivot_reset(&mut self) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        if look.pivot.is_none() || self.is_locked(&id) { return; }
+        let t = crate::warp::with_pivot(&look, None, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        self.change(Change::Pivot { layer: id, pivot: None, x: t.pos_x, y: t.pos_y });
+    }
+
     /// Fit / Fill / Centre of the chosen layer (Mac #386): its place and size, one step.
     pub fn place_layer(&mut self, a: crate::warp::PlaceAction) {
         let Some((id, look, video)) = self.chosen_layer() else { return };
@@ -581,7 +630,18 @@ impl App {
         let rev = self.snap_rev;
         let step = (self.prefs.grid_percent as f64 / 100.0).max(0.002) * if across { 1.0 } else { self.view_aspect() };
         let grid = (self.prefs.preview_grid && self.prefs.snap_grid != rev).then_some(step);
-        let spans = (self.prefs.snap_objects != rev).then(|| self.other_spans(chosen, across));
+        let spans = (self.prefs.snap_objects != rev).then(|| {
+            let mut s = self.other_spans(chosen, across);
+            // the thirds of the composition guides while they are shown (Mac #383)
+            if self.prefs.guide_thirds { s.extend(crate::panels::THIRDS.map(|t| (t, t))); }
+            // the guide lines of this Screen while the rulers are shown (Mac #382)
+            if self.prefs.rulers {
+                if let Some(g) = self.chosen_screen().and_then(|sc| self.prefs.guides.get(&sc.id)) {
+                    s.extend((if across { &g.v } else { &g.h }).iter().map(|x| (*x, *x)));
+                }
+            }
+            s
+        });
         editing_snap(vals, if across { self.snap_tol.0 } else { self.snap_tol.1 }, grid, spans.as_deref())
     }
 
