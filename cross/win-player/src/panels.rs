@@ -1240,7 +1240,7 @@ fn grid_percent_menu(ui: &mut Ui, p: &mut Prefs, screen_w: f32) {
         // shown in the unit (Mac #393); the kept value stays a percent of the Screen's width
         let label = |s: f32, unit: u8| {
             let v = crate::guides::value(s as f64 / 100.0, unit, false, (screen_w as f64, 0.0));
-            format!("{} {}", crate::guides::text(v, unit), crate::guides::symbol(unit))
+            format!("{}{}{}", crate::guides::text(v, unit), if unit == crate::guides::PERCENT { "" } else { " " }, crate::guides::symbol(unit))
         };
         let words = l(p, "単位（定規・ガイド・格子）", "Unit (rulers, guides, grid)");
         ui.menu_button(format!("{}  {I_CARET_DOWN}", label(p.grid_percent, p.unit)), |ui| {
