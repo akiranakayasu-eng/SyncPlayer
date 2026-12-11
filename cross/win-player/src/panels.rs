@@ -721,9 +721,10 @@ const I_LOCK_OPEN: &str = "\u{e306}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
-/// Properties' Fit / Fill / Centre and flips (Mac #386 #387): arrows-in, arrows-out, crosshair, flip-horizontal, flip-vertical.
-const I_FIT: &str = "\u{e09a}";
-const I_FILL: &str = "\u{e0a2}";
+/// Properties' Fit / Fill / Centre and flips (Mac #386 #387): arrows-in-simple, arrows-out-simple (the preview bar's
+/// whole-view button is arrows-out), crosshair, flip-horizontal, flip-vertical.
+const I_FIT: &str = "\u{e09e}";
+const I_FILL: &str = "\u{e0a6}";
 const I_CENTRE: &str = "\u{e1d6}";
 const I_FLIP_H: &str = "\u{ed6a}";
 const I_FLIP_V: &str = "\u{ed6c}";
