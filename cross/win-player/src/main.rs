@@ -31,6 +31,7 @@
 //! Log: follow-log.csv, one line per second, in the folder it was started from (started by Windows
 //! at login, from inside the Windows folder: in %APPDATA%\SyncPlayer).
 #![windows_subsystem = "windows"]
+#![recursion_limit = "256"]
 
 mod audio;
 mod guides;
