@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Solo with ⌥-click on the eye (Mac, #394):** ⌥-click on a layer's eye in Layers hides all the others; ⌥-click on it again brings back what was shown before. It changes the layers' own visibility, so the Screens follow (while playing, a window asks first). Plain clicks and the drag-over-rows are unchanged. / Layers の目を ⌥ クリックでそのレイヤーだけ表示、もう一度で元の表示に戻す（Screen にも効く。再生中は確かめの窓）。
 - **Layer order keys (Mac, #385):** ⌘] / ⌘[ move the picked layers one step forward / backward, ⇧⌘] / ⇧⌘[ to the very front / back (Illustrator); right-click gets Bring to Front / Send to Back. Several picked layers keep their order; one already at the edge stays; sending to front / back takes layers out of folders. ⌘Z undoes. / レイヤーの前後順のキー: ⌘]・⌘[ で 1 つ手前／奥へ、⇧⌘]・⇧⌘[ で最前面／最背面へ（選んだ全部、順番は保つ）。右クリックに「最前面へ」「最背面へ」。
 - **Missing movies are matched by name before the picker (Mac, #480):** when a saved show's movies are all gone, the app first looks for the same file names in the show file's folder, the folder each movie was in, the practice folder and the bundled sample movies (copied into the practice folder), and says "Replaced with the bundled sample movies or same-name files (N)". Only what still isn't found is asked for in the old window. / 映像が見つからないとき、選択窓の前に同じ名前の映像（ショーのファイルのフォルダ、元のフォルダ、練習用フォルダ、同封のサンプル）を自動で当てはめる。当てはまらない分だけ今までの窓で聞く。
 - **Pi box status page (box):** the version (e.g. v0.2.0) is always shown under the name at the top. / Pi の箱の状態ページ: 名前の下に版（例 v0.2.0）を常時出す。
