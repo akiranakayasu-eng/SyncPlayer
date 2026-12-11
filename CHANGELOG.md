@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Arrow-key nudge in the Preview (Mac, #384):** after a click in the Preview, ← → ↑ ↓ move the picked layers (or the selected one) by 1 Screen pixel, ⇧ for 10; keys in quick succession are one ⌘Z step. A click anywhere else gives ← → back to the playhead. / Preview を押したあと、矢印キーで選んだレイヤーを Screen の 1 画素動かす（⇧ で 10 画素、続けて押すと ⌘Z 1 回で戻る）。ほかを押すと ← → は再生位置に戻る。
 - **Builds with Xcode 26.4 (Mac, development):** the audio tap code compiles with both the newer SDK and the older one. / Xcode 26.4 でもビルドできるようにした（音の処理の型が新しい SDK で変わったため）。
 - **Footage Info shows the color format (Mac):** the Codec row now adds chroma subsampling and bit depth for H.264 / HEVC (e.g. H.264 · 4:2:0 8-bit), so a movie older Macs cannot decode (4:4:4, 10-bit) is visible before it fails (Akira 2026-12-09).
 - **Pi box follower (box):** another (older) master is taken only after the followed one was silent for more than 5 s, as on Mac and Windows (before: 1 s). / Pi の箱のフォロワー: 追従中のマスターが 5 秒を超えて黙ったときだけ別のマスターに替える（Mac・Windows と同じ。以前は 1 秒）。

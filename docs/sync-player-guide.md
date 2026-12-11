@@ -296,6 +296,7 @@ Setup のタブで、Mac ごとに決める。
 | R・↑ | 頭へ（マスター） |
 | ↓ | 終わりの 3 秒前へ（継ぎ目を見る。マスター） |
 | ← → | 1 コマ戻る／進む（止めているとき。shift で 1 秒。マスター） |
+| ← → ↑ ↓（Preview を押したあと） | 選んだレイヤー（複数ならまとめて）を Screen の 1 画素動かす（shift で 10 画素。続けて押すと ⌘Z で 1 回に戻る）。Preview 以外を押すと、← → は再生位置に戻る（English: after a click in the Preview, nudge the picked layers by 1 Screen pixel, ⇧ 10) |
 | M | マスター ⇔ フォロワー |
 | S | 操作の窓を出す／隠す |
 | ⌘, | 設定（この Mac の見た目・言語・確かめの窓を出すか） |
