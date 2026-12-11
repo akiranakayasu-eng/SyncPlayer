@@ -36,9 +36,15 @@ extension Warp {
     static func flipped(_ s: DisplaySettings, horizontal: Bool, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
         let q = corners(s, viewAspect: viewAspect, videoAspect: videoAspect)
         guard q.count == 8 else { return s }
-        func p(_ i: Int) -> [Double] { [q[i * 2], q[i * 2 + 1]] }
+        // The corners are BL, BR, TR, TL: left-right swaps BL / BR and TL / TR, top-bottom swaps BL / TL and BR / TR.
+        let order: [Int] = horizontal ? [1, 0, 3, 2] : [3, 2, 1, 0]
+        var out: [Double] = []
+        for i in order {
+            out.append(q[i * 2])
+            out.append(q[i * 2 + 1])
+        }
         var t = s
-        t.corners = horizontal ? p(1) + p(0) + p(3) + p(2) : p(3) + p(2) + p(1) + p(0)
+        t.corners = out
         return t
     }
 }
