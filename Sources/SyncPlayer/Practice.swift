@@ -65,6 +65,40 @@ enum Practice {
         return out
     }
 
+    /// Movies whose files are gone are matched by file name before the app asks the person to choose them:
+    /// (1) the folders given (the show file's folder), (2) the folder each missing movie was in, (3) the practice
+    /// folder, (4) the sample movies bundled with the app (copied into the practice folder first, so the show keeps
+    /// working after an update). Returns the show with the paths found and how many movies were matched.
+    /// Movies with no match keep their old path. `bundled` and `into` are for tests.
+    static func relinkByName(_ show: Show, folders: [URL] = [], bundled: URL? = sourceDir(), into: URL = dir) -> (show: Show, count: Int) {
+        let fm = FileManager.default
+        var out = show
+        var count = 0
+        for i in out.clips.indices where !fm.fileExists(atPath: out.clips[i].path) {
+            let name = out.clips[i].name
+            let old = URL(fileURLWithPath: out.clips[i].path).deletingLastPathComponent()
+            var found: String?
+            for f in folders + [old, into] {
+                let c = f.appendingPathComponent(name)
+                if fm.fileExists(atPath: c.path) { found = c.path; break }
+            }
+            if found == nil, let b = bundled {
+                let src = b.appendingPathComponent(name)
+                if fm.fileExists(atPath: src.path) {
+                    try? fm.createDirectory(at: into, withIntermediateDirectories: true)
+                    let to = into.appendingPathComponent(name)
+                    let tmp = URL(fileURLWithPath: to.path + ".part")
+                    try? fm.removeItem(at: tmp)
+                    if (try? fm.copyItem(at: src, to: tmp)) != nil, (try? fm.moveItem(at: tmp, to: to)) != nil {
+                        found = to.path
+                    } else { try? fm.removeItem(at: tmp) }
+                }
+            }
+            if let f = found { out.clips[i].path = f; count += 1 }
+        }
+        return (out, count)
+    }
+
     /// Copies the movies that are missing and returns the show: one Screen, the four movies in
     /// a 2×2 grid, the round mask on the fourth (front) layer. nil when the movies can't be found.
     static func makeShow() -> Show? {
