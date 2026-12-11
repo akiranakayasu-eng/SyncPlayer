@@ -205,7 +205,11 @@ enum Warp {
         let A: Double, cs: Double, sn: Double, sc: Double
 
         init(_ s: DisplaySettings, corners q: [Double], viewAspect: Double) {
-            c = SIMD2((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4)
+            if let pv = s.pivot, pv.count == 2, q.count == 8 {
+                c = Homography(q).map(pv[0], pv[1])
+            } else {
+                c = SIMD2((q[0] + q[2] + q[4] + q[6]) / 4, (q[1] + q[3] + q[5] + q[7]) / 4)
+            }
             pos = SIMD2(s.posX, s.posY)
             A = viewAspect > 0 ? viewAspect : 16.0 / 9.0
             let th = s.rotation * .pi / 180
@@ -223,6 +227,26 @@ enum Warp {
         }
         func map(_ p: SIMD2<Double>) -> SIMD2<Double> { c + turn(p - c) + pos }
         func unmap(_ p: SIMD2<Double>) -> SIMD2<Double> { c + unturn(p - pos - c) }
+    }
+
+    /// Put the pivot at picture place `uv` (nil = back to the middle of the corners) without the picture moving:
+    /// the position makes up for the pivot's move (#392).
+    static func withPivot(_ s: DisplaySettings, _ uv: SIMD2<Double>?, viewAspect: Double, videoAspect: Double) -> DisplaySettings {
+        let q = corners(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        var t = s
+        t.pivot = uv.map { [min(2, max(-1, $0.x)), min(2, max(-1, $0.y))] }
+        if t.pivot == s.pivot { return s }
+        let P0 = Place(s, corners: q, viewAspect: viewAspect), P1 = Place(t, corners: q, viewAspect: viewAspect)
+        let d = P0.c - P1.c + P1.turn(P1.c - P0.c)
+        t.posX = s.posX + d.x; t.posY = s.posY + d.y
+        return t
+    }
+
+    /// The picture place (u, v) that lies under a point on the Screen (normalized), for dragging the pivot.
+    static func pictureUV(at p: SIMD2<Double>, _ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> SIMD2<Double>? {
+        let q = corners(s, viewAspect: viewAspect, videoAspect: videoAspect)
+        let back = Place(s, corners: q, viewAspect: viewAspect).unmap(p)
+        return Homography(q).unmap(back.x, back.y)
     }
 
     static func place(_ s: DisplaySettings, viewAspect: Double, videoAspect: Double) -> Place {
