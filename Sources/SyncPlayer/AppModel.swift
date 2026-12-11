@@ -3609,6 +3609,7 @@ final class AppModel: ObservableObject {
         pv.cutOverlay.stamp = { [weak self] in self?.cutEditorClickAt = Date() }
         // Click the preview to select the layer under the pointer (frontmost first, like Adobe).
         pv.overlay.pick = { [weak self] p in self?.pickLayer(at: p) }
+        pv.overlay.duplicateForDrag = { [weak self] in self?.duplicateLayer() }   // ⌥-drag copies (Illustrator)
         // Several layers: drag a rectangle from empty space, ⇧ / ⌘ click, right-click the picked group (Akira 2026-12-07).
         pv.overlay.toggleAt = { [weak self] p in self?.toggleLayerPick(at: p) }
         pv.overlay.marquee = { [weak self] r, add in self?.marqueeSelect(r, additive: add) }
