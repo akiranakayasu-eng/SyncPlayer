@@ -521,7 +521,7 @@ final class EditOverlay: NSView {
             if gesture != nil { groupBegin?(); return }
         }
         // The centre cross of the frame: drag moves the pivot, double-click puts it back in the middle.
-        if isFrame, !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), let c = layerCenter() {
+        if isFrame, !isCropping(), !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), let c = layerCenter() {
             let v = toView(c)
             if hypot(v.x - p.x, v.y - p.y) < 7 {
                 if e.clickCount >= 2, let s = settings() {
