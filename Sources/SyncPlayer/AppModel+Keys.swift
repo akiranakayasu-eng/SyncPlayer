@@ -73,6 +73,7 @@ extension AppModel {
             // A click outside the left lists (preview, tabs, output windows) forgets what delete
             // would remove, so delete never removes something picked long ago (check 39).
             AppModel.undoHold = false   // a leftover drag's undo hold ends with the next click (check 47 L3)
+            self?.previewKeys = false   // a click in the Preview sets it again (pressed)
             self?.lastClickAt = Date()
             if let self, self.deleteTarget != nil || self.arrowTarget != nil {
                 var v: NSView? = nil
@@ -177,6 +178,14 @@ extension AppModel {
             case "0": AppModel.toggleUI(e.modifierFlags.contains(.option) ? "ui.hideRight" : "ui.hideLeft"); return true
             default: return false   // ⌘Q, copy / paste and the rest go to the menu
             }
+        }
+
+        // After a click in the Preview, the arrows move the picked layers by 1 Screen pixel (⇧: 10), like Illustrator.
+        if previewKeys, !editing, (123...126).contains(Int(e.keyCode)), NSApp.keyWindow === control, !nudgeTargets.isEmpty {
+            let dx = e.keyCode == 123 ? -px : e.keyCode == 124 ? px : 0
+            let dy = e.keyCode == 126 ? px : e.keyCode == 125 ? -px : 0
+            nudgeLayers(dxPx: dx, dyPx: dy)
+            return true
         }
 
         switch e.keyCode {

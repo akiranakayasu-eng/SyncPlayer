@@ -1071,6 +1071,7 @@ struct PreviewBar: View {
                 model.previewGrid.toggle()
             }
             if model.previewGrid { GridPercentField(model: model) }
+            GuideOverlayButton(model: model)
             BarIcon("scope", on: model.snapToGrid, L("格子に吸着（;）。ドラッグ中に ⌃ を押すと逆", "Snap to the grid (;). Hold ⌃ while dragging for the opposite")) {
                 model.snapToGrid.toggle()
             }
@@ -1799,6 +1800,30 @@ struct GridPercentField: View {
             }
             .buttonStyle(.plain)
             .padding(10).frame(minWidth: 110, alignment: .leading)
+        }
+    }
+}
+
+/// The Preview bar's one icon for the composition guides: a small menu with a switch for each (#383).
+struct GuideOverlayButton: View {
+    @ObservedObject var model: AppModel
+    @State private var open = false
+    private var anyOn: Bool { model.guideCentre || model.guideThirds || model.guideSafe }
+    var body: some View {
+        Button { open.toggle() } label: {
+            Image(systemName: "viewfinder")
+                .font(.system(size: 12))
+                .frame(width: 20, height: 18)
+        }
+        .buttonStyle(BlenderButtonStyle(selected: anyOn))
+        .help(L("ガイド: 中央の十字・三分割・セーフエリア（Preview だけ。Screen には出ない）", "Guides: centre cross, thirds, safe areas (Preview only, not on the Screens)"))
+        .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(L("中央の十字", "Centre cross"), isOn: $model.guideCentre)
+                Toggle(L("三分割（吸着の対象にもなる）", "Thirds (snapped to as well)"), isOn: $model.guideThirds)
+                Toggle(L("セーフエリア（アクション 93 %・タイトル 90 %）", "Safe areas (action 93 %, title 90 %)"), isOn: $model.guideSafe)
+            }
+            .padding(10).frame(minWidth: 220, alignment: .leading)
         }
     }
 }
