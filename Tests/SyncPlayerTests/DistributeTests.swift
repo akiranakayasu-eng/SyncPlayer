@@ -68,3 +68,26 @@ final class DistributeModelTests: XCTestCase {
         XCTAssertEqual(Double(bottom[0].midX), 0.5, accuracy: 1e-6)   // the single last-row layer sits in the middle
     }
 }
+
+/// #390 ⌥-drag duplicates: the copy is what moves (the same copy as ⌘D).
+final class OptionDragDuplicateTests: XCTestCase {
+    func testDuplicateLeavesTheOriginalAndSelectsTheCopy() {
+        UserDefaults.standard.set("dark", forKey: "ui.theme")
+        let m = AppModel(opts: Options(["SyncPlayer"]))
+        var s = Fixtures.richShow()
+        var o = s.seats[0].outputs[0]
+        o.layers = (1...2).map { k in var l = Layer(clipID: "c1"); l.id = "d\(k)"; l.look.posX = 0.1 * Double(k); return l }
+        s.seats[0].outputs[0] = o
+        m.show = s
+        m.selectedOutput = o.id
+        m.selectedLayer = "d1"
+        m.duplicateLayer()
+        let oi = m.editOutputIndex!
+        let layers = m.editOutputs[oi].layers
+        XCTAssertEqual(layers.count, 3)
+        XCTAssertEqual(layers.first { $0.id == "d1" }?.look.posX ?? -1, 0.1, accuracy: 1e-12, "the original stays")
+        XCTAssertNotEqual(m.selectedLayer, "d1")
+        let copy = layers.first { $0.id == m.selectedLayer }
+        XCTAssertEqual(copy?.look.posX ?? -1, 0.1, accuracy: 1e-12, "the copy starts where the original is")
+    }
+}
