@@ -61,6 +61,8 @@ final class EditOverlay: NSView {
         case pan
         /// A guide being pulled out of a ruler (a vertical guide from the left ruler, a horizontal one from the top ruler) or moved.
         case guide(vertical: Bool, index: Int)
+        /// A crop-frame handle (see CropEdit) dragged while cropping; the look the drag began with.
+        case crop(handle: Int, start: DisplaySettings)
     }
     private var gesture: Gesture?
 
@@ -106,6 +108,8 @@ final class EditOverlay: NSView {
     var setGuideLines: ((Guides) -> Void)?
     /// Double-click on a guide: ask for its value (a fraction in, a fraction out; nil = cancelled).
     var askGuideValue: ((Double, Bool) -> Double?)?
+    /// The crop frame is shown and dragged (Properties' Crop open, or the C key) instead of the transform frame (#391).
+    var isCropping: () -> Bool = { false }
     private static let rulerWidth: CGFloat = 16
     private func inTopRuler(_ p: NSPoint) -> Bool { rulersOn() && p.y >= bounds.height - Self.rulerWidth && p.x >= Self.rulerWidth }
     private func inLeftRuler(_ p: NSPoint) -> Bool { rulersOn() && p.x <= Self.rulerWidth && p.y <= bounds.height - Self.rulerWidth }
@@ -490,6 +494,7 @@ final class EditOverlay: NSView {
         // Hand tool: the drag pans the preview, nothing else.
         if handTool(), panBy != nil { gesture = .pan; return }
         if beginGuideGesture(p, e) { return }
+        if isFrame, isCropping(), let s = settings(), let k = cropHandle(at: p, s) { gesture = .crop(handle: k, start: s); return }
         // Several layers picked: their frame. A corner scales (the opposite one stays), just outside a corner turns,
         // inside moves the group; ⇧ / ⌘ keep adding to the picked ones.
         if !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), groupBegin != nil, let U = groupBox, let n = norm(p) {
@@ -713,6 +718,11 @@ final class EditOverlay: NSView {
             s.scale = max(0.01, look * Double(hypot(p.x - v.x, p.y - v.y)) / dist0)
             onChange?(s)
             needsDisplay = true
+        case .crop(let k, let start):
+            guard let uv = cropPoint(p, start) else { return }
+            onChange?(CropEdit.apply(handle: k, uv: uv, start: start, keepRatio: e.modifierFlags.contains(.shift),
+                                     fromCentre: e.modifierFlags.contains(.option), videoAspect: aspects().video))
+            needsDisplay = true
         case .guide(let vertical, let index):
             var g = guideLines()
             let x = vertical ? Double(p.x / bounds.width) : Double(p.y / bounds.height)
@@ -783,7 +793,14 @@ final class EditOverlay: NSView {
         let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
         let H = Warp.Homography(q), m = s.meshOffsets, P = Warp.Place(s, corners: q, viewAspect: a.view)
 
-        if isFrame { drawFrame(P: P, q: q, s: s); return }
+        if isFrame {
+            if isCropping() {
+                // While cropping the transform frame is faint and the crop frame is the one to grab.
+                if let ctx = NSGraphicsContext.current?.cgContext { ctx.saveGState(); ctx.setAlpha(0.3); drawFrame(P: P, q: q, s: s); ctx.restoreGState() }
+                drawCropFrame(s)
+            } else { drawFrame(P: P, q: q, s: s) }
+            return
+        }
         // Outline of the warped canvas and the mesh lines.
         NSColor.systemYellow.withAlphaComponent(0.8).setStroke()
         let path = NSBezierPath()
@@ -848,6 +865,45 @@ final class EditOverlay: NSView {
                 ring.lineWidth = 2
                 ring.stroke()
             }
+        }
+    }
+
+    // MARK: crop frame (#391)
+
+    /// Where the 8 crop handles are in the view (bottom-left, bottom-right, top-right, top-left, then the four edge middles).
+    private func cropHandlePoints(_ s: DisplaySettings) -> [NSPoint] {
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let H = Warp.Homography(q), P = Warp.Place(s, corners: q, viewAspect: a.view)
+        return CropEdit.handleUV(s).map { toView(P.map(H.map($0.x, $0.y))) }
+    }
+    private func cropHandle(at p: NSPoint, _ s: DisplaySettings) -> Int? {
+        var best: Int?, bestD = 10.0
+        for (k, v) in cropHandlePoints(s).enumerated() {
+            let d = Double(hypot(v.x - p.x, v.y - p.y))
+            if d < bestD { bestD = d; best = k }
+        }
+        return best
+    }
+    /// The picture point (u, v) under a view point, for the look the drag began with.
+    private func cropPoint(_ p: NSPoint, _ s: DisplaySettings) -> SIMD2<Double>? {
+        guard let n = norm(p) else { return nil }
+        let a = aspects()
+        let q = Warp.corners(s, viewAspect: a.view, videoAspect: a.video)
+        let back = Warp.Place(s, corners: q, viewAspect: a.view).unmap(n)
+        return Warp.Homography(q).unmap(back.x, back.y)
+    }
+    private func drawCropFrame(_ s: DisplaySettings) {
+        let pts = cropHandlePoints(s)
+        guard pts.count == 8 else { return }
+        let line = NSBezierPath()
+        line.move(to: pts[0]); for k in 1..<4 { line.line(to: pts[k]) }; line.close()
+        NSColor.black.withAlphaComponent(0.35).setStroke(); line.lineWidth = 3; line.stroke()
+        UIColors.select.setStroke(); line.lineWidth = 1; line.stroke()
+        for pt in pts {
+            let sq = NSBezierPath(rect: NSRect(x: pt.x - 3.5, y: pt.y - 3.5, width: 7, height: 7))
+            NSColor.white.setFill(); sq.fill()
+            NSColor.black.withAlphaComponent(0.6).setStroke(); sq.lineWidth = 1; sq.stroke()
         }
     }
 
