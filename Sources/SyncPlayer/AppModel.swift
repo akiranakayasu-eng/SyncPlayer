@@ -228,6 +228,10 @@ final class AppModel: ObservableObject {
         let t = f.stringValue.replacingOccurrences(of: u.symbol, with: "").trimmingCharacters(in: .whitespaces)
         return Double(t).flatMap { ext.fraction($0, u, vertical: vertical) }.map { Guides.clamp($0) }
     }
+    /// The crop frame is on the Preview while Properties' Crop is open or after the C key (#391); the transform frame goes faint.
+    @Published var cropOpen = false { didSet { redrawOverlays() } }
+    @Published var cropKey = false { didSet { redrawOverlays() } }
+    var isCropping: Bool { (cropOpen || cropKey) && selectedLook != nil }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
     /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
@@ -1819,6 +1823,7 @@ final class AppModel: ObservableObject {
             ov.alwaysTransform = true
             ov.gridOn = { [weak self] in self?.previewGrid ?? false }
             ov.gridStep = { [weak self] in (self?.gridPercent ?? 10) / 100 }
+            ov.isCropping = { [weak self] in self?.isCropping ?? false }
             ov.rulersOn = { [weak self] in self?.rulersOn ?? false }
             ov.rulerLabel = { [weak self] f, vertical in
                 guard let self else { return "" }

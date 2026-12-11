@@ -152,6 +152,9 @@ struct PropertiesPanel: View {
             }
             .padding(.top, 4)
         } label: { FoldLabel(title: "Crop", isOpen: $folds.crop, help: "crop") }
+        .onChange(of: folds.crop) { model.cropOpen = $0 }
+        .onAppear { model.cropOpen = folds.crop }
+        .onDisappear { model.cropOpen = false }
 
         ThinLine()
         DisclosureGroup(isExpanded: $folds.mask) {
