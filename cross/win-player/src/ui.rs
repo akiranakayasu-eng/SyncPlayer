@@ -115,6 +115,12 @@ impl Control {
     pub fn focused(&self) -> bool { self.window.has_focus() }
 
     pub fn choose_layer(&mut self, id: String) { self.edit.choose(id); }
+    /// The arrows nudge layers: the preview was pressed last (Mac #384).
+    pub fn preview_keys(&self) -> bool { self.edit.preview_keys }
+    /// The layers the arrows nudge: the picked ones, else the chosen one.
+    pub fn nudge_targets(&self) -> Vec<String> {
+        self.edit.nudge_targets()
+    }
     /// Nothing chosen (an empty spot in the preview was pressed).
     pub fn deselect_layer(&mut self) { self.edit.deselect(); }
 
@@ -141,7 +147,8 @@ impl Control {
     /// A list key typed in this window (Esc, Shift+↑ ↓, Home / End, Ctrl+D, F2 / Enter): true when a list
     /// takes it (a layer or footage row was pressed last; Esc only while a row of it is chosen).
     pub fn list_key(&mut self, cmd: crate::panels::ListCmd) -> bool {
-        let taken = match cmd { crate::panels::ListCmd::Clear => self.edit.list_has_choice(), _ => self.edit.list_takes_arrows() };
+        // Ctrl+L / Ctrl+Alt+L act on the chosen layers wherever they were picked (the preview too; Mac #389)
+        let taken = match cmd { crate::panels::ListCmd::Clear => self.edit.list_has_choice(), crate::panels::ListCmd::Lock { .. } | crate::panels::ListCmd::Order { .. } => true, _ => self.edit.list_takes_arrows() };
         if !taken { return false; }
         self.edit.list_cmds.push(cmd);
         self.wake();

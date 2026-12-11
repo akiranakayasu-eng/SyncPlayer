@@ -26,7 +26,10 @@ pub struct SoundView { pub clip: String, pub name: String, pub on: bool, pub vol
     pub volume_r: Option<f64>, pub device_r: Option<String> }
 
 #[derive(Clone)]
-pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+pub struct LayerView { pub folder: Option<String>,
+    /// Locked in the Preview (Mac #389): not picked, moved or deleted there; this list still picks it.
+    pub locked: bool,
+    pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
     /// Position (fractions of the Screen), scale, rotation (degrees).
     pub pos: [f64; 2], pub scale: f64, pub rotation: f64,
     /// Crop (left, right, top, bottom) and feather as fractions of the movie.
@@ -260,6 +263,13 @@ pub enum Action {
     /// The preview, editing: a left drag begins on the picture at (x, y) (fractions, y up); the
     /// third number is 40 pixels as a fraction of the picture's height; true = scale (⇧ or ⌥ on a point).
     PressLayer(f64, f64, f64, bool),
+    /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): the layer is copied (in front, chosen) and
+    /// the copy moves; the original stays.
+    CopyForDrag,
+    /// Fit / Fill / Centre of the chosen layer (Mac #386).
+    PlaceLayer(crate::warp::PlaceAction),
+    /// Flip the chosen layer left-right (true) or top-bottom (Mac #387).
+    FlipLayer(bool),
     /// The pointer is at (x, y) while that drag goes on; shift held.
     /// The pointer while a layer drag goes on: where, Shift (one axis), Ctrl (the snapping the other way; Mac #379).
     DragLayer(f64, f64, bool, bool),
@@ -471,6 +481,11 @@ impl ClipPlay {
 
 #[derive(Default)]
 pub struct Edit {
+    /// After a click in the preview (not while points are edited) the arrows nudge the picked layers (Mac #384);
+    /// a press anywhere else ends it.
+    pub preview_keys: bool,
+    /// Alt-click on an eye (Mac #394): the Screen, the layer shown alone, and what was visible before.
+    pub solo: Option<(String, String, Vec<(String, bool)>)>,
     /// The Footage preview's player (Mac #380).
     pub clip_play: ClipPlay,
     /// A rectangle being dragged from empty space in the preview (Mac #379).
@@ -592,12 +607,22 @@ enum List { Layers, Footage, Folder, CutPoints, PreviewCut }
 /// The keys every list takes (Akira 2026-12-07 "通常考えられる操作はすべて"; Mac #371): Esc, Shift+↑ ↓,
 /// Home / End, Ctrl+D, F2 / Enter. Ctrl+A, Ctrl+C / V, Delete and ↑ ↓ have their own flags.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename }
+pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename,
+    /// Ctrl+L: lock the picked layers (unlock them when every one is locked); `all` (Ctrl+Alt+L): unlock every
+    /// layer of the Screen (Mac #389). Whichever list was pressed last.
+    Lock { all: bool },
+    /// Ctrl+] / Ctrl+[ one step to the front / back, with Shift to the very front / back (Mac #385), the picked layers.
+    Order { front: bool, edge: bool } }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
 
 impl Edit {
+    /// The layers the arrows nudge (Mac #384): the picked ones, else the chosen one.
+    pub fn nudge_targets(&self) -> Vec<String> {
+        if self.layer_picks.picks.is_empty() { self.layer.iter().filter(|l| !l.is_empty()).cloned().collect() } else { self.layer_picks.picks.iter().cloned().collect() }
+    }
+
     pub fn choose(&mut self, layer: String) { (self.layer, self.layer_picks) = (Some(layer), Picked::default()); }
 
     /// ↑ ↓ belong to a list (a layer or footage row was pressed last).
@@ -690,9 +715,19 @@ const I_SPEAKER: &str = "\u{e44a}";
 const I_LINK: &str = "\u{e2e2}";
 const I_LINK_BREAK: &str = "\u{e2e4}";
 const I_SPEAKERS: &str = "\u{ea08}";
+/// The Layers lock (Mac #389): lock, lock-open.
+const I_LOCK: &str = "\u{e2fa}";
+const I_LOCK_OPEN: &str = "\u{e306}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
+/// Properties' Fit / Fill / Centre and flips (Mac #386 #387): arrows-in-simple, arrows-out-simple (the preview bar's
+/// whole-view button is arrows-out), crosshair, flip-horizontal, flip-vertical.
+const I_FIT: &str = "\u{e09e}";
+const I_FILL: &str = "\u{e0a6}";
+const I_CENTRE: &str = "\u{e1d6}";
+const I_FLIP_H: &str = "\u{ed6a}";
+const I_FLIP_V: &str = "\u{ed6c}";
 const I_PENCIL: &str = "\u{e3b4}";
 const I_BACK_TO: &str = "\u{e08a}";
 const I_WRAP: &str = "\u{e484}";
@@ -889,6 +924,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
+            // a click here: the arrows nudge the picked layers (Mac #384); a press anywhere else ends that
+            if ui.input(|i| i.pointer.any_pressed()) { e.preview_keys = r.hovered() && !v.hand && v.editing.as_ref().map_or(true, |d| d.always); }
             // several picked: their group's frame instead of the one layer's (Mac #435)
             if let Some(d) = v.editing.as_ref().filter(|d| !cut_took && !(d.always && e.many_layers())) { points(ui, d, at, rect, &r, e, out); }
             if let Some(d) = v.editing.as_ref().filter(|d| matches!(d.mode, Mode::Mesh | Mode::Bezier) && !v.hand) { mesh_menu(ui, v, d, at, &r, p, e, out); }
@@ -939,6 +976,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
                                 if hit.is_none() { e.marquee = Some(Marquee { from: o, add, base: if add { picked_now(e) } else { vec![] }, hits: vec![] }); }
                             } else {
                                 out.push(Action::PressLayer(q.0, q.1, (40.0 / at.height().max(1.0)) as f64, false));
+                                if ui.input(|i| i.modifiers.alt) && hit.is_some() { out.push(Action::CopyForDrag); }
                                 if v.editing.is_none() { e.last_list = Some(List::Layers); } // Delete takes the layer chosen here, not while its points are edited (Akira 2026-12-07, Mac #366)
                                 e.gesturing = true;
                             }
@@ -2407,8 +2445,8 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         // no # column (Mac #140): Layers' own order is kept, only not numbered
-        // the eye and the speaker (Mac #402)
-        if sort.is_none() { let gap = 18.0 + 13.0 + ui.spacing().item_spacing.x; ui.add_space(gap); }
+        // the eye, the speaker (Mac #402) and the lock (Mac #389)
+        if sort.is_none() { let gap = 18.0 + 13.0 + 13.0 + 2.0 * ui.spacing().item_spacing.x; ui.add_space(gap); }
         head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
@@ -2934,6 +2972,22 @@ fn list_cmd(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cmd: ListC
             if let Some(next) = next { (e.clip, e.clip_picks) = (next.focus.clone(), next); }
         }
         ListCmd::Duplicate if layers => { let ids = picked_layers(v, e); if !ids.is_empty() { duplicate_layers(e, out, ids); } }
+        ListCmd::Order { front, edge } => {
+            let ids = picked_layers(v, e);
+            if !ids.is_empty() {
+                out.push(Action::Edit(if edge { Change::SendLayers { layers: ids, front } } else { Change::StepLayers { layers: ids, by: if front { 1 } else { -1 } } }));
+            }
+        }
+        ListCmd::Lock { all } => if let Some(o) = v.shown() {
+            let (ids, locked) = if all {
+                (o.layers.iter().filter(|l| l.locked).map(|l| l.id.clone()).collect::<Vec<_>>(), false)
+            } else {
+                let ids = picked_layers(v, e);
+                let every = o.layers.iter().filter(|l| ids.contains(&l.id)).all(|l| l.locked);
+                (ids, !every)
+            };
+            if !ids.is_empty() { out.push(Action::Edit(Change::Lock { layers: ids, locked })); }
+        },
         ListCmd::Rename if layers => if let Some(l) = e.one_layer(v) {
             e.renaming = Some((l.id.clone(), if l.named { l.name.clone() } else { String::new() }, true));
         },
@@ -3092,6 +3146,14 @@ fn replace_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 }
 
 fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    // Locked layers are not deleted (Mac #389): unlock them first.
+    let locked = |id: &String| v.shown().is_some_and(|o| o.layers.iter().any(|l| &l.id == id && l.locked));
+    let some = !ids.is_empty();
+    let ids: Vec<String> = ids.into_iter().filter(|id| !locked(id)).collect();
+    if ids.is_empty() {
+        if some { out.push(Action::Notice(l(p, "ロック中のレイヤーは消せません（鍵を外してください）", "Locked layers cannot be deleted (unlock them first)").into())); }
+        return;
+    }
     let names = ids.iter().filter_map(|id| v.shown().and_then(|o| o.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone())).collect::<Vec<_>>();
     crate::settings::ask(p, e, out, crate::settings::delete_layers(p, &names, ids));
 }
@@ -3162,6 +3224,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
                     let mut speaker = egui::Rect::NOTHING;
+                    let mut lock = egui::Rect::NOTHING;
                     let sound_on = v.sounds.iter().any(|s| s.clip == layer.clip_id && s.on);
                     let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
@@ -3173,6 +3236,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         // the layer's sound next to the eye (After Effects' audio column, Mac #402): the same as its row in Audio
                         let glyph = icon(if sound_on { I_SPEAKER } else { I_MUTE }, 13.0);
                         speaker = ui.add(egui::Label::new(if sound_on { glyph } else { glyph.color(weak(ui)) }).selectable(false)).rect.expand(2.0);
+                        // the lock next to the sound (Illustrator's layer panel; Mac #389): not picked, moved or deleted in the preview
+                        let glyph = icon(if layer.locked { I_LOCK } else { I_LOCK_OPEN }, 13.0);
+                        lock = ui.add(egui::Label::new(if layer.locked { glyph } else { glyph.color(weak(ui).gamma_multiply(0.6)) }).selectable(false)).rect.expand(2.0);
                         if inside { ui.add_space(14.0); }
                         // the movie's first frame, 24 high, before the name (Mac #429); not read while playing
                         if p.layer_thumbs { layer_thumb(ui, v, &layer.clip_id, p.layer_thumb_size); }
@@ -3211,6 +3277,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // (Mac #166); begun anywhere else it moves the row.
                     let from_eye = ui.input(|i| i.pointer.press_origin()).is_some_and(|at| eye.contains(at));
                     let on_speaker = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| speaker.contains(at));
+                    let on_lock = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| lock.contains(at));
                     if r.drag_started() && !renaming && from_eye {
                         e.eye_swipe = Some((!layer.visible, HashSet::from([layer.id.clone()])));
                         out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible }));
@@ -3224,10 +3291,26 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                     // The row takes the pointer, so it says what the mark under it is.
                     let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
+                    let r = if r.hover_pos().is_some_and(|at| lock.contains(at)) {
+                        r.on_hover_text(if layer.locked { l(p, "ロック中（押すと外す）。プレビューでは選べず・動かせず・消えない。一覧からは選べる。Ctrl+Alt+L で全部外す", "Locked (click to unlock). Not picked, moved or deleted in the preview; still picked in this list. Ctrl+Alt+L unlocks all") }
+                                        else { l(p, "押すとロック（プレビューで選べず・動かせず・消えなくなる。Ctrl+L）", "Click to lock (not picked, moved or deleted in the preview; Ctrl+L)") })
+                    } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
-                    if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
+                    if r.clicked() && on_eye && ui.input(|i| i.modifiers.alt) {
+                        // Alt: only this layer is shown; Alt-click on it again brings back what was shown (Mac #394)
+                        if let Some(change) = solo_change(o, e, &layer.id) {
+                            if v.playing {
+                                crate::settings::ask(p, e, out, crate::settings::Question { kind: None,
+                                    title: l(p, "このレイヤーだけを見せますか？", "Show only this layer?").into(),
+                                    detail: l(p, "再生中です。ほかのレイヤーは Screen から消えます（もう一度 Alt で目を押すと元に戻ります）。", "It is playing. The other layers disappear from the Screens (Alt-click the eye again to bring them back).").into(),
+                                    ok: l(p, "見せる", "Show Only This").into(), then: Action::Edit(change), never_again: false, cancel_first: false });
+                            } else { out.push(Action::Edit(change)); }
+                        }
+                    }
+                    else if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
                     else if r.clicked() && on_speaker { out.push(Action::Sound { clip: layer.clip_id.clone(), on: Some(!sound_on), volume: None, device: None }); }
+                    else if r.clicked() && on_lock { out.push(Action::Edit(Change::Lock { layers: vec![layer.id.clone()], locked: !layer.locked })); }
                     else if r.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);
@@ -3517,6 +3600,24 @@ fn footage_icons(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, out:
         ui.add_space(gap);
     }
     ground
+}
+
+/// Alt-click on `id`'s eye (Mac #394): only it is shown (what was shown is remembered), or, while it is shown alone
+/// after such a click, what was shown before comes back (layers added since stay as they are).
+fn solo_change(o: &OutputView, e: &mut Edit, id: &str) -> Option<Change> {
+    let alone = o.layers.iter().all(|l| l.visible == (l.id == id));
+    let back = match &e.solo { Some((s, l, before)) if *s == o.id && l == id && alone => Some(before.clone()), _ => None };
+    let set: Vec<(String, bool)> = match back {
+        Some(before) => {
+            e.solo = None;
+            before.into_iter().filter(|(l, on)| o.layers.iter().any(|x| &x.id == l && x.visible != *on)).collect()
+        }
+        None => {
+            if !alone { e.solo = Some((o.id.clone(), id.to_string(), o.layers.iter().map(|l| (l.id.clone(), l.visible)).collect())); }
+            o.layers.iter().filter(|l| l.visible != (l.id == id)).map(|l| (l.id.clone(), l.id == id)).collect()
+        }
+    };
+    (!set.is_empty()).then_some(Change::Visibility { layers: set })
 }
 
 fn picked_layers(v: &View, e: &Edit) -> Vec<String> {
@@ -4563,6 +4664,20 @@ fn layer_properties(ui: &mut Ui, v: &View, p: &Prefs, t: &Theme, e: &mut Edit, o
                 .response.on_hover_text(l(p, "Screen に映る大きさが変わる。Slice 編集窓の「表示 ％」とは別", "Changes how large the layer shows on the Screen. Not the Slice editor's \"View %\""));
             number(ui, t, p, out, &layer.id, Field::Rotation, l(p, "回転", "Rotation"), layer.rotation, -180.0..=180.0, 0.0, 0.5, 1, "°", 1.0);
             if ui.button(l(p, "位置・大きさ・回転を戻す（0）", "Reset Transform (0)")).clicked() { out.push(Action::Edit(Change::ResetTransform { layer: layer.id.clone() })); }
+            // Fit / Fill / Centre and the two flips (Mac #386 #387)
+            ui.horizontal(|ui| {
+                let buttons: [(&str, &str, Action); 5] = [
+                    (I_FIT, l(p, "Fit: Screen に収まる最大の大きさにして中央へ", "Fit: the largest size that fits the Screen, centred"), Action::PlaceLayer(crate::warp::PlaceAction::Fit)),
+                    (I_FILL, l(p, "Fill: Screen を埋める大きさにして中央へ（はみ出しは切らない）", "Fill: size that covers the Screen, centred (nothing is cut)"), Action::PlaceLayer(crate::warp::PlaceAction::Fill)),
+                    (I_CENTRE, l(p, "Centre: 中心を Screen の中心へ（大きさはそのまま）", "Centre: the layer's middle on the Screen's middle (size unchanged)"), Action::PlaceLayer(crate::warp::PlaceAction::Centre)),
+                    (I_FLIP_H, l(p, "左右を反転（もう一度押すと戻る）", "Flip left-right (again to undo)"), Action::FlipLayer(true)),
+                    (I_FLIP_V, l(p, "上下を反転（もう一度押すと戻る）", "Flip top-bottom (again to undo)"), Action::FlipLayer(false)),
+                ];
+                for (k, (glyph, tip, act)) in buttons.into_iter().enumerate() {
+                    if k == 3 { ui.separator(); }
+                    if ui.button(icon(glyph, 15.0)).on_hover_text(tip).clicked() { out.push(act); }
+                }
+            });
         });
         section(ui, t, e, "crop", l(p, "切り取り・ぼかし", "Crop and Feather"), |ui, _| {
             let sides = [(Field::CropL, l(p, "左", "Left")), (Field::CropR, l(p, "右", "Right")), (Field::CropT, l(p, "上", "Top")), (Field::CropB, l(p, "下", "Bottom"))];

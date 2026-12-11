@@ -145,6 +145,7 @@ mod tests {
         let ident = find("NAKA-MOUSE");
         let middle = ident.1.x + ident.2.center().x;
         assert!((middle - 640.0).abs() < 2.0, "{middle}");
-        assert!(find("[再生]").1.y > 300.0);
+        // the key list lies along the bottom, below the upper third (it grew with the layer keys of Mac #384–#394)
+        assert!(find("[再生]").1.y > 240.0, "{:?}", find("[再生]").1);
     }
 }

@@ -21,7 +21,7 @@ pub struct Ui2 {
 }
 
 pub fn sample_view() -> View {
-    let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+    let layer = |number, name: &str, length| LayerView { locked: false, folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
@@ -1054,9 +1054,9 @@ fn layers_show_no_number_column() {
     // the whole row chooses, the place where the number was too (between the eye and the name)
     u.time_passes();
     let row = in_list(&u, "alpha.mp4");
-    // past the eye and the speaker (Mac #402), which have presses of their own
-    let speaker = u.find_all(I_MUTE).into_iter().chain(u.find_all(I_SPEAKER)).find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the speaker");
-    u.click(pos2(speaker.x + 12.0, row.y));
+    // past the eye, the speaker (Mac #402) and the lock (Mac #389), which have presses of their own
+    let lock = u.find_all(I_LOCK_OPEN).into_iter().find(|p| p.x < 250.0 && (p.y - row.y).abs() < 6.0).expect("the lock");
+    u.click(pos2(lock.x + 12.0, row.y));
     u.time_passes();
     assert_eq!(u.edit.chosen_layer(&u.view).map(|l| l.id.clone()).as_deref(), Some("l2"));
 }
@@ -3399,4 +3399,56 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     menu::choose(Cmd::Workspace(WsCmd::Export));
     u.frame(vec![]);
     assert!(u.take().iter().any(|a| matches!(a, Action::ExportWorkspaces(j) if j.contains("\"current\":\"edit\""))));
+}
+
+/// Mac #389: Ctrl+L locks the picked layer, a locked layer is not deleted (a notice instead), its lock in the row unlocks it.
+#[test]
+fn a_locked_layer_is_not_deleted_and_its_row_lock_unlocks_it() {
+    let mut u = Ui2::new();
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.edit.list_cmds.push(ListCmd::Lock { all: false });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::Lock { layers: vec!["l1".into()], locked: true }]);
+    for l in u.view.outputs[0].layers.iter_mut().filter(|l| l.id == "l1") { l.locked = true; }
+    u.time_passes();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    let done = u.take();
+    assert!(edits(&done).is_empty() && u.edit.question.is_none(), "nothing deleted, nothing asked");
+    assert!(done.iter().any(|a| matches!(a, Action::Notice(w) if w.contains("Locked") || w.contains("ロック"))), "a notice says why");
+    // Ctrl+Alt+L: every lock of the Screen comes off
+    u.edit.list_cmds.push(ListCmd::Lock { all: true });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::Lock { layers: vec!["l1".into()], locked: false }]);
+}
+
+/// Mac #394: Alt-click on an eye shows only that layer; again, what was shown comes back. Mac #385: Ctrl+] / Ctrl+Shift+[.
+#[test]
+fn alt_on_an_eye_shows_one_layer_and_the_order_keys_move_the_picked() {
+    let mut u = Ui2::new();
+    // the eye of the second row (alpha, id l2)
+    let eye = u.find_all(I_EYE).into_iter().filter(|p| p.x < 250.0).nth(1).unwrap();
+    u.modifiers = Modifiers::ALT;
+    u.click(eye);
+    u.modifiers = Modifiers::NONE;
+    assert_eq!(edits(&u.take()), vec![Change::Visibility { layers: vec![("l1".into(), false), ("l3".into(), false)] }]);
+    for l in u.view.outputs[0].layers.iter_mut() { l.visible = l.id == "l2"; }
+    u.time_passes();
+    u.modifiers = Modifiers::ALT;
+    u.click(eye);
+    u.modifiers = Modifiers::NONE;
+    let back = edits(&u.take());
+    assert!(matches!(back.as_slice(), [Change::Visibility { layers }] if layers.len() == 2 && layers.iter().all(|x| x.1)), "{back:?}");
+    // the order keys take the chosen layer
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.edit.list_cmds.push(ListCmd::Order { front: true, edge: false });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::StepLayers { layers: vec!["l1".into()], by: 1 }]);
+    u.edit.list_cmds.push(ListCmd::Order { front: false, edge: true });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::SendLayers { layers: vec!["l1".into()], front: false }]);
 }

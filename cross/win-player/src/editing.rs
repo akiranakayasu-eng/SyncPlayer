@@ -287,7 +287,8 @@ impl App {
         let output = self.shown_outputs().get(self.screen_index())?;
         let screen = self.chosen_screen()?;
         // `outputs` lists front first
-        output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
+        // a locked layer is not picked in the Preview (Mac #389)
+        output.layers.iter().filter(|l| l.visible && l.opacity > 0.01 && !l.locked).find(|l| {
             screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look, cut)| {
                 let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
                 crate::zoom::on_layer(look, aspect, video, at)
@@ -422,6 +423,22 @@ impl App {
         self.move_point(self.handle, (dx * px / size.width.max(1.0), dy * px / size.height.max(1.0)));
     }
 
+    /// Arrows after a click in the preview (Mac #384): the picked layers (else the chosen one) move by whole pixels of
+    /// the Screen's display (Shift: 10); keys in quick succession are one undo step. Locked layers stay (Mac #389).
+    pub fn nudge_layers(&mut self, dx: f64, dy: f64) {
+        let Some(c) = &self.control else { return };
+        let ids = c.nudge_targets();
+        let size = self.screen_window().and_then(|w| w.current_monitor()).map(|m| m.size()).filter(|s| s.width > 0 && s.height > 0)
+            .map(|s| (s.width as f64, s.height as f64)).unwrap_or((1920.0, 1080.0));
+        let px = if self.shift { 10.0 } else { 1.0 };
+        let Some(screen) = self.chosen_screen() else { return };
+        let layers: Vec<(String, f64, f64, f64, f64)> = screen.looks.iter().filter(|x| ids.contains(&x.0) && !self.is_locked(&x.0))
+            .map(|(id, _, look, _)| (id.clone(), look.pos_x + dx * px / size.0, look.pos_y + dy * px / size.1, look.scale, look.rotation)).collect();
+        if layers.is_empty() { return; }
+        // one name for every nudge: quick keys merge into one undo step
+        self.change(Change::Group { drag: u64::MAX, layers });
+    }
+
     pub fn next_point(&mut self, step: i64) {
         let Some(d) = self.preview_drawing() else { return };
         let n = d.points.len() as i64;
@@ -466,8 +483,9 @@ impl App {
         let aspect = self.view_aspect();
         // snapping reaches 6 px of the preview (the turn zone is 40)
         if reach > 0.0 { let ty = reach * 6.0 / 40.0; self.snap_tol = (ty / aspect.max(0.01), ty); }
-        // Nothing chosen: a press on a layer chooses it and begins to move it; elsewhere nothing.
-        if self.chosen_layer().is_none() {
+        // Nothing chosen (or a locked one, chosen in the Layers list; Mac #389): a press on a layer chooses it and
+        // begins to move it; elsewhere nothing.
+        if self.chosen_layer().map_or(true, |c| self.is_locked(&c.0)) {
             if self.top_layer_at(at).is_some() { self.pick_layer(at); if self.chosen_layer().is_some() { self.gesture = Some(self.move_gesture(at)); } }
             return;
         }
@@ -494,6 +512,32 @@ impl App {
         }
     }
 
+    /// Fit / Fill / Centre of the chosen layer (Mac #386): its place and size, one step.
+    pub fn place_layer(&mut self, a: crate::warp::PlaceAction) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        let t = crate::warp::fitted(&look, a, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        if t != look { self.change(Change::Place { layer: id, x: t.pos_x, y: t.pos_y, scale: t.scale }); }
+    }
+
+    /// Flip the chosen layer (Mac #387): its corners swapped; again = back.
+    pub fn flip_layer(&mut self, horizontal: bool) {
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        let c = crate::warp::flipped(&look, horizontal, self.view_aspect(), if video > 0.0 { video } else { 16.0 / 9.0 });
+        self.change(Change::Corners { layer: id, corners: Some(c) });
+    }
+
+    /// Alt held when a move drag starts in the preview (Mac #390, Illustrator): a copy of the layer (just in front, chosen)
+    /// is the one that moves; the original stays where it was. Not for a locked layer (Mac #389).
+    pub fn copy_for_drag(&mut self) {
+        if !matches!(self.gesture, Some(Gesture::Move { .. })) { return; }
+        let Some((id, _, _)) = self.chosen_layer() else { return };
+        if self.is_locked(&id) { return; }
+        let copy = crate::edit::new_id();
+        self.change(Change::DuplicateLayer { layer: id, id: copy.clone() });
+        if let Some(c) = &mut self.control { c.choose_layer(copy); }
+        self.dirty = true;
+    }
+
     /// A move of the chosen layer from `at` (its position now is where the snapping measures from).
     fn move_gesture(&self, at: (f64, f64)) -> Gesture {
         let pos0 = self.chosen_layer().map(|c| (c.1.pos_x, c.1.pos_y)).unwrap_or_default();
@@ -505,7 +549,8 @@ impl App {
     pub fn press_frame(&mut self, k: usize, grab: FrameGrab, at: (f64, f64), tol: (f64, f64)) {
         self.gesture = None;
         self.snap_tol = tol;
-        let Some((_, look, video)) = self.chosen_layer() else { return };
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        if self.is_locked(&id) { return; }   // Mac #389
         let aspect = self.view_aspect();
         let f = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.frame();
         let Some(&h) = f.get(k) else { return };
@@ -525,7 +570,7 @@ impl App {
 
     /// The other visible layers' spans across (x) or up (y), for the snapping.
     fn other_spans(&self, chosen: &str, across: bool) -> Vec<(f64, f64)> {
-        self.layer_boxes().into_iter().filter(|(id, _)| id != chosen)
+        self.boxes_of(true).into_iter().filter(|(id, _)| id != chosen)
             .filter_map(|(_, q)| crate::marks::box_of(&q.iter().map(|p| (p.0 as f64, p.1 as f64)).collect::<Vec<_>>()))
             .map(|b| if across { (b[0] as f64, b[2] as f64) } else { (b[1] as f64, b[3] as f64) }).collect()
     }
@@ -542,10 +587,19 @@ impl App {
 
     /// Each visible layer of the shown Screen with its four placed corners (BL, BR, TR, TL), front first: the
     /// preview's rectangle selection and the snapping use them.
-    pub fn layer_boxes(&self) -> Vec<(String, [(f32, f32); 4])> {
+    /// Locked layers (Mac #389) are left out: the rectangle selection and the group frame do not take them.
+    pub fn layer_boxes(&self) -> Vec<(String, [(f32, f32); 4])> { self.boxes_of(false) }
+
+    /// Whether the layer is locked in the Preview (Mac #389).
+    pub fn is_locked(&self, id: &str) -> bool {
+        self.shown_outputs().get(self.screen_index()).is_some_and(|o| o.layers.iter().any(|l| l.id == id && l.locked))
+    }
+
+    /// `with_locked`: also the locked layers (the snapping still lines up with them).
+    fn boxes_of(&self, with_locked: bool) -> Vec<(String, [(f32, f32); 4])> {
         let aspect = self.view_aspect();
         let (Some(output), Some(screen)) = (self.shown_outputs().get(self.screen_index()), self.chosen_screen()) else { return vec![] };
-        output.layers.iter().filter(|l| l.visible).filter_map(|l| {
+        output.layers.iter().filter(|l| l.visible && (with_locked || !l.locked)).filter_map(|l| {
             let (_, clip, look, cut) = screen.looks.iter().find(|x| x.0 == l.id)?;
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
             let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
@@ -580,7 +634,8 @@ impl App {
         self.group = None;
         let aspect = self.view_aspect();
         let Some(screen) = self.chosen_screen() else { return };
-        let layers: Vec<(String, Look, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0)).map(|(id, clip, look, cut)| {
+        // locked layers stay where they are (Mac #389), even when picked in the Layers list
+        let layers: Vec<(String, Look, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0) && !self.is_locked(&x.0)).map(|(id, clip, look, cut)| {
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).filter(|v| *v > 0.0).unwrap_or(16.0 / 9.0);
             let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
             let n = c.len().max(1) as f64;
