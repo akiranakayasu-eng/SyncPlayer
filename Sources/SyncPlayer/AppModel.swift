@@ -2440,6 +2440,27 @@ final class AppModel: ObservableObject {
 
     var eyeDragTarget: Bool?
     var lastEyeAt = Date.distantPast
+    /// ⌥-click on an eye (After Effects' Solo): only that layer is shown; ⌥-click on it again brings back what was shown.
+    /// While playing, a window asks first (the Screens change at once).
+    var soloBackup: (output: String, layer: String, before: [String: Bool])?
+    var eyeSolo = false
+    func toggleSolo(_ id: String) {
+        guard let o = editOutputIndex else { return }
+        if showPlaying, !confirm(L("このレイヤーだけを見せますか？", "Show only this layer?"),
+                             L("再生中です。ほかのレイヤーは Screen から消えます（もう一度 ⌥ で目を押すと元に戻ります）。", "It is playing. The other layers disappear from the Screens (⌥-click the eye again to bring them back)."),
+                             ok: L("見せる", "Show Only This")) { return }
+        var cfg = editOutputs[o]
+        if let b = soloBackup, b.output == cfg.id {
+            if b.layer == id { cfg.restoreVisibility(b.before); soloBackup = nil }
+            else { cfg.showOnly(id); soloBackup = (b.output, id, b.before) }
+        } else {
+            let before = cfg.visibilityMap
+            cfg.showOnly(id)
+            soloBackup = (cfg.id, id, before)
+        }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg }
+    }
+
     /// An eye pressed and dragged: the layer row under the pointer gets the state (the first row's new one).
     func setLayerVisible(atGlobalY y: CGFloat, to visible: Bool, fallback: String) {
         let id = layerRowFrames.first { $0.value.minY <= y && y < $0.value.maxY }?.key ?? fallback

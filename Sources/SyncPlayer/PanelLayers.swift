@@ -229,11 +229,16 @@ struct LayersPanel: View, SidebarListSizing {
                             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .global)
                                 .onChanged { g in
                                     model.lastEyeAt = Date()
+                                    // ⌥ on the first touch: solo this layer (After Effects), no drag-to-set.
+                                    if model.eyeDragTarget == nil, !model.eyeSolo, NSEvent.modifierFlags.contains(.option) {
+                                        model.eyeSolo = true; model.toggleSolo(l.id)
+                                    }
+                                    if model.eyeSolo { return }
                                     if model.eyeDragTarget == nil { model.eyeDragTarget = !vis.wrappedValue }
                                     model.setLayerVisible(atGlobalY: g.location.y, to: model.eyeDragTarget ?? true, fallback: l.id)
                                 }
-                                .onEnded { _ in model.lastEyeAt = Date(); model.eyeDragTarget = nil })
-                            .help(vis.wrappedValue ? L("見えている（押すと隠す。押したまま縦になぞると、通った行も同じに切り替わる）", "Visible (click to hide; drag down or up to set the rows you pass over the same)") : L("隠している（押すと見せる。押したまま縦になぞると、通った行も同じに切り替わる）", "Hidden (click to show; drag down or up to set the rows you pass over the same)"))
+                                .onEnded { _ in model.lastEyeAt = Date(); model.eyeDragTarget = nil; model.eyeSolo = false })
+                            .help(vis.wrappedValue ? L("見えている（押すと隠す。押したまま縦になぞると、通った行も同じに切り替わる。⌥ を押しながら押すと、このレイヤーだけ見せる）", "Visible (click to hide; drag down or up to set the rows you pass over the same; ⌥-click shows only this layer)") : L("隠している（押すと見せる。押したまま縦になぞると、通った行も同じに切り替わる）", "Hidden (click to show; drag down or up to set the rows you pass over the same)"))
                         // The Layer's sound on / off, next to the eye (After Effects' audio column; Akira 2026-12-07). The same
                         // state as that movie's row in the Audio panel.
                         let soundOn = model.layerSoundOn(l)
