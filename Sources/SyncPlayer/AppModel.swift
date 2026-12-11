@@ -2401,7 +2401,7 @@ final class AppModel: ObservableObject {
     var eyeSolo = false
     func toggleSolo(_ id: String) {
         guard let o = editOutputIndex else { return }
-        if playing, !confirm(L("このレイヤーだけを見せますか？", "Show only this layer?"),
+        if showPlaying, !confirm(L("このレイヤーだけを見せますか？", "Show only this layer?"),
                              L("再生中です。ほかのレイヤーは Screen から消えます（もう一度 ⌥ で目を押すと元に戻ります）。", "It is playing. The other layers disappear from the Screens (⌥-click the eye again to bring them back)."),
                              ok: L("見せる", "Show Only This")) { return }
         var cfg = editOutputs[o]
