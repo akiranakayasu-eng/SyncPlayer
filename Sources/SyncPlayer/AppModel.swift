@@ -436,7 +436,16 @@ final class AppModel: ObservableObject {
             }
         }
         // A saved show with no clips at all is a valid (empty) show; only clips whose files are all gone ask for new ones.
-        let missing = s.map { !$0.clips.isEmpty && !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
+        var missing = s.map { !$0.clips.isEmpty && !$0.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) }) } ?? true
+        // Before asking: match the movies by file name (show file's folder, their old folder, practice folder, bundled samples).
+        var relinkedCount = 0
+        if missing, let cur = s {
+            let folders = showFile.map { [URL(fileURLWithPath: $0).deletingLastPathComponent()] } ?? []
+            let r = Practice.relinkByName(cur, folders: folders)
+            if r.count > 0 { s = r.show; relinkedCount = r.count }
+            missing = !r.show.clips.contains(where: { FileManager.default.fileExists(atPath: $0.path) })
+        }
+        if relinkedCount > 0 { pendingRelinkNote = L("同封のサンプル映像などに差し替えました（\(relinkedCount) 本）", "Replaced with the bundled sample movies or same-name files (\(relinkedCount))") }
         if missing {
             NSApp.activate(ignoringOtherApps: true)
             let n = s?.clips.count ?? 0
@@ -517,6 +526,7 @@ final class AppModel: ObservableObject {
         if syncWanted, let pass { Sp2Session.current = Sp2Session(passphrase: pass); syncEnabled = true } else { syncEnabled = false }
         buildControlWindow()
         tellMissingDataFolder()
+        if let n = pendingRelinkNote { notify(n); pendingRelinkNote = nil }
         if let why = passphraseProblem, syncWanted, !syncEnabled { notify(L("Sync にできません: ", "Cannot start Sync: ") + why) }
         watchUse()
         startPresence()
@@ -4308,6 +4318,8 @@ final class AppModel: ObservableObject {
     @Published var checks: [CheckItem] = []
     @Published var checkedAt: Date?
     var missingCache: (at: Double, paths: Set<String>) = (-10, [])
+    /// Set at launch when missing movies were matched by name; shown once the window exists.
+    var pendingRelinkNote: String?
 }
 
 /// A menu item that runs a closure (AppModel is not an NSObject).
