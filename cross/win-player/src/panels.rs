@@ -26,7 +26,10 @@ pub struct SoundView { pub clip: String, pub name: String, pub on: bool, pub vol
     pub volume_r: Option<f64>, pub device_r: Option<String> }
 
 #[derive(Clone)]
-pub struct LayerView { pub folder: Option<String>, pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
+pub struct LayerView { pub folder: Option<String>,
+    /// Locked in the Preview (Mac #389): not picked, moved or deleted there; this list still picks it.
+    pub locked: bool,
+    pub id: String, pub clip_id: String, pub number: usize, pub name: String, pub clip: String, pub named: bool, pub visible: bool, pub opacity: f64, pub length: f64,
     /// Position (fractions of the Screen), scale, rotation (degrees).
     pub pos: [f64; 2], pub scale: f64, pub rotation: f64,
     /// Crop (left, right, top, bottom) and feather as fractions of the movie.
@@ -592,7 +595,10 @@ enum List { Layers, Footage, Folder, CutPoints, PreviewCut }
 /// The keys every list takes (Akira 2026-12-07 "通常考えられる操作はすべて"; Mac #371): Esc, Shift+↑ ↓,
 /// Home / End, Ctrl+D, F2 / Enter. Ctrl+A, Ctrl+C / V, Delete and ↑ ↓ have their own flags.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename }
+pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplicate, Rename,
+    /// Ctrl+L: lock the picked layers (unlock them when every one is locked); `all` (Ctrl+Alt+L): unlock every
+    /// layer of the Screen (Mac #389). Whichever list was pressed last.
+    Lock { all: bool } }
 
 #[derive(Debug, Clone, PartialEq)]
 enum Dragged { Layer(String), Folder(String) }
@@ -690,6 +696,9 @@ const I_SPEAKER: &str = "\u{e44a}";
 const I_LINK: &str = "\u{e2e2}";
 const I_LINK_BREAK: &str = "\u{e2e4}";
 const I_SPEAKERS: &str = "\u{ea08}";
+/// The Layers lock (Mac #389): lock, lock-open.
+const I_LOCK: &str = "\u{e2fa}";
+const I_LOCK_OPEN: &str = "\u{e306}";
 const I_EYE: &str = "\u{e220}";
 const I_EYE_OFF: &str = "\u{e224}";
 const I_SCISSORS: &str = "\u{eae0}";
@@ -2407,8 +2416,8 @@ fn column_header(ui: &mut Ui, p: &Prefs, t: &Theme, mut sort: Option<&mut Option
     ui.horizontal(|ui| {
         ui.add_space(4.0);
         // no # column (Mac #140): Layers' own order is kept, only not numbered
-        // the eye and the speaker (Mac #402)
-        if sort.is_none() { let gap = 18.0 + 13.0 + ui.spacing().item_spacing.x; ui.add_space(gap); }
+        // the eye, the speaker (Mac #402) and the lock (Mac #389)
+        if sort.is_none() { let gap = 18.0 + 13.0 + 13.0 + 2.0 * ui.spacing().item_spacing.x; ui.add_space(gap); }
         head(ui, &mut sort, "Name", SortKey::Name);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(4.0);
@@ -2934,6 +2943,16 @@ fn list_cmd(v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Action>, cmd: ListC
             if let Some(next) = next { (e.clip, e.clip_picks) = (next.focus.clone(), next); }
         }
         ListCmd::Duplicate if layers => { let ids = picked_layers(v, e); if !ids.is_empty() { duplicate_layers(e, out, ids); } }
+        ListCmd::Lock { all } => if let Some(o) = v.shown() {
+            let (ids, locked) = if all {
+                (o.layers.iter().filter(|l| l.locked).map(|l| l.id.clone()).collect::<Vec<_>>(), false)
+            } else {
+                let ids = picked_layers(v, e);
+                let every = o.layers.iter().filter(|l| ids.contains(&l.id)).all(|l| l.locked);
+                (ids, !every)
+            };
+            if !ids.is_empty() { out.push(Action::Edit(Change::Lock { layers: ids, locked })); }
+        },
         ListCmd::Rename if layers => if let Some(l) = e.one_layer(v) {
             e.renaming = Some((l.id.clone(), if l.named { l.name.clone() } else { String::new() }, true));
         },
@@ -3092,6 +3111,14 @@ fn replace_menu(ui: &mut Ui, v: &View, p: &Prefs, e: &mut Edit, out: &mut Vec<Ac
 }
 
 fn remove_layers(p: &Prefs, v: &View, e: &mut Edit, out: &mut Vec<Action>, ids: Vec<String>) {
+    // Locked layers are not deleted (Mac #389): unlock them first.
+    let locked = |id: &String| v.shown().is_some_and(|o| o.layers.iter().any(|l| &l.id == id && l.locked));
+    let some = !ids.is_empty();
+    let ids: Vec<String> = ids.into_iter().filter(|id| !locked(id)).collect();
+    if ids.is_empty() {
+        if some { out.push(Action::Notice(l(p, "ロック中のレイヤーは消せません（鍵を外してください）", "Locked layers cannot be deleted (unlock them first)").into())); }
+        return;
+    }
     let names = ids.iter().filter_map(|id| v.shown().and_then(|o| o.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone())).collect::<Vec<_>>();
     crate::settings::ask(p, e, out, crate::settings::delete_layers(p, &names, ids));
 }
@@ -3162,6 +3189,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     let mut typed = None;
                     let mut eye = egui::Rect::NOTHING;
                     let mut speaker = egui::Rect::NOTHING;
+                    let mut lock = egui::Rect::NOTHING;
                     let sound_on = v.sounds.iter().any(|s| s.clip == layer.clip_id && s.on);
                     let mut mark = egui::Rect::NOTHING;
                     let lit = e.layer_picks.lit(&layer.id, chosen.as_deref());
@@ -3173,6 +3201,9 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                         // the layer's sound next to the eye (After Effects' audio column, Mac #402): the same as its row in Audio
                         let glyph = icon(if sound_on { I_SPEAKER } else { I_MUTE }, 13.0);
                         speaker = ui.add(egui::Label::new(if sound_on { glyph } else { glyph.color(weak(ui)) }).selectable(false)).rect.expand(2.0);
+                        // the lock next to the sound (Illustrator's layer panel; Mac #389): not picked, moved or deleted in the preview
+                        let glyph = icon(if layer.locked { I_LOCK } else { I_LOCK_OPEN }, 13.0);
+                        lock = ui.add(egui::Label::new(if layer.locked { glyph } else { glyph.color(weak(ui).gamma_multiply(0.6)) }).selectable(false)).rect.expand(2.0);
                         if inside { ui.add_space(14.0); }
                         // the movie's first frame, 24 high, before the name (Mac #429); not read while playing
                         if p.layer_thumbs { layer_thumb(ui, v, &layer.clip_id, p.layer_thumb_size); }
@@ -3211,6 +3242,7 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     // (Mac #166); begun anywhere else it moves the row.
                     let from_eye = ui.input(|i| i.pointer.press_origin()).is_some_and(|at| eye.contains(at));
                     let on_speaker = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| speaker.contains(at));
+                    let on_lock = r.interact_pointer_pos().or_else(|| r.hover_pos()).is_some_and(|at| lock.contains(at));
                     if r.drag_started() && !renaming && from_eye {
                         e.eye_swipe = Some((!layer.visible, HashSet::from([layer.id.clone()])));
                         out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible }));
@@ -3224,10 +3256,15 @@ fn left(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &mut
                     }
                     // The row takes the pointer, so it says what the mark under it is.
                     let r = if r.hover_pos().is_some_and(|at| mark.contains(at)) { r.on_hover_text(cut_words(p)) } else { r };
+                    let r = if r.hover_pos().is_some_and(|at| lock.contains(at)) {
+                        r.on_hover_text(if layer.locked { l(p, "ロック中（押すと外す）。プレビューでは選べず・動かせず・消えない。一覧からは選べる。Ctrl+Alt+L で全部外す", "Locked (click to unlock). Not picked, moved or deleted in the preview; still picked in this list. Ctrl+Alt+L unlocks all") }
+                                        else { l(p, "押すとロック（プレビューで選べず・動かせず・消えなくなる。Ctrl+L）", "Click to lock (not picked, moved or deleted in the preview; Ctrl+L)") })
+                    } else { r };
                     // The row takes the presses; one on the eye shows or hides, anywhere else chooses.
                     let on_eye = r.interact_pointer_pos().or_else(|| r.hover_pos()).map(|at| eye.contains(at)).unwrap_or(false);
                     if r.clicked() && on_eye { out.push(Action::Edit(Change::Visible { layer: layer.id.clone(), on: !layer.visible })); }
                     else if r.clicked() && on_speaker { out.push(Action::Sound { clip: layer.clip_id.clone(), on: Some(!sound_on), volume: None, device: None }); }
+                    else if r.clicked() && on_lock { out.push(Action::Edit(Change::Lock { layers: vec![layer.id.clone()], locked: !layer.locked })); }
                     else if r.clicked() {
                         let m = ui.input(|i| i.modifiers);
                         let next = e.layer_picks.click(&layer.id, chosen.as_deref(), &order, m.command, m.shift);

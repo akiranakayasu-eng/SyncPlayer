@@ -264,6 +264,9 @@ impl Cut {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Look {
     pub pos_x: f64, pub pos_y: f64, pub scale: f64, pub rotation: f64,
+    /// The point scale and rotation turn about (Settings.swift `pivot`, Mac #392): a place (u, v) in the picture,
+    /// 0...1 across the movie, as mapped by the corner pin. None = the middle of the four corners.
+    pub pivot: Option<(f64, f64)>,
     pub crop_l: f64, pub crop_r: f64, pub crop_t: f64, pub crop_b: f64,
     pub feather: f64,
     pub corners: Option<[f64; 8]>,
@@ -283,7 +286,7 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
+        Look { pos_x: 0.0, pos_y: 0.0, scale: 1.0, rotation: 0.0, pivot: None, crop_l: 0.0, crop_r: 0.0, crop_t: 0.0, crop_b: 0.0,
             feather: 0.0, corners: None, show_grid: false, mesh_cols: 4, mesh_rows: 4, mesh: vec![], mesh_tan: vec![], mesh_fit_on: false, mesh_fit: vec![],
             blend_l: 0.0, blend_r: 0.0, blend_t: 0.0, blend_b: 0.0, blend_gamma: 2.2 }
     }
@@ -295,6 +298,10 @@ impl Look {
         let Some(v) = v else { return s };
         let n = |k: &str, d: f64| v.get(k).and_then(|x| x.as_f64()).unwrap_or(d);
         s.pos_x = n("posX", 0.0); s.pos_y = n("posY", 0.0); s.scale = n("scale", 1.0); s.rotation = n("rotation", 0.0);
+        s.pivot = match v.get("pivot").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_f64()).collect::<Vec<_>>()) {
+            Some(a) if a.len() == 2 && a.iter().all(|x| x.is_finite()) => Some((a[0], a[1])),
+            _ => None,
+        };
         s.crop_l = n("cropL", 0.0); s.crop_r = n("cropR", 0.0); s.crop_t = n("cropT", 0.0); s.crop_b = n("cropB", 0.0);
         s.blend_l = n("blendL", 0.0); s.blend_r = n("blendR", 0.0); s.blend_t = n("blendT", 0.0); s.blend_b = n("blendB", 0.0);
         s.blend_gamma = n("blendGamma", 2.2);
@@ -339,6 +346,8 @@ pub struct Layer {
     pub cut: Option<Cut>,
     /// The id of `cut` (or the legacy `cutID` when the cut is not found).
     pub cut_id: Option<String>,
+    /// Locked in the Preview (Show.swift `locked`, Mac #389): not picked, moved or deleted there; the Layers list still picks it.
+    pub locked: bool,
 }
 
 /// The Screen's edge blend (fractions of its width / height, and the gamma of the fade).
@@ -386,6 +395,7 @@ fn outputs_of(v: Option<&Value>) -> Vec<Output> {
                 mask_invert: l.get("maskInvert").and_then(|v| v.as_bool()).unwrap_or(false),
                 cut: l.get("cut").and_then(Cut::read),
                 cut_id: l.get("cut").and_then(|c| c.get("id")).or_else(|| l.get("cutID")).and_then(|v| v.as_str()).map(String::from),
+                locked: l.get("locked").and_then(|v| v.as_bool()).unwrap_or(false),
             })
         }).collect()).unwrap_or_default();
         // A hand-written file may have no ids: each layer still needs its own (to be chosen by).

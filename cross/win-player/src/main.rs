@@ -662,7 +662,7 @@ impl Loaded {
             // numbered from the front (1 = frontmost), which is the end of the array
             layers: o.layers.iter().rev().enumerate().map(|(k, l)| {
                 let movie = sh.clip(&l.clip_id).map(|c| base(&c.path)).unwrap_or(l.clip_id.clone());
-                panels::LayerView { id: l.id.clone(), clip_id: l.clip_id.clone(), number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
+                panels::LayerView { locked: l.locked, id: l.id.clone(), clip_id: l.clip_id.clone(), number: k + 1, name: l.name.clone().unwrap_or(movie.clone()), named: l.name.is_some(), clip: movie,
                     visible: l.visible, opacity: l.opacity, length: length(&l.clip_id),
                     pos: [l.look.pos_x, l.look.pos_y], scale: l.look.scale, rotation: l.look.rotation,
                     crop: [l.look.crop_l, l.look.crop_r, l.look.crop_t, l.look.crop_b], feather: l.look.feather,
@@ -1434,6 +1434,8 @@ impl App {
                 // else the copied layers (or Footage's copied movies) go into Layers
                 "v" if !repeat => self.paste(),
                 "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
+                // Ctrl+L locks the picked layers, Ctrl+Alt+L unlocks all (Mac ⌘L / ⌥⌘L, #389)
+                "l" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Lock { all: self.alt }); },
                 // Ctrl+Y redoes; Ctrl+Shift+Y (below) hides the status bar, as before
                 "y" if !self.shift => self.undo(true),
                 "m" if !repeat && self.shift => self.want_seat_map = true,

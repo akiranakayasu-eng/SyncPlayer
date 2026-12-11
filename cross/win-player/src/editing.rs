@@ -287,7 +287,8 @@ impl App {
         let output = self.shown_outputs().get(self.screen_index())?;
         let screen = self.chosen_screen()?;
         // `outputs` lists front first
-        output.layers.iter().filter(|l| l.visible && l.opacity > 0.01).find(|l| {
+        // a locked layer is not picked in the Preview (Mac #389)
+        output.layers.iter().filter(|l| l.visible && l.opacity > 0.01 && !l.locked).find(|l| {
             screen.looks.iter().find(|x| x.0 == l.id).map(|(_, clip, look, cut)| {
                 let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
                 crate::zoom::on_layer(look, aspect, video, at)
@@ -466,8 +467,9 @@ impl App {
         let aspect = self.view_aspect();
         // snapping reaches 6 px of the preview (the turn zone is 40)
         if reach > 0.0 { let ty = reach * 6.0 / 40.0; self.snap_tol = (ty / aspect.max(0.01), ty); }
-        // Nothing chosen: a press on a layer chooses it and begins to move it; elsewhere nothing.
-        if self.chosen_layer().is_none() {
+        // Nothing chosen (or a locked one, chosen in the Layers list; Mac #389): a press on a layer chooses it and
+        // begins to move it; elsewhere nothing.
+        if self.chosen_layer().map_or(true, |c| self.is_locked(&c.0)) {
             if self.top_layer_at(at).is_some() { self.pick_layer(at); if self.chosen_layer().is_some() { self.gesture = Some(self.move_gesture(at)); } }
             return;
         }
@@ -505,7 +507,8 @@ impl App {
     pub fn press_frame(&mut self, k: usize, grab: FrameGrab, at: (f64, f64), tol: (f64, f64)) {
         self.gesture = None;
         self.snap_tol = tol;
-        let Some((_, look, video)) = self.chosen_layer() else { return };
+        let Some((id, look, video)) = self.chosen_layer() else { return };
+        if self.is_locked(&id) { return; }   // Mac #389
         let aspect = self.view_aspect();
         let f = Geometry { look: &look, view: aspect, video, anchor: self.anchor }.frame();
         let Some(&h) = f.get(k) else { return };
@@ -525,7 +528,7 @@ impl App {
 
     /// The other visible layers' spans across (x) or up (y), for the snapping.
     fn other_spans(&self, chosen: &str, across: bool) -> Vec<(f64, f64)> {
-        self.layer_boxes().into_iter().filter(|(id, _)| id != chosen)
+        self.boxes_of(true).into_iter().filter(|(id, _)| id != chosen)
             .filter_map(|(_, q)| crate::marks::box_of(&q.iter().map(|p| (p.0 as f64, p.1 as f64)).collect::<Vec<_>>()))
             .map(|b| if across { (b[0] as f64, b[2] as f64) } else { (b[1] as f64, b[3] as f64) }).collect()
     }
@@ -542,10 +545,19 @@ impl App {
 
     /// Each visible layer of the shown Screen with its four placed corners (BL, BR, TR, TL), front first: the
     /// preview's rectangle selection and the snapping use them.
-    pub fn layer_boxes(&self) -> Vec<(String, [(f32, f32); 4])> {
+    /// Locked layers (Mac #389) are left out: the rectangle selection and the group frame do not take them.
+    pub fn layer_boxes(&self) -> Vec<(String, [(f32, f32); 4])> { self.boxes_of(false) }
+
+    /// Whether the layer is locked in the Preview (Mac #389).
+    pub fn is_locked(&self, id: &str) -> bool {
+        self.shown_outputs().get(self.screen_index()).is_some_and(|o| o.layers.iter().any(|l| l.id == id && l.locked))
+    }
+
+    /// `with_locked`: also the locked layers (the snapping still lines up with them).
+    fn boxes_of(&self, with_locked: bool) -> Vec<(String, [(f32, f32); 4])> {
         let aspect = self.view_aspect();
         let (Some(output), Some(screen)) = (self.shown_outputs().get(self.screen_index()), self.chosen_screen()) else { return vec![] };
-        output.layers.iter().filter(|l| l.visible).filter_map(|l| {
+        output.layers.iter().filter(|l| l.visible && (with_locked || !l.locked)).filter_map(|l| {
             let (_, clip, look, cut) = screen.looks.iter().find(|x| x.0 == l.id)?;
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).unwrap_or(16.0 / 9.0);
             let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
@@ -580,7 +592,8 @@ impl App {
         self.group = None;
         let aspect = self.view_aspect();
         let Some(screen) = self.chosen_screen() else { return };
-        let layers: Vec<(String, Look, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0)).map(|(id, clip, look, cut)| {
+        // locked layers stay where they are (Mac #389), even when picked in the Layers list
+        let layers: Vec<(String, Look, (f64, f64))> = screen.looks.iter().filter(|x| ids.contains(&x.0) && !self.is_locked(&x.0)).map(|(id, clip, look, cut)| {
             let video = clip.and_then(|k| self.clips.get(k)).map(|c| c.w as f64 / c.h.max(1) as f64 * cut).filter(|v| *v > 0.0).unwrap_or(16.0 / 9.0);
             let c = Geometry { look, view: aspect, video, anchor: 0 }.handles(Mode::Corners);
             let n = c.len().max(1) as f64;

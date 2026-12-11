@@ -168,7 +168,7 @@ pub fn mesh_offset(s: &Look, m: &[f64], u: f64, v: f64) -> (f64, f64) {
     (out[0], out[1])
 }
 
-/// Position, scale and rotation of the whole layer (turns about the middle of the four corners;
+/// Position, scale and rotation of the whole layer (turns about the pivot, else the middle of the four corners;
 /// position is a fraction of the Screen's width / height).
 pub struct Place { c: (f64, f64), pos: (f64, f64), a: f64, cs: f64, sn: f64, sc: f64 }
 
@@ -176,7 +176,11 @@ impl Place {
     pub fn new(s: &Look, q: &[f64; 8], view: f64) -> Self {
         let th = s.rotation * std::f64::consts::PI / 180.0;
         Place {
-            c: ((q[0] + q[2] + q[4] + q[6]) / 4.0, (q[1] + q[3] + q[5] + q[7]) / 4.0),
+            // The pivot (Mac #392): a place in the picture, mapped by the corner pin; absent = the middle of the corners.
+            c: match s.pivot {
+                Some((u, v)) => Homography::new(q).map(u, v),
+                None => ((q[0] + q[2] + q[4] + q[6]) / 4.0, (q[1] + q[3] + q[5] + q[7]) / 4.0),
+            },
             pos: (s.pos_x, s.pos_y),
             a: if view > 0.0 { view } else { 16.0 / 9.0 },
             cs: th.cos(), sn: th.sin(), sc: s.scale.max(0.01),
@@ -360,6 +364,18 @@ mod tests {
             let p = h.map(*u, *v);
             assert!((p.0 - q[k * 2]).abs() < 1e-9 && (p.1 - q[k * 2 + 1]).abs() < 1e-9);
         }
+    }
+    #[test]
+    fn a_pivot_on_a_corner_keeps_that_corner_still() {
+        // Mac #392: turning about a pivot at the bottom-left of the picture leaves that corner where it is.
+        let mut s = Look::default();
+        s.rotation = 90.0; s.scale = 0.5; s.pivot = Some((0.0, 0.0));
+        let v = vertices(&s, 1.0, 1.0);
+        assert!(v[0][0].abs() < 1e-5 && v[0][1].abs() < 1e-5, "{:?}", v[0]);
+        // no pivot = the middle, as before
+        s.pivot = None;
+        let w = vertices(&s, 1.0, 1.0);
+        assert!((w[0][0] - 0.75).abs() < 1e-5 && (w[0][1] - 0.25).abs() < 1e-5, "{:?}", w[0]);
     }
     #[test]
     fn place_moves_and_turns() {

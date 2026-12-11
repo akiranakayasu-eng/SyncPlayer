@@ -21,7 +21,7 @@ pub struct Ui2 {
 }
 
 pub fn sample_view() -> View {
-    let layer = |number, name: &str, length| LayerView { folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
+    let layer = |number, name: &str, length| LayerView { locked: false, folder: None, number, name: name.into(), clip: name.into(), named: false, visible: true, opacity: 1.0, length,
         pos: [0.0, 0.0], scale: 1.0, rotation: 0.0, crop: [0.0; 4], feather: 0.0, mask: None, mask_invert: false, mesh_points: 4, pinned: false, curved: false, mesh_fit_on: false, mesh_fit_trouble: false, mask_ok: true, cut: None, id: format!("l{number}"), clip_id: format!("c{number}") };
     let clip = |id: &str, name: &str, length| ClipView { folder: None, id: id.into(), name: name.into(), path: name.into(), length, broken: false, info: Some((640, 360, 30.0, false)), cuts: vec![], cut_uses: vec![] };
     View {
@@ -3399,4 +3399,27 @@ fn workspaces_switch_keep_their_columns_and_show_is_locked() {
     menu::choose(Cmd::Workspace(WsCmd::Export));
     u.frame(vec![]);
     assert!(u.take().iter().any(|a| matches!(a, Action::ExportWorkspaces(j) if j.contains("\"current\":\"edit\""))));
+}
+
+/// Mac #389: Ctrl+L locks the picked layer, a locked layer is not deleted (a notice instead), its lock in the row unlocks it.
+#[test]
+fn a_locked_layer_is_not_deleted_and_its_row_lock_unlocks_it() {
+    let mut u = Ui2::new();
+    let first = in_list(&u, "bravo.mp4");
+    u.click(first);
+    u.take();
+    u.edit.list_cmds.push(ListCmd::Lock { all: false });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::Lock { layers: vec!["l1".into()], locked: true }]);
+    for l in u.view.outputs[0].layers.iter_mut().filter(|l| l.id == "l1") { l.locked = true; }
+    u.time_passes();
+    u.edit.delete_wanted = true;
+    u.frame(vec![]);
+    let done = u.take();
+    assert!(edits(&done).is_empty() && u.edit.question.is_none(), "nothing deleted, nothing asked");
+    assert!(done.iter().any(|a| matches!(a, Action::Notice(w) if w.contains("Locked") || w.contains("ロック"))), "a notice says why");
+    // Ctrl+Alt+L: every lock of the Screen comes off
+    u.edit.list_cmds.push(ListCmd::Lock { all: true });
+    u.frame(vec![]);
+    assert_eq!(edits(&u.take()), vec![Change::Lock { layers: vec!["l1".into()], locked: false }]);
 }

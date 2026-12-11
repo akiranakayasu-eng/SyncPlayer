@@ -295,6 +295,8 @@ pub enum Change {
     /// Loop together, its length (0 = the longest clip) and the clip it follows.
     Loop { together: bool, length: f64, clip: Option<String> },
     Visible { layer: String, on: bool },
+    /// Lock / unlock layers in the Preview (Mac #389): `locked` is written only when true.
+    Lock { layers: Vec<String>, locked: bool },
     Number { layer: String, field: Field, value: f64 },
     LayerClip { layer: String, clip: String },
     /// A new layer in front of `screen`, showing `clip`.
@@ -501,6 +503,12 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
             }
         }
         Change::Visible { layer, on } => layer_mut(doc, layer).ok_or_else(gone)?["visible"] = json!(on),
+        Change::Lock { layers, locked } => {
+            for layer in layers {
+                let o = layer_mut(doc, layer).ok_or_else(gone)?.as_object_mut().ok_or_else(gone)?;
+                if *locked { o.insert("locked".into(), json!(true)); } else { o.remove("locked"); }
+            }
+        }
         Change::Number { layer, field, value } => {
             if !value.is_finite() { return Err("not a number".into()); }
             let l = layer_mut(doc, layer).ok_or_else(gone)?;
@@ -617,6 +625,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
         Change::ResetTransform { layer } => {
             let look = look_mut(doc, layer).ok_or_else(gone)?;
             (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
+            look.as_object_mut().map(|o| o.remove("pivot"));
         }
         Change::Place { layer, x, y, scale } => {
             if !x.is_finite() || !y.is_finite() || !scale.is_finite() { return Err("not a number".into()); }
@@ -636,6 +645,7 @@ fn apply_change(doc: &mut Value, c: &Change) -> Result<(), String> {
                 let look = look_mut(doc, layer).ok_or_else(gone)?;
                 (look["posX"], look["posY"], look["scale"], look["rotation"]) = (json!(0.0), json!(0.0), json!(1.0), json!(0.0));
                 look["corners"] = json!(corners);
+                look.as_object_mut().map(|o| o.remove("pivot"));
                 look["mesh"] = json!(Vec::<f64>::new());
                 look.as_object_mut().map(|o| o.remove("meshTan"));
             }
@@ -1334,6 +1344,21 @@ mod tests {
         assert!(fit(&d).iter().step_by(2).all(|u| *u <= 0.5 + 1e-9) && fit(&d)[6] > 0.49);
         apply(&mut d, &Change::RemoveCut { layer: "l1".into(), cut: "k".into() }).unwrap();
         assert!(fit(&d).is_empty());
+    }
+    #[test]
+    fn a_lock_is_written_only_while_on_and_a_reset_drops_the_pivot() {
+        // Mac #389: `locked` only when true; Mac #392: Reset (transform) puts the pivot back in the middle.
+        let mut d = one_movie_two_layers();
+        apply(&mut d, &Change::Lock { layers: vec!["l1".into(), "l2".into()], locked: true }).unwrap();
+        let layer = |d: &Value, k: usize| d["seats"][0]["outputs"][0]["layers"][k].clone();
+        assert!(layer(&d, 0)["locked"] == json!(true) && layer(&d, 1)["locked"] == json!(true));
+        let sh = crate::show::ShowFile::parse(&d.to_string(), std::path::Path::new("x.syncshow")).unwrap();
+        assert!(sh.seats[0].outputs[0].layers.iter().all(|l| l.locked));
+        apply(&mut d, &Change::Lock { layers: vec!["l1".into()], locked: false }).unwrap();
+        assert!(layer(&d, 0).get("locked").is_none() && layer(&d, 1)["locked"] == json!(true));
+        d["seats"][0]["outputs"][0]["layers"][0]["look"]["pivot"] = json!([0.0, 1.0]);
+        apply(&mut d, &Change::ResetTransform { layer: "l1".into() }).unwrap();
+        assert!(layer(&d, 0)["look"].get("pivot").is_none());
     }
     #[test]
     fn the_loop_stops_following_a_movie_with_its_last_layer() {

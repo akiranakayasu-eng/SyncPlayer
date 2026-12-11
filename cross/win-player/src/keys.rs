@@ -71,6 +71,7 @@ pub const GROUPS: &[Group] = &[
         ("Home  End", "先頭・末尾の行へ（Shift で範囲）", "First / last row (Shift: range)"),
         ("F2  Enter", "選んだレイヤーの名前を変える", "Rename the chosen layer"),
         ("Ctrl + D", "選んだレイヤーを複製", "Duplicate the picked layers"),
+        ("Ctrl + L  Ctrl + Alt + L", "選んだレイヤーをロック／全部外す（プレビューで選べず・動かせず・消えない）", "Lock the picked layers / unlock all (not picked, moved or deleted in the preview)"),
         ("Ctrl + C → Ctrl + V", "Layers: 選んだレイヤーを複製。Footage で Ctrl + C → Layers で Ctrl + V: その映像を新しいレイヤーに", "Layers: duplicate the picked layers. Ctrl + C in Footage → Ctrl + V in Layers: those clips as new layers"),
         ("Ctrl + V（Footage）", "エクスプローラーでコピーした映像ファイルを読み込む（窓へドラッグしても同じ）", "Add movie files copied in Explorer (or drag them onto the window)"),
         ("Delete", "左の一覧で最後に押した行を消す・外す（確認つき、Ctrl + Z で戻る）", "Delete the row last pressed in the left lists (asked; Ctrl + Z undoes)"),

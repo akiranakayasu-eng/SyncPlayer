@@ -104,6 +104,8 @@ pub fn model(v: &View, p: &Prefs) -> Vec<Top> {
         cmd(l(p, "コピー(&C)", "&Copy"), "Ctrl+C", true, Cmd::Act(Action::CopyLayers(false))),
         cmd(l(p, "貼り付け(&P)", "&Paste"), "Ctrl+V", true, Cmd::Act(Action::CopyLayers(true))),
         cmd(l(p, "複製(&D)", "&Duplicate"), "Ctrl+D", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Duplicate))),
+        cmd(l(p, "ロック(&K)", "Loc&k"), "Ctrl+L", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Lock { all: false }))),
+        cmd(l(p, "すべてのロックを外す", "Unlock All"), "Ctrl+Alt+L", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Lock { all: true }))),
         Item::Sep,
         cmd(l(p, "すべて選択(&A)", "Select &All"), "Ctrl+A", true, Cmd::Act(Action::SelectAll)),
         cmd(l(p, "選択を解除(&N)", "Select &None"), "Esc", true, Cmd::Act(Action::ListKey(crate::panels::ListCmd::Clear))),
