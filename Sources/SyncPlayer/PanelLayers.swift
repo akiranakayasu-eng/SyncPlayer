@@ -156,6 +156,8 @@ struct LayersPanel: View, SidebarListSizing {
             Divider()
             Button(L("手前へ", "Bring Forward")) { layerTarget(l.id); model.moveLayer(1) }
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
+            Button(L("最前面へ", "Bring to Front")) { layerTarget(l.id); model.orderLayers(toFront: true) }
+            Button(L("最背面へ", "Send to Back")) { layerTarget(l.id); model.orderLayers(toFront: false) }
             Divider()
         }
         if many {

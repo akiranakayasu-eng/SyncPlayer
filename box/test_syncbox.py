@@ -410,6 +410,9 @@ class SyncSettingTests(unittest.TestCase):
                           stats=sb.ControlStats(), mpv=Mpv(), system=Sys())
         self.assertEqual(d["role"], "standalone")
         self.assertFalse(d["sync"])
+        self.assertEqual(d["version"], sb.VERSION)      # the page shows it at the top (#350)
+        self.assertIn('id="ver"', sp.PAGE)
+        self.assertIn("s.version", sp.PAGE)
 
 
 class FakeSeqMpv:
