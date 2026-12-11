@@ -379,6 +379,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "⇧⌘E", what: L("素材をまとめる", "Collect Files")),
             KeyItem(key: "⌘Z", what: L("戻す", "Undo")),
             KeyItem(key: "⇧⌘Z", what: L("やり直す", "Redo")),
+            KeyItem(key: "← → ↑ ↓", what: L("プレビューを押したあと: 選んだレイヤーを 1 画素動かす（⇧ で 10 画素）", "After a click in the Preview: nudge the picked layers 1 pixel (⇧ 10)")),
             KeyItem(key: "↑ ↓", what: L("左の一覧で行を押したあと: 上下の行を選ぶ", "After clicking a row in the left lists: pick the row above / below")),
             KeyItem(key: "delete", what: L("左の一覧で選んだ行を消す・外す（⌘・⇧ クリックで複数）", "Delete the rows picked in the left lists (⌘ / ⇧ click for several)")),
             KeyItem(key: "⌘,", what: L("設定（この Mac の見た目・言語・確かめの窓）", "Settings (this Mac: look, language, confirm windows)"))]),
@@ -3608,6 +3609,7 @@ final class AppModel: ObservableObject {
         pv.overlay.pressed = { [weak self] in
             guard let self else { return }
             self.arrowTarget = nil
+            self.previewKeys = self.editMode == .none
             self.deleteTarget = self.editMode == .none && (self.selectedLayer != nil || !self.layerPicks.isEmpty) ? { [weak self] in self?.removeLayer() } : nil
         }
         // Which layer is on top where the pointer is (true = the selected one): the top one is picked
@@ -3620,12 +3622,7 @@ final class AppModel: ObservableObject {
         previewBox = box
         pv.overlay.panBy = { [weak box] dx, dy in box?.panBy(dx, dy) }
         // 100 % is the selected output's own pixels.
-        box.outputPixels = { [weak self] in
-            // The selected output's display in pixels (the same when windowed or full screen).
-            guard let self, let o = self.selectedOutputConfig else { return CGSize(width: 1920, height: 1080) }
-            let sc = NSScreen.screens.indices.contains(o.screen) ? NSScreen.screens[o.screen] : (NSScreen.main ?? NSScreen.screens[0])
-            return CGSize(width: sc.frame.width * sc.backingScaleFactor, height: sc.frame.height * sc.backingScaleFactor)
-        }
+        box.outputPixels = { [weak self] in self?.selectedOutputPixels ?? CGSize(width: 1920, height: 1080) }
         box.onZoom = { [weak self] z in self?.previewZoom = z }
         box.onClipDrop = { [weak self] ids, at in self?.dropClipsOnPreview(ids, at: at) ?? false }
 
@@ -3712,6 +3709,39 @@ final class AppModel: ObservableObject {
         if marqueeHits == ids { return }   // not on every mouse move
         marqueeHits = ids
         applyPicks(ids)
+    }
+
+    /// The selected output's display in pixels (the same when windowed or full screen).
+    var selectedOutputPixels: CGSize {
+        guard let o = selectedOutputConfig else { return CGSize(width: 1920, height: 1080) }
+        let sc = NSScreen.screens.indices.contains(o.screen) ? NSScreen.screens[o.screen] : (NSScreen.main ?? NSScreen.screens[0])
+        return CGSize(width: sc.frame.width * sc.backingScaleFactor, height: sc.frame.height * sc.backingScaleFactor)
+    }
+
+    /// The layers the arrow keys act on: the picked ones, else the selected one.
+    var nudgeTargets: Set<String> { layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks }
+
+    /// True after a click in the Preview (until the next click anywhere else): the arrow keys move the picked layers.
+    var previewKeys = false
+
+    /// The settings of a layer moved by whole Screen pixels (dx right, dy up) on a Screen of `size` pixels.
+    static func nudged(_ s: DisplaySettings, dxPx: Double, dyPx: Double, size: CGSize) -> DisplaySettings {
+        guard size.width > 0, size.height > 0 else { return s }
+        return groupMoved(s, dx: dxPx / Double(size.width), dy: dyPx / Double(size.height))
+    }
+
+    /// Arrow keys after a click in the Preview: the picked layers (or the selected one) move by whole Screen pixels.
+    /// Keys in quick succession are one undo step (recordUndo: 0.7 s).
+    func nudgeLayers(dxPx: Double, dyPx: Double) {
+        let ids = nudgeTargets
+        guard !ids.isEmpty, let oi = editOutputIndex else { return }
+        let size = selectedOutputPixels
+        var outs = editOutputs
+        for k in outs[oi].layers.indices where ids.contains(outs[oi].layers[k].id) {
+            outs[oi].layers[k].look = AppModel.nudged(outs[oi].layers[k].look, dxPx: dxPx, dyPx: dyPx, size: size)
+        }
+        editOutputs = outs
+        redrawOverlays()
     }
 
     // MARK: group transform of several picked layers (Akira 2026-12-07)
