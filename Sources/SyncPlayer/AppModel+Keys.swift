@@ -156,6 +156,11 @@ extension AppModel {
                 copyClips(); return true          // ⌘C in the Footage list
             case "v" where !layerListActive && arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 return pasteFilesIntoFootage()    // ⌘V in Footage: movie files copied in Finder (false = the menu's text paste)
+            case _ where ["]", "}", "[", "{"].contains(ch) && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView) && !orderTargets.isEmpty:
+                // ⌘] forward, ⌘[ backward, ⇧⌘] front, ⇧⌘[ back (Illustrator)
+                let fwd = ch == "]" || ch == "}"
+                if shift { orderLayers(toFront: fwd) } else { orderLayers(step: fwd ? 1 : -1) }
+                return true
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true
