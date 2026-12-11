@@ -115,6 +115,31 @@ final class LayerOrderTests: XCTestCase {
             }
         }
     }
+
+    // #385 ⌘] / ⌘[ on several layers: they keep their order, one at the edge stays.
+    func testStepLayersKeepsOrder() {
+        var o = make([("a", nil), ("b", nil), ("c", nil), ("d", nil)])
+        o.stepLayers(["a", "b"], by: 1)
+        XCTAssertEqual(ids(o), ["c", "a", "b", "d"])
+        o.stepLayers(["b", "d"], by: 1)       // d is already at the front: stays; b steps over d? no: d is not moved, b is blocked by d being picked
+        XCTAssertEqual(ids(o), ["c", "a", "b", "d"])
+        o.stepLayers(["c"], by: -1)           // already at the back
+        XCTAssertEqual(ids(o), ["c", "a", "b", "d"])
+        o.stepLayers(["b"], by: -1)
+        XCTAssertEqual(ids(o), ["c", "b", "a", "d"])
+    }
+
+    // #385 ⇧⌘] / ⇧⌘[ : to the very front / back, out of folders, the picked layers keeping their order.
+    func testSendLayersToEdges() {
+        var o = make([("a", "f"), ("b", "f"), ("c", nil), ("d", nil)])
+        o.sendLayers(["a", "c"], toFront: true)
+        XCTAssertEqual(ids(o).suffix(2), ["a", "c"])
+        XCTAssertNil(o.layers.first { $0.id == "a" }?.folder)
+        XCTAssertTrue(together(o))
+        o.sendLayers(["d"], toFront: false)
+        XCTAssertEqual(ids(o).first, "d")
+        XCTAssertEqual(Set(ids(o)), ["a", "b", "c", "d"])
+    }
 }
 
 /// A repeatable random sequence, so a failure can be run again.
