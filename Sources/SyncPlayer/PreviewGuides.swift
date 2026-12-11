@@ -40,7 +40,7 @@ struct Guides: Codable, Equatable {
     }
     /// A typed percent back to a fraction (nil when it is not a number).
     static func fraction(fromPercent text: String) -> Double? {
-        let t = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "%", with: "")
+        let t = text.replacingOccurrences(of: "%", with: "").trimmingCharacters(in: .whitespaces)
         guard let p = Double(t) else { return nil }
         return clamp(p / 100)
     }
