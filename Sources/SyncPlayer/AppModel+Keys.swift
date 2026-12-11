@@ -166,6 +166,7 @@ extension AppModel {
                 let fwd = ch == "]" || ch == "}"
                 if shift { orderLayers(toFront: fwd) } else { orderLayers(step: fwd ? 1 : -1) }
                 return true
+            case "r" where NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView): rulersOn.toggle(); return true   // ⌘R: rulers on the Preview (Illustrator)
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true

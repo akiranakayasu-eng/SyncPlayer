@@ -183,6 +183,31 @@ final class AppModel: ObservableObject {
     @Published var guideCentre = UserDefaults.standard.bool(forKey: "ui.guide.centre") { didSet { UserDefaults.standard.set(guideCentre, forKey: "ui.guide.centre"); redrawOverlays() } }
     @Published var guideThirds = UserDefaults.standard.bool(forKey: "ui.guide.thirds") { didSet { UserDefaults.standard.set(guideThirds, forKey: "ui.guide.thirds"); redrawOverlays() } }
     @Published var guideSafe = UserDefaults.standard.bool(forKey: "ui.guide.safe") { didSet { UserDefaults.standard.set(guideSafe, forKey: "ui.guide.safe"); redrawOverlays() } }
+    /// Rulers (⌘R) and the guide lines pulled out of them: Preview only, kept per Mac; the guides per Screen (not in the show).
+    @Published var rulersOn = UserDefaults.standard.bool(forKey: "ui.rulers") { didSet { UserDefaults.standard.set(rulersOn, forKey: "ui.rulers"); redrawOverlays() } }
+    var currentGuides: Guides { selectedOutput.map { Guides.load($0) } ?? Guides() }
+    func setCurrentGuides(_ g: Guides) {
+        guard let id = selectedOutput else { return }
+        Guides.save(g, for: id)
+        redrawOverlays()
+    }
+    /// Double-click on a guide: its value in percent of the Screen's width / height, typed like the other numbers.
+    func askGuideValue(_ current: Double, _ vertical: Bool) -> Double? {
+        let a = NSAlert()
+        a.messageText = vertical ? L("縦のガイドの位置（Screen の幅に対する %）", "Vertical guide position (% of the Screen's width)")
+                                 : L("横のガイドの位置（Screen の高さに対する %）", "Horizontal guide position (% of the Screen's height)")
+        let f = NSTextField(frame: NSRect(x: 0, y: 0, width: 120, height: 24))
+        f.stringValue = Guides.percentText(current)
+        a.accessoryView = f
+        a.addButton(withTitle: L("決める", "Set"))
+        a.addButton(withTitle: L("やめる", "Cancel"))
+        panelOpen = true
+        refreshLevels()
+        defer { panelOpen = false; refreshLevels() }
+        NSApp.activate(ignoringOtherApps: true)
+        guard a.runModal() == .alertFirstButtonReturn else { return nil }
+        return Guides.fraction(fromPercent: f.stringValue)
+    }
     @Published var snapToGrid = (UserDefaults.standard.object(forKey: "snapToGrid") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToGrid, forKey: "snapToGrid") } }
     @Published var snapToObjects = (UserDefaults.standard.object(forKey: "snapToObjects") as? Bool) ?? true { didSet { UserDefaults.standard.set(snapToObjects, forKey: "snapToObjects") } }
     /// The hand tool (P, the hand in the toolbar): a left drag in the preview pans it. Without it a
@@ -1774,6 +1799,10 @@ final class AppModel: ObservableObject {
             ov.alwaysTransform = true
             ov.gridOn = { [weak self] in self?.previewGrid ?? false }
             ov.gridStep = { [weak self] in (self?.gridPercent ?? 10) / 100 }
+            ov.rulersOn = { [weak self] in self?.rulersOn ?? false }
+            ov.guideLines = { [weak self] in self?.currentGuides ?? Guides() }
+            ov.setGuideLines = { [weak self] g in self?.setCurrentGuides(g) }
+            ov.askGuideValue = { [weak self] cur, vertical in self?.askGuideValue(cur, vertical) }
             ov.overlayGuides = { [weak self] in (self?.guideCentre ?? false, self?.guideThirds ?? false, self?.guideSafe ?? false) }
             ov.snapGrid = { [weak self] in self?.snapToGrid ?? false }
             ov.snapObjects = { [weak self] in self?.snapToObjects ?? false }

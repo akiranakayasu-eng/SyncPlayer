@@ -308,6 +308,7 @@ Setup のタブで、Mac ごとに決める。
 | ⌘Z / ⇧⌘Z | 1 つ前に戻す／やり直す |
 | ⌘C / ⌘V | Layers で選んだレイヤーを複製する（元の手前に重なり、複製が選ばれる。複数選んでいれば全部。文字の欄では文字のコピー／貼り付け。English: copy / paste layers in Layers) |
 | ⌘D | Layers で選んだレイヤーを複製する（⌘C / ⌘V と同じ。English: duplicate) |
+| ⌘R | プレビューの定規（上と左、Screen の 0〜100 %）を出す／消す。定規からドラッグでガイド線、動かす、定規へ戻すと消える、ダブルクリックで % を入力。ガイドは吸着（;）の対象で、Mac と Screen ごとに覚える（English: rulers and guides on the Preview) |
 | ⌘L / ⌥⌘L | 選んだレイヤーをロック（全部ロック中なら外す）／Screen のロックを全部外す。ロック中のレイヤーは Preview で選べず・動かせず・消えない（Layers の一覧では選べる。鍵の列でも切り替わる）。Illustrator の ⌘2 は ⌘1〜⌘6 がワークスペースなので ⌘L にした（English: lock / unlock all)  |
 | ⌥ + ドラッグ（Preview） | レイヤーの中をドラッグして動かすとき ⌥ を押していると、元の場所に複製を残して複製を動かす（English: Option-drag duplicates the layer) |
 | ⌘] / ⌘[ ・ ⇧⌘] / ⇧⌘[ | 選んだレイヤー（複数ならまとめて）を 1 つ手前へ／奥へ、最前面へ／最背面へ（Illustrator と同じ。English: bring forward / send backward, to front / to back) |
