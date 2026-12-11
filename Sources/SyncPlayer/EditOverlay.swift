@@ -709,7 +709,6 @@ final class EditOverlay: NSView {
             s.scale = max(0.01, look * Double(hypot(p.x - v.x, p.y - v.y)) / dist0)
             onChange?(s)
             needsDisplay = true
-        }
         case .guide(let vertical, let index):
             var g = guideLines()
             let x = vertical ? Double(p.x / bounds.width) : Double(p.y / bounds.height)
