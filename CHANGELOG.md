@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Composition guides on the Preview (Mac, #383):** one icon in the Preview bar opens switches for a centre cross, rule-of-thirds lines and the two safe-area frames (action 93 %, title 90 %), each on or off, kept per Mac. While the thirds are shown, snapping (`;`) goes to them too. Preview only, never on a Screen; the grid is unchanged. / Preview の上の段のアイコンから、中央の十字・三分割・セーフエリア（アクション 93 %・タイトル 90 %）を個別に入切（Mac ごとに覚える）。三分割を出している間は吸着（;）の対象にもなる。Screen には出ない。
 - **Missing movies are matched by name before the picker (Mac, #480):** when a saved show's movies are all gone, the app first looks for the same file names in the show file's folder, the folder each movie was in, the practice folder and the bundled sample movies (copied into the practice folder), and says "Replaced with the bundled sample movies or same-name files (N)". Only what still isn't found is asked for in the old window. / 映像が見つからないとき、選択窓の前に同じ名前の映像（ショーのファイルのフォルダ、元のフォルダ、練習用フォルダ、同封のサンプル）を自動で当てはめる。当てはまらない分だけ今までの窓で聞く。
 - **Builds with Xcode 26.4 (Mac, development):** the audio tap code compiles with both the newer SDK and the older one. / Xcode 26.4 でもビルドできるようにした（音の処理の型が新しい SDK で変わったため）。
 - **Footage Info shows the color format (Mac):** the Codec row now adds chroma subsampling and bit depth for H.264 / HEVC (e.g. H.264 · 4:2:0 8-bit), so a movie older Macs cannot decode (4:4:4, 10-bit) is visible before it fails (Akira 2026-12-09).
