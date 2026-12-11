@@ -379,6 +379,7 @@ final class AppModel: ObservableObject {
             KeyItem(key: "P", what: L("手のひらツール: 左ドラッグでプレビューを動かす（プレビューだけ）", "Hand tool: left drag pans the preview (preview only)")),
             KeyItem(key: "⇧Z", what: L("プレビューを選んだレイヤーに合わせる", "Fit the preview to the selected layer")),
             KeyItem(key: "⌘C  ⌘V", what: L("Layers で選んだレイヤーを複製（元の手前に重ねる）", "In Layers: copy the picked layers (stacked in front of the originals)")),
+            KeyItem(key: "⌘L  ⌥⌘L", what: L("選んだレイヤーをロック／全部外す（Preview で選べず・動かせず・消えない）", "Lock the picked layers / unlock all (not picked, moved or deleted in the Preview)")),
             KeyItem(key: "⌘]  ⌘[", what: L("選んだレイヤーを 1 つ手前へ／奥へ（⇧ で最前面／最背面）", "Bring the picked layers forward / backward (⇧ for front / back)")),
             KeyItem(key: "H  ?", what: L("キー一覧（Screen に）", "Key list (on the screens)")),
             KeyItem(key: "F", what: L("全画面", "Full screen")),
@@ -2077,11 +2078,39 @@ final class AppModel: ObservableObject {
     }
 
     /// Deletes the picked layers (or the selected one), asking first.
+    /// Lock / unlock layers in the Preview (the lock column in Layers, ⌘L, ⌥⌘L). A locked layer is not picked,
+    /// moved or deleted in the Preview; the Layers list still picks it.
+    func setLayersLocked(_ ids: Set<String>, _ locked: Bool) {
+        guard let o = editOutputIndex else { return }
+        var cfg = editOutputs[o]
+        for i in cfg.layers.indices where ids.contains(cfg.layers[i].id) { cfg.layers[i].locked = locked ? true : nil }
+        if cfg != editOutputs[o] { editOutputs[o] = cfg; redrawOverlays() }
+    }
+    /// ⌘L: lock the picked layers (all unlocked → locked; if every one is locked already → unlock them).
+    func toggleLockOfPicked() {
+        guard let o = editOutputIndex else { return }
+        let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
+        let mine = editOutputs[o].layers.filter { ids.contains($0.id) }
+        guard !mine.isEmpty else { return }
+        setLayersLocked(Set(mine.map(\.id)), !mine.allSatisfy(\.isLocked))
+    }
+    /// ⌥⌘L: unlock every layer of this Screen.
+    func unlockAllLayers() {
+        guard let o = editOutputIndex else { return }
+        setLayersLocked(Set(editOutputs[o].layers.map(\.id)), false)
+    }
+
     func removeLayer() {
         guard let o = editOutputIndex else { return }
         let oid = editOutputs[o].id
-        let ids = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
-        let gone = editOutputs[o].layers.filter { ids.contains($0.id) }
+        let picked = layerPicks.isEmpty ? Set([selectedLayer].compactMap { $0 }) : layerPicks
+        // Locked layers are not deleted (unlock them first).
+        let gone = editOutputs[o].layers.filter { picked.contains($0.id) && !$0.isLocked }
+        if gone.isEmpty, !picked.isEmpty, editOutputs[o].layers.contains(where: { picked.contains($0.id) }) {
+            notify(L("ロック中のレイヤーは消せません（鍵を外してください）", "Locked layers cannot be deleted (unlock them first)"))
+            return
+        }
+        let ids = Set(gone.map(\.id))
         guard !gone.isEmpty else { return }
         let title = gone.count == 1
             ? L("レイヤー「\(gone[0].name ?? clipName(gone[0].clipID))」を消しますか？", "Delete layer “\(gone[0].name ?? clipName(gone[0].clipID))”?")
@@ -3748,7 +3777,7 @@ final class AppModel: ObservableObject {
         let base = additive ? (marqueeBase ?? []) : []
         let va = selectedOutputAspect
         var hit = Set(base)
-        for l in o.layers where l.visible {
+        for l in o.layers where l.visible && !l.isLocked {
             if let b = layerBox(l, viewAspect: va), b.intersects(r) { hit.insert(l.id) }
         }
         let ids = o.layers.reversed().map(\.id).filter { hit.contains($0) }
@@ -3798,7 +3827,7 @@ final class AppModel: ObservableObject {
     func groupBegin() {
         guard layerPicks.count > 1, let o = selectedOutputConfig else { return }
         AppModel.undoHold = true; AppModel.undoHoldUsed = false   // the whole drag is one undo step
-        groupStart = Dictionary(uniqueKeysWithValues: o.layers.filter { layerPicks.contains($0.id) }.map { ($0.id, $0.look) })
+        groupStart = Dictionary(uniqueKeysWithValues: o.layers.filter { layerPicks.contains($0.id) && !$0.isLocked }.map { ($0.id, $0.look) })
         groupKeep = (selectedLayer, layerPicks)
     }
     /// The selection the drag began with: the picked layers stay picked after the drag (Akira 2026-12-08: it was lost).
@@ -3973,7 +4002,7 @@ final class AppModel: ObservableObject {
     func topLayer(at p: SIMD2<Double>) -> Layer? {
         guard let o = selectedOutputConfig else { return nil }
         let view = selectedOutputAspect
-        for l in o.layers.reversed() where l.visible && l.opacity > 0.01 {
+        for l in o.layers.reversed() where l.visible && l.opacity > 0.01 && !l.isLocked {   // a locked layer is not picked in the Preview
             let video = layerAspect(l)
             let q = Warp.corners(l.look, viewAspect: view, videoAspect: video)
             let back = Warp.Place(l.look, corners: q, viewAspect: view).unmap(p)

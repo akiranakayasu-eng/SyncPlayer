@@ -254,6 +254,7 @@ struct LayersPanel: View, SidebarListSizing {
                         .buttonStyle(.plain)
                         .help(soundOn ? L("音が出る（押すと消す。Audio の欄と同じ状態。同じ映像のレイヤーは 1 つの音を共有する）", "Sound on (click to mute; the same state as the Audio panel. Layers of the same movie share one sound)")
                                       : L("音は出ない（押すと出す。Seat の音も入る）", "Sound off (click to turn on; the seat's sound is switched on too)"))
+                        lockButton(l)
                         // Inside a folder the name is indented; the eye stays in the one column at the left edge.
                         if inFolder { Color.clear.frame(width: 16, height: 1) }
                         if layerThumbs { layerThumb(l) }
@@ -375,7 +376,21 @@ struct LayersPanel: View, SidebarListSizing {
 
     private var layersHeader: some View {
         ColumnHeader(numberWidth: nil, gapForEye: true, extraGap: layerThumbs ? LayerThumbs.width(layerThumbSize) + 8 : 0, spacing: 8, sort: .constant(nil), nameKey: .layerName,
-                     help: "", sortable: false, rowEdge: ui.layersEdge)
+                     help: "", sortable: false, rowEdge: ui.layersEdge, lockGap: true)
+    }
+
+    /// The lock, next to the sound (Illustrator's layer panel): a locked layer is not picked, moved or deleted in the Preview.
+    /// Split out so the row's body stays quick to type-check.
+    private func lockButton(_ l: Layer) -> some View {
+        Button { model.setLayersLocked([l.id], !l.isLocked) } label: {
+            Image(systemName: l.isLocked ? "lock.fill" : "lock.open")
+                .foregroundColor(l.isLocked ? .primary : .secondary.opacity(0.5))
+                .frame(width: 18, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(l.isLocked ? L("ロック中（押すと外す。Preview では選べず・動かせず・消えない。一覧からは選べる。⌘L ・ ⌥⌘L で全部外す）", "Locked (click to unlock). Not picked, moved or deleted in the Preview; still picked in this list. ⌥⌘L unlocks all")
+                          : L("押すとロックする（Preview で選べず・動かせず・消えなくなる。⌘L）", "Click to lock (not picked, moved or deleted in the Preview; ⌘L)"))
     }
 
     /// The small picture of the Layer's movie (split out so the row's body stays quick to type-check).
