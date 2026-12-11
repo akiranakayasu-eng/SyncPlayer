@@ -1779,21 +1779,22 @@ struct GridPercentField: View {
     var body: some View {
         Button { open.toggle() } label: {
             HStack(spacing: 3) {
-                Text(String(format: "%g%%", model.gridPercent)).font(.system(size: 11).monospacedDigit())
+                Text(GridPercentField.label(model.gridPercent, model)).font(.system(size: 11).monospacedDigit())
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
             }
-            .frame(width: 58, height: 18)
+            .frame(width: 70, height: 18)
         }
         .buttonStyle(BlenderButtonStyle(selected: open))
-        .help(L("格子の間隔（Screen の幅の %）。押して選ぶ", "Grid spacing (% of the Screen's width). Press to choose"))
+        .help(L("格子の間隔（Screen の幅に対して。単位は % / px / mm）。押して選ぶ", "Grid spacing (of the Screen's width; unit % / px / mm). Press to choose"))
         .popover(isPresented: $open, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(GridPercentField.choices, id: \.self) { v in
                     Button {
                         model.gridPercent = v; open = false
                     } label: {
                         HStack {
-                            Text(String(format: "%g %%", v))
+                            Text(GridPercentField.label(v, model))
                             Spacer(minLength: 12)
                             if model.gridPercent == v { Image(systemName: "checkmark") }
                         }
@@ -1803,7 +1804,28 @@ struct GridPercentField: View {
             }
             .buttonStyle(.plain)
             .padding(10).frame(minWidth: 110, alignment: .leading)
+            unitPicker
+            }
         }
+    }
+    /// The grid spacing as shown: the percent of the Screen's width in the chosen unit (the saved value stays a percent).
+    static func label(_ percent: Double, _ model: AppModel) -> String {
+        let u = model.shownUnit
+        let ext = model.selectedOutputExtent
+        guard let v = ext.value(percent / 100, u, vertical: false) else { return String(format: "%g %%", percent) }
+        return ScreenExtent.text(v, u) + (u == .percent ? " %" : " " + u.symbol)
+    }
+    /// The small unit switch beside the numbers (also used for the rulers and the guide values).
+    private var unitPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Divider()
+            Text(L("単位（定規・ガイド・格子）", "Unit (rulers, guides, grid)")).font(.caption).foregroundColor(.secondary)
+            Picker("", selection: $model.previewUnit) {
+                ForEach(PreviewUnit.allCases.filter { model.selectedOutputExtent.has($0) }) { u in Text(u.symbol).tag(u) }
+            }
+            .pickerStyle(.segmented).labelsHidden().frame(width: 150)
+        }
+        .padding(.horizontal, 10).padding(.bottom, 10)
     }
 }
 
