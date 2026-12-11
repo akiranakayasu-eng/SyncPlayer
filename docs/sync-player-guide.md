@@ -297,6 +297,7 @@ Setup のタブで、Mac ごとに決める。
 | space | 再生／停止（マスター） |
 | R・↑ | 頭へ（マスター） |
 | ↓ | 終わりの 3 秒前へ（継ぎ目を見る。マスター） |
+| C | プレビューに切り取りの枠を出す／消す（Properties の Crop を開いていても出る）。辺・角のドラッグで切り取り、⇧ で縦横比を保つ、⌥ で中心から（English: crop frame on the Preview) |
 | ← → | 1 コマ戻る／進む（止めているとき。shift で 1 秒。マスター） |
 | ← → ↑ ↓（Preview を押したあと） | 選んだレイヤー（複数ならまとめて）を Screen の 1 画素動かす（shift で 10 画素。続けて押すと ⌘Z で 1 回に戻る）。Preview 以外を押すと、← → は再生位置に戻る（English: after a click in the Preview, nudge the picked layers by 1 Screen pixel, ⇧ 10) |
 | M | マスター ⇔ フォロワー |
