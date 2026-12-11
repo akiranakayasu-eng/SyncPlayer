@@ -160,6 +160,11 @@ extension AppModel {
                 // ⌘L lock the picked layers, ⌥⌘L unlock all (Illustrator's ⌘2 / ⌥⌘2 are the workspaces here)
                 if e.modifierFlags.contains(.option) { unlockAllLayers() } else { toggleLockOfPicked() }
                 return true
+            case _ where ["]", "}", "[", "{"].contains(ch) && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView) && !orderTargets.isEmpty:
+                // ⌘] forward, ⌘[ backward, ⇧⌘] front, ⇧⌘[ back (Illustrator)
+                let fwd = ch == "]" || ch == "}"
+                if shift { orderLayers(toFront: fwd) } else { orderLayers(step: fwd ? 1 : -1) }
+                return true
             case "o": openShow(); return true
             case "s": saveShowAs(); return true
             case "e" where shift: showCollectWindow(); return true
