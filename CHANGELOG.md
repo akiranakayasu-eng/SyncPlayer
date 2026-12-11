@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Pi box status page (box):** the version (e.g. v0.2.0) is always shown under the name at the top. / Pi の箱の状態ページ: 名前の下に版（例 v0.2.0）を常時出す。
 - **Builds with Xcode 26.4 (Mac, development):** the audio tap code compiles with both the newer SDK and the older one. / Xcode 26.4 でもビルドできるようにした（音の処理の型が新しい SDK で変わったため）。
 - **Footage Info shows the color format (Mac):** the Codec row now adds chroma subsampling and bit depth for H.264 / HEVC (e.g. H.264 · 4:2:0 8-bit), so a movie older Macs cannot decode (4:4:4, 10-bit) is visible before it fails (Akira 2026-12-09).
 - **Pi box follower (box):** another (older) master is taken only after the followed one was silent for more than 5 s, as on Mac and Windows (before: 1 s). / Pi の箱のフォロワー: 追従中のマスターが 5 秒を超えて黙ったときだけ別のマスターに替える（Mac・Windows と同じ。以前は 1 秒）。
