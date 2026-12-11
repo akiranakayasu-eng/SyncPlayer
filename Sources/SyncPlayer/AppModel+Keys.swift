@@ -157,6 +157,10 @@ extension AppModel {
                 copyClips(); return true          // ⌘C in the Footage list
             case "v" where !layerListActive && arrowTarget != nil && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView):
                 return pasteFilesIntoFootage()    // ⌘V in Footage: movie files copied in Finder (false = the menu's text paste)
+            case "l" where NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView) && (selectedLayer != nil || !layerPicks.isEmpty):
+                // ⌘L lock the picked layers, ⌥⌘L unlock all (Illustrator's ⌘2 / ⌥⌘2 are the workspaces here)
+                if e.modifierFlags.contains(.option) { unlockAllLayers() } else { toggleLockOfPicked() }
+                return true
             case _ where ["]", "}", "[", "{"].contains(ch) && NSApp.keyWindow === control && !(NSApp.keyWindow?.firstResponder is NSTextView) && !orderTargets.isEmpty:
                 // ⌘] forward, ⌘[ backward, ⇧⌘] front, ⇧⌘[ back (Illustrator)
                 let fwd = ch == "]" || ch == "}"
