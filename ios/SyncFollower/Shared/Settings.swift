@@ -7,6 +7,9 @@ struct DisplaySettings: Codable, Equatable {
     var posX = 0.0, posY = 0.0          // moves the whole layer, in Screen widths/heights
     var scale = 1.0
     var rotation = 0.0                  // degrees, counter-clockwise
+    /// The point scale and rotation turn about, as a place in the picture (u, v; 0...1 across the movie). nil = the middle
+    /// of the four corners (Akira 2026-12-11, #392). Written only when it has been moved.
+    var pivot: [Double]? = nil
     // Crop (mask) of the source picture, fraction of each side
     var cropL = 0.0, cropR = 0.0, cropT = 0.0, cropB = 0.0
     // Edge blend of 0.3.4 and before (kept only to read old files: the Screen's EdgeBlend now)
@@ -46,6 +49,8 @@ struct DisplaySettings: Codable, Equatable {
         posY = try c.decodeIfPresent(Double.self, forKey: .posY) ?? d.posY
         scale = try c.decodeIfPresent(Double.self, forKey: .scale) ?? d.scale
         rotation = try c.decodeIfPresent(Double.self, forKey: .rotation) ?? d.rotation
+        pivot = try c.decodeIfPresent([Double].self, forKey: .pivot)
+        if pivot?.count != 2 { pivot = nil }
         cropL = try c.decodeIfPresent(Double.self, forKey: .cropL) ?? 0
         cropR = try c.decodeIfPresent(Double.self, forKey: .cropR) ?? 0
         cropT = try c.decodeIfPresent(Double.self, forKey: .cropT) ?? 0
@@ -80,7 +85,7 @@ struct DisplaySettings: Codable, Equatable {
         mesh.count == meshPointCount * 2 ? mesh : Array(repeating: 0, count: meshPointCount * 2)
     }
 
-    mutating func resetTransform() { posX = 0; posY = 0; scale = 1; rotation = 0 }
+    mutating func resetTransform() { posX = 0; posY = 0; scale = 1; rotation = 0; pivot = nil }
     mutating func resetCorners() { corners = nil }
     mutating func resetMesh() { mesh = []; meshTan = [] }
     /// Back to the automatic smooth curve (keeps the points).

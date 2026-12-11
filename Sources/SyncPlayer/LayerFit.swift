@@ -45,6 +45,7 @@ extension Warp {
         }
         var t = s
         t.corners = out
+        t.pivot = nil
         return t
     }
 }

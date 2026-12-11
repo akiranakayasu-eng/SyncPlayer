@@ -61,6 +61,8 @@ final class EditOverlay: NSView {
         case pan
         /// A guide being pulled out of a ruler (a vertical guide from the left ruler, a horizontal one from the top ruler) or moved.
         case guide(vertical: Bool, index: Int)
+        /// The centre cross of the transform frame: the point scale and rotation turn about (#392). Double-click puts it back.
+        case pivot
     }
     private var gesture: Gesture?
 
@@ -335,6 +337,7 @@ final class EditOverlay: NSView {
             var Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
             guard k >= 0, k < Q.count else { return }
             Q[k] += d
+            s = Warp.withPivot(s, nil, viewAspect: a.view, videoAspect: a.video)   // the corners are stored about the middle
             s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
         case .bezier:
             var m = s.meshOffsets
@@ -407,6 +410,7 @@ final class EditOverlay: NSView {
         let a = aspects()
         var Q = Warp.placedCorners(s, viewAspect: a.view, videoAspect: a.video)
         Q[k] += d; Q[(k + 1) % 4] += d
+        s = Warp.withPivot(s, nil, viewAspect: a.view, videoAspect: a.video)
         s.corners = Warp.cornersLanding(at: Q, s, viewAspect: a.view)
         onChange?(s)
         needsDisplay = true
@@ -508,6 +512,18 @@ final class EditOverlay: NSView {
                 }
             }
             if gesture != nil { groupBegin?(); return }
+        }
+        // The centre cross of the frame: drag moves the pivot, double-click puts it back in the middle.
+        if isFrame, !e.modifierFlags.contains(.shift), !e.modifierFlags.contains(.command), let c = layerCenter() {
+            let v = toView(c)
+            if hypot(v.x - p.x, v.y - p.y) < 7 {
+                if e.clickCount >= 2, let s = settings() {
+                    let a = aspects()
+                    onChange?(Warp.withPivot(s, nil, viewAspect: a.view, videoAspect: a.video))
+                    needsDisplay = true
+                } else { gesture = .pivot }
+                return
+            }
         }
         if mode == .none {
             // A press picks the layer (the frame appears) and, over it, starts moving it at once.
@@ -671,6 +687,13 @@ final class EditOverlay: NSView {
             if let sh = snapShift([want.x], horizontal: true) { want.x += sh.shift; if let g = sh.guide { guideX = [g] } }
             if let sh = snapShift([want.y], horizontal: false) { want.y += sh.shift; if let g = sh.guide { guideY = [g] } }
             move(k, by: want - hs[k])
+        case .pivot:
+            guard let s = settings(), let n = norm(p) else { return }
+            let a = aspects()
+            if let uv = Warp.pictureUV(at: n, s, viewAspect: a.view, videoAspect: a.video) {
+                onChange?(Warp.withPivot(s, uv, viewAspect: a.view, videoAspect: a.video))
+                needsDisplay = true
+            }
         case .move:
             // ⌥ at the start of the drag: the copy (in front, selected) is the one that moves; the original stays.
             if moveOrigin == nil, e.modifierFlags.contains(.option), let dup = duplicateForDrag { dup(); NSCursor.dragCopy.set() }
@@ -1034,7 +1057,7 @@ final class EditOverlay: NSView {
             NSColor.white.setFill(); sq.fill()
             NSColor.black.setStroke(); sq.lineWidth = 1; sq.stroke()
         }
-        let m = NSPoint(x: (c[0].x + c[2].x) / 2, y: (c[0].y + c[2].y) / 2)
+        let m = toView(P.c + P.pos)
         let cross = NSBezierPath()
         cross.move(to: NSPoint(x: m.x - 5, y: m.y)); cross.line(to: NSPoint(x: m.x + 5, y: m.y))
         cross.move(to: NSPoint(x: m.x, y: m.y - 5)); cross.line(to: NSPoint(x: m.x, y: m.y + 5))
