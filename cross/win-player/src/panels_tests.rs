@@ -40,7 +40,7 @@ impl Ui2 {
         let ctx = egui::Context::default();
         ctx.set_fonts(crate::fonts::definitions(crate::fonts::OFFSETS, crate::fonts::japanese_font()));
         crate::theme::apply(&ctx);
-        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, guide_centre: false, guide_thirds: false, guide_safe: false, bottom_tab: 0, seat_map_shown: false, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
+        let prefs = Prefs { japanese: false, preview_bg: 0, theme: 2, hide_left: false, hide_status: false, hide_right: false, left_tab: 0, right_tab: 0, prop_tab: 0, clip_height: 100.0, footage_icons: false, icon_size: 96.0, layer_thumbs: false, layer_thumb_size: 24.0, preview_grid: false, grid_percent: 10.0, snap_grid: true, snap_objects: true, guide_centre: false, guide_thirds: false, guide_safe: false, rulers: false, unit: 0, guides: Default::default(), bottom_tab: 0, seat_map_shown: false, clip_tab: 0, tab_order: String::new(), debug_wrap: true, seat_list: false, seat_tab: 0, seat_cols: [0.0; 7], duration_col: 0.0, peer_cols: [0.0; 4], rest_after: 10, skips: 0, exhibit_master: false, sync: false, hide_control: false, show_selection: true, learned: 0, info_hidden: false, info_on_full: false, folded: vec![], left_width: 250, status_height: 170, layout: String::new(), workspaces: String::new() };
         let mut u = Ui2 { ctx, view: sample_view(), prefs, edit: Edit::default(), time: 0.0, height: 720.0, width: 1360.0, modifiers: Modifiers::NONE, asked: vec![], shapes: vec![] };
         u.frame(vec![]);
         u.frame(vec![]);
@@ -3464,4 +3464,27 @@ fn the_guides_menu_switches_the_composition_guides() {
     u.click(thirds);
     u.time_passes();
     assert!(u.prefs.guide_thirds && !u.prefs.guide_centre && !u.prefs.guide_safe);
+}
+
+/// Mac #382: with the rulers on, a drag from the left ruler pulls a vertical guide (kept per Screen), and a drag of it
+/// back onto the ruler removes it; a press on the ruler does not pick or move a layer.
+#[test]
+fn a_guide_is_pulled_from_the_ruler_and_put_back() {
+    let mut u = Ui2::new();
+    u.view.preview = Some((egui::TextureId::User(1), [960.0, 540.0]));
+    u.prefs.rulers = true;
+    u.time_passes();
+    let at = u.edit.preview_picture.expect("the picture");
+    let seen = at;
+    let from = pos2(seen.left() + 8.0, seen.center().y);
+    let to = pos2(seen.center().x, seen.center().y);
+    u.drag(from, to);
+    let asked = u.take();
+    assert!(!asked.iter().any(|a| matches!(a, Action::PressLayer(..) | Action::PickLayer(..) | Action::DragLayer(..))), "{asked:?}");
+    let g = u.prefs.guides.get("o1").cloned().expect("a guide on this Screen");
+    assert!(g.h.is_empty() && g.v.len() == 1 && (g.v[0] - 0.5).abs() < 0.03, "{g:?}");
+    // back onto its ruler: gone
+    u.time_passes();
+    u.drag(to, from);
+    assert!(u.prefs.guides.get("o1").is_none(), "{:?}", u.prefs.guides);
 }

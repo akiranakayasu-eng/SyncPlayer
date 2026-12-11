@@ -585,6 +585,12 @@ impl App {
             let mut s = self.other_spans(chosen, across);
             // the thirds of the composition guides while they are shown (Mac #383)
             if self.prefs.guide_thirds { s.extend(crate::panels::THIRDS.map(|t| (t, t))); }
+            // the guide lines of this Screen while the rulers are shown (Mac #382)
+            if self.prefs.rulers {
+                if let Some(g) = self.chosen_screen().and_then(|sc| self.prefs.guides.get(&sc.id)) {
+                    s.extend((if across { &g.v } else { &g.h }).iter().map(|x| (*x, *x)));
+                }
+            }
             s
         });
         editing_snap(vals, if across { self.snap_tol.0 } else { self.snap_tol.1 }, grid, spans.as_deref())

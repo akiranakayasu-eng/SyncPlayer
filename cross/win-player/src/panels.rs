@@ -350,6 +350,11 @@ pub struct Prefs {
     pub guide_centre: bool,
     pub guide_thirds: bool,
     pub guide_safe: bool,
+    /// Rulers on the preview (Ctrl+R) and the guide lines pulled out of them, per Screen id (Mac #382); the unit of their
+    /// numbers and of the grid spacing, 0 = %, 1 = px (Mac #393). Preview only; kept per PC, not in the show.
+    pub rulers: bool,
+    pub unit: u8,
+    pub guides: std::collections::BTreeMap<String, crate::guides::Guides>,
     /// Debug's long lines are wrapped (else cut with …, the whole one on hover).
     pub debug_wrap: bool,
     /// The Seat Map as a list, not cards.
@@ -489,6 +494,9 @@ pub struct Edit {
     /// After a click in the preview (not while points are edited) the arrows nudge the picked layers (Mac #384);
     /// a press anywhere else ends it.
     pub preview_keys: bool,
+    /// A guide line held (vertical?, index), and one whose value is being typed (vertical?, index, the text) (Mac #382).
+    pub guide_drag: Option<(bool, usize)>,
+    pub guide_typing: Option<(bool, usize, String)>,
     /// Alt-click on an eye (Mac #394): the Screen, the layer shown alone, and what was visible before.
     pub solo: Option<(String, String, Vec<(String, bool)>)>,
     /// The Footage preview's player (Mac #380).
@@ -731,6 +739,8 @@ const I_SCISSORS: &str = "\u{eae0}";
 const I_FIT: &str = "\u{e09e}";
 /// The preview bar's composition guides (Mac #383): selection-all.
 const I_GUIDES: &str = "\u{e746}";
+/// The preview bar's rulers (Mac #382): ruler.
+const I_RULER: &str = "\u{e6b8}";
 const I_FILL: &str = "\u{e0a6}";
 const I_CENTRE: &str = "\u{e1d6}";
 const I_FLIP_H: &str = "\u{ed6a}";
@@ -932,6 +942,8 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             if v.hand && r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Grab); }
             // the Cut's paths take presses on their points, handles and lines first (Mac #167)
             let cut_took = match (&v.cut_overlay, v.hand) { (Some(o), false) => cut_paths(ui, o, at, rect, &r, e, out), (Some(o), true) => { draw_cut_paths(ui, o, at, rect); false } _ => false };
+            // the rulers and their guide lines (Ctrl+R; Mac #382) take presses on them first
+            let guide_took = !cut_took && rulers_and_guides(ui, v, p, t, e, at, rect, &r, (v.screen_px as f64, (v.screen_px * h / w) as f64));
             // a click here: the arrows nudge the picked layers (Mac #384); a press anywhere else ends that
             if ui.input(|i| i.pointer.any_pressed()) { e.preview_keys = r.hovered() && !v.hand && v.editing.as_ref().map_or(true, |d| d.always); }
             // several picked: their group's frame instead of the one layer's (Mac #435)
@@ -959,7 +971,7 @@ fn preview(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, out: &
             // Not a point. A left drag moves the picture only with the hand tool (P), and the middle
             // button always does (Akira 2026-12-02); otherwise, while editing, a left drag moves the
             // layer (inside it), turns it (just outside a corner) or picks another; a press picks.
-            if !held && e.point.is_none() && !cut_took {
+            if !held && e.point.is_none() && !cut_took && !guide_took {
                 let primary = r.dragged_by(egui::PointerButton::Primary);
                 if r.dragged_by(egui::PointerButton::Middle) || (v.hand && primary) {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -1077,7 +1089,7 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
         if bar_icon(ui, t, "\u{e296}", v.grid, layer, l(p, "確認用の格子（G）", "Grid (G)")) { out.push(Action::ToggleGrid); p.right_tab = 0; p.prop_tab = 0; }
         // the preview's own grid ('), its spacing, and snapping (;) (Mac #379)
         if drawn_icon(ui, t, p.preview_grid, l(p, "プレビューの格子（'）。Screen には出ない", "Preview grid ('). Not shown on the Screens"), grid_glyph) { p.preview_grid = !p.preview_grid; }
-        if p.preview_grid { grid_percent_menu(ui, p); }
+        if p.preview_grid { grid_percent_menu(ui, p, v.screen_px); }
         if drawn_icon(ui, t, p.snap_grid, l(p, "格子に吸着（;）。ドラッグ中に Ctrl を押すと逆", "Snap to the grid (;). Hold Ctrl while dragging for the opposite"), magnet_glyph) { p.snap_grid = !p.snap_grid; }
         // the composition guides (Mac #383): one icon, a small menu with a switch for each
         let any = p.guide_centre || p.guide_thirds || p.guide_safe;
@@ -1088,6 +1100,8 @@ fn preview_bar(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, f:
             ui.checkbox(&mut p.guide_thirds, words[1]);
             ui.checkbox(&mut p.guide_safe, words[2]);
         }).response.on_hover_text(l(p, "ガイド: 中央の十字・三分割・セーフエリア（プレビューだけ。Screen には出ない）", "Guides: centre cross, thirds, safe areas (preview only, not on the Screens)"));
+        // the rulers and guide lines (Ctrl+R; Mac #382)
+        if bar_icon(ui, t, I_RULER, p.rulers, f.is_some(), l(p, "定規とガイド線（Ctrl+R）。定規からドラッグでガイド、定規へ戻すと消える、ダブルクリックで数値。Screen には出ない", "Rulers and guide lines (Ctrl+R). Drag from a ruler for a guide, drag it back to remove, double-click to type a value. Not shown on the Screens")) { p.rulers = !p.rulers; }
         if drawn_icon(ui, t, p.snap_objects, l(p, "ほかのレイヤーと Screen の端・中心に吸着（スマートガイド）。Ctrl で逆", "Snap to other layers and the Screen's edges and middles (smart guides). Ctrl for the opposite"), guide_glyph) { p.snap_objects = !p.snap_objects; }
         ui.add_space(4.0);
         if bar_icon(ui, t, "\u{e1dc}", !v.hand, f.is_some(), l(p, "選択ツール（V）。素材をドラッグで移動・回転", "Selection tool (V). Drag a layer to move or turn it")) { out.push(Action::SelectTool); }
@@ -1194,19 +1208,32 @@ fn guide_glyph(p: &egui::Painter, r: egui::Rect, s: egui::Stroke) {
 /// The preview grid's spacing as a pulldown of set steps (Mac, Akira 2026-12-07), the same size and look as the
 /// zoom's; its words stay readable on the open (selected) fill.
 const GRID_STEPS: [f32; 7] = [2.0, 5.0, 10.0, 12.5, 20.0, 25.0, 50.0];
-fn grid_percent_menu(ui: &mut Ui, p: &mut Prefs) {
+fn grid_percent_menu(ui: &mut Ui, p: &mut Prefs, screen_w: f32) {
     ui.scope(|ui| {
         ui.spacing_mut().button_padding = egui::vec2(8.0, 3.0);
         let open_ink = ui.visuals().selection.stroke.color;
         ui.visuals_mut().widgets.open.fg_stroke.color = open_ink;
-        let tip = l(p, "格子の間隔（Screen の幅の %）", "Grid spacing (% of the Screen's width)");
+        let tip = l(p, "格子の間隔（Screen の幅に対して。単位は % / px）。押して選ぶ", "Grid spacing (of the Screen's width; unit % / px). Press to choose");
         let mut chosen = None;
-        ui.menu_button(format!("{}%  {I_CARET_DOWN}", p.grid_percent), |ui| {
+        let mut unit = p.unit;
+        // shown in the unit (Mac #393); the kept value stays a percent of the Screen's width
+        let label = |s: f32, unit: u8| {
+            let v = crate::guides::value(s as f64 / 100.0, unit, false, (screen_w as f64, 0.0));
+            format!("{} {}", crate::guides::text(v, unit), crate::guides::symbol(unit))
+        };
+        let words = l(p, "単位（定規・ガイド・格子）", "Unit (rulers, guides, grid)");
+        ui.menu_button(format!("{}  {I_CARET_DOWN}", label(p.grid_percent, p.unit)), |ui| {
             for s in GRID_STEPS {
-                if ui.selectable_label((p.grid_percent - s).abs() < 0.01, format!("{s}%")).clicked() { chosen = Some(s); ui.close(); }
+                if ui.selectable_label((p.grid_percent - s).abs() < 0.01, label(s, unit)).clicked() { chosen = Some(s); ui.close(); }
             }
+            ui.separator();
+            ui.label(RichText::new(words).small());
+            ui.horizontal(|ui| {
+                for u in [crate::guides::PERCENT, crate::guides::PX] { ui.selectable_value(&mut unit, u, crate::guides::symbol(u)); }
+            });
         }).response.on_hover_text(tip);
         if let Some(s) = chosen { p.grid_percent = s; }
+        p.unit = unit;
     });
 }
 
@@ -1515,6 +1542,124 @@ fn composition_guides(painter: &egui::Painter, at: egui::Rect, room: egui::Rect,
         line(egui::pos2(c.x - 12.0, c.y), egui::pos2(c.x + 12.0, c.y));
         line(egui::pos2(c.x, c.y - 12.0), egui::pos2(c.x, c.y + 12.0));
     }
+}
+
+/// The rulers' width along the top and left of the seen picture (Mac #382).
+const RULER: f32 = 16.0;
+
+/// Rulers (Ctrl+R) along the top and left of the seen picture, a tick every 5 % with a number every 10 % (in the unit:
+/// % or px; Mac #393), and the guide lines of this Screen (Mac #382): a drag from the left ruler pulls a vertical guide,
+/// from the top ruler a horizontal one; a guide is dragged to move it, back onto its ruler (or off the picture) to remove
+/// it; a double click types its value. True while a guide takes the pointer (the layers are not pressed then).
+fn rulers_and_guides(ui: &mut Ui, v: &View, p: &mut Prefs, t: &Theme, e: &mut Edit, at: egui::Rect, room: egui::Rect, r: &egui::Response, px: (f64, f64)) -> bool {
+    use crate::guides;
+    let Some(o) = v.shown() else { return false };
+    if !p.rulers || at.width() < 1.0 || at.height() < 1.0 { (e.guide_drag, e.guide_typing) = (None, None); return false; }
+    let seen = at.intersect(room);
+    if seen.width() < RULER * 2.0 || seen.height() < RULER * 2.0 { return false; }
+    let mut g = p.guides.get(&o.id).cloned().unwrap_or_default();
+    let before = g.clone();
+    let top = egui::Rect::from_min_max(egui::pos2(seen.left() + RULER, seen.top()), egui::pos2(seen.right(), seen.top() + RULER));
+    let left = egui::Rect::from_min_max(egui::pos2(seen.left(), seen.top() + RULER), egui::pos2(seen.left() + RULER, seen.bottom()));
+    let fx = |x: f32| ((x - at.left()) / at.width()) as f64;
+    let fy = |y: f32| ((at.bottom() - y) / at.height()) as f64;
+    let tol = (4.0 / at.width() as f64, 4.0 / at.height() as f64);
+    let aspect = (at.width() / at.height()) as f64;
+    let mut took = false;
+    // a drag begun on a ruler pulls a new line; begun on a line moves it
+    if r.drag_started_by(egui::PointerButton::Primary) && !v.hand {
+        if let Some(from) = ui.input(|i| i.pointer.press_origin()) {
+            if left.contains(from) { e.guide_drag = Some((true, g.add(true, fx(from.x)))); }
+            else if top.contains(from) { e.guide_drag = Some((false, g.add(false, fy(from.y)))); }
+            else if seen.contains(from) { e.guide_drag = g.hit(fx(from.x), fy(from.y), tol, aspect); }
+        }
+    }
+    // a double click on a line: type its value
+    if r.double_clicked() && !v.hand {
+        if let Some((vert, k)) = r.interact_pointer_pos().and_then(|q| g.hit(fx(q.x), fy(q.y), tol, aspect)) {
+            let now = if vert { g.v[k] } else { g.h[k] };
+            e.guide_typing = Some((vert, k, guides::text(guides::value(now, p.unit, !vert, px), p.unit)));
+            took = true;
+        }
+    }
+    // presses on the rulers belong to them
+    if ui.input(|i| i.pointer.press_origin()).is_some_and(|q| top.contains(q) || left.contains(q) || seen.contains(q) && (q.x < seen.left() + RULER || q.y < seen.top() + RULER)) { took = true; }
+    if let Some((vert, k)) = e.guide_drag {
+        took = true;
+        ui.ctx().set_cursor_icon(if vert { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
+        if let Some(q) = ui.input(|i| i.pointer.latest_pos()) {
+            g.set(vert, k, if vert { fx(q.x) } else { fy(q.y) });
+            if !ui.input(|i| i.pointer.primary_down()) {
+                // let go on its ruler or off the picture: the line is removed
+                if (if vert { left.contains(q) } else { top.contains(q) }) || !seen.contains(q) { g.remove(vert, k); }
+                e.guide_drag = None;
+            }
+        }
+    } else if !v.hand && r.hover_pos().is_some_and(|q| !top.contains(q) && !left.contains(q) && g.hit(fx(q.x), fy(q.y), tol, aspect).is_some()) {
+        let vert = r.hover_pos().and_then(|q| g.hit(fx(q.x), fy(q.y), tol, aspect)).is_some_and(|h| h.0);
+        ui.ctx().set_cursor_icon(if vert { egui::CursorIcon::ResizeHorizontal } else { egui::CursorIcon::ResizeVertical });
+    }
+    // the typed value
+    let mut typed_done = false;
+    if let Some((vert, k, text)) = e.guide_typing.as_mut() {
+        let (vert, k) = (*vert, *k);
+        let place = if vert { g.v.get(k).map(|x| egui::pos2(at.left() + at.width() * *x as f32 + 6.0, seen.top() + RULER + 6.0)) }
+                    else { g.h.get(k).map(|y| egui::pos2(seen.left() + RULER + 6.0, at.bottom() - at.height() * *y as f32 + 6.0)) };
+        match place {
+            None => typed_done = true,
+            Some(place) => {
+                let unit = p.unit;
+                egui::Area::new(ui.id().with("guide-value")).fixed_pos(place).order(egui::Order::Foreground).show(ui.ctx(), |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let field = ui.add(egui::TextEdit::singleline(text).desired_width(64.0));
+                            if !field.has_focus() && !field.lost_focus() { field.request_focus(); }
+                            ui.label(guides::symbol(unit));
+                            let enter = field.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                            if enter || ui.button("OK").clicked() {
+                                if let Some(x) = guides::fraction(text, unit, !vert, px) { g.set(vert, k, x); }
+                                typed_done = true;
+                            } else if ui.input(|i| i.key_pressed(egui::Key::Escape)) { typed_done = true; }
+                        });
+                    });
+                });
+            }
+        }
+    }
+    if typed_done { e.guide_typing = None; }
+    if g != before {
+        if g.is_empty() { p.guides.remove(&o.id); } else { p.guides.insert(o.id.clone(), g.clone()); }
+    }
+    // the lines, then the rulers over them
+    let painter = ui.painter().with_clip_rect(seen);
+    let under = egui::Stroke::new(3.0, Color32::from_black_alpha(90));
+    let ink = egui::Stroke::new(1.0, t.select);
+    for x in &g.v { let x = at.left() + at.width() * *x as f32; for s in [under, ink] { painter.line_segment([egui::pos2(x, seen.top()), egui::pos2(x, seen.bottom())], s); } }
+    for y in &g.h { let y = at.bottom() - at.height() * *y as f32; for s in [under, ink] { painter.line_segment([egui::pos2(seen.left(), y), egui::pos2(seen.right(), y)], s); } }
+    painter.rect_filled(egui::Rect::from_min_max(seen.min, egui::pos2(seen.right(), seen.top() + RULER)), 0.0, Color32::from_black_alpha(180));
+    painter.rect_filled(egui::Rect::from_min_max(egui::pos2(seen.left(), seen.top() + RULER), egui::pos2(seen.left() + RULER, seen.bottom())), 0.0, Color32::from_black_alpha(180));
+    let tick = egui::Stroke::new(1.0, Color32::from_white_alpha(150));
+    let font = egui::FontId::proportional(8.0);
+    for k in 0..=20 {
+        let f = k as f32 / 20.0;
+        let long = k % 2 == 0;
+        let len = if long { RULER * 0.55 } else { RULER * 0.3 };
+        let x = at.left() + at.width() * f;
+        if x >= top.left() && x <= top.right() {
+            painter.line_segment([egui::pos2(x, seen.top()), egui::pos2(x, seen.top() + len)], tick);
+            if long && k > 0 && k < 20 {
+                painter.text(egui::pos2(x + 2.0, seen.top() + 1.0), egui::Align2::LEFT_TOP, guides::text(guides::value(f as f64, p.unit, false, px), p.unit), font.clone(), Color32::from_white_alpha(220));
+            }
+        }
+        let y = at.bottom() - at.height() * f;
+        if y >= left.top() && y <= left.bottom() {
+            painter.line_segment([egui::pos2(seen.left(), y), egui::pos2(seen.left() + len, y)], tick);
+            if long && k > 0 && k < 20 {
+                painter.text(egui::pos2(seen.left() + 1.0, y - 1.0), egui::Align2::LEFT_BOTTOM, guides::text(guides::value(f as f64, p.unit, true, px), p.unit), font.clone(), Color32::from_white_alpha(220));
+            }
+        }
+    }
+    took
 }
 
 /// The smart guides: a thin magenta line where a drag has snapped to another layer or the Screen.

@@ -33,6 +33,7 @@
 #![windows_subsystem = "windows"]
 
 mod audio;
+mod guides;
 mod passphrase;
 mod menu;
 mod winmenu;
@@ -1436,6 +1437,8 @@ impl App {
                 "d" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Duplicate); },
                 // Ctrl+L locks the picked layers, Ctrl+Alt+L unlocks all (Mac ⌘L / ⌥⌘L, #389)
                 "l" if !repeat => if let Some(c) = &mut self.control { c.list_key(panels::ListCmd::Lock { all: self.alt }); },
+                // Ctrl+R: the preview's rulers and guide lines (Mac ⌘R, #382)
+                "r" if !repeat => { self.prefs.rulers = !self.prefs.rulers; control::save_prefs(&self.prefs); if let Some(c) = &mut self.control { c.wake(); } }
                 // Ctrl+] / Ctrl+[ one step to the front / back, Ctrl+Shift+] / [ to the very front / back (Mac ⌘] ⌘[, #385)
                 k @ ("]" | "}" | "[" | "{") => {
                     let front = k == "]" || k == "}";
