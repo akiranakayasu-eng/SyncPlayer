@@ -1686,6 +1686,8 @@ struct ColumnHeader: View {
     var sortable = true
     /// Where the rows' Duration column ends (global x); nil until a row has been measured.
     var rowEdge: CGFloat? = nil
+    /// A third narrow column after the eye and sound ones (the Layers lock).
+    var lockGap = false
     @State private var headerMaxX: CGFloat = 0
     var body: some View {
         HStack(spacing: spacing) {
@@ -1708,6 +1710,7 @@ struct ColumnHeader: View {
                 .help(help)
             }
             if gapForEye { Color.clear.frame(width: 18, height: 1); Color.clear.frame(width: 18, height: 1) }   // eye, sound
+            if gapForEye, lockGap { Color.clear.frame(width: 18, height: 1) }   // lock
             if extraGap > 0 { Color.clear.frame(width: extraGap - 8, height: 1) }
             // The press area runs along the column (Name to the middle, Duration from it), not just
             // over the letters (check 74 L2).

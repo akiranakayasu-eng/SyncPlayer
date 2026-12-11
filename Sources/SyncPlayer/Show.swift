@@ -68,13 +68,17 @@ struct Layer: Codable, Equatable, Identifiable {
     var cutID: String? { cut?.id }
     /// The Layers folder (of its Screen) this layer is in (nil = not in a folder).
     var folder: String?
+    /// Locked in the Preview: it cannot be picked there, moved or deleted (the Layers list still picks it and Properties show it).
+    /// nil = not locked; written only when locked, so older files and versions are unaffected (Akira 2026-12-07).
+    var locked: Bool?
+    var isLocked: Bool { locked == true }
 
     init(clipID: String, look: DisplaySettings = DisplaySettings()) {
         self.clipID = clipID
         self.look = look
     }
 
-    enum CodingKeys: String, CodingKey { case id, clipID, visible, opacity, look, mask, maskInvert, name, cut, folder }
+    enum CodingKeys: String, CodingKey { case id, clipID, visible, opacity, look, mask, maskInvert, name, cut, folder, locked }
     private enum LegacyKeys: String, CodingKey { case cutID }
 
     init(from decoder: Decoder) throws {
@@ -90,6 +94,7 @@ struct Layer: Codable, Equatable, Identifiable {
         maskInvert = try c.decodeIfPresent(Bool.self, forKey: .maskInvert) ?? false
         name = try c.decodeIfPresent(String.self, forKey: .name)
         folder = try c.decodeIfPresent(String.self, forKey: .folder)
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked)
     }
 }
 
