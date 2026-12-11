@@ -157,6 +157,9 @@ struct LayersPanel: View, SidebarListSizing {
             Button(L("手前へ", "Bring Forward")) { layerTarget(l.id); model.moveLayer(1) }
             Button(L("奥へ", "Send Backward")) { layerTarget(l.id); model.moveLayer(-1) }
             Divider()
+            Button(L("反転（左右）", "Flip Horizontal")) { layerTarget(l.id); model.flipSelectedLayer(horizontal: true) }
+            Button(L("反転（上下）", "Flip Vertical")) { layerTarget(l.id); model.flipSelectedLayer(horizontal: false) }
+            Divider()
         }
         if many {
             Menu(L("Screen に対して均等配置（縦横比を保つ）", "Distribute Evenly on Screen (keep aspect)")) {

@@ -1666,6 +1666,19 @@ final class AppModel: ObservableObject {
         return menu
     }
 
+    /// Fit / Fill / Centre on the selected layer (one layer).
+    func placeSelectedLayer(_ a: PlaceAction) {
+        guard let i = selectedLayerIndex else { return }
+        let l = editOutputs[i.o].layers[i.l]
+        updateLook(Warp.fitted(l.look, a, viewAspect: selectedOutputAspect, videoAspect: layerAspect(l)))
+    }
+    /// Flip the selected layer left-right or top-bottom (its corners are swapped; again = back).
+    func flipSelectedLayer(horizontal: Bool) {
+        guard let i = selectedLayerIndex else { return }
+        let l = editOutputs[i.o].layers[i.l]
+        updateLook(Warp.flipped(l.look, horizontal: horizontal, viewAspect: selectedOutputAspect, videoAspect: layerAspect(l)))
+    }
+
     /// The right-click menu of the selected layer on the preview (the Layers panel's menu, trimmed to what the
     /// preview can do): clear its properties, hide, duplicate, order, delete (Akira 2026-12-05).
     func makeLayerMenu() -> NSMenu? {
@@ -1697,6 +1710,9 @@ final class AppModel: ObservableObject {
         add("複製", "Duplicate") { self.duplicateLayer() }
         add("手前へ", "Bring Forward") { self.moveLayer(1) }
         add("奥へ", "Send Backward") { self.moveLayer(-1) }
+        menu.addItem(.separator())
+        add("反転（左右）", "Flip Horizontal") { self.flipSelectedLayer(horizontal: true) }
+        add("反転（上下）", "Flip Vertical") { self.flipSelectedLayer(horizontal: false) }
         menu.addItem(.separator())
         add("レイヤーを消す…（Footage の映像は残る）", "Delete Layer… (the Footage clip stays)") { self.layerPicks = []; self.removeLayer() }
     }
