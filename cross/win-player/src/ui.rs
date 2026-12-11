@@ -119,7 +119,7 @@ impl Control {
     pub fn preview_keys(&self) -> bool { self.edit.preview_keys }
     /// The layers the arrows nudge: the picked ones, else the chosen one.
     pub fn nudge_targets(&self) -> Vec<String> {
-        if self.edit.layer_picks.picks.is_empty() { self.edit.layer.iter().filter(|l| !l.is_empty()).cloned().collect() } else { self.edit.layer_picks.picks.iter().cloned().collect() }
+        self.edit.nudge_targets()
     }
     /// Nothing chosen (an empty spot in the preview was pressed).
     pub fn deselect_layer(&mut self) { self.edit.deselect(); }

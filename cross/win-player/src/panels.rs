@@ -618,6 +618,11 @@ pub enum ListCmd { Clear, Extend(i32), Edge { last: bool, shift: bool }, Duplica
 enum Dragged { Layer(String), Folder(String) }
 
 impl Edit {
+    /// The layers the arrows nudge (Mac #384): the picked ones, else the chosen one.
+    pub fn nudge_targets(&self) -> Vec<String> {
+        if self.layer_picks.picks.is_empty() { self.layer.iter().filter(|l| !l.is_empty()).cloned().collect() } else { self.layer_picks.picks.iter().cloned().collect() }
+    }
+
     pub fn choose(&mut self, layer: String) { (self.layer, self.layer_picks) = (Some(layer), Picked::default()); }
 
     /// ↑ ↓ belong to a list (a layer or footage row was pressed last).
