@@ -108,3 +108,5 @@ Small, with a fixed right answer and checkable by tests. Issues opened by this t
 ### 6. The one decision needed
 
 **Which order:** (A) this document's order (sync → show → shape maths …) or (B) the v0 order (shape maths → show and sync …). Recommended: A (reasons in section 3).
+
+**配置の木の影運転 / Layout-tree shadow run (2026-12-13):** `cross/proto/tests/ui_core_shadow.rs` — 操作 36 件・乱数の指紋・種類名の写像・v1→v2 が ui-core（af6c42d）でも一致、読み込み 5 件だけ規則が違う。/ ops, fingerprint, kind mapping and v1→v2 agree through ui-core (af6c42d); only 5 loading cases differ by rule.
