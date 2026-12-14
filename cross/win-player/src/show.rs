@@ -233,7 +233,7 @@ impl Cut {
                         if (p.1 <= yy) != (q.1 <= yy) { xs.push((p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0), if q.1 > p.1 { 1 } else { -1 })); }
                     }
                     xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-                    let (mut winding, mut prev) = (0, 0.0);
+                    let (mut winding, mut prev) = (0i32, 0.0f64);
                     for (x, dir) in xs {
                         if winding != 0 {
                             let (x0, x1) = (prev.max(0.0), x.min(w as f64));
