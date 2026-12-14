@@ -60,7 +60,8 @@ jobs:
           echo "ffmpeg build: $NAME"
           echo "NAME=$NAME" >> "$GITHUB_ENV"
           curl -fL --retry 3 -o ffmpeg.zip "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/$NAME"
-          unzip -q ffmpeg.zip -d ffmpeg-dl
+          # The Windows runner's Git Bash no longer has `unzip` (2026-12): use PowerShell, which is always there.
+          powershell -NoProfile -Command "Expand-Archive -Force -Path ffmpeg.zip -DestinationPath ffmpeg-dl"
           FF=$(ls -d ffmpeg-dl/*/ | head -1)
           "$FF/bin/ffmpeg.exe" -version | head -3
           echo "FF=$FF" >> "$GITHUB_ENV"
