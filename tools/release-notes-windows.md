@@ -12,8 +12,12 @@ Windows 0.3.3 以前・Mac v0.4.x 以前とはつながりません。
 - **ワークスペース 6 つ**: 上の帯のアイコンと 表示 ▸ ワークスペース から、取り込み・編集・Slice・調整・配置・本番を切り替えます（Ctrl+1〜6、前後は Ctrl+PageUp／PageDown）。編集は今までの窓です。隠した欄はワークスペースごとに覚えます。
 - **ワークスペースの管理**: いまの配置を新しいワークスペースとして保存・名前を変える・複製・削除・既定に戻す・すべて初期に戻す・ロック。本番は最初からロックされ、誤って動かしません。書き出した JSON は Mac 版でも読めます。
 - **Properties のタブ**: Layer / Screen の文字を 90° 回した細い帯（24pt）にして、Properties が広くなりました。
+- **音の左右**: Audio で左右の音量を別々に、左右を別の出力機器へ出せます。
+- **Preview の道具**（Mac と同じ）: レイヤーのロック（Ctrl+L）、並び順（Ctrl+] / Ctrl+[）、プレビューを押したあと矢印で 1 画素ずつ移動、Alt ドラッグで複製、Alt + 目玉でそのレイヤーだけ表示、Fit / Fill / 中央と左右・上下の反転。
+- **ガイドと定規**: 中央の十字・三分割・セーフエリア、Ctrl+R で定規、定規から引き出すガイド線（吸着つき）、単位 % / px。C で切り抜き枠、変形の枠で中心点をドラッグ。
+- **Slice の形**: 重なった形の抜け方を Mac と同じ規則にそろえました。
 
-**実機で見たもの**: Windows 11 のノート PC で、6 つのワークスペースの切り替え（キーとメニュー）、本番のロック、角を引いての分割と既定に戻す、Ctrl+Enter を画面で確かめました。そこで見つかった 3 点（配置の Seat Map が空、ロック中に境目を引いても知らせが出ない、知らせの「▸」が □ になる）と、上の帯の状態の文がアイコンに押し出される件を直してあります（直した後は自動の試験で確認）。
+**実機で見たもの**: Windows 11 のノート PC で、6 つのワークスペースの切り替え（キーとメニュー）、本番のロック、角を引いての分割と既定に戻す、Ctrl+Enter を画面で確かめました。そこで見つかった 3 点（配置の Seat Map が空、ロック中に境目を引いても知らせが出ない、知らせの「▸」が □ になる）と、上の帯の状態の文がアイコンに押し出される件を直してあります（直した後は自動の試験で確認）。音の左右・Preview の道具・ガイドと定規・Slice の形は自動の試験で確かめ、この PC で起動して動くことを見ました（一つずつの操作は画面ではまだ見ていません）。
 
 **確かめ方**: zip の SHA256 を、このリリースの `.sha256` と照らし合わせてください（PowerShell: `Get-FileHash .\SyncPlayer-0.4.4-Windows.zip`）。
 
@@ -31,8 +35,12 @@ It does not connect to Windows 0.3.3 or earlier or to Mac v0.4.x or earlier.
 - **Six workspaces:** the icons in the top bar and View ▸ Workspace switch between Import, Edit, Slice, Adjust, Seats and Show (Ctrl+1–6; previous / next with Ctrl+PageUp / PageDown). Edit is the window you had. Hidden columns are remembered per workspace.
 - **Managing workspaces:** save the current layout as a new workspace, rename, duplicate, delete, reset, reset all, lock. Show starts locked so it is not moved by accident. Exported JSON can be read by the Mac version too.
 - **Properties tabs:** the Layer / Screen words are turned 90° in a narrow 24 pt strip, so Properties gets wider.
+- **Left / right sound:** Audio sets the left and right volume separately and can send each side to its own output device.
+- **Preview tools** (as on the Mac): lock layers (Ctrl+L), layer order (Ctrl+] / Ctrl+[), arrow keys nudge by one pixel after a click in the preview, Alt-drag copies, Alt-click on an eye shows only that layer, Fit / Fill / Centre and flips.
+- **Guides and rulers:** centre cross, rule of thirds and safe areas; Ctrl+R rulers with guide lines pulled from them (snapped to); units % / px. C shows a crop frame; the transform frame lets you drag the pivot.
+- **Slice shapes:** overlapping shapes now cut out by the same rule as on the Mac.
 
-**Seen on a real PC:** on a Windows 11 laptop we checked switching the six workspaces (keys and menu), the locked Show, splitting by a corner and resetting, and Ctrl+Enter. The three things found there (an empty Seat Map in Seats, no notice when a divider is dragged while locked, "▸" drawn as a box) and the status words pushed out of the top bar by the icons are fixed (the fixes checked by the automated tests).
+**Seen on a real PC:** on a Windows 11 laptop we checked switching the six workspaces (keys and menu), the locked Show, splitting by a corner and resetting, and Ctrl+Enter. The three things found there (an empty Seat Map in Seats, no notice when a divider is dragged while locked, "▸" drawn as a box) and the status words pushed out of the top bar by the icons are fixed (the fixes checked by the automated tests). Left / right sound, the Preview tools, guides and rulers and Slice shapes are checked by the automated tests and the build was started on that PC (each operation not yet looked at on screen).
 
 **Checking the download:** compare the zip's SHA256 with this release's `.sha256` file (PowerShell: `Get-FileHash .\SyncPlayer-0.4.4-Windows.zip`).
 
