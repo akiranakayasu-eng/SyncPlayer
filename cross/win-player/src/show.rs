@@ -225,21 +225,28 @@ impl Cut {
                 let mut cover = vec![0u32; w as usize];
                 for sy in 0..SS {
                     let yy = y as f64 + (sy as f64 + 0.5) / SS as f64;
-                    let mut xs: Vec<f64> = vec![];
+                    // nonzero winding, as on Mac: a span is inside while the crossings so far do not add up to 0
+                    // (even-odd would leave the middle of a pentagram empty)
+                    let mut xs: Vec<(f64, i32)> = vec![];
                     for i in 0..poly.len() {
                         let (p, q) = (poly[i], poly[(i + 1) % poly.len()]);
-                        if (p.1 <= yy) != (q.1 <= yy) { xs.push(p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0)); }
+                        if (p.1 <= yy) != (q.1 <= yy) { xs.push((p.0 + (yy - p.1) / (q.1 - p.1) * (q.0 - p.0), if q.1 > p.1 { 1 } else { -1 })); }
                     }
-                    xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
-                    for pair in xs.chunks(2) {
-                        if pair.len() < 2 { break; }
-                        let (x0, x1) = (pair[0].max(0.0), pair[1].min(w as f64));
-                        if x1 <= x0 { continue; }
-                        let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w as usize));
-                        for xi in c0..c1 {
-                            let l = (xi as f64).max(x0); let r = ((xi + 1) as f64).min(x1);
-                            if r > l { cover[xi] += ((r - l) * SS as f64).round() as u32; }
+                    xs.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+                    let (mut winding, mut prev) = (0i32, 0.0f64);
+                    for (x, dir) in xs {
+                        if winding != 0 {
+                            let (x0, x1) = (prev.max(0.0), x.min(w as f64));
+                            if x1 > x0 {
+                                let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w as usize));
+                                for xi in c0..c1 {
+                                    let l = (xi as f64).max(x0); let r = ((xi + 1) as f64).min(x1);
+                                    if r > l { cover[xi] += ((r - l) * SS as f64).round() as u32; }
+                                }
+                            }
                         }
+                        winding += dir;
+                        prev = x;
                     }
                 }
                 // the union: a pixel is as covered as the path that covers it most
@@ -514,6 +521,34 @@ pub fn file_key(folder: &Path, path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// docs/design/slice-vectors.json (what a Slice shows): the mask picture agrees with the shared test points.
+    /// Points outside the picture and Slices without a closed path never reach `mask_picture` (the player
+    /// uses no mask then), so those are skipped here.
+    #[test]
+    fn the_mask_picture_agrees_with_the_shared_slice_vectors() {
+        let path = format!("{}/../../docs/design/slice-vectors.json", env!("CARGO_MANIFEST_DIR"));
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).expect("slice-vectors.json")).expect("json");
+        let (mut checked, mut cases) = (0, 0);
+        for c in v["cases"].as_array().expect("cases") {
+            let name = c["name"].as_str().unwrap_or("?");
+            let json = serde_json::json!({ "id": "k", "name": "v", "shape": c["shape"]["points"], "open": c["shape"]["open"],
+                                           "paths": c["paths"], "invert": c["invert"] });
+            let cut = Cut::read(&json).unwrap_or_else(|| panic!("{name}: not a Cut"));
+            if cut.closed_paths().is_empty() { continue; }
+            cases += 1;
+            let (w, h, px) = cut.mask_picture(1.0, 512);
+            for (p, want) in c["points"].as_array().unwrap().iter().zip(c["expect"].as_array().unwrap()) {
+                let (x, y) = (p[0].as_f64().unwrap(), p[1].as_f64().unwrap());
+                if !(0.0..1.0).contains(&x) || !(0.0..1.0).contains(&y) { continue; }
+                let (ix, iy) = ((x * w as f64) as usize, (y * h as f64) as usize);
+                let shown = px[(iy * w as usize + ix) * 4] > 127;
+                assert_eq!(shown, want.as_bool().unwrap(), "{name} at ({x}, {y})");
+                checked += 1;
+            }
+        }
+        assert!(cases >= 14 && checked > 2000, "{cases} cases, {checked} points");
+    }
+
     /// Mac #419: `hidden` is read; a show without it (older, or from Windows before) opens with every Screen shown.
     #[test]
     fn a_screens_hidden_word_is_read_and_missing_means_shown() {

@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Windows Slice mask, self-crossing shapes (Windows):** the mask now fills each path with nonzero winding as on Mac (before: even-odd, so the middle of a pentagram-like shape was empty); the Windows test runs the shared `slice-vectors.json`. / Windows の Slice のマスク: 自分と交わる形（五芒星など）の中央が抜ける不具合を直した（Mac と同じ「巻き数が 0 でない」塗りに）。共通の試験データ `slice-vectors.json` を Windows の試験でも通す。
 - **Layout tree shadow run through ui-core (tests only, no app change):** `cross/proto/tests/ui_core_shadow.rs` runs the 36 op cases of `layout-vectors.json`, the 600 × 60 random fingerprint (same digest `458b6305…`), the kind-name mapping (`seatMap` ⇄ `seat-map`) and the v1 → v2 migration through ui-core (pinned `af6c42d`, dev-dependency only); ui-core's loading differs from SyncPlayer's strict loader in 5 of the 23 `text` cases (listed in the test). / 配置の木を ui-core でも流して一致を確かめる試験を追加（試験だけ、アプリは変更なし）。操作 36 件、乱数の指紋（同じ値）、種類名の写像、v1→v2 の移行が一致。読み込み 23 件のうち 5 件は ui-core の規則と違う（試験に一覧）。
 
 - **Core test data (dev):** `docs/design/slice-vectors.json` (22 cases, 3,534 test points of what a Slice shows: union of closed paths, invert, open paths, Bezier) with its generator and a Swift runner; the Windows runner is next. / 核の試験データ: Slice の見える範囲（22 件・3,534 点）の共通データと生成スクリプト、Swift の試験を足した（Windows の試験はこれから）。

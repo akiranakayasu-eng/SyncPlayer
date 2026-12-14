@@ -57,7 +57,7 @@
 | 3 | `master-vectors.json` | マスターの予定 | 操作の列（play・pause・jump・ループ設定・最長クリップの変化）→ 予定（epoch・anchor・cycle） | Swift・Rust・Python | 未 |
 | 4 | `message-vectors.json` | メッセージの読み書き | JSON 文字列 → 読んだ項目／書き戻した JSON（`null` なし、知らない項目の扱い）。`protocol.md` の表の全項目 | Rust・Swift（済）。箱は辞書のまま扱うので対象外 | **済（16 件。G-5 は #467）** |
 | 5 | `show-vectors.json` | ショーの読み込み・正規化・移行 | ショーの JSON（version 1・2・3、旧 `cutID`、重なった id、無いフォルダ、ループの値）→ 正規化したショー＋直した所の記録 | 全部（Win・iOS・Pi は読む部分だけ） | 未（G-2〜G-4 を見つける） |
-| 6 | `slice-vectors.json` | Slice の見える範囲 | Slice ＋ 判定点の列 → 内外（真偽）。折れ線にした点数と許容差。`invert`・開いた経路・複数経路・ベジェ | Swift・Rust（iOS はコピー） | **データ済（22 件・3534 点、`tools/gen-slice-vectors.py`）。Swift の試験を足した。Rust（Windows）の試験は未** |
+| 6 | `slice-vectors.json` | Slice の見える範囲 | Slice ＋ 判定点の列 → 内外（真偽）。折れ線にした点数と許容差。`invert`・開いた経路・複数経路・ベジェ | Swift・Rust（iOS はコピー） | **データ済（22 件・3534 点、`tools/gen-slice-vectors.py`）。Swift と Windows の試験を足した（Windows で G-15 を見つけて直した）** |
 | 7 | `meshfit-vectors.json`・`warp-vectors.json` | メッシュ合わせ・変形の式 | Slice と格子の大きさ → 格子点／点 → 出力位置（許容差 1e-6） | Swift・Rust | 未 |
 | 8 | `share-vectors.json` | ショー・素材の配布 | ショーの本文 → `rev`・`size`、配る本文（ファイル名だけ）／`/footage` の一覧と `Range` の要求 → 返事／`.part` の継続の判断 | 全部 | 未 |
 | 9 | `presence-vectors.json` | 存在の知らせ | 聞こえた `h`・Bonjour の列と時刻 → 一覧（6 秒で外れる、マスターの一覧が優先） | 全部 | 未 |
