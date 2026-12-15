@@ -245,7 +245,7 @@ Checks tied to the features and flows of [map.md](map.md), run every time, so pr
 | Automatic tests (S, C, N) | `swift test` (macOS, `Tests/SyncPlayerTests`); CI workflow `test`, job `mac-logic` | every PR and push to main |
 | Docs drift (D) | `python3 tools/check-docs.py` plus `ios/check-shared.sh`; CI job `docs` | every PR |
 | Shared protocol (Rust) | `cargo test --release` in `cross/proto`; CI job `proto`. Windows player tests belong to the Windows thread (`cross/win-player/回帰項目.md`) | every PR |
-| Cue engine (Rust) | `cargo test --manifest-path cross/cue-core/Cargo.toml` (36 tests: every command, pause at start/end, play count, goto, dissolve, panic ×3, loop, duplicate Cue ID, JSON round trip, idempotent tick); CI job `cue-core`. Pure logic, no screen or video | every PR touching `cross/cue-core` |
+| Cue engine (Rust) | `cargo test --manifest-path cross/cue-core/Cargo.toml` (65 tests incl. OSC: 29 codec and address-table cases (round trips, padding, bundles, 7 malformed inputs, /mitti and /cue addresses, replies); engine: every command, pause at start/end, play count, goto, dissolve, panic ×3, loop, duplicate Cue ID, JSON round trip, idempotent tick); CI job `cue-core`. Pure logic, no screen or video | every PR touching `cross/cue-core` |
 | UI checks (U) | Claude drives the app on the Pro when it is free (see above); announce first, coordinate with the Slice thread, never send anything to the real box (10.7.157.223) | before a release and after big changes |
 | Real-device checks (P) | a short list for Akira (what / where / what should be visible) | before publishing |
 
