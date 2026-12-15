@@ -97,6 +97,13 @@ jobs:
         working-directory: cross/proto
         run: cargo test --release
 
+  cue-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (cross/cue-core)
+        run: cargo test --manifest-path cross/cue-core/Cargo.toml
+
   # The Rust core must also build for the web (docs/core/migration-order.md, stage 1).
   proto-wasm:
     runs-on: ubuntu-latest
