@@ -111,3 +111,6 @@ Same table as the Japanese section: 1 `sync-vectors.json` (done; Swift runner is
 - Rust: `cross/proto/tests/<name>_vectors.rs` with `include_str!` (as `layout_vectors.rs`).
 - Python: `box/test_<name>_vectors.py` (as `test_sp2.py`).
 - CI: Swift runs in `mac-logic`, Rust in the `proto` job; this change adds the whole `box/` test suite (150 tests, which CI did not run before) to the `docs` job.
+
+
+追加（2026-12-16）/ Added: `cue-vectors.json`（キュー命令 `cq` の読み書き 10 件と、受け側の待ち行列 16 件。`tools/gen-cue-vectors.py`、Rust の試験 `cross/proto/tests/cue_vectors.rs`。仕様は `docs/protocol.md` の案）。

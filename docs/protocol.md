@@ -82,6 +82,28 @@ The master hands the list of every machine to every follower, so a follower's Se
 - Versions: a Mac compares another Mac's `ver` with its own; Windows and iOS rows have their own version numbers (the protocol number must match, not that string).
 - A Windows master must serve it too (same port and path) so Mac followers see every machine; a Windows/iOS follower may show it the same way.
 
+## Cue commands (`cq`; proposal 2026-12-16, still protocol 1, not yet implemented in any app) / キュー命令
+
+**English.** For a master that plays clips by cue (SyncCue) instead of one show timeline. It sends a timed command on the beacon's UDP route; a node turns the time into its own clock and runs it then. An older version ignores an unknown `k`, so this is still protocol 1. (`q` is already the pong; the cue command is `cq`.)
+- Message: `k:"cq"`, `mid` (master id), `seq` (integer, +1 per command from this master, first 1; reset when the master changes), `cmd`. The beacon carries `cs`, the highest `seq` sent.
+- `cmd.c` and its fields: `start` (`cue`, `clip`, `in` s, `out` s, `sp` speed), `stop` (`cue`), `fade` (`cue` from, `to` cue, `dur` s), `pause`, `resume`, `panic` (`pa` "stop" / "pause" / "black"), `opacity` (`cue`, `v` 0–1). Common: `at` = master host seconds to run it (absent = now), `tg` = list of seat names it is for (absent = every node). The words are `cue-core`'s Events one to one. A node that does not know a `c` queues and drops it without error.
+- Time: a node runs it at local `at − offset` (offset = master clock − local clock, the same as for the schedule). A master should send commands at least 0.5 s ahead.
+- Repeats: UDP loses datagrams, so the master sends every command 5 times, 0.1 s apart, with the same `seq`; a node runs it once and remembers the last 128 `seq`s. Commands sent less than 0.5 s ahead may not be repeated in time.
+- Limits (node): refuse a command more than 30 s ahead, or more than 2 s late (and warn through `warn` in its ping); hold at most 256 commands; a command that arrives late within 2 s is run at once and a `start` seeks ahead by the lateness × `sp`.
+- Order: commands due together run by `at`, then `seq`. A command not for this node's seat (`tg`) is ignored.
+- A node that joins (or loses datagrams) does not learn running cues from this; the master repeats the state it wants with a new `start` (a state snapshot is an open point). Cue commands never change the show schedule `s`.
+- Reference: `cross/proto/src/cue_msg.rs`; shared test data `docs/design/cue-vectors.json` (from `tools/gen-cue-vectors.py`).
+
+**日本語.** 1 本のショーの時間軸でなく、キューごとに映像を出すマスター（SyncCue）用。ビーコンと同じ UDP の経路で時刻つきの命令を送り、ノードは時刻を自分の時計に直してその時に実行する。知らない `k` は古い版が無視するので protocol 1 のまま。（`q` はすでにポンなので、キュー命令は `cq`。）
+- メッセージ: `k:"cq"`、`mid`、`seq`（マスターごとに 1 から +1、マスターが替わったら戻す）、`cmd`。ビーコンには送った最大の `seq` を `cs` で載せる。
+- `cmd.c` と項目: `start`（`cue`、`clip`、`in` 秒、`out` 秒、`sp` 速さ）、`stop`（`cue`）、`fade`（`cue` から、`to` へ、`dur` 秒）、`pause`、`resume`、`panic`（`pa` "stop"/"pause"/"black"）、`opacity`（`cue`、`v` 0〜1）。共通: `at` = 実行するマスターの時計の秒（無ければ今）、`tg` = 対象の Seat 名の一覧（無ければ全ノード）。語は `cue-core` の Event と 1 対 1。知らない `c` はエラーにせず捨てる。
+- 時刻: ノードは自分の時計の `at − offset`（offset = マスター時計 − 自分の時計。スケジュールと同じ）に実行する。マスターは 0.5 秒以上先の時刻で送る。
+- 再送: UDP は落ちるので、マスターは各命令を同じ `seq` で 0.1 秒おきに 5 回送る。ノードは 1 回だけ実行し、直近 128 個の `seq` を覚える。0.5 秒未満の先の命令は再送が間に合わないことがある。
+- 限度（ノード）: 30 秒より先の命令、2 秒より遅れて着いた命令は断り（ping の `warn` で知らせる）、待ちは最大 256 個。2 秒以内の遅れは直ちに実行し、`start` は遅れ × `sp` だけ先へシークする。
+- 順序: 同時に時刻が来たものは `at`、次に `seq` の順。自分の Seat が `tg` に無い命令は無視する。
+- あとから入ったノードや落ちた分は、この命令だけでは動いているキューを知れない（マスターが新しい `start` で状態を出し直す。状態の一括送信は未決）。キュー命令はショーのスケジュール `s` を変えない。
+- 実装の見本: `cross/proto/src/cue_msg.rs`、共通の試験データ `docs/design/cue-vectors.json`（`tools/gen-cue-vectors.py` で作る）。
+
 ## Open points (verify on real machines)
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
 - Windows firewall prompt on first run (UDP in, and TCP 47802 in for a master).
