@@ -91,6 +91,15 @@ pub struct Message {
     /// Ping: `[layer id, clip id]` the user picked on a one-screen device (2026-12-05).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lk: Option<Vec<String>>,
+    /// `cq` (cue command): per-master increasing number, repeats carry the same one (docs/protocol.md "Cue commands").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// `cq`: the command.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cmd: Option<crate::cue_msg::CueCmd>,
+    /// Beacon: the highest `cq` seq the master has sent (a node that lacks one in between knows it missed it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cs: Option<u64>,
 }
 
 impl Message {
