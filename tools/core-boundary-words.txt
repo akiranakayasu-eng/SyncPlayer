@@ -1,0 +1,12 @@
+# 核に出してはいけない語（アプリ名・アプリ専用の枠組み）。小文字で比較。
+# Words that must not appear in core sources (app names, app-only frameworks).
+win-player
+winplayer
+avfoundation
+swiftui
+appkit
+uikit
+electron
+tauri
+wgpu
+winit
