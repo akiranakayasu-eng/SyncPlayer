@@ -105,6 +105,20 @@ jobs:
       - name: cargo test (cross/cue-core)
         run: cargo test --manifest-path cross/cue-core/Cargo.toml
 
+  stage-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (cross/stage-core)
+        run: cargo test --manifest-path cross/stage-core/Cargo.toml
+
+  pixel-map-core:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: cargo test (cross/pixel-map-core)
+        run: cargo test --manifest-path cross/pixel-map-core/Cargo.toml
+
   # The Rust core must also build for the web (docs/core/migration-order.md, stage 1).
   proto-wasm:
     runs-on: ubuntu-latest
