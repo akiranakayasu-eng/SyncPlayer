@@ -1,0 +1,8 @@
+[package]
+name = "calib-core"
+version = "0.1.0"
+edition = "2021"
+description = "Camera-projector auto alignment core: Gray code patterns, decoding, homography fitting (pure, no camera or screen)"
+license = "MIT"
+
+[dependencies]
