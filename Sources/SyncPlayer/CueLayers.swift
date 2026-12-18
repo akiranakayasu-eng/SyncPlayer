@@ -48,7 +48,7 @@ struct CueLayers {
 
     mutating func apply(_ a: CueAction, now: Double) -> [Effect] {
         switch a {
-        case .start(let cue, let clip, let fromS, let outS, _, let opacity):
+        case .start(let cue, let clip, let fromS, let outS, _, let opacity, _):
             var fx: [Effect] = []
             if items[cue] != nil { fx.append(.close(id: cue)); order.removeAll { $0 == cue } }
             items[cue] = Item(clip: clip, fromS: fromS, outS: outS, startHost: now, base: opacity, pausedAt: nil, fade: nil)

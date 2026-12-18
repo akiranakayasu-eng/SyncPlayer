@@ -74,6 +74,7 @@ add("only the last 128 seqs are remembered", "A", 0.0, steps)
 
 codec = [
     {"name": "start with every field", "text": json.dumps({"k": "cq", "mid": "m1", "seq": 3, "cmd": {"c": "start", "at": 120.5, "cue": "c1", "clip": "a.mov", "in": 1.5, "out": 9.0, "sp": 1.0, "tg": ["A", "B"]}})},
+    {"name": "start with sound", "text": json.dumps({"k": "cq", "mid": "m1", "seq": 7, "cmd": {"c": "start", "cue": "c1", "clip": "a.mov", "au": True}})},
     {"name": "fade", "text": json.dumps({"k": "cq", "mid": "m1", "seq": 4, "cmd": {"c": "fade", "at": 130.0, "cue": "c1", "to": "c2", "dur": 2.5}})},
     {"name": "opacity", "text": json.dumps({"k": "cq", "mid": "m1", "seq": 5, "cmd": {"c": "opacity", "cue": "c1", "v": 0.5}})},
     {"name": "panic", "text": json.dumps({"k": "cq", "mid": "m1", "seq": 6, "cmd": {"c": "panic", "pa": "black"}})},

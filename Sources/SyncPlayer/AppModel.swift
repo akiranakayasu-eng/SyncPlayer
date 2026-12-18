@@ -3379,9 +3379,9 @@ final class AppModel: ObservableObject {
     private func runCueActions(_ actions: [CueAction]) {
         let now = hostNow()
         for a in actions {
-            var isStart = false
-            if case .start = a { isStart = true }
-            if case .start(_, _, _, _, let speed, _) = a, speed != 1 { NSLog("SyncPlayer cue: speed \(speed) is not supported yet, playing at 1") }
+            var isStart = false, wantAudio = false
+            if case .start(_, _, _, _, _, _, let au) = a { isStart = true; wantAudio = au }
+            if case .start(_, _, _, _, let speed, _, _) = a, speed != 1 { NSLog("SyncPlayer cue: speed \(speed) is not supported yet, playing at 1") }
             for e in cueLayers.apply(a, now: now) {
                 switch e {
                 case .open(let id, let clip, let fromS):
@@ -3390,7 +3390,7 @@ final class AppModel: ObservableObject {
                         cueLayers.remove(id); follower?.cueEnded(id)
                         continue
                     }
-                    transport.startCue(id, path: c.path, fromS: fromS)
+                    transport.startCue(id, path: c.path, fromS: fromS, audio: wantAudio)
                 case .close(let id):
                     transport.stopCue(id)
                     if !isStart { follower?.cueEnded(id) }   // a restart closes the old layer but the cue goes on
@@ -3410,6 +3410,7 @@ final class AppModel: ObservableObject {
             var l = Layer(clipID: "cue:" + id, look: look ?? DisplaySettings())
             l.id = "cue:" + id
             l.opacity = cueLayers.opacity(of: id, now: now, live: follower?.liveOpacity(cue: id, base: item.base))
+            transport.setCueVolume(id, l.opacity)
             return l
         }
     }

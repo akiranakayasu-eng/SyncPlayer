@@ -73,9 +73,12 @@ final class Transport {
     /// The frames of a clip of the show, or of a cue layer (key "cue:<id>").
     func frameSource(_ clip: String) -> FrameSource? { frames[clip] ?? cueFrames[clip] }
 
-    func startCue(_ id: String, path: String, fromS: Double) {
+    private var cueAudio = Set<String>()
+
+    func startCue(_ id: String, path: String, fromS: Double, audio: Bool = false) {
         stopCue(id)
-        let n = SyncNode(url: URL(fileURLWithPath: path), muted: true)
+        let n = SyncNode(url: URL(fileURLWithPath: path), muted: !audio)
+        if audio { cueAudio.insert(id) }
         n.clockOffset = { 0 }
         cueEpoch += 1
         n.schedule = Schedule(epoch: cueEpoch, playing: true, anchorHost: hostNow(), anchorMedia: fromS, cycle: nil)
@@ -86,7 +89,14 @@ final class Transport {
     func stopCue(_ id: String) {
         cueNodes[id]?.stop()
         cueNodes[id] = nil
+        cueAudio.remove(id)
         cueFrames["cue:" + id] = nil
+    }
+
+    /// A cue with sound follows its layer's opacity (0...1) with its volume.
+    func setCueVolume(_ id: String, _ v: Double) {
+        guard cueAudio.contains(id) else { return }
+        cueNodes[id]?.setOutput(volume: v, deviceUID: nil)
     }
 
     func holdCue(_ id: String, atS: Double) {

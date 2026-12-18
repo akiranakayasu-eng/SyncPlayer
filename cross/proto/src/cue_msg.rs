@@ -43,6 +43,9 @@ pub struct CueCmd {
     /// `panic`: what to do ("stop" / "pause" / "black").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pa: Option<String>,
+    /// `start`: play the clip's sound too (absent = silent; the sound follows the layer's opacity).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub au: Option<bool>,
     /// Seats it is for; absent = every node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tg: Option<Vec<String>>,
