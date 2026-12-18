@@ -62,7 +62,48 @@ final class Transport {
     }
     var ready: Bool { nodes.values.contains { $0.ready } }
 
-    func tick() { for n in nodes.values { n.tick() }; for n in shadows.values { n.tick() } }
+    func tick() { for n in nodes.values { n.tick() }; for n in shadows.values { n.tick() }; for n in cueNodes.values { n.tick() } }
+
+    // MARK: Cue layers (docs/design/cue-runtime.md). Each plays its own movie on its own schedule, on this Mac's own
+    // clock (offset 0), apart from the show's schedule: a new show schedule never reaches them.
+    private var cueNodes: [String: SyncNode] = [:]
+    private var cueFrames: [String: FrameSource] = [:]
+    private var cueEpoch = 0
+
+    /// The frames of a clip of the show, or of a cue layer (key "cue:<id>").
+    func frameSource(_ clip: String) -> FrameSource? { frames[clip] ?? cueFrames[clip] }
+
+    func startCue(_ id: String, path: String, fromS: Double) {
+        stopCue(id)
+        let n = SyncNode(url: URL(fileURLWithPath: path), muted: true)
+        n.clockOffset = { 0 }
+        cueEpoch += 1
+        n.schedule = Schedule(epoch: cueEpoch, playing: true, anchorHost: hostNow(), anchorMedia: fromS, cycle: nil)
+        cueNodes[id] = n
+        cueFrames["cue:" + id] = FrameSource(node: n)
+    }
+
+    func stopCue(_ id: String) {
+        cueNodes[id]?.stop()
+        cueNodes[id] = nil
+        cueFrames["cue:" + id] = nil
+    }
+
+    func holdCue(_ id: String, atS: Double) {
+        cueEpoch += 1
+        cueNodes[id]?.schedule = Schedule(epoch: cueEpoch, playing: false, anchorHost: hostNow(), anchorMedia: atS, cycle: nil)
+    }
+
+    func playCue(_ id: String, fromS: Double) {
+        cueEpoch += 1
+        cueNodes[id]?.schedule = Schedule(epoch: cueEpoch, playing: true, anchorHost: hostNow(), anchorMedia: fromS, cycle: nil)
+    }
+
+    /// Length of a cue's movie (nil until known).
+    func cueDuration(_ id: String) -> Double? {
+        guard let d = cueNodes[id]?.duration, d > 0 else { return nil }
+        return d
+    }
 
     /// For a sound whose right channel has its own output device: a second, audio-only node of the same movie that
     /// plays only the right channel on that device; the first plays only the left (Akira 2026-12-09). Keyed by clip id.
