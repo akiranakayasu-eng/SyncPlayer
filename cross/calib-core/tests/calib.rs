@@ -232,3 +232,81 @@ fn node_err(fit: &MeshFit) -> (f64, usize) {
     assert!(measured >= 12 && measured < 45, "measured {measured}");
     assert!(worst < 2.5, "worst {worst}");
 }
+
+// ---- stage 3: edge blend ----
+// Two projectors (256x128 each) side by side or stacked in a camera view; maps are linear so the answer is known.
+fn band(cw: u32, ch: u32, cam_x: (f64, f64), cam_y: (f64, f64)) -> Decoded {
+    let mut proj = vec![None; (cw * ch) as usize];
+    for y in 0..ch { for x in 0..cw {
+        let (fx, fy) = (x as f64 + 0.5, y as f64 + 0.5);
+        if fx >= cam_x.0 && fx < cam_x.1 && fy >= cam_y.0 && fy < cam_y.1 {
+            let px = ((fx - cam_x.0) / (cam_x.1 - cam_x.0) * 256.0) as u32;
+            let py = ((fy - cam_y.0) / (cam_y.1 - cam_y.0) * 128.0) as u32;
+            proj[(y * cw + x) as usize] = Some((px.min(255), py.min(127)));
+        }
+    }}
+    Decoded { cam_w: cw, cam_h: ch, proj }
+}
+fn near(a: f64, b: f64, tol: f64) -> bool { (a - b).abs() <= tol }
+
+#[test] fn blend_side_by_side() {
+    let a = band(800, 300, (0.0, 420.0), (0.0, 300.0));
+    let b = band(800, 300, (380.0, 800.0), (0.0, 300.0));
+    let f = fit_blend(&a, (256, 128), &b, (256, 128), 100).unwrap();
+    assert!(near(f.a[1], 40.0 / 420.0, 0.01), "{:?}", f.a); // A's right edge
+    assert!(near(f.b[0], 40.0 / 420.0, 0.01), "{:?}", f.b); // B's left edge
+    assert_eq!((f.a[0], f.a[2], f.a[3]), (0.0, 0.0, 0.0));
+    assert_eq!((f.b[1], f.b[2], f.b[3]), (0.0, 0.0, 0.0));
+}
+#[test] fn blend_swapped_order() {
+    let a = band(800, 300, (380.0, 800.0), (0.0, 300.0));
+    let b = band(800, 300, (0.0, 420.0), (0.0, 300.0));
+    let f = fit_blend(&a, (256, 128), &b, (256, 128), 100).unwrap();
+    assert!(f.a[0] > 0.05 && f.a[1] == 0.0 && f.b[1] > 0.05 && f.b[0] == 0.0);
+}
+#[test] fn blend_stacked() {
+    let a = band(400, 600, (0.0, 400.0), (0.0, 330.0));
+    let b = band(400, 600, (0.0, 400.0), (270.0, 600.0));
+    let f = fit_blend(&a, (256, 128), &b, (256, 128), 100).unwrap();
+    assert!(near(f.a[3], 60.0 / 330.0, 0.01), "{:?}", f.a);
+    assert!(near(f.b[2], 60.0 / 330.0, 0.01), "{:?}", f.b);
+}
+#[test] fn blend_no_overlap_err() {
+    let a = band(800, 300, (0.0, 400.0), (0.0, 300.0));
+    let b = band(800, 300, (400.0, 800.0), (0.0, 300.0));
+    assert!(fit_blend(&a, (256, 128), &b, (256, 128), 100).is_err());
+}
+#[test] fn blend_ignores_a_few_stray_pixels() {
+    let a = band(800, 300, (0.0, 420.0), (0.0, 300.0));
+    let mut b = band(800, 300, (380.0, 800.0), (0.0, 300.0));
+    // stray pixels of B seen far inside A
+    for i in 0..30usize { b.proj[(50 + i) * 800 + 10] = Some((10, 10)); }
+    let f = fit_blend(&a, (256, 128), &b, (256, 128), 100).unwrap();
+    assert!(near(f.a[1], 40.0 / 420.0, 0.02), "{:?}", f.a);
+}
+#[test] fn blend_with_holes_in_the_overlap() {
+    let a = band(800, 300, (0.0, 420.0), (0.0, 300.0));
+    let mut b = band(800, 300, (380.0, 800.0), (0.0, 300.0));
+    for i in (0..b.proj.len()).step_by(3) { b.proj[i] = None; }
+    let f = fit_blend(&a, (256, 128), &b, (256, 128), 100).unwrap();
+    assert!(near(f.b[0], 40.0 / 420.0, 0.02), "{:?}", f.b);
+}
+#[test] fn blend_corner_overlap_not_decided() {
+    let a = band(800, 600, (0.0, 420.0), (0.0, 320.0));
+    let b = band(800, 600, (380.0, 800.0), (280.0, 600.0));
+    assert!(fit_blend(&a, (256, 128), &b, (256, 128), 100).is_err());
+}
+#[test] fn blend_camera_size_mismatch() {
+    let a = band(800, 300, (0.0, 420.0), (0.0, 300.0));
+    let b = band(400, 300, (0.0, 420.0), (0.0, 300.0));
+    assert!(fit_blend(&a, (256, 128), &b, (256, 128), 1).is_err());
+}
+#[test] fn blend_widths_between_zero_and_one() {
+    for ov in [10.0, 40.0, 100.0, 200.0] {
+        let a = band(800, 300, (0.0, 400.0 + ov / 2.0), (0.0, 300.0));
+        let b = band(800, 300, (400.0 - ov / 2.0, 800.0), (0.0, 300.0));
+        let f = fit_blend(&a, (256, 128), &b, (256, 128), 10).unwrap();
+        assert!(f.a.iter().chain(f.b.iter()).all(|v| (0.0..=1.0).contains(v)), "{ov}: {f:?}");
+        assert!(near(f.a[1], ov / (400.0 + ov / 2.0), 0.02), "{ov}: {:?}", f.a);
+    }
+}
