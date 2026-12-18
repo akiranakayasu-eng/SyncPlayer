@@ -15,10 +15,11 @@ struct CueCmd: Codable, Equatable {
     var dur: Double? = nil
     var v: Double? = nil    // opacity 0-1
     var pa: String? = nil   // panic: "stop" / "pause" / "black"
+    var au: Bool? = nil     // start: play the clip's sound too (nil = silent)
     var tg: [String]? = nil // seats it is for; nil = every node
 
     enum CodingKeys: String, CodingKey {
-        case c, at, cue, clip, inS = "in", out, sp, to, dur, v, pa, tg
+        case c, at, cue, clip, inS = "in", out, sp, to, dur, v, pa, au, tg
     }
 }
 

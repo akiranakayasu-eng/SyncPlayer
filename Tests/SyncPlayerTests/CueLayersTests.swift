@@ -4,7 +4,7 @@ import XCTest
 /// docs/design/cue-runtime.md: the cue layers of a node (what plays, where, how bright).
 final class CueLayersTests: XCTestCase {
     private func start(_ cue: String, from: Double = 0, out: Double? = nil, opacity: Double = 1) -> CueAction {
-        .start(cue: cue, clip: "a.mov", fromS: from, outS: out, speed: 1, opacity: opacity)
+        .start(cue: cue, clip: "a.mov", fromS: from, outS: out, speed: 1, opacity: opacity, audio: false)
     }
 
     func testStartOpensAndPositionAdvances() {

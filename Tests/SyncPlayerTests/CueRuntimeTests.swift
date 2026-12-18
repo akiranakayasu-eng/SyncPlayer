@@ -5,10 +5,16 @@ import XCTest
 final class CueRuntimeTests: XCTestCase {
     private func due(_ cmd: CueCmd, late: Double = 0) -> CueQueue.Due { CueQueue.Due(seq: 1, cmd: cmd, lateS: late) }
 
+    func testStartCarriesSoundFlag() {
+        var r = CueRuntime()
+        let a = r.actions(for: due(CueCmd(c: "start", cue: "c1", clip: "a.mov", au: true)))
+        XCTAssertEqual(a, [.start(cue: "c1", clip: "a.mov", fromS: 0, outS: nil, speed: 1, opacity: 1, audio: true)])
+    }
+
     func testStartSeeksAheadByLatenessTimesSpeed() {
         var r = CueRuntime()
         let a = r.actions(for: due(CueCmd(c: "start", cue: "c1", clip: "a.mov", inS: 2, sp: 2), late: 0.5))
-        XCTAssertEqual(a, [.start(cue: "c1", clip: "a.mov", fromS: 3, outS: nil, speed: 2, opacity: 1)])
+        XCTAssertEqual(a, [.start(cue: "c1", clip: "a.mov", fromS: 3, outS: nil, speed: 2, opacity: 1, audio: false)])
         XCTAssertEqual(r.running, ["c1"])
     }
 

@@ -35,6 +35,24 @@
    }
   },
   {
+   "name": "start with sound",
+   "text": "{\"k\": \"cq\", \"mid\": \"m1\", \"seq\": 7, \"cmd\": {\"c\": \"start\", \"cue\": \"c1\", \"clip\": \"a.mov\", \"au\": true}}",
+   "expect": {
+    "ok": true,
+    "json": {
+     "k": "cq",
+     "mid": "m1",
+     "seq": 7,
+     "cmd": {
+      "c": "start",
+      "cue": "c1",
+      "clip": "a.mov",
+      "au": true
+     }
+    }
+   }
+  },
+  {
    "name": "fade",
    "text": "{\"k\": \"cq\", \"mid\": \"m1\", \"seq\": 4, \"cmd\": {\"c\": \"fade\", \"at\": 130.0, \"cue\": \"c1\", \"to\": \"c2\", \"dur\": 2.5}}",
    "expect": {

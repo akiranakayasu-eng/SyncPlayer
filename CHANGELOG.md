@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Cue sound (Mac):** `start` with `au: true` plays the clip's sound, with the volume following the layer's opacity; without it the cue is silent. Speed other than 1 is still played at 1. / `start` に `au: true` を付けると音も出し、音量は層の不透明度に連動。無ければ無音。速さ 1 以外は 1 のまま。
 - **Cue layers are drawn (Mac):** a `cq` start plays the footage as a `cue:<Cue ID>` layer on top of every Screen (the Screen's first layer's look), with stop, fade, pause/resume, panic, opacity and live opacity (`lv`); speed other than 1 is not supported yet; cue sound is not played yet. / キュー命令の層を Screen の最前面に描く（再生・停止・フェード・一時停止・パニック・不透明度・連続値）。速さ 1 以外と音はまだ。
 - **Cue commands and live values are received (Mac):** `Follower` takes `cq` (queued, run at its time through `CueRuntime`) and `lv` from the current master and hands the actions to `AppModel` (logged only; the `cue:<Cue ID>` layers follow). / キュー命令 `cq` と連続値 `lv` を今の master から受け、時刻に実行して動作をログに出す（層の描画は次）。
 - **Live values `lv` in the Rust core and Swift (design + logic, no app uses it yet):** `docs/design/live-values.md`, `cross/proto/src/live_values.rs` (latest value wins, stale / out-of-range dropped, eases back to the base after 0.5 s), shared test data `docs/design/live-vectors.json`. / 連続値 `lv`（ダンス連動用の直送）の設計と Rust の論理、共通の試験データ。まだどのアプリも使わない。

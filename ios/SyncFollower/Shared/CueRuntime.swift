@@ -5,7 +5,7 @@ import Foundation
 /// A cue layer is named "cue:<Cue ID>", is never written to the .syncshow, and is removed when its cue stops.
 enum CueAction: Equatable {
     /// Add (or replace) the layer "cue:<cue>" showing `clip` from `fromS` (media seconds at `now`, already moved on by the lateness).
-    case start(cue: String, clip: String, fromS: Double, outS: Double?, speed: Double, opacity: Double)
+    case start(cue: String, clip: String, fromS: Double, outS: Double?, speed: Double, opacity: Double, audio: Bool)
     case stop(cue: String)
     /// Fade `from` out and `to` in over `durS`; `to` was started by its own start command.
     case fade(from: String, to: String, durS: Double)
@@ -29,7 +29,7 @@ struct CueRuntime {
             let from = (c.inS ?? 0) + due.lateS * sp
             if let out = c.out, from >= out { return [] }   // it would already be over
             if !running.contains(cue) { running.append(cue) }
-            return [.start(cue: cue, clip: clip, fromS: from, outS: c.out, speed: sp, opacity: 1)]
+            return [.start(cue: cue, clip: clip, fromS: from, outS: c.out, speed: sp, opacity: 1, audio: c.au ?? false)]
         case "stop":
             guard let cue = c.cue, running.contains(cue) else { return [] }
             running.removeAll { $0 == cue }
