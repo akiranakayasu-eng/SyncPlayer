@@ -78,6 +78,9 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f, @location(1
 struct Tex { tex: wgpu::Texture, view: wgpu::TextureView, w: u32, h: u32 }
 
 /// What to draw for one layer.
+/// Picture places kept after the movies' own, one for each cue layer playing at once.
+pub const CUE_SLOTS: usize = 8;
+
 pub struct LayerSpec {
     pub clip: usize, pub look: Look, pub opacity: f64, pub mask: Option<(u32, u32, Vec<u8>)>, pub mask_invert: bool,
     /// The part of the movie frame this layer shows (x, y, w, h from the top left); [0, 0, 1, 1] = all.
@@ -103,7 +106,9 @@ struct Target {
     window: Option<Arc<Window>>,
     surface: Option<wgpu::Surface<'static>>,
     config: wgpu::SurfaceConfiguration,
+    /// The show's layers, then (from `show_n`) the cue layers drawn over them (docs/design/cue-runtime.md).
     layers: Vec<LayerGpu>,
+    show_n: usize,
     overlay: Option<(Tex, wgpu::Buffer, wgpu::Buffer, wgpu::BindGroup)>,
     /// Coloured triangles over the Screen (the editing points): vertices, how many.
     mark_buf: Option<(wgpu::Buffer, u32)>,
@@ -201,7 +206,7 @@ impl Gpu {
         };
         surface.configure(&device, &config);
         let (alpha_mode, mailbox) = (config.alpha_mode, caps.present_modes.contains(&wgpu::PresentMode::Mailbox));
-        let first = Target { id: id.to_string(), window: Some(window), surface: Some(surface), config, layers: vec![], overlay: None, mark_buf: None };
+        let first = Target { id: id.to_string(), window: Some(window), surface: Some(surface), config, layers: vec![], show_n: 0, overlay: None, mark_buf: None };
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("layers"), source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -299,7 +304,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                         desired_maximum_frame_latency: 1, alpha_mode: self.alpha_mode, view_formats: vec![],
                     };
                     surface.configure(&self.device, &config);
-                    self.targets.push(Target { id: id.clone(), window: Some(window.clone()), surface: Some(surface), config, layers: vec![], overlay: None, mark_buf: None });
+                    self.targets.push(Target { id: id.clone(), window: Some(window.clone()), surface: Some(surface), config, layers: vec![], show_n: 0, overlay: None, mark_buf: None });
                 }
                 Err(e) => problem = Some(format!("surface: {e}")),
             }
@@ -330,7 +335,7 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                 present_mode: wgpu::PresentMode::Fifo, color_space: wgpu::SurfaceColorSpace::Auto,
                 desired_maximum_frame_latency: 1, alpha_mode: self.alpha_mode, view_formats: vec![],
             };
-            self.targets.push(Target { id: id.clone(), window: None, surface: None, config, layers: vec![], overlay: None, mark_buf: None });
+            self.targets.push(Target { id: id.clone(), window: None, surface: None, config, layers: vec![], show_n: 0, overlay: None, mark_buf: None });
         }
     }
 
@@ -338,17 +343,16 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
 
     /// Another number of movies: their pictures start again, and every Screen's layers are set anew.
     pub fn set_clips(&mut self, clips: usize) {
-        for t in &mut self.targets { t.layers.clear(); }
-        self.clips = (0..clips).map(|_| None).collect();
+        for t in &mut self.targets { t.layers.clear(); t.show_n = 0; }
+        // `CUE_SLOTS` more picture places follow the movies' own, for the cue layers
+        self.clips = (0..clips + CUE_SLOTS).map(|_| None).collect();
     }
 
-    pub fn clear_layers(&mut self) { for t in &mut self.targets { t.layers.clear(); } }
+    pub fn clear_layers(&mut self) { for t in &mut self.targets { t.layers.clear(); t.show_n = 0; } }
 
-
-    /// New layers over the same movies (a change to the show): their pictures stay on the GPU.
-    pub fn set_layers(&mut self, id: &str, layers: Vec<LayerSpec>) {
+    fn make_layers(&self, layers: Vec<LayerSpec>) -> Vec<LayerGpu> {
         let (device, queue) = (&self.device, &self.queue);
-        let made: Vec<LayerGpu> = layers.into_iter().map(|spec| {
+        layers.into_iter().map(|spec| {
             let mask = spec.mask.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "mask"); upload(queue, &t, px); t });
             let cut = spec.cut.as_ref().map(|(w, h, px)| { let t = make_tex(device, *w, *h, "cut"); upload(queue, &t, px); t });
             LayerGpu {
@@ -356,8 +360,36 @@ struct VOut { @builtin(position) pos: vec4f, @location(0) c: vec4f };
                     usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST, mapped_at_creation: false }),
                 spec, vbuf: None, bind: None, mask, cut,
             }
-        }).collect();
-        if let Some(t) = self.target(id) { t.layers = made; }
+        }).collect()
+    }
+
+    /// New layers over the same movies (a change to the show): their pictures stay on the GPU. The cue layers
+    /// over them stay as they are.
+    pub fn set_layers(&mut self, id: &str, layers: Vec<LayerSpec>) {
+        let made = self.make_layers(layers);
+        if let Some(t) = self.target(id) {
+            let cues = t.layers.split_off(t.show_n.min(t.layers.len()));
+            t.show_n = made.len();
+            t.layers = made;
+            t.layers.extend(cues);
+        }
+    }
+
+    /// The cue layers drawn over a Screen's own, back first (replaces the ones before).
+    pub fn set_cues(&mut self, id: &str, layers: Vec<LayerSpec>) {
+        let made = self.make_layers(layers);
+        if let Some(t) = self.target(id) {
+            t.layers.truncate(t.show_n);
+            t.layers.extend(made);
+        }
+    }
+
+    /// New opacities for a Screen's cue layers, in the order they were set (a live value or a fade moves them every frame).
+    pub fn set_cue_opacity(&mut self, id: &str, opacity: &[f64]) {
+        if let Some(t) = self.target(id) {
+            let n = t.show_n.min(t.layers.len());
+            for (l, o) in t.layers[n..].iter_mut().zip(opacity) { l.spec.opacity = *o; }
+        }
     }
 
     pub fn resize(&mut self, id: &str, w: u32, h: u32) {

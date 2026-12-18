@@ -49,3 +49,4 @@
 
 ### Next
 - Wiring receive and run (Roles.swift, Renderer) touches the Mac's picture and sound, so Claude implements it with headless tests. Windows adds proto's `CueQueue` to `cross/win-player` with the same design, later.
+- Windows (done 2026-12-18): `cross/win-player/src/cues.rs` + `cross/proto/src/cue_runtime.rs` (CueRuntime, CueLayers ported). Cue layers use 8 extra picture places after the movies; each cue movie has its own ffmpeg decoder on its own clock. Not yet: cue sound (`au`), speed other than 1.
