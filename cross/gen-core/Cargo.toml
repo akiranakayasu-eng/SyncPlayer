@@ -1,0 +1,8 @@
+[package]
+name = "gen-core"
+version = "0.1.0"
+edition = "2021"
+description = "Generated test-pattern images for projection alignment (pure RGBA buffers, no GPU or screen)"
+license = "MIT"
+
+[dependencies]
