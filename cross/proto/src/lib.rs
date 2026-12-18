@@ -2,6 +2,7 @@
 pub mod clock;
 pub mod message;
 pub mod cue_msg;
+pub mod master_out;
 pub mod follower;
 pub mod layout;
 pub mod workspaces;
@@ -15,5 +16,6 @@ mod serve_footage;
 
 pub use clock::ClockSync;
 pub use cue_msg::{CueCmd, CueQueue};
+pub use master_out::MasterOut;
 pub use message::{Message, Schedule, BEACON_PORT, CLOCK_PORT};
 pub use share::{DeviceInfo, DeviceList, ShowRef, ShowServer, SHOW_PORT};

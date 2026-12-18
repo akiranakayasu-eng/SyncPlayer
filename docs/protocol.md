@@ -104,6 +104,18 @@ The master hands the list of every machine to every follower, so a follower's Se
 - あとから入ったノードや落ちた分は、この命令だけでは動いているキューを知れない（マスターが新しい `start` で状態を出し直す。状態の一括送信は未決）。キュー命令はショーのスケジュール `s` を変えない。
 - 実装の見本: `cross/proto/src/cue_msg.rs`、共通の試験データ `docs/design/cue-vectors.json`（`tools/gen-cue-vectors.py` で作る）。
 
+## Master side (what an app other than the Mac must send to be followed; 2026-12-18, still protocol 1) / マスター側
+
+**English.** Reference: `cross/proto/src/master_out.rs` (pure: the caller passes the time and does the UDP); shared test data `docs/design/master-out-vectors.json`.
+- **Beacon** (port 47800): `k:"b"` at least every 0.2 s on the beacon route (broadcast and each `--to` address), with `mid`, `since` (wall-clock time this master took over; the newest wins), `name`, `ver`, and `cs` (the highest `cq` seq sent) once a command was sent. A master with no show timeline (a cue app) still sends `s`: a stopped schedule `{epoch:0, playing:false, anchorHost:0, anchorMedia:0}`, because followers drop a beacon without `s`. The node's show then stays stopped and only cue layers play.
+- **Pong** (port 47801): for a ping (`k:"p"` with `id` and `t1`) reply to the ping's source with `k:"q"`, the same `id` and `t1`, `t2` = master receive time, `t3` = master send time (master clock). A ping without `id` or `t1` is not answered. `id` 0 (an iOS discovery ping) is answered.
+- **Cue commands**: each `cq` is sent 5 times, 0.1 s apart, with the same `seq` (1, 2, … per master); one copy per command per poll. A command should have `at` at least 0.5 s ahead of the send time; otherwise the last copies may arrive late (`short_lead`).
+
+**日本語.** 実装の見本は `cross/proto/src/master_out.rs`（純粋: 時刻は呼ぶ側が渡し、UDP も呼ぶ側）。共通の試験データは `docs/design/master-out-vectors.json`。
+- **ビーコン**（47800）: `k:"b"` を 0.2 秒以上あけずにビーコンの経路（ブロードキャストと各 `--to`）へ。項目は `mid`、`since`（この master が引き継いだ壁時計の時刻。新しい方が勝つ）、`name`、`ver`、命令を送ったあとは `cs`（送った `cq` の最大 seq）。ショーの時間軸を持たない master（キュー式のアプリ）も、止まったスケジュール `{epoch:0, playing:false, anchorHost:0, anchorMedia:0}` を `s` に載せる（follower は `s` の無いビーコンを捨てるため）。ノードのショーは止まり、キュー層だけが動く。
+- **ポン**（47801）: ping（`k:"p"` で `id` と `t1` がある）には、送り主へ `k:"q"`、同じ `id` と `t1`、`t2` = master の受信時刻、`t3` = master の送信時刻（master の時計）を返す。`id` か `t1` が無い ping には返さない。`id` 0（iOS の探し用の ping）には返す。
+- **キュー命令**: 各 `cq` を同じ `seq`（master ごとに 1, 2, …）で 0.1 秒おきに 5 回送る。1 回の呼び出しで命令ごとに 1 通まで。`at` は送る時刻より 0.5 秒以上先にする。足りないと最後の写しが遅れて着くことがある（`short_lead`）。
+
 ## Open points (verify on real machines)
 - iOS receiving broadcast beacons needs the local-network permission; unicast `--to` is the fallback.
 - Windows firewall prompt on first run (UDP in, and TCP 47802 in for a master).
