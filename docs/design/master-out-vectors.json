@@ -10,9 +10,10 @@
  },
  "beacon": [
   {
-   "name": "SyncCue",
+   "title": "first beacon: stopped schedule, mid, since, name, ver; no cs",
    "mid": "m1",
    "since": 1700000000.5,
+   "name": "SyncCue",
    "ver": "0.1.0",
    "expect": {
     "k": "b",
@@ -29,7 +30,7 @@
    }
   },
   {
-   "name": "name and ver are left out when not given",
+   "title": "name and ver are left out when not given",
    "mid": "m2",
    "since": 5.0,
    "expect": {

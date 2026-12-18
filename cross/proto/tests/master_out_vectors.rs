@@ -35,7 +35,7 @@ fn beacon_matches_vectors() {
     for c in v["beacon"].as_array().unwrap() {
         let m = MasterOut::new(c["mid"].as_str().unwrap(), c["since"].as_f64().unwrap(), c["name"].as_str(), c["ver"].as_str());
         let got = as_json(&m.beacon());
-        assert!(same(&got, &c["expect"]), "{}: got {got}", c["name"]);
+        assert!(same(&got, &c["expect"]), "{}: got {got}", c["title"]);
         // a follower reads it back as a beacon with a schedule
         let back = Message::decode(&m.beacon().encode()).unwrap();
         assert!(back.s.is_some());
