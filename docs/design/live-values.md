@@ -16,7 +16,7 @@
 
 ### ノードの受け方
 1. 受信（Follower のビーコン受信、`h`・`cq` と同じ所）で、`mid` が今の master でなければ捨てる。`seq` が直近より小さければ捨てる。`t` が今より 0.25 秒より古ければ捨てる（時計 offset で換算）。
-2. 範囲外: 数でない・NaN・無限は捨てる。0〜1 の外は 0〜1 に切る。知らない対象は無視。1 通あたり対象 16 個まで（超えた分は捨てる）。
+2. 範囲外: 数でない値を含む通は読めない（捨てる）。NaN・無限は捨てる。0〜1 の外は 0〜1 に切る。知らない対象は無視。1 通の対象が 16 個を超えたら、その通を丸ごと捨てる。
 3. 反映: 受けた値を**その場で**層の不透明度の「目標」にする。時間をかけた平滑化はノードではしない（遅れが増えるため。滑らかさは送り側が決める）。描画は次の画面更新で最新の目標を使う。
 4. 保持と戻し: 最後の更新から `ttl`（既定 0.5 秒）たったら、その値は切れたとみなし、層の**元の不透明度**（キュー自身が指定した値。`cq` の `opacity` で変えた直近の値）へ 0.5 秒かけて戻す。送り主が止まっても層が暗いまま／消えたままにならない。
 5. 層ができる前の値（まだ `start` していない対象）は捨てる。層が消えたら対象も消える。
@@ -49,7 +49,7 @@ Dancer motion (Kinect features) should drive things like a video layer's opacity
 
 ### How a node takes it
 1. Receive (in `Follower`'s beacon receive, next to `h` and `cq`): drop if `mid` is not the current master; drop if `seq` is lower than the latest; drop if `t` is more than 0.25 s older than now (converted with the clock offset).
-2. Out of range: drop non-numbers, NaN and infinity; clamp to 0–1; ignore unknown targets; at most 16 targets per message.
+2. Out of range: drop non-numbers, NaN and infinity; clamp to 0–1; ignore unknown targets; a message with more than 16 targets is dropped whole.
 3. Apply: the value becomes the layer's opacity **target at once**. The node does no smoothing (it adds delay; smoothness is the sender's choice). The next screen update draws the latest target.
 4. Hold and return: if no update came for `ttl` (default 0.5 s) the value is treated as expired and the layer eases back over 0.5 s to its **base opacity** (what the cue itself set; the latest `opacity` from `cq`). A stopped sender never leaves a layer dark or gone.
 5. A value for a layer that does not exist yet is dropped; when the layer goes, its target goes.

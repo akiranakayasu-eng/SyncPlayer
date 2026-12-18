@@ -116,3 +116,4 @@ Same table as the Japanese section: 1 `sync-vectors.json` (done; Swift runner is
 追加（2026-12-16）/ Added: `cue-vectors.json`（キュー命令 `cq` の読み書き 10 件と、受け側の待ち行列 16 件。`tools/gen-cue-vectors.py`、Rust の試験 `cross/proto/tests/cue_vectors.rs`。仕様は `docs/protocol.md` の案）。
 Swift の runner（`CueVectorTests`）を追加（#531）/ Swift runner `CueVectorTests` added (#531).
 追加（2026-12-18）/ Added: `master-out-vectors.json`（master が送るもの: ビーコン 2・ポン 5・送出 6 件。`tools/gen-master-out-vectors.py`、Rust の試験 `cross/proto/tests/master_out_vectors.rs`）。
+追加（2026-12-18）/ Added: `live-vectors.json`（連続値 `lv`: 読み書き 4・規則 13 件。`tools/gen-live-vectors.py`、Rust の試験 `cross/proto/tests/live_vectors.rs`）。
