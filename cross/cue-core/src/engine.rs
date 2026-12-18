@@ -17,7 +17,7 @@ pub enum PanicAction {
     FadeOutLoadNext,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Target {
     Current,
     Next,
@@ -27,7 +27,7 @@ pub enum Target {
     Index(usize),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Command {
     Play,
     Pause,
@@ -46,7 +46,7 @@ pub enum Command {
     SetLoopPlaylist(bool),
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     StartCue { cue: String, at_ms: u64 },
     StopCue { cue: String },
@@ -58,7 +58,7 @@ pub enum Event {
     StatusChanged,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub current_name: Option<String>,
     pub current_cue_id: Option<String>,
