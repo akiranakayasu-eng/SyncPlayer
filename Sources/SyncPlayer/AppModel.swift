@@ -123,6 +123,8 @@ final class AppModel: ObservableObject {
 
     var master: Master?
     var follower: Follower?
+    /// The cue layers this node plays for the master's cue commands (docs/design/cue-runtime.md).
+    private var cueLayers = CueLayers()
     private(set) var outputs: [String: OutputWindow] = [:]
     var control: NSWindow?
     var preview: PictureView?
@@ -1660,9 +1662,13 @@ final class AppModel: ObservableObject {
     private func configure(_ w: OutputWindow) {
         let id = w.id
         let r = w.picture.renderer
-        r.layers = { [weak self] in self?.show.outputs.first { $0.id == id }?.layers ?? [] }
+        r.layers = { [weak self] in
+            guard let self else { return [] }
+            let own = self.show.outputs.first { $0.id == id }?.layers ?? []
+            return own + self.cueLayerList(look: own.first?.look)
+        }
         r.blend = { [weak self] in self?.show.outputs.first { $0.id == id }?.blend }
-        r.frames = { [weak self] clip in self?.transport.frames[clip] }
+        r.frames = { [weak self] clip in self?.transport.frameSource(clip) }
         r.cutOf = { [weak self] l in self?.show.cut(of: l) }
         setupOverlay(w.picture.overlay, outputID: { id }, viewAspect: { [weak w] in w?.viewAspect ?? 16.0 / 9.0 })
         w.onBecomeKey = { [weak self] in
@@ -3371,7 +3377,51 @@ final class AppModel: ObservableObject {
     /// Cue commands whose time has come (docs/design/cue-runtime.md). The `cue:<Cue ID>` layers are drawn by the
     /// renderer in the next step; for now the actions are only noted in the log.
     private func runCueActions(_ actions: [CueAction]) {
-        for a in actions { NSLog("SyncPlayer cue action: \(a)") }
+        let now = hostNow()
+        for a in actions {
+            var isStart = false
+            if case .start = a { isStart = true }
+            if case .start(_, _, _, _, let speed, _) = a, speed != 1 { NSLog("SyncPlayer cue: speed \(speed) is not supported yet, playing at 1") }
+            for e in cueLayers.apply(a, now: now) {
+                switch e {
+                case .open(let id, let clip, let fromS):
+                    guard let c = show.clips.first(where: { $0.id == clip || $0.name == clip }) else {
+                        NSLog("SyncPlayer cue: no footage named \(clip) for cue \(id)")
+                        cueLayers.remove(id); follower?.cueEnded(id)
+                        continue
+                    }
+                    transport.startCue(id, path: c.path, fromS: fromS)
+                case .close(let id):
+                    transport.stopCue(id)
+                    if !isStart { follower?.cueEnded(id) }   // a restart closes the old layer but the cue goes on
+                case .hold(let id, let atS): transport.holdCue(id, atS: atS)
+                case .play(let id, let fromS): transport.playCue(id, fromS: fromS)
+                }
+            }
+        }
+    }
+
+    /// The cue layers to draw on top of a Screen's own layers (newest in front). They use the look of the Screen's
+    /// first layer (position, corners), so the picture lands where the Screen's picture does.
+    private func cueLayerList(look: DisplaySettings?) -> [Layer] {
+        let now = hostNow()
+        return cueLayers.order.compactMap { id in
+            guard let item = cueLayers.items[id] else { return nil }
+            var l = Layer(clipID: "cue:" + id, look: look ?? DisplaySettings())
+            l.id = "cue:" + id
+            l.opacity = cueLayers.opacity(of: id, now: now, live: follower?.liveOpacity(cue: id, base: item.base))
+            return l
+        }
+    }
+
+    /// Every tick: end the cue layers whose movie is over.
+    private func tickCues() {
+        guard !cueLayers.order.isEmpty else { return }
+        for id in cueLayers.finished(now: hostNow(), durationOf: { [weak self] in self?.transport.cueDuration($0) }) {
+            cueLayers.remove(id)
+            transport.stopCue(id)
+            follower?.cueEnded(id)
+        }
     }
 
     private func refreshTitles() {
@@ -4332,6 +4382,7 @@ final class AppModel: ObservableObject {
 
     private func tick() {
         transport.tick()
+        tickCues()
         tickCount += 1
         updateCursor()
         let keepAwake = (transport.schedule?.playing ?? false) || outputs.values.contains { $0.isFull }
