@@ -87,6 +87,8 @@ struct Message: Codable {
     var seq: Int? = nil     // cq (timed cue command, docs/protocol.md "Cue commands", 2026-12-16): per-master increasing number; repeats carry the same one
     var cmd: CueCmd? = nil  // cq: the command
     var cs: Int? = nil      // beacon: the highest cq seq the master has sent
+    var v: [String: Double]? = nil // lv (live values, docs/design/live-values.md, 2026-12-18): target name -> value; seq orders them
+    var t: Double? = nil    // lv: the sender's time of making it (master clock)
 
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decode(_ d: Data) -> Message? { try? JSONDecoder().decode(Message.self, from: d) }
