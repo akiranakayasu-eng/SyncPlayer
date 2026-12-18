@@ -2,6 +2,7 @@
 //! Names that Mitti documents publicly are kept as they are; the `/cue/...` names are our own.
 use crate::engine::{Command, EngineState, Status, Target};
 use crate::osc::{Arg, Message};
+use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RouteError {
@@ -84,5 +85,41 @@ pub fn status_messages(s: &Status) -> Vec<Message> {
         Message::new("/mitti/currentCueName", vec![Arg::Str(s.current_name.clone().unwrap_or_default())]),
         Message::new("/mitti/cueTimeLeft", vec![Arg::Str(hms(s.time_left_ms))]),
         Message::new("/cue/state", vec![Arg::Str(state.into())]),
+    ]
+}
+
+/// One entry of the address list (what an OSC Query answer would show).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AddressInfo {
+    pub address: &'static str,
+    /// `in` = the engine receives it, `out` = the engine sends it back.
+    pub direction: &'static str,
+    /// OSC type tags of the arguments ("" = none; "f|i" = float or int).
+    pub args: &'static str,
+    pub doc: &'static str,
+    /// `mitti` = a name Mitti documents publicly; `own` = a name of ours.
+    pub origin: &'static str,
+}
+
+/// Every address `route` understands and every reply `status_messages` sends.
+/// `{n}` is a cue number counted from 1; `{target}` is current, next, previous, all or selected.
+pub fn address_list() -> Vec<AddressInfo> {
+    let a = |address, direction, args, doc, origin| AddressInfo { address, direction, args, doc, origin };
+    vec![
+        a("/mitti/play", "in", "", "Play (an argument of 0 is ignored)", "mitti"),
+        a("/mitti/togglePlay", "in", "i|f", "Play / pause toggle (an argument of 0 is ignored)", "mitti"),
+        a("/mitti/{n}/opacity", "in", "f|i", "Opacity 0..1 of cue number n (from 1)", "mitti"),
+        a("/mitti/{target}/opacity", "in", "f|i", "Opacity 0..1 of the current / next / previous / all / selected cues", "mitti"),
+        a("/cue/pause", "in", "", "Pause", "own"),
+        a("/cue/stop", "in", "", "Stop and go back to the first cue", "own"),
+        a("/cue/next", "in", "", "Go to the next cue", "own"),
+        a("/cue/previous", "in", "", "Go to the previous cue", "own"),
+        a("/cue/first", "in", "", "Go to the first cue", "own"),
+        a("/cue/last", "in", "", "Go to the last cue", "own"),
+        a("/cue/goto", "in", "s", "Go to the cue with this Cue ID", "own"),
+        a("/cue/panic", "in", "", "Panic (fade out, as set in the playlist)", "own"),
+        a("/mitti/currentCueName", "out", "s", "Name of the current cue", "mitti"),
+        a("/mitti/cueTimeLeft", "out", "s", "Time left in the current cue, HH:MM:SS", "mitti"),
+        a("/cue/state", "out", "s", "stopped / playing / paused / waitingAtStart / waitingAtEnd", "own"),
     ]
 }
