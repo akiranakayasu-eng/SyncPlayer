@@ -79,8 +79,10 @@ final class Follower {
         }
 
         beaconSock.onReceive = { [weak self] data, from in
-            if let m = Message.decode(data), m.k == "h" { self?.onPresence?(m); return }   // another machine saying it is here
-            guard let self, let m = Message.decode(data), m.k == "b", let s = m.s else { return }
+            guard let self, let m = Message.decode(data) else { return }
+            if m.k == "h" { self.onPresence?(m); return }   // another machine saying it is here
+            if m.k == "cq" || m.k == "lv" { DispatchQueue.main.async { self.receiveCueMessage(m) }; return }   // timed cue command / live values (docs/design/cue-runtime.md, live-values.md)
+            guard m.k == "b", let s = m.s else { return }
             let host = UDPSocket.hostString(from)
             DispatchQueue.main.async {
                 let mid = m.mid ?? host, since = m.since ?? 0
@@ -97,6 +99,7 @@ final class Follower {
                     self.masterID = mid
                     self.masterSince = since
                     self.onDevices?(nil)
+                    self.resetCues()
                     self.lock.lock()
                     self.clock.reset()
                     self.generationStart = self.pingID
@@ -136,8 +139,69 @@ final class Follower {
 
         timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
             self?.pingIfDue()
+            self?.drainCues()   // a safety net: each command also has its own timer for its exact time
         }
         if let t = timer { RunLoop.main.add(t, forMode: .common) }
+    }
+
+    // MARK: Cue commands and live values (main thread; docs/design/cue-runtime.md, docs/design/live-values.md)
+
+    /// What to do to the cue layers, called on the main thread when a command's time has come.
+    var onCueActions: (([CueAction]) -> Void)?
+    private var cueQueue = CueQueue()
+    private var cueRuntime = CueRuntime()
+    private var liveValues = LiveValues()
+    /// Why the last refused cue command or live message was refused (for the debug view); nil = none yet.
+    private(set) var cueRefused: String?
+
+    private func resetCues() {
+        cueQueue.clear(); cueRuntime = CueRuntime(); liveValues.clear()
+    }
+
+    /// A `cq` or `lv` arrived. Only the current master's, and only once its clock is known.
+    private func receiveCueMessage(_ m: Message) {
+        guard adopted, let mid = m.mid, mid == masterID, let seq = m.seq else { return }
+        lock.lock(); let ready = clock.ready, off = clock.offset; lock.unlock()
+        guard ready else { return }
+        let now = hostNow()
+        if m.k == "cq" {
+            guard let cmd = m.cmd else { return }
+            if let r = cueQueue.offer(seq: seq, cmd: cmd, now: now, offset: off, mySeat: report().seat) {
+                if r != .duplicate { cueRefused = "cq \(r)" }
+                return
+            }
+            let due = (cmd.at.map { $0 - off } ?? now) - now
+            // Just after its time, so the queue does not find it early.
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, due) + 0.0005) { [weak self] in self?.drainCues() }
+        } else if let t = m.t, let v = m.v {
+            if let r = liveValues.offer(seq: seq, t: t, values: v, now: now, offset: off) { cueRefused = "lv \(r)" }
+        }
+    }
+
+    /// Run the commands whose time has come.
+    private func drainCues() {
+        for due in cueQueue.takeDue(now: hostNow()) {
+            let running = cueRuntime.running
+            let actions = cueRuntime.actions(for: due)
+            for a in actions {
+                switch a {
+                case .stop(let cue): liveValues.forget("cue:\(cue).opacity")
+                case .panic("stop"): for cue in running { liveValues.forget("cue:\(cue).opacity") }
+                default: break
+                }
+            }
+            if !actions.isEmpty { onCueActions?(actions) }
+        }
+    }
+
+    /// The renderer says a cue layer ended on its own.
+    func cueEnded(_ cue: String) {
+        cueRuntime.ended(cue: cue); liveValues.forget("cue:\(cue).opacity")
+    }
+
+    /// The live opacity of a cue layer now (nil = no live value: draw `base`, what the cue itself set).
+    func liveOpacity(cue: String, base: Double) -> Double? {
+        liveValues.value(for: "cue:\(cue).opacity", now: hostNow(), base: base)
     }
 
     /// Fetch the master's show when its rev is new (at most once a second, 2 s later after a failure).

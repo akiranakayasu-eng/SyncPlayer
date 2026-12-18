@@ -3347,6 +3347,7 @@ final class AppModel: ObservableObject {
                     f.onShow = { [weak self] data, ref in self?.receiveShow(data, ref: ref) }
                     f.onMasterHost = { [weak self] host, port in self?.footageHost(host, port) }
                     f.onSeatAssign = { [weak self] a in DispatchQueue.main.async { self?.applySeatAssign(a) } }
+                    f.onCueActions = { [weak self] a in self?.runCueActions(a) }
                     f.onEditing = { [weak self] e in DispatchQueue.main.async { self?.applyEditing(e) } }
                     f.wantDevices = { [weak self] in
                         guard let self else { return false }
@@ -3365,6 +3366,12 @@ final class AppModel: ObservableObject {
         isMaster = master != nil
         status.isMaster = isMaster
         refreshTitles()
+    }
+
+    /// Cue commands whose time has come (docs/design/cue-runtime.md). The `cue:<Cue ID>` layers are drawn by the
+    /// renderer in the next step; for now the actions are only noted in the log.
+    private func runCueActions(_ actions: [CueAction]) {
+        for a in actions { NSLog("SyncPlayer cue action: \(a)") }
     }
 
     private func refreshTitles() {
