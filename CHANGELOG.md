@@ -8,6 +8,7 @@ Release history, newest first. Each version's app can be downloaded from [Releas
 
 ### Next
 
+- **Live values `lv` in the Rust core (design + logic, no app uses it yet):** `docs/design/live-values.md`, `cross/proto/src/live_values.rs` (latest value wins, stale / out-of-range dropped, eases back to the base after 0.5 s), shared test data `docs/design/live-vectors.json`. / 連続値 `lv`（ダンス連動用の直送）の設計と Rust の論理、共通の試験データ。まだどのアプリも使わない。
 - **Master side in the Rust core (no app uses it yet):** `cross/proto/src/master_out.rs` (beacon with a stopped schedule and `cs`, pong, 5× repeats of `cq`), `docs/protocol.md` "Master side", shared test data `docs/design/master-out-vectors.json`. / マスター側（ビーコン・ポン・キュー命令の 5 回再送）を Rust の核に追加。まだどのアプリも使わない。
 - **calib-core stage 3, edge blend widths (tests only, no app change):** `cross/calib-core` `fit_blend` finds the overlap of two projectors seen by one camera and returns each projector's blend width per edge (fraction of the frame); an overlap that is not a band along one edge is reported as undecided. 44 tests in total. / calib-core 段 3: 1 台のカメラで見た 2 台のプロジェクターの重なりから、各辺のブレンド幅を求める（辺に沿った帯でない重なりは「決められない」と返す）。試験は計 44 件（アプリは変更なし）。
 - **calib-core stage 2, mesh fit (tests only, no app change):** `cross/calib-core` `fit_mesh` measures each node of a projector mesh from the decoded camera correspondences (local weighted affine fit); nodes in shadow or outside the camera view are left empty instead of extrapolated. 35 tests in total. / calib-core 段 2: カメラの対応づけからメッシュの各節の位置を測る（影やカメラの外の節は外挿せず空にする）。試験は計 35 件（アプリは変更なし）。

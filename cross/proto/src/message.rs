@@ -100,6 +100,11 @@ pub struct Message {
     /// Beacon: the highest `cq` seq the master has sent (a node that lacks one in between knows it missed it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cs: Option<u64>,
+    /// `lv` (live values, docs/design/live-values.md): target name -> value; `seq` orders them, `t` is the sender's time of making it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub v: Option<std::collections::BTreeMap<String, f64>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t: Option<f64>,
 }
 
 impl Message {
