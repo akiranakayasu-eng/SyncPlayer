@@ -84,6 +84,10 @@ struct Message: Codable {
 
     var dv: Int? = nil      // beacon: the TCP port that answers GET /devices (docs/protocol.md "Device list")
 
+    var seq: Int? = nil     // cq (timed cue command, docs/protocol.md "Cue commands", 2026-12-16): per-master increasing number; repeats carry the same one
+    var cmd: CueCmd? = nil  // cq: the command
+    var cs: Int? = nil      // beacon: the highest cq seq the master has sent
+
     func encoded() -> Data { (try? JSONEncoder().encode(self)) ?? Data() }
     static func decode(_ d: Data) -> Message? { try? JSONDecoder().decode(Message.self, from: d) }
 }
