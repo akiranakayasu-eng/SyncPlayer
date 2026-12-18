@@ -143,3 +143,92 @@ fn run(sim: Sim, step: usize) -> f64 {
     assert!(fit_homography_ransac(&src, &dst, 0.01, 100, 5, 8).is_none());
 }
 #[test] fn mat_helper_compiles() { let _ = mat(H_PC); }
+
+// ---- stage 2: mesh ----
+// A curved camera->projector map: the homography inverse plus a smooth bulge (not a homography).
+fn bulge(x: f64, y: f64) -> (f64, f64) { (3.0 * (y / 40.0).sin(), 2.5 * (x / 55.0).sin()) }
+fn g_cam_to_proj(x: f64, y: f64) -> (f64, f64) {
+    let (px, py) = apply(&inv(&H_PC), x, y).unwrap();
+    let (bx, by) = bulge(x, y);
+    (px + bx, py + by)
+}
+fn curved_decoded(gc: &GrayCode, cw: u32, ch: u32) -> Decoded {
+    let mut proj = vec![None; (cw * ch) as usize];
+    for y in 0..ch { for x in 0..cw {
+        let (px, py) = g_cam_to_proj(x as f64 + 0.5, y as f64 + 0.5);
+        if px >= 0.0 && py >= 0.0 && (px as u32) < gc.width && (py as u32) < gc.height { proj[(y * cw + x) as usize] = Some((px as u32, py as u32)); }
+    }}
+    Decoded { cam_w: cw, cam_h: ch, proj }
+}
+fn node_err(fit: &MeshFit) -> (f64, usize) {
+    let mut worst = 0.0f64; let mut measured = 0;
+    for (n, p) in fit.nodes.iter().zip(fit.node_proj.iter()) {
+        let Some((cx, cy)) = *n else { continue };
+        measured += 1;
+        let (qx, qy) = g_cam_to_proj(cx, cy);
+        worst = worst.max(((qx - p.0).powi(2) + (qy - p.1).powi(2)).sqrt());
+    }
+    (worst, measured)
+}
+#[test] fn mesh_on_pure_homography_has_tiny_offsets() {
+    let gc = GrayCode::new(256, 128);
+    let imgs = simulate(&gc, &Sim { cw: 640, ch: 480, ambient: 5.0, amp: 200.0, noise: 0, shadow_x: None });
+    let d = decode(&gc, &imgs, 640, 480, Thresholds::default()).unwrap();
+    let fit = fit_mesh(&d, 256, 128, 8, 4, 8).unwrap();
+    assert!(fit.max_offset(&H_PC) < 1.0, "{}", fit.max_offset(&H_PC));
+}
+#[test] fn mesh_follows_a_curved_surface() {
+    let gc = GrayCode::new(256, 128);
+    let d = curved_decoded(&gc, 640, 480);
+    let fit = fit_mesh(&d, 256, 128, 8, 4, 8).unwrap();
+    let (worst, measured) = node_err(&fit);
+    assert!(measured >= 35, "measured {measured}");
+    assert!(worst < 0.8, "worst {worst}");
+}
+#[test] fn mesh_beats_homography_on_curved_surface() {
+    let gc = GrayCode::new(256, 128);
+    let d = curved_decoded(&gc, 640, 480);
+    let fit = fit_mesh(&d, 256, 128, 8, 4, 8).unwrap();
+    let (s, t) = points(&d, 7);
+    let (h, _) = fit_homography_ransac(&s, &t, 3.0, 200, 1, 20).unwrap();
+    assert!(fit.max_offset(&h) > 1.5, "{}", fit.max_offset(&h)); // the bend is real: a homography alone misses it
+}
+#[test] fn mesh_sizes_1x1_to_16x16() {
+    let gc = GrayCode::new(256, 128);
+    let d = curved_decoded(&gc, 640, 480);
+    for (c, r) in [(1, 1), (2, 2), (4, 3), (16, 16)] {
+        let fit = fit_mesh(&d, 256, 128, c, r, 6).unwrap();
+        assert_eq!(fit.nodes.len(), (c + 1) * (r + 1));
+        let (worst, measured) = node_err(&fit);
+        assert!(measured * 4 >= fit.nodes.len() * 3, "{c}x{r}");
+        // a coarse mesh fits one affine patch per node over a big window, so it cannot follow the bend closely
+        assert!(worst < if c >= 4 { 1.0 } else { 6.0 }, "{c}x{r}: {worst}");
+    }
+}
+#[test] fn mesh_node_missing_in_shadow() {
+    let gc = GrayCode::new(256, 128);
+    let mut d = curved_decoded(&gc, 640, 480);
+    for y in 0..480usize { for x in 0..200usize { d.proj[y * 640 + x] = None; } }
+    let fit = fit_mesh(&d, 256, 128, 8, 4, 8).unwrap();
+    assert!(fit.nodes.iter().any(|n| n.is_none()));
+    assert!(fit.nodes.iter().any(|n| n.is_some()));
+}
+#[test] fn mesh_empty_decoded_all_none() {
+    let d = Decoded { cam_w: 10, cam_h: 10, proj: vec![None; 100] };
+    assert!(fit_mesh(&d, 64, 64, 4, 4, 8).unwrap().nodes.iter().all(|n| n.is_none()));
+}
+#[test] fn mesh_bad_arguments() {
+    let d = Decoded { cam_w: 10, cam_h: 10, proj: vec![None; 100] };
+    assert!(fit_mesh(&d, 64, 64, 0, 4, 8).is_err());
+    assert!(fit_mesh(&d, 1, 64, 4, 4, 8).is_err());
+    let bad = Decoded { cam_w: 10, cam_h: 10, proj: vec![None; 99] };
+    assert!(fit_mesh(&bad, 64, 64, 4, 4, 8).is_err());
+}
+#[test] fn mesh_low_resolution_camera_grows_radius() {
+    let gc = GrayCode::new(256, 128);
+    let d = curved_decoded(&gc, 160, 120); // camera has fewer pixels than the projector, and sees only its left part
+    let fit = fit_mesh(&d, 256, 128, 8, 4, 8).unwrap();
+    let (worst, measured) = node_err(&fit);
+    assert!(measured >= 12 && measured < 45, "measured {measured}");
+    assert!(worst < 2.5, "worst {worst}");
+}
