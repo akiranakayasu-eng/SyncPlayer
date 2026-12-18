@@ -40,6 +40,7 @@ mod passphrase;
 mod menu;
 mod winmenu;
 mod clip;
+mod cues;
 mod clipfiles;
 mod collect;
 mod cols;
@@ -479,6 +480,8 @@ struct App {
     /// refresh, and a pong read late would look like a longer round trip.
     pongs: std::sync::mpsc::Receiver<(Vec<u8>, f64)>,
     f: Follower,
+    /// Cue commands and live values from the followed master, and the cue layers they play (cues.rs).
+    cues: cues::Cues,
     /// This PC is the master (M or --master): it owns the schedule.
     master: Option<master::Master>,
     /// Handing the show to followers / taking the master's (sharing.rs).
@@ -750,7 +753,7 @@ impl App {
             seat_id, choose_seat: unsettled, seat_name, file_label, uploaded: vec![0; clips.len()], clips, missing,
             selected: screens.first().map(|s| s.id.clone()).unwrap_or_default(), screens, wins: vec![], displays: vec![], windows_dirty: false,
             next_display_check: Instant::now(), force_full: args.fullscreen, pending_layers: layers, own_clips, other,
-            sync: sync_on, room: if sync_on { room } else { None }, beacon, clock, clock_stop, pongs, f: Follower::new(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
+            sync: sync_on, room: if sync_on { room } else { None }, beacon, clock, clock_stop, pongs, f: Follower::new(), cues: Default::default(), master: None, sharing: Default::default(), footage: Default::default(), devlist: Default::default(), hold: None,
             loop_together, loop_fixed, master_ip: None, start, next_ping: 0.0, last_assign: None, last_editing: None, switch: Default::default(), seat_chosen: None, tick_err: 0.0,
             max_abs_err: 0.0, loops: 0, last_cycle: None, log, next_log: 1.0,
             gpu: None, overlay_dirty: true, dirty: true,
@@ -828,6 +831,9 @@ impl App {
             if let Some(b) = kept.and_then(Option::take) { *c = b; }
         }
         drop(old); // movies no longer shown stop their ffmpeg here
+        // The GPU's picture places and layers are made anew: the cue layers are set again (and their pictures sent again).
+        self.cues.gpu_sig = None;
+        for p in &mut self.cues.playing { p.uploaded = 0; }
         if let Some(g) = &mut self.gpu {
             // no Screen keeps layers of the movies as they were
             if same { g.clear_layers(); } else { g.set_clips(clips.len()); self.uploaded = vec![0; clips.len()]; }
@@ -1015,6 +1021,16 @@ impl App {
         for (m, ip, now) in got {
             // Presence (`h`, #262): who is on the network; never a master, never answered.
             if m.k == "h" { self.presence_heard(&m, now); continue; }
+            // Cue commands and live values (docs/design/cue-runtime.md): only the followed master's, once its clock is known;
+            // a master PC or --local takes none.
+            if m.k == "cq" || m.k == "lv" {
+                if self.master.is_none() && !self.args.local {
+                    let off = if self.f.adopted { self.f.offset() } else { None };
+                    let seat = self.seat_name.clone();
+                    self.cues.hear(&m, self.f.master_id.as_deref(), off, &seat, now);
+                }
+                continue;
+            }
             if let Some(ms) = &self.master {
                 // Our own beacon (sent to 127.0.0.1 too) is not another master.
                 if m.mid.as_deref() == Some(ms.id.as_str()) { continue; }
@@ -1082,6 +1098,8 @@ impl App {
             }
         }
 
+        self.cue_tick(now);
+
         // The schedule to follow: the master's, or (--local) playing from 0 on our own clock.
         if self.hold.is_some() && self.f.offset().is_some() { self.hold = None; }
         let (sched, offset) = if self.args.local {
@@ -1123,6 +1141,57 @@ impl App {
             self.follow_loop_clip();
             self.watch_done(now);
             self.update_status(now, sched.as_ref());
+        }
+    }
+
+    /// The cue layers (cues.rs): run the commands that came due, bring each cue movie to its own position, end the ones that
+    /// are over, and give the GPU the layers (over every Screen's own), their opacity and new pictures. Called every step.
+    fn cue_tick(&mut self, now: f64) {
+        // a master PC (or --local) follows nobody: no cue commands
+        let followed = if self.master.is_some() || self.args.local { None } else { self.f.master_id.clone() };
+        self.cues.follow(followed.as_deref());
+        let fx = self.cues.due(now);
+        if !fx.is_empty() {
+            let (w, h) = (self.args.w, self.args.h);
+            let views = &self.clip_views;
+            // the movie by id or file name, as the Mac looks it up (AppModel.runCueActions)
+            let open = |clip: &str, id: &str| -> Option<clip::ClipPlayer> {
+                let v = views.iter().map(|(_, v)| v).find(|v| v.id == clip || v.name == clip)?;
+                if v.broken { return None; }
+                let media = decoder::Media::probe_cached(std::path::Path::new(&v.path)).ok()?;
+                Some(cues::player_for(id, media, w, h))
+            };
+            let notes = self.cues.carry_out(fx, &open, now);
+            for n in notes { println!("{n}"); self.notify(n); }
+        }
+        self.cues.end_finished(now);
+        let active = self.cues.active();
+        if !active && self.cues.gpu_sig.is_none() { return; }
+        self.cues.follow_players(now);
+        let Some(g) = self.gpu.as_mut() else { return };
+        let base = self.clips.len();
+        // the layers change: set them again over every Screen of this seat, in the look of the Screen's first layer
+        let sig = format!("{base}|{:?}|{}", self.cues.slots(), self.screens.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(","));
+        if self.cues.gpu_sig.as_deref() != Some(sig.as_str()) {
+            let slots = self.cues.slots();
+            for s in &self.screens {
+                let look = s.looks.first().map(|l| l.2.clone()).unwrap_or_default();
+                let specs = slots.iter().map(|sl| gpu::LayerSpec { clip: base + sl, look: look.clone(), opacity: 0.0, mask: None, mask_invert: false, region: [0.0, 0.0, 1.0, 1.0], cut: None }).collect();
+                g.set_cues(&s.id, specs);
+            }
+            self.cues.gpu_sig = if active { Some(sig) } else { None };
+            self.dirty = true;
+        }
+        if active {
+            let ops = self.cues.opacities(now);
+            for s in &self.screens { g.set_cue_opacity(&s.id, &ops); }
+            for p in &mut self.cues.playing {
+                if p.player.serial != p.uploaded {
+                    if let Some(f) = &p.player.cur { g.set_frame(base + p.slot, p.player.w, p.player.h, &f.rgba); }
+                    p.uploaded = p.player.serial;
+                }
+            }
+            self.dirty = true;
         }
     }
 

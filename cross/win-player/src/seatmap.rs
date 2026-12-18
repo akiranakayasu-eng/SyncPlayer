@@ -584,7 +584,7 @@ fn loose(ui: &mut Ui, v: &MapView, t: &Theme) {
 impl App {
     /// This PC's first problem in a few words: sent with its pings, and shown on its own card.
     pub fn own_problem(&self) -> Option<String> {
-        self.missing.first().cloned().or_else(|| self.footage.warn()).or_else(|| self.sound_problem().filter(|_| self.sound_on).map(|p| self.problem_words(p)))
+        self.missing.first().cloned().or_else(|| self.footage.warn()).or_else(|| self.cues.warn(self.host())).or_else(|| self.sound_problem().filter(|_| self.sound_on).map(|p| self.problem_words(p)))
     }
 
     pub fn seat_infos(&self) -> Vec<SeatInfo> {
