@@ -1,0 +1,85 @@
+# macOS checks (10x minute cost): only on push to main (after merge) and by hand. Pull requests run the Linux checks in test.yml.
+# Skips changes that cannot affect them (docs, images, README).
+name: test-mac
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "**.png"
+      - "**.jpg"
+      - "box/**"
+      - ".github/workflows/release*.yml"
+      - ".github/workflows/samples.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: test-mac-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac-logic:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: swift test
+        shell: bash
+        run: |
+          set -o pipefail
+          # The tests must not touch this Mac's own data folder: a sentinel show is put there and checked after.
+          REAL="$HOME/Library/Application Support/SyncPlayer"
+          mkdir -p "$REAL"
+          echo '{"sentinel":"real-show"}' > "$REAL/current.syncshow"
+          echo keep > "$REAL/clean-quit"
+          SCENES_B64="${SCENES_B64:-}" SCENES_OUT="$PWD/scenes-out" CENTRE_STRICT=1 CENTRE_OUT="$PWD/icon-centre-out" swift test 2>&1 | tee test.log
+          grep "CENTRE " test.log > icon-centre.txt || true
+          grep -q '"sentinel":"real-show"' "$REAL/current.syncshow" && [ -e "$REAL/clean-quit" ] || { echo "::error::swift test changed the real data folder ($REAL)"; exit 1; }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: swift-test-log
+          path: |
+            test.log
+            icon-centre.txt
+            icon-centre-out/
+            scenes-out/
+          retention-days: 14
+
+  # Starts the real app on a runner and drives it through the command port (tools/ui-smoke.sh).
+  # Informational for now: a runner may have no GPU, so a red here is read, not blocking.
+  ui-smoke:
+    runs-on: macos-15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install ffmpeg
+      - name: ui-smoke
+        shell: bash
+        run: |
+          set -o pipefail
+          bash tools/ui-smoke.sh 2>&1 | tee ui-smoke.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-smoke
+          path: |
+            ui-smoke.log
+            smoke-out/
+          retention-days: 14
+
+  # Builds the iOS app (ios/) for the simulator, unsigned: does it still compile with the shared files?
+  ios-build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - name: xcodebuild (iOS simulator, no signing)
+        shell: bash
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen
+          xcodebuild -project SyncFollower.xcodeproj -scheme SyncFollower -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40

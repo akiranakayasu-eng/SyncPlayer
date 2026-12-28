@@ -1,8 +1,7 @@
 # Automatic checks on every pull request and every push to main (docs/check-items.md).
-# - mac-logic: swift test (Tests/SyncPlayerTests) on a macOS runner
+# macOS jobs (swift test, ui-smoke, ios-build) are in test-mac.yml: macOS minutes cost 10x, so they run on main only.
 # - docs: tools/check-docs.py (guide / README / code do not drift apart)
 # - proto: cargo test of the shared protocol library (cross/proto)
-# - ios-build: the iOS app (ios/) builds for the simulator, unsigned
 name: test
 
 on:
@@ -11,71 +10,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# A newer run on the same branch/PR cancels the older one (saves Actions minutes).
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  mac-logic:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - name: swift test
-        shell: bash
-        run: |
-          set -o pipefail
-          # The tests must not touch this Mac's own data folder: a sentinel show is put there and checked after.
-          REAL="$HOME/Library/Application Support/SyncPlayer"
-          mkdir -p "$REAL"
-          echo '{"sentinel":"real-show"}' > "$REAL/current.syncshow"
-          echo keep > "$REAL/clean-quit"
-          SCENES_B64="${SCENES_B64:-}" SCENES_OUT="$PWD/scenes-out" CENTRE_STRICT=1 CENTRE_OUT="$PWD/icon-centre-out" swift test 2>&1 | tee test.log
-          grep "CENTRE " test.log > icon-centre.txt || true
-          grep -q '"sentinel":"real-show"' "$REAL/current.syncshow" && [ -e "$REAL/clean-quit" ] || { echo "::error::swift test changed the real data folder ($REAL)"; exit 1; }
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: swift-test-log
-          path: |
-            test.log
-            icon-centre.txt
-            icon-centre-out/
-            scenes-out/
-          retention-days: 14
-
-  # Starts the real app on a runner and drives it through the command port (tools/ui-smoke.sh).
-  # Informational for now: a runner may have no GPU, so a red here is read, not blocking.
-  ui-smoke:
-    runs-on: macos-15
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install ffmpeg
-      - name: ui-smoke
-        shell: bash
-        run: |
-          set -o pipefail
-          bash tools/ui-smoke.sh 2>&1 | tee ui-smoke.log
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: ui-smoke
-          path: |
-            ui-smoke.log
-            smoke-out/
-          retention-days: 14
-
-  # Builds the iOS app (ios/) for the simulator, unsigned: does it still compile with the shared files?
-  ios-build:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v4
-      - run: brew install xcodegen
-      - name: xcodebuild (iOS simulator, no signing)
-        shell: bash
-        working-directory: ios
-        run: |
-          set -o pipefail
-          xcodegen
-          xcodebuild -project SyncFollower.xcodeproj -scheme SyncFollower -sdk iphonesimulator \
-            -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
-
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -94,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/proto)
         working-directory: cross/proto
         run: cargo test --release
@@ -102,6 +43,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/cue-core)
         run: cargo test --manifest-path cross/cue-core/Cargo.toml
 
@@ -109,6 +51,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/stage-core)
         run: cargo test --manifest-path cross/stage-core/Cargo.toml
 
@@ -116,6 +59,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/pixel-map-core)
         run: cargo test --manifest-path cross/pixel-map-core/Cargo.toml
 
@@ -123,6 +67,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/calib-core)
         run: cargo test --release --manifest-path cross/calib-core/Cargo.toml
 
@@ -130,6 +75,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - name: cargo test (cross/gen-core)
         run: cargo test --release --manifest-path cross/gen-core/Cargo.toml
 
@@ -138,6 +84,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
       - run: rustup target add wasm32-unknown-unknown
       - name: cargo build for WebAssembly (cross/proto)
         working-directory: cross/proto

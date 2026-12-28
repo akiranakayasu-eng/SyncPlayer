@@ -1,10 +1,9 @@
-# Builds the app on every pull request (no release) and keeps it as a workflow artifact,
+# Builds the app by hand (Actions tab, no release) and keeps it as a workflow artifact,
 # so a fix can be compiled and tried before it is released.
 name: build
 
 on:
-  pull_request:
-  workflow_dispatch:
+  workflow_dispatch:   # manual only: a macOS build costs 10x minutes. Test builds are made locally (tools/make-app.sh) or by hand here.
 
 jobs:
   build:
