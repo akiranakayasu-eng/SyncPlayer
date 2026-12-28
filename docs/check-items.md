@@ -10,7 +10,7 @@
 
 | 何を | どう回すか | いつ |
 |---|---|---|
-| 自動試験（S・C・N・L・H） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test` ワークフロー（`mac-logic`）が PR とメインへの push ごとに自動で回す | PR のたび（自動） |
+| 自動試験（S・C・N・L・H） | `swift test`（Mac。`Tests/SyncPlayerTests`）。CI の `test-mac` ワークフロー（`mac-logic`）がメインへの push ごとに自動で回す（macOS は分単価が高いので PR では回さない。PR では Linux の `test` が回る。手元の `swift test` は PR 前に各自）| main への push のたび（自動） |
 | ドキュメントのずれ（D） | `python3 tools/check-docs.py`。CI の `docs` ジョブ。ほかに `ios/check-shared.sh`（iOS と Mac の共通ファイルが同じ） | PR のたび（自動） |
 | Windows の共通の通信（proto） | `cargo test --release`（`cross/proto`）。CI の `proto` ジョブ。Windows 本体の試験は Windows スレッドの担当（`cross/win-player/回帰項目.md`） | PR のたび（自動） |
 | 画面を操作する確認（U） | Pro が空いているとき Claude が自分で操作する（手順は下）。起動の前に Akira さんへ「何を・何のため・何秒」を 1 行で知らせ、Slice スレッドと調整する | 版を出す前・大きな変更のあと |
@@ -169,7 +169,7 @@
 
 ### U: 画面を操作する確認（Claude が Pro で行う）
 
-U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物のアプリを起動して命令ポートから動かす）が自動で確かめる。CI の `ui-smoke` ジョブでも回る（今は参考情報）。そのほかは次のとおり、Pro で。起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Slice スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
+U-1・U-2・U-4・U-6・U-7・U-8 の一部は `tools/ui-smoke.sh`（本物のアプリを起動して命令ポートから動かす）が自動で確かめる。CI の `test-mac` の `ui-smoke` ジョブ（main への push 時）でも回る（今は参考情報）。そのほかは次のとおり、Pro で。起動は `tools/` のスクリプトか `--show 試験のショー --name … --hide-control` と外からの操作（`--control local`、`/status` `/layer` `/overlay` `/open`）で行い、実機の箱（10.7.157.223）には何も送らない。試験用のポートを指定する。窓の見た目は `screencapture` で撮って見る。起動の前に Akira さんへ 1 行（何を・何のため・何秒）知らせ、Pro の試験版を持つ Slice スレッドと調整する。ビルドは CI の成果物か自分でビルドしたもの。
 
 | ID | 流れ | 見るもの（操作 → 期待する結果） |
 |---|---|---|
@@ -242,7 +242,7 @@ Checks tied to the features and flows of [map.md](map.md), run every time, so pr
 
 | What | How | When |
 |---|---|---|
-| Automatic tests (S, C, N) | `swift test` (macOS, `Tests/SyncPlayerTests`); CI workflow `test`, job `mac-logic` | every PR and push to main |
+| Automatic tests (S, C, N) | `swift test` (macOS, `Tests/SyncPlayerTests`); CI workflow `test-mac`, job `mac-logic` (macOS minutes cost 10x: push to main and manual only; PRs run the Linux `test` workflow) | every push to main |
 | Docs drift (D) | `python3 tools/check-docs.py` plus `ios/check-shared.sh`; CI job `docs` | every PR |
 | Shared protocol (Rust) | `cargo test --release` in `cross/proto`; CI job `proto`. Windows player tests belong to the Windows thread (`cross/win-player/回帰項目.md`) | every PR |
 | Cue engine (Rust) | `cargo test --manifest-path cross/cue-core/Cargo.toml` (73 tests incl. JSON forms, units and the address list; OSC: 29 codec and address-table cases (round trips, padding, bundles, 7 malformed inputs, /mitti and /cue addresses, replies); engine: every command, pause at start/end, play count, goto, dissolve, panic ×3, loop, duplicate Cue ID, JSON round trip, idempotent tick); CI job `cue-core`. Pure logic, no screen or video | every PR touching `cross/cue-core` |
